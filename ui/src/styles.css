@@ -1,5 +1,6 @@
 /* The look of the web UI: warm neutral tokens, light and dark from prefers-color-scheme, which data-theme on <html> can
-   override. No url() but the bundled font, and no data: URL anywhere, so the page works under default-src 'self'. */
+   override. Each text color meets WCAG AA (4.5:1) on the backgrounds it is used on (test/contrast.test.ts). No url() but
+   the bundled font, and no data: URL anywhere, so the page works under default-src 'self'. */
 :root {
   --bg: #f6f5f2;
   --surface: #ffffff;
@@ -9,17 +10,17 @@
   --line-strong: #d3cdc3;
   --text: #1c1b19;
   --text-2: #5d5a54;
-  --text-3: #8f8a81;
+  --text-3: #6b675f;
   --accent: #2f5bd3;
   --accent-soft: #e6ecfb;
-  --you: #c26a00;
+  --you: #9a5300;
   --you-soft: #fdf0dc;
   --you-line: #f0c27f;
-  --ok: #1f8a4c;
+  --ok: #18703d;
   --ok-soft: #e1f3e8;
-  --bad: #c93a32;
+  --bad: #b3302a;
   --bad-soft: #fbe5e3;
-  --warn: #b7791f;
+  --warn: #8a5a12;
   --warn-soft: #fbf0d9;
   --bot: #6e4bd8;
   --bot-soft: #eee8fc;
@@ -40,7 +41,7 @@
     --line-strong: #3a3b41;
     --text: #ecebe8;
     --text-2: #a9a7a1;
-    --text-3: #73716c;
+    --text-3: #95938d;
     --accent: #7aa2ff;
     --accent-soft: #1d2740;
     --you: #f3a640;
@@ -68,7 +69,7 @@
   --line-strong: #3a3b41;
   --text: #ecebe8;
   --text-2: #a9a7a1;
-  --text-3: #73716c;
+  --text-3: #95938d;
   --accent: #7aa2ff;
   --accent-soft: #1d2740;
   --you: #f3a640;
@@ -207,7 +208,7 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .chip-btn:hover { color: var(--text); border-color: var(--line-strong); }
 .chip-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); }
 .chip-btn.on:hover { color: var(--bg); }
-.chip-btn .count { font-family: var(--mono); font-size: 11px; opacity: .7; }
+.chip-btn .count { font-family: var(--mono); font-size: 11px; }
 
 /* ---------- Grids of rows ---------- */
 .grid { display: flex; flex-direction: column; gap: 8px; margin-bottom: 22px; }
@@ -235,7 +236,7 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .row-title.wrap { white-space: normal; font-weight: 450; }
 .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--text-3); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
-.num.zero { color: var(--text-3); opacity: .6; }
+.num.zero { color: var(--text-3); }
 .num.you-num { color: var(--you); font-weight: 600; }
 .num.n-failed { color: var(--bad); }
 .num.n-blocked { color: var(--warn); }
