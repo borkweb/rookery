@@ -226,7 +226,7 @@ RX_ESC = set("\\^$.|?*+()[]{}/-nt")
 
 
 def regex_in_subset(rx):
-    """The fixture regex subset (README, 'Golden fixtures'): what Python re, ECMA-262 and PCRE2 read the same way."""
+    """The fixture regex subset (README, 'Golden fixtures'), read as Python re reads it."""
     i, prev_quant = 0, False
     while i < len(rx):
         c = rx[i]
@@ -240,8 +240,10 @@ def regex_in_subset(rx):
                 return "a group other than (?:...)"
             i, prev_quant = i + 3, False
             continue
-        if c == "?" and prev_quant:
-            return "a lazy quantifier"
+        if c in "*+?{" and prev_quant:
+            return "a lazy quantifier" if c == "?" else "a quantifier after a quantifier"
+        if c == "{" and not rx[i + 1:i + 2].isdigit():
+            return "a { not followed by a digit"
         if c == "[":
             j = i + 1
             while j < len(rx) and rx[j] != "]":
@@ -331,7 +333,17 @@ for p in fx:
                 nlint += 1
                 if tok not in known and not any(tok in k for k in known):
                     bad(f"{os.path.basename(p)} step {i} ({st['name']}): {tok} at {ptr} is neither variable, captured nor sent in a request")
-print(f"[replay-lint] {nlint} server-generated values outside variable pointers checked; {nmatch} matchers compile")
+# the subset check itself: patterns it must refuse, and the shapes the fixtures use, which it must accept
+RX_OUT = ["a*?", "a*+", "x{1,2}+", "a{,3}", "a{2}{3}", "(a)", "\\d", "\\b", "(?=a)", "[a[b]]"]
+RX_IN = ["^claim_not_held: ", "^[Bb][Ee][Aa][Rr][Ee][Rr](?: |$)", "^[0-9a-f]{8}$", "a{2,}", "x\\{"]
+for rx in RX_OUT:
+    if not regex_in_subset(rx):
+        bad(f"regex subset check accepts {rx!r}")
+for rx in RX_IN:
+    if regex_in_subset(rx):
+        bad(f"regex subset check refuses {rx!r}: {regex_in_subset(rx)}")
+print(f"[replay-lint] {nlint} server-generated values outside variable pointers checked; {nmatch} matchers compile; "
+      f"the subset check refuses {len(RX_OUT)} and accepts {len(RX_IN)} sample patterns")
 
 # 9. negative cases: documents the schemas must refuse (and one they must accept), so a loosened schema fails here.
 post_fx = docs.get(f"{SPEC}/fixtures/post.json")
