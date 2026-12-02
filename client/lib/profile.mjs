@@ -13,6 +13,7 @@ import { inboxOf, resolveItem } from './inbox.mjs';
 import { createMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { iso, makeCtx, messageOf, messageRow, sweepExpired, taskRow, taskView } from './model.mjs';
 import { callerItem } from './proof.mjs';
+import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { openStore, rookeryHome } from './store.mjs';
 import { cancelTask, completeTask, listTasks, releaseTask } from './tasks.mjs';
 import { BOARD_RE, checkChannel, checkIdemKey, checkLabelKey, checkProfile, checkText, jparse, MAX_ATTACHMENTS, PROFILE_RE } from './util.mjs';
@@ -35,6 +36,7 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 const FILE_ID_RE = /^file_[0-9a-f]{64}$/;
 const LINK_ID_RE = /^lnk_[0-9a-z]{8,64}$/;
 const FILE_KINDS = ['diff', 'screenshot', 'log', 'report'];
+const PROOF = BUILTIN['rookery-proof@1'];
 
 // A response with a status other than 200.
 export const withStatus = (httpStatus, body) => ({ httpStatus, body });
@@ -235,20 +237,36 @@ export function createProfile({ env, links = () => [] }) {
       return { raw, item: callerItem(home, rest, 'ui').item };
     });
   }
-  function proofItems(shapes) {
-    const items = [];
+  // The distinct files a completion names, in its attachments, its file items and its outputFileIds. A message holds each
+  // file once and at most MAX_ATTACHMENTS in all (R-PROOF-9), as prepareProof keeps them for the CLI and MCP.
+  function completionFiles(shapes, proof) {
+    const ids = new Set([...shapes.map((a) => a.id), ...proof.map(({ raw }) => (raw.kind === 'file' ? raw.fileId : raw.outputFileId)).filter(Boolean)]);
+    if (ids.size > MAX_ATTACHMENTS) usage(`${ids.size} files`, `at most ${MAX_ATTACHMENTS} attachments for each message, counting each file once`);
+  }
+
+  // The proof items and the message's attachments: the request's own attachments first, then each proof file not yet held.
+  function proofItems(shapes, attachmentShapesList) {
     const attachments = [];
+    const add = (id, name, type) => {
+      const held = attachments.find((a) => a.id === id);
+      if (held) return held;
+      const a = fileAttachment(id, name, type);
+      attachments.push(a);
+      return a;
+    };
+    for (const a of attachmentShapesList) add(a.id, a.name, a.type);
+    const items = [];
     for (const { raw, item } of shapes) {
       if (item) {
-        if (raw.outputFileId) { item.outputFile = fileAttachment(raw.outputFileId, 'command-output.txt', 'text/plain'); attachments.push(item.outputFile); }
+        if (raw.outputFileId) item.outputFile = add(raw.outputFileId, 'command-output.txt', 'text/plain');
         items.push(item);
         continue;
       }
-      const file = fileAttachment(raw.fileId);
+      const file = add(raw.fileId);
       const summary = typeof raw.summary === 'string' && raw.summary ? raw.summary.slice(0, 500) : `${raw.fileKind ?? 'file'}: ${file.id.slice(0, 17)}`;
       items.push({ kind: 'file', summary, file, verified: false });
-      attachments.push(file);
     }
+    for (const i of items) checkBlockData(PROOF, i);
     return { items, attachments };
   }
 
@@ -573,9 +591,10 @@ export function createProfile({ env, links = () => [] }) {
       if (!Array.isArray(b.proof)) usage('proof is required: a list of proof items', 'a url, file or command item; a note alone is not proof');
       const proof = proofShapes(b.proof);
       const shapes = attachmentShapes(b.attachments);
+      completionFiles(shapes, proof);
       const creds = credsOf(b);
       const ctx = ctxOf(r.store, r.profile);
-      const prepare = () => { const p = proofItems(proof); return { items: p.items, attachments: [...attachmentsOf(shapes), ...p.attachments] }; };
+      const prepare = () => proofItems(proof, shapes);
       const out = completeTask(ctx, targetId(r.board, r.params.id), { text, prepare, ...creds });
       return writeResult(r.board, ctx, out, { extra: { result: out.result } });
     },

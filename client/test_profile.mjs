@@ -349,3 +349,29 @@ test('with ROOKERY_READONLY set, every write is refused with read_only and nothi
     assert.equal((await uiRequest(ro, { path: '/boards' })).status, 200, 'reads work');
   } finally { await ro.close(); }
 });
+
+test('a completion holds each file once and at most 10 in all, across attachments, file items and outputFileId (R-PROOF-9)', async () => {
+  const files = Array.from({ length: 11 }, (_, i) => storeBuffer(b.rk, Buffer.from(`file ${i}\n`), `f${i}.txt`));
+  const tooMany = await freshTask('eleven files', { claimAs: 'claude' });
+  const r = await post(`/boards/general/tasks/${tooMany}/complete`, {
+    proof: [{ kind: 'file', fileId: files[10].id }, { kind: 'url', url: 'https://example.com/ci/9' }],
+    attachments: files.slice(0, 10).map((f) => ({ id: f.id })),
+  }, { agent: 'claude' });
+  assert.equal(r.status, 400, r.text);
+  assert.equal(r.json.reason, 'usage');
+  const ten = await post(`/boards/general/tasks/${tooMany}/complete`, {
+    proof: [{ kind: 'file', fileId: files[0].id }, { kind: 'command', command: 'npm test', exitCode: 0, outputFileId: files[9].id }],
+    attachments: files.slice(0, 10).map((f) => ({ id: f.id })),
+  }, { agent: 'claude' });
+  assert.equal(ten.status, 200, 'ten distinct files, some named twice, pass');
+  const once = await freshTask('one file three times', { claimAs: 'claude' });
+  const done = await post(`/boards/general/tasks/${once}/complete`, {
+    proof: [{ kind: 'file', fileId: files[0].id, fileKind: 'log' }, { kind: 'file', fileId: files[0].id }, { kind: 'command', command: 'make', exitCode: 0, outputFileId: files[0].id }],
+    attachments: [{ id: files[0].id, name: 'build.log' }],
+  }, { agent: 'claude' });
+  assert.equal(done.status, 200, done.text);
+  const reply = (await ok(`/boards/general/messages/${done.json.result}`)).message;
+  assert.deepEqual(reply.attachments.map((a) => a.id), [files[0].id]);
+  assert.equal(reply.attachments[0].name, 'build.log', 'the request\'s own attachment names the file');
+  assert.equal(reply.blocks.length, 3);
+});
