@@ -38,7 +38,7 @@ New golden fixtures for the 0.2.0 rules and the changed ones:
 | `batch-depends-on` | An op whose `dependsOn` names a failed op is skipped with 424, and an independent op still runs (R-BATCH-9). |
 | `claim-replay-after-end` | A claim's key replayed after the claim completed returns the stored result with `token: null` (R-IDEM-9). |
 | `create-claim-replay` | A create with `claim: true`, replayed after its root was edited, returns the stored claim result as first returned (R-IDEM-2). |
-| `i-json` | Raw bodies with a lone surrogate, an out-of-range integer or `1e400` get `400 usage`; a duplicate key takes its last value; `-0`, `1.0`, `1e20` and U+2028 come back as ECMA-262 writes them (R-MSG-14). |
+| `i-json` | Raw bodies with a lone surrogate or `1e400` get `400 usage`; a large integer literal is read as the nearest double; a duplicate key takes its last value; `-0`, `1.0`, `1e20` and U+2028 come back as ECMA-262 writes them (R-MSG-14). |
 | `mcp-i-json` | On the MCP endpoint, an envelope that is not I-JSON gets HTTP 400 and `-32700`, and tool arguments that are not get an `isError` `usage` result (R-MSG-14, R-MCP-6). |
 | `cursor-pruned` | After `POST /test/prune`, a pull below the watermark gets 410 although the oldest remaining event is new; a pull at the watermark gets 200 (R-EVT-13, R-TEST-12). |
 | `same-key-claims` | Sixteen concurrent claims with one key take effect once, with one epoch and token (R-IDEM-6). |
