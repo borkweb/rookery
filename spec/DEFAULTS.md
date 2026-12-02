@@ -389,6 +389,13 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** Report `created: false` whenever the server holds the bytes, as a single-user store does.
 - **Why:** A server-wide `created: false` tells anyone who can guess a document's bytes that another person uploaded it, the classic deduplication side channel. A per-person answer shows only what the person already knows.
 
+### D-54 The suite fences test mode by comparison, and proves its own concurrency
+
+- **Question:** Q20, in part. How does the suite check the production fence on test mode and the race rules without a production token or a view inside the server?
+- **Default:** A second start without test mode takes one configured probe person. The suite compares each `/test/*` request with the same request to an unknown path, with no token, the control token and the probe token: the responses must be identical (R-TEST-2). Before each group of race tests, a probe holds 15 long-polls and sends one write; the write must finish within 1 s and wake all 15. A server must serve 16 requests at once in conformance runs (R-TEST-9).
+- **Alternative:** Check `/test/*` routes before authentication so that every answer is 404; trust each server's own report of its worker count.
+- **Why:** The comparison works under the error precedence as written, so no server needs a special route order. Sixteen concurrent requests is the size of the race tests; with fewer workers, the races would overlap by chance only, and a racy server could pass. A server that serializes writes behind one lock still passes, as long as it accepts and holds the requests.
+
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.

@@ -770,8 +770,8 @@ Test: `rookery_post` twice with `id: k1`: the second result has `replayed: true`
 **R-TEST-1** A server MUST enter test mode only from configuration read when it starts, never from a request. `GET /meta` MUST report `testMode`. Source: overview Q20 (DEFAULT D-37).
 Test: The suite refuses to run unless `GET /meta` returns `testMode: true`.
 
-**R-TEST-2** On a server not in test mode, every path under `/test/` MUST get the same `404 route_not_found` as an unknown path. Source: new.
-Test: Run against a server started without test mode (the CI's second start): `POST /test/reset` returns 404 `route_not_found`, byte-equal in body to `POST /no/such/path`.
+**R-TEST-2** On a server not in test mode, a request to any path under `/test/` MUST get a response identical to the same request to an unknown path, whatever its `Authorization` header: the same status, the same headers except `Date`, and the same body. The fence holds under R-PREC-1: without a valid token both get `401 unauthenticated` (step 2), and with a person's token both get `404 route_not_found` (step 3) (DEFAULT D-54). Source: new.
+Test: Run against a server started without test mode and configured with one probe person and its token (the CI's second start, README "How a server claims conformance"). With no `Authorization` header, with the control token of the test configuration, and with the probe token, send `POST /test/reset` and `POST /no/such/path` with the same headers and body: each pair has the same status, the same headers except `Date`, and byte-equal bodies. With the probe token the status is 404 `route_not_found`; otherwise it is 401.
 
 **R-TEST-3** Test-mode endpoints MUST need the test control token from the test configuration as the bearer token, and MUST NOT accept a person's token. They are not exempt from the version check (DEFAULT D-8). Source: new.
 Test: `POST /test/reset` with alice's token: 401. With the control token and no `Rookery-Contract`: 426.
@@ -790,6 +790,9 @@ Test: Not black-box testable; the server's README states how it meets the rule, 
 
 **R-TEST-8** A production client MUST refuse to sync with a server whose meta says `testMode: true`, unless the client's configuration for that server says `test: true`. Source: new (DEFAULT D-37). Client rule.
 Test: Client test: a fake server with `testMode: true` gets no write; `brief` names it.
+
+**R-TEST-9** In a conformance run, the server MUST serve at least 16 requests at once. Before each group of race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3), the suite MUST run a concurrency probe, and a server that fails the probe fails the suite. A server that serializes its writes is correct, but it must still accept and hold 16 requests at once, so that the race tests produce real overlap (DEFAULT D-54). Source: new.
+Test: The probe. Reset with `maxWaitMs: 20000`. Hold 15 `GET /events?boards=alpha&after=<head>&wait=10000` long-polls at once, wait until the server has accepted all 15 connections, then `POST` a message to `alpha` on a 16th connection. The post returns within 1 s, and each of the 15 long-polls returns that post's `message.posted` within 1 s of the post's response.
 
 ## The local client
 

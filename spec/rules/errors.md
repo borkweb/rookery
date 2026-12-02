@@ -19,7 +19,7 @@ When a request breaks more than one rule, the server returns the first error in 
 
 1. **Version:** `upgrade_required`, `server_upgrade_required`. This runs before anything else, even before the server reads the token (R-VER-3). `GET /meta` is exempt.
 2. **Authentication:** `unauthenticated`.
-3. **Route:** `route_not_found`, including a test-mode endpoint on a server that is not in test mode (R-TEST-2).
+3. **Route:** `route_not_found`, including a test-mode endpoint on a server that is not in test mode (R-TEST-2). Route comes after authentication, so on such a server a `/test/` path without a valid token gets `unauthenticated`, exactly as an unknown path does.
 4. **Transport limits:** `request_too_large`, `rate_limited`, `unavailable`.
 5. **Board:** `board_not_found`.
 6. **Board permission for the operation:** `forbidden` (R-PERM-3).

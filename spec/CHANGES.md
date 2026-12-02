@@ -25,7 +25,7 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | Finding | Rules now | Status | Resolution |
 | --- | --- | --- | --- |
 | B-1 | R-FILE-4, R-FILE-5, R-PROOF-3, R-PROOF-9 | fixed | A file named by an attachment `id`, a `fileId` or an `outputFileId` must be one the person may already read; any other ID gets the same `422 proof_missing_file` as an unknown one. Uploaders are recorded per person, and a reference counts only when the message passed that check, so attaching never grants access (D-42 changed). |
-| B-2 | R-TEST-2, R-PREC-1 | open | |
+| B-2 | R-TEST-2, R-PREC-1 | fixed | On a server not in test mode, a `/test/` request gets exactly the response of the same request to an unknown path, whatever its token: 401 without a valid token, 404 with a person's. The test compares the two with no token, the control token and a configured probe person's token (D-54). |
 | I-1 | R-LEASE-2, R-LEASE-5 | open | |
 | I-2 | R-LEASE-2, R-CLAIM-8 | open | |
 | I-3 | R-LEASE-2, R-EVT-11 | open | |
@@ -59,7 +59,7 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-31 | R-PROOF-7 | open | |
 | I-32 | R-SOURCE-1, R-SOURCE-4 | superseded | The finding named a rule that made the caller labels `run` and `q` special on a bridged card. Source cards replaced bridged cards before this release, and no rule gives those labels a meaning any more: a source card's key is in the reserved labels `rookery.source` and `rookery.source-ref`, which only the source card path sets (R-SOURCE-1), and every caller label on a source card is guarded alike (R-SOURCE-4). Any message may carry any caller label. |
 | I-33 | R-MSG-4, R-MSG-5, R-PROOF-8, R-SCHEMA-1, R-SCHEMA-7 | open | |
-| I-34 | R-CLAIM-2, R-IDEM-6, R-EVT-3 | open | |
+| I-34 | R-TEST-9, R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3 | fixed | A conformance server serves at least 16 requests at once. The suite runs a probe before each group of race tests (15 held long-polls, then one write that must wake them all within 1 s) and fails a server that fails it (D-54). |
 | N-1 | R-IDEM-2, R-LEASE-2 | open | |
 | N-2 | R-VER-1 | open | |
 | N-3 | R-VER-5 | open | |
