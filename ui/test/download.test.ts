@@ -1,7 +1,7 @@
 // Saving a stored file: the bytes become an application/octet-stream Blob, saved through a temporary <a download> and then
 // revoked. The page never navigates to the blob: URL, opens it, or embeds it.
 import { afterEach, expect, it, vi } from 'vitest';
-import { downloadFile, SAFE_TYPE, safeName } from '../src/download';
+import { downloadFile, REVOKE_MS, SAFE_TYPE, safeName } from '../src/download';
 
 const ID = `file_${'b'.repeat(64)}`;
 afterEach(() => vi.useRealTimers());
@@ -31,7 +31,9 @@ it('saves the file as an octet-stream Blob through a download link, revokes it, 
   expect(clicked[0].getAttribute('href')).toBe('blob:http://127.0.0.1/abc');
   expect(clicked[0].target).toBe('');
   expect(clicked[0].isConnected).toBe(false);
-  vi.runAllTimers();
+  vi.advanceTimersByTime(REVOKE_MS - 1);
+  expect(revoked).toEqual([]); // still alive while the browser starts the save
+  vi.advanceTimersByTime(1);
   expect(revoked).toEqual(['blob:http://127.0.0.1/abc']);
   expect(open).not.toHaveBeenCalled();
   expect(location.href).toBe(hrefBefore);

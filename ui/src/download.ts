@@ -22,6 +22,9 @@ type Deps = {
 const defaults = (): Deps => ({ fetchBytes: (p) => apiBytes(p), doc: document, urls: URL });
 
 // Save the stored file `file_<sha256>` under `name`. Throws ApiError when the server refuses.
+// How long the blob: URL lives after the click.
+export const REVOKE_MS = 1500;
+
 export async function downloadFile(fileId: string, name: string | null | undefined, deps: Partial<Deps> = {}): Promise<void> {
   const d = { ...defaults(), ...deps };
   const m = /^file_([0-9a-f]{64})$/.exec(fileId);
@@ -39,7 +42,7 @@ export async function downloadFile(fileId: string, name: string | null | undefin
     a.click();
     a.remove();
   } finally {
-    // Revoke after the click has started the save.
-    setTimeout(() => d.urls.revokeObjectURL(url), 0);
+    // Revoke once the save has surely started: some browsers cancel a download whose URL is revoked at once.
+    setTimeout(() => d.urls.revokeObjectURL(url), REVOKE_MS);
   }
 }
