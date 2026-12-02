@@ -108,7 +108,7 @@ Every fixture starts with `POST /test/reset` and a frozen clock at `2030-01-01T0
 
 Once the local client syncs, its tests will use the same fixtures as fake server responses. Today no client code reads them (see "Contract ahead of the client").
 
-Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`. Added in 0.2.0: `cursor-expired`, `batch-depends-on`, `claim-replay-after-end`, `same-key-claims`, `file-attach-needs-read`, `mcp-idempotency-key`, `mcp-session-lifetime`, `test-mode-fence`, `control-token-scope`, `range-rules` and `person-matches-actors`. `CHANGES.md` lists the 0.2.0 rules that no fixture can show, and why.
+Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`. Added in 0.2.0: `cursor-expired`, `batch-depends-on`, `claim-replay-after-end`, `same-key-claims`, `file-attach-needs-read`, `mcp-idempotency-key`, `mcp-session-lifetime`, `test-mode-fence`, `control-token-scope`, `range-rules`, `person-matches-actors`, `create-claim-replay`, `i-json`, `test-hold` and `cursor-pruned`. `CHANGES.md` lists the 0.2.0 rules that no fixture can show, and why.
 
 ## How a server claims conformance
 

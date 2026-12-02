@@ -21,7 +21,7 @@ New in 0.2.0: D-50 to D-70. Changed in 0.2.0, each with a "Changed" note in its 
 ### Wire changes from the 0.1.0 draft
 
 - New error codes `cursor_expired` (410) and `dependency_failed` (424), and `limits.eventRetentionMs` in meta.
-- A new test-mode endpoint, `POST /test/hold`, for the write probe.
+- New test-mode endpoints: `POST /test/hold`, for the write probe, and `POST /test/prune`, for the event watermark.
 - New optional fields: `dependsOn` on a batch op, and `idempotencyKey` on the MCP tools `rookery_tasks` and `rookery_resolve`.
 - A claim result's `token` may be `null` in a replay after the claim ended.
 - `PUT /files` no longer takes `Idempotency-Key`, and its `created` is per person.
@@ -37,6 +37,9 @@ New golden fixtures for the 0.2.0 rules and the changed ones:
 | `cursor-expired` | A pull from a cursor older than `eventRetentionMs` gets 410 `cursor_expired`; the head does not expire (R-EVT-13). |
 | `batch-depends-on` | An op whose `dependsOn` names a failed op is skipped with 424, and an independent op still runs (R-BATCH-9). |
 | `claim-replay-after-end` | A claim's key replayed after the claim completed returns the stored result with `token: null` (R-IDEM-9). |
+| `create-claim-replay` | A create with `claim: true`, replayed after its root was edited, returns the stored claim result as first returned (R-IDEM-2). |
+| `i-json` | A lone surrogate and an out-of-range number get `400 usage`; `-0`, `1.0` and U+2028 come back as `0`, `1` and U+2028 (R-MSG-14). |
+| `cursor-pruned` | After `POST /test/prune`, a pull below the watermark gets 410 although the oldest remaining event is new; a pull at the watermark gets 200 (R-EVT-13, R-TEST-12). |
 | `same-key-claims` | Sixteen concurrent claims with one key take effect once, with one epoch and token (R-IDEM-6). |
 | `file-attach-needs-read` | `created` per person on upload, and a person who cannot read a file can neither attach, see nor fetch it (R-FILE-3 to R-FILE-6). |
 | `mcp-idempotency-key` | `rookery_tasks` with `idempotencyKey`, sent twice, replays the same claim (R-MCP-12). |
