@@ -40,20 +40,20 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-12 | R-IDEM-9, R-IDEM-4, R-CLAIM-4 | fixed | A claim's idempotency record may hold the raw token only while the claim lasts, protected like a bearer token; then the server drops it and a replay returns `token: null` (D-57). |
 | I-13 | R-ID-2, R-BATCH-3 | open | |
 | I-14 | R-MCP-3, R-MCP-7, R-CLAIM-6 | open | |
-| I-15 | R-MCP-3, R-MCP-7 | open | |
+| I-15 | R-MCP-3, R-MCP-7 | fixed | A session belongs to the person whose token initialized it; another person's token with that session ID gets the same 404 as an unknown session (D-60). The suggested keyed-hash suffix is not adopted: once sessions are bound, the published suffix gives another person nothing, since any `as` they send names an agent of their own person. |
 | I-16 | R-EVT-10 | open | |
 | I-17 | R-EVT-5 | open | |
 | I-18 | R-EVT-5, R-LABEL-6, R-MSG-10 | open | |
 | I-19 | R-CLAIM-7, R-TASK-7, R-MSG-10, R-INBOX-2 | open | |
 | I-20 | R-LINK-2, R-LINK-7 | open | |
 | I-21 | R-LINK-1, R-LINK-7 | open | |
-| I-22 | R-VER-1, R-VER-8 | open | |
-| I-23 | R-VER-3, R-VER-6 | open | |
+| I-22 | R-VER-14, R-VER-1, R-VER-8 | fixed | R-VER-14 sets the range rules (`deprecatedBelow` needs `deprecatedSince`, `nextMinimum` and `minimumRisesAt`; `nextMinimum` is at most `deprecatedBelow`) and a deprecation window of at least 30 days before `minimum` rises (D-62). The schemas carry the field dependencies; the reset refuses a range that breaks the rest. |
+| I-23 | R-VER-3, R-VER-6 | fixed | Versions compare part by part as integers, and the test checks `0.10.0` against a minimum of `0.2.0` and refuses `0.1.9`. |
 | I-24 | R-VER-13, R-VER-C8 | fixed | A minor that adds a field, parameter or endpoint whose effect a client depends on adds a capability name; a server that implements it lists the name, and a client sends the addition only to a server that lists it (D-52). |
 | I-25 | R-VER-C1, R-VER-C5 | open | |
 | I-26 | R-VER-C1 | open | |
 | I-27 | R-FILE-3 | fixed | `created` is per person: `true` the first time this person uploads the bytes, `false` only when this person uploaded them before (D-53). |
-| I-28 | R-LINK-8 | open | |
+| I-28 | R-LINK-8 | fixed | Only the link's creator, the source message's author, their person acting directly or a manager may remove a link; anyone else gets `403 message_not_owned` (D-61). |
 | I-29 | R-INBOX-7, R-INBOX-8, R-INBOX-10, R-PERM-3 | open | |
 | I-30 | R-TEST-1, R-TEST-7 | open | |
 | I-31 | R-PROOF-7 | open | |
@@ -61,11 +61,11 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-33 | R-MSG-4, R-MSG-5, R-PROOF-8, R-SCHEMA-1, R-SCHEMA-7 | open | |
 | I-34 | R-TEST-9, R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3 | fixed | A conformance server serves at least 16 requests at once. The suite runs a probe before each group of race tests (15 held long-polls, then one write that must wake them all within 1 s) and fails a server that fails it (D-54). |
 | N-1 | R-IDEM-2, R-LEASE-2 | fixed | R-IDEM-2 now excepts the expiry record of R-LEASE-2, which comes before the idempotency lookup. |
-| N-2 | R-VER-1 | open | |
-| N-3 | R-VER-5 | open | |
-| N-4 | R-VER-3, R-VER-10 | open | |
-| N-5 | R-VER-8, R-TEST-4 | open | |
-| N-6 | R-VER-C5 | open | |
+| N-2 | R-VER-1, R-VER-C9 | fixed | R-VER-1 excludes responses a proxy makes before the server's code runs, and R-VER-C9 tells the client that a response without the range header is never a refusal. |
+| N-3 | R-VER-5 | fixed | `GET /meta` no longer lists `Deprecation`, `Sunset` or `Link` response headers. |
+| N-4 | R-VER-10, R-VER-14 | fixed | The README and the design overview now say that only a major changes a wire shape incompatibly, and that a server may raise its minimum within a major after a deprecation window. |
+| N-5 | R-VER-14, R-VER-8, R-TEST-4 | fixed | `deprecatedBelow` and `nextMinimum` may be above `current`: they announce a minimum that a later server release sets (D-62). `minimum` may not. |
+| N-6 | R-VER-C10, R-VER-C4 | fixed | R-VER-C10: when a refusal says `clientVersion: null` but meta accepts the client, the client keeps the mark, reports the stripped header in `brief`, and checks on the back-off instead of looping. |
 | N-7 | R-EVT-4 | open | |
 | N-8 | R-MCP-12, R-MCP-8, R-PROOF-6 | fixed | The MCP endpoint ignores `Rookery-Machine`, so no MCP write stores a client-verified command item. |
 | N-9 | R-INBOX-8 | open | |

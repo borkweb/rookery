@@ -8,7 +8,7 @@
   "$defs": {
     "range": {
       "title": "Supported contract range",
-      "description": "The contract versions that a server accepts (R-VER-1). Published at GET /meta and, in short form, in the Rookery-Contract-Supported response header.",
+      "description": "The contract versions that a server accepts (R-VER-1). Published at GET /meta and, in short form, in the Rookery-Contract-Supported response header. The rules that a schema cannot express (minimum at most current, nextMinimum at most deprecatedBelow, the deprecation window) are in R-VER-14.",
       "type": "object",
       "required": [
         "minimum",
@@ -25,7 +25,7 @@
         },
         "deprecatedBelow": {
           "$ref": "#",
-          "description": "Client versions at or above minimum and below this value get the deprecation headers (R-VER-8). Absent when nothing is deprecated."
+          "description": "Client versions at or above minimum and below this value get the deprecation headers (R-VER-8). Absent when nothing is deprecated. It may be above current, to announce a minimum that a later server release will set (R-VER-14)."
         },
         "deprecatedSince": {
           "$ref": "ids.schema.json#/$defs/timestamp",
@@ -33,12 +33,19 @@
         },
         "nextMinimum": {
           "$ref": "#",
-          "description": "The minimum that is planned next, when one is known."
+          "description": "The minimum that is planned next. Required with deprecatedBelow, and at most deprecatedBelow (R-VER-14)."
         },
         "minimumRisesAt": {
           "$ref": "ids.schema.json#/$defs/timestamp",
           "description": "When nextMinimum takes effect, when known. The Sunset header carries this time."
         }
+      },
+      "dependentRequired": {
+        "deprecatedBelow": [
+          "deprecatedSince",
+          "nextMinimum",
+          "minimumRisesAt"
+        ]
       }
     }
   }

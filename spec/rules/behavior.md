@@ -10,8 +10,8 @@ Tests run against a server in test mode (R-TEST-1). The suite starts each test w
 
 ## Contents
 
-- [Versioning and the handshake (server)](#versioning-and-the-handshake-server): R-VER-1 to R-VER-13
-- [Versioning and the handshake (client)](#versioning-and-the-handshake-client): R-VER-C1 to R-VER-C8
+- [Versioning and the handshake (server)](#versioning-and-the-handshake-server): R-VER-1 to R-VER-14
+- [Versioning and the handshake (client)](#versioning-and-the-handshake-client): R-VER-C1 to R-VER-C10
 - [Time, durations and cursors](#time-durations-and-cursors): R-TIME
 - [Authentication and actors](#authentication-and-actors): R-AUTH
 - [Permissions](#permissions): R-PERM
@@ -44,14 +44,14 @@ Tests run against a server in test mode (R-TEST-1). The suite starts each test w
 
 The version scheme is in `README.md`. In short: MAJOR.MINOR.PATCH, a minor only adds optional things, a patch changes no wire shape, and only a major forces an upgrade. While the contract is 0.x, 0.x minors stay compatible both ways (DEFAULT D-3). Version 0.1.0 is a withdrawn draft that no server may list in its range; 0.2.0 is the first version a server implements, and these rules bind from it on (DEFAULT D-50).
 
-**R-VER-1** The server MUST publish its supported range at `GET /meta` as `contract: { minimum, current, deprecatedBelow?, deprecatedSince?, nextMinimum?, minimumRisesAt? }`, and MUST put `Rookery-Contract-Supported: min=<minimum>, current=<current>` (plus `, deprecated-below=<v>` when set) on every response, success or error, from every endpoint. Source: new.
+**R-VER-1** The server MUST publish its supported range at `GET /meta` as `contract: { minimum, current, deprecatedBelow?, deprecatedSince?, nextMinimum?, minimumRisesAt? }`, and MUST put `Rookery-Contract-Supported: min=<minimum>, current=<current>` (plus `, deprecated-below=<v>` when set) on every response, success or error, from every endpoint. A response that a proxy or web server makes before the request reaches the server's code (a `413` or a `502`, say) is outside this rule; R-VER-C9 tells the client how to treat it. Source: new.
 Test: Send `GET /meta`, a successful write, a `404 route_not_found`, a `401 unauthenticated` and a `426 upgrade_required`; each response carries `Rookery-Contract-Supported` whose `min` and `current` equal `contract.minimum` and `contract.current` from meta.
 
 **R-VER-2** A client MUST send `Rookery-Contract: <version>` on every request except `GET /meta`. Source: new.
 Test: Covered by R-VER-3: a request without the header is refused.
 
-**R-VER-3** The server MUST check `Rookery-Contract` before authentication, routing, validation, idempotency lookup or any write. It MUST refuse with `426 upgrade_required` (body `upgrade: "client"`) when the header is missing or malformed (DEFAULT D-4), when the version is below `minimum`, or when its major is lower than every supported major. It MUST refuse with `400 server_upgrade_required` (body `upgrade: "server"`) when the major is higher than every supported major (DEFAULT D-5). Both bodies carry `contract` (the range) and `clientVersion`. A 426 response MUST carry `Upgrade: rookery-contract/<current>`. Source: new.
-Test: With no `Authorization` header and the versions `0.0.1`, `abc` and none at all, `POST /boards/alpha/messages` returns 426 with `reason: upgrade_required`, `upgrade: client`, the range and an `Upgrade` header. Not 401. With `1.0.0` it returns 400 `server_upgrade_required` with `upgrade: server`. The same holds for `GET /boards`, `POST /batch`, `GET /events` and an unknown path.
+**R-VER-3** The server MUST check `Rookery-Contract` before authentication, routing, validation, idempotency lookup or any write. It MUST refuse with `426 upgrade_required` (body `upgrade: "client"`) when the header is missing or malformed (DEFAULT D-4), when the version is below `minimum`, or when its major is lower than every supported major. It MUST refuse with `400 server_upgrade_required` (body `upgrade: "server"`) when the major is higher than every supported major (DEFAULT D-5). Both bodies carry `contract` (the range) and `clientVersion`. A 426 response MUST carry `Upgrade: rookery-contract/<current>`. The server MUST compare versions part by part, each part as an integer, never as strings. Source: new.
+Test: With no `Authorization` header and the versions `0.0.1`, `abc` and none at all, `POST /boards/alpha/messages` returns 426 with `reason: upgrade_required`, `upgrade: client`, the range and an `Upgrade` header. Not 401. With `1.0.0` it returns 400 `server_upgrade_required` with `upgrade: server`. The same holds for `GET /boards`, `POST /batch`, `GET /events` and an unknown path. With `minimum: 0.2.0`, a request with `0.10.0` is accepted (a newer minor) and one with `0.1.9` gets 426.
 
 **R-VER-4** A version refusal MUST have no side effect: no message, no event, no idempotency record, no lease change. Source: new.
 Test: Read `GET /events/head`. Send a post with `Idempotency-Key: k-ver` and version `0.0.1`, then a claim with `0.0.1`. Head is unchanged and the task is still ready. Then send the same post with `0.1.0`: it returns `201` with `replayed` absent, not a replay.
@@ -83,6 +83,9 @@ Test: For the server: every record in every fixture and every test validates aga
 **R-VER-13** A minor version that adds an optional request field, parameter or endpoint whose effect a client depends on, so that a server which ignores it (R-VER-6) would give a wrong 2xx, MUST also add a capability name to `$defs/capability` in `meta.schema.json`. A server that implements the addition MUST list the name in `GET /meta` `capabilities`. The 0.2.0 baseline needs no such name: every 0.2.0 server lists every name in `$defs/capability` (DEFAULT D-52). Source: new.
 Test: `GET /meta` lists every name of `$defs/capability` for the server's version. For the contract: the release review checks that each optional field added by a minor either names its capability or says why ignoring it is harmless.
 
+**R-VER-14** The published range MUST be consistent: `minimum` is at most `current`; `deprecatedBelow`, when present, is above `minimum` and comes with `deprecatedSince`, `nextMinimum` and `minimumRisesAt`; and `nextMinimum` is at most `deprecatedBelow`, so every version below the next minimum gets the deprecation warning. `deprecatedBelow` and `nextMinimum` MAY be above `current`: they announce a minimum that a later release of the server will set. A server MUST NOT raise `minimum` to a version V unless, for at least `minDeprecationWindowMs` before (30 days by default), it published `nextMinimum: V` and `minimumRisesAt`, and every accepted version below V got the deprecation headers (DEFAULT D-62). Source: new; overview "Contract versions and the handshake".
+Test: `POST /test/reset` with a contract range that breaks a shape rule gets `400 usage`: `deprecatedBelow` without `minimumRisesAt`; `nextMinimum: "0.4.0"` with `deprecatedBelow: "0.3.0"`; `deprecatedBelow` equal to `minimum`. A reset with `minimum: "0.2.0"`, `deprecatedBelow: "0.3.0"`, `nextMinimum: "0.3.0"` and both dates is accepted, and `GET /meta` returns it. The window itself is an operator rule that the suite cannot see: each server's README says how its operators keep it.
+
 ## Versioning and the handshake (client)
 
 These rules bind the local rookery client. The conformance suite does not run them. No client code syncs with a server yet, so each rule here is spec only until the client's sync phase (README, "Contract ahead of the client"); its `Test:` line describes the client test that will check it, with the golden fixtures as fake server responses.
@@ -112,6 +115,12 @@ Test: Client test with the `deprecation-warning` fixture: the write succeeds, an
 
 **R-VER-C8** A client MUST NOT send a request field, parameter or endpoint that a minor above the server's `contract.current` added unless the server lists that addition's capability in `GET /meta` (R-VER-13). Without the capability, the client MUST either do without the addition or keep the write queued and show why in `brief` (DEFAULT D-52). Source: new.
 Test: Client test with a fake server whose meta lacks a capability: the client sends no request that uses the field it names.
+
+**R-VER-C9** A client MUST NOT treat a response without `Rookery-Contract-Supported` as a version refusal, because a proxy or web server may answer before the server's code runs. Only a body whose `reason` is `upgrade_required` or `server_upgrade_required` is a refusal. Any other response without the header is a transport error that the client retries under its own back-off. Source: new.
+Test: Client test with a fake server that returns a bare `502` with no header: the client keeps the write queued as a transport failure, does not mark the server "upgrade required", and retries.
+
+**R-VER-C10** When a refusal carries `clientVersion: null` although the client sent `Rookery-Contract`, and `GET /meta` accepts the client's version, something between the two strips the header. The client MUST then keep the server marked, show in `brief` that the header does not reach that server, and keep checking with the back-off of R-VER-C4. It MUST NOT clear the mark and resend in a loop. Source: new.
+Test: Client test with a fake server that refuses every request with `clientVersion: null` while its meta accepts the client: over 6 simulated hours, the client sends each queued write at most once for each back-off step, and `brief` names the stripped header.
 
 ## Time, durations and cursors
 
@@ -634,8 +643,8 @@ Test: carol pulls `GET /events?ids=test:alpha:A`; after A is claimed, she gets `
 **R-LINK-7** When a link's target changes status, the server MUST open a link notice for the person who made the link, or replace the open one for that link. The notice is an inbox item of type `link` with `previousStatus` and the current `link`. Resolving it closes it (R-INBOX-10). An unknown link ID MUST get `404 link_not_found` (DEFAULT D-29). Source: overview "Change notices"; new.
 Test: alice links to B. B moves from ready to claimed to completed. alice's inbox has one `link` item with `previousStatus: claimed` and status `completed`. She resolves it: the inbox is empty.
 
-**R-LINK-8** `DELETE /boards/{b}/messages/{id}/links/{linkId}` MUST remove the link and emit `link.removed`, and needs `write`. An unknown link MUST get `404 link_not_found`. Source: new.
-Test: Remove a link: 200 and `link.removed`. Remove it again: 404.
+**R-LINK-8** `DELETE /boards/{b}/messages/{id}/links/{linkId}` MUST remove the link and emit `link.removed`, and needs `write`. An unknown link MUST get `404 link_not_found`. Only the link's creator (the exact actor in its `by`), the source message's author, the person of either one acting directly, or a person with `manage` on the source board MAY remove it; anyone else MUST get `403 message_not_owned`, after `link_not_found` (DEFAULT D-61). Source: new.
+Test: alice links her root A to B. bob (with `write`) removes the link: 403 `message_not_owned`, and the link stays. alice/claude:x removes it: 403. dave (with `manage`) or alice removes it: 200 and `link.removed`. Remove it again: 404 `link_not_found`.
 
 **R-LINK-9** A link to another server MUST get `400 cross_server_reference`. Source: overview "Other servers".
 Test: Covered by R-ID-5.
@@ -752,8 +761,8 @@ Test: POST `notifications/initialized`: 202. GET `/mcp`: 405.
 **R-MCP-2** `initialize` MUST answer with the client's `protocolVersion` when it is `2025-11-25`, `2025-06-18` or `2025-03-26`, else `2025-11-25`; `capabilities: {tools: {listChanged: false}}`; `serverInfo: {name: "rookery", version}`; and the contract range of R-VER-11. It MUST issue an `Mcp-Session-Id` header and remember the client's `clientInfo.name` for that session. Source: `test_mcp.mjs`, "the handshake echoes supported versions".
 Test: Initialize with each supported version: it is echoed. With `1999-01-01`: `2025-11-25`. Each response has an `Mcp-Session-Id`.
 
-**R-MCP-3** Every request after `initialize` MUST carry `Mcp-Session-Id`. A missing one MUST get `400`. An unknown or expired one MUST get `404`, as the MCP specification says. A request MAY carry `MCP-Protocol-Version`; an unsupported value MUST get `400`. Source: new; MCP transport specification.
-Test: `tools/list` without the session header: 400. With `Mcp-Session-Id: nope`: 404.
+**R-MCP-3** Every request after `initialize` MUST carry `Mcp-Session-Id`. A missing one MUST get `400`. An unknown or expired one MUST get `404`, as the MCP specification says. A session belongs to the person whose token initialized it: a session ID sent with another person's token MUST get the same `404` as an unknown one (DEFAULT D-60). A request MAY carry `MCP-Protocol-Version`; an unsupported value MUST get `400`. Source: new; MCP transport specification.
+Test: `tools/list` without the session header: 400. With `Mcp-Session-Id: nope`: 404. alice initializes; bob sends `tools/list` and a `rookery_post` call with alice's session ID and his own token: 404 each, the same body as for `nope`, and no message is written.
 
 **R-MCP-4** `tools/list` MUST return exactly the eight tools `rookery_brief`, `rookery_inbox`, `rookery_resolve`, `rookery_card`, `rookery_post`, `rookery_read`, `rookery_tasks` and `rookery_events`, each with the input schema in `schemas/mcp-tools/<name>.schema.json`, served self-contained: every `$ref` replaced by its target, and `$schema`, `$id`, `title` and `x-rookery-changed` removed. Source: `test_mcp.mjs` ("lists the eight tools").
 Test: The tool names, sorted, equal the list; each `inputSchema` contains no `$ref` and equals the file's schema with its refs inlined and those four keys removed.
@@ -793,7 +802,7 @@ Test: Run against a server started without test mode and configured with one pro
 **R-TEST-3** Test-mode endpoints MUST need the test control token from the test configuration as the bearer token, and MUST NOT accept a person's token. They are not exempt from the version check (DEFAULT D-8). Source: new.
 Test: `POST /test/reset` with alice's token: 401. With the control token and no `Rookery-Contract`: 426.
 
-**R-TEST-4** `POST /test/reset` MUST delete all data, then create the persons, tokens, boards, grants, proof policy, limits and contract range in its body, and set or unfreeze the clock. A contract `minimum` above the server's current version MUST get `400 usage`. Source: new.
+**R-TEST-4** `POST /test/reset` MUST delete all data, then create the persons, tokens, boards, grants, proof policy, limits and contract range in its body, and set or unfreeze the clock. A contract `minimum` above the server's current version, or a range that breaks R-VER-14, MUST get `400 usage`. Source: new.
 Test: Post, reset, then `GET /boards/alpha/threads?channel=x`: empty. Head is a fresh cursor.
 
 **R-TEST-5** `PUT /test/clock {now}` MUST freeze the server clock at `now`, `{now: null}` MUST unfreeze it, and `POST /test/clock/advance {ms}` MUST move a frozen clock forward. `GET /test/clock` returns `{now, frozen}`. Source: local `ROOKERY_NOW`.

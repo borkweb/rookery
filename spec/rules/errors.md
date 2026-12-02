@@ -42,6 +42,7 @@ The order for each operation family, from the local code:
 | Resolve | `message_deleted`, `source_card`, `invalid_card` (not waiting), `forbidden` (not for you), then the task order for a task item | R-PREC-5 |
 | Post, reply, card | `message_deleted` (reply target, or a source card update), `message_not_owned` (a source card update by another actor), `schema_not_found`, `invalid_block`, `proof_missing_file`, `proof_required`, `proof_failed`, `message_exists` | R-PREC-1, R-SOURCE-2 |
 | Card close | `message_not_found` (unknown key), `message_deleted`, `message_not_owned`, then a replay when the card is already closed | R-SOURCE-5 |
+| Link remove | `link_not_found`, then `message_not_owned` | R-LINK-8 |
 
 `internal` (500) and `unavailable` (503) can come at any step after step 1, when the server itself fails. Nothing is written (R-PREC-6).
 
@@ -86,7 +87,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | `message_not_found` | 404 | No message with this ID on this board, a task operation on a message that is not a task, or a card close whose source key names no card. | R-PREC-2, R-MSG-10, R-SOURCE-5 |
 | `message_moved` | 409 | The message moved to another board. `next` holds its new qualified ID. | R-MOVE-4 |
 | `message_deleted` | 409 | A write to a soft-deleted message. | R-MSG-11, R-SOURCE-2 |
-| `message_not_owned` | 403 | An edit or delete by someone other than the author, the author's person or a manager. Also: a change to a caller label on a source card, or an update or close of a source card, by anyone but the card's source actor. | R-OWN-1, R-SOURCE-2, R-SOURCE-4, R-SOURCE-5 |
+| `message_not_owned` | 403 | An edit or delete by someone other than the author, the author's person or a manager. Also: a change to a caller label on a source card, or an update or close of a source card, by anyone but the card's source actor; and the removal of a link by anyone but its creator, the source message's author, their person or a manager. | R-OWN-1, R-SOURCE-2, R-SOURCE-4, R-SOURCE-5, R-LINK-8 |
 | `message_exists` | 409 | A proposed message ID is already in use, and the request is not a replay of the write that used it (DEFAULT D-13). | R-ID-2 |
 | `revision_conflict` | 409 | `ifRevision` does not match the stored revision. Nothing changed. | R-REV-2 |
 | `label_conflict` | 409 | A label condition (`if`, `ifUnset`) failed. Nothing changed. | R-LABEL-4 |

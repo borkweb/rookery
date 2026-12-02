@@ -41,7 +41,7 @@ paths:
       description: |-
         Exempt from the version check and from authentication, so that any client can learn the supported range (R-VER-5). The `contract` object is the range of R-VER-1; `server.name` is the canonical name used in qualified IDs (DEFAULT D-38).
 
-        Rules: R-VER-1, R-VER-5, R-ID-3
+        Rules: R-VER-1, R-VER-5, R-VER-14, R-ID-3
       tags:
       - Meta
       parameters:
@@ -53,16 +53,10 @@ paths:
           $ref: ../schemas/contract-version.schema.json
       responses:
         '200':
-          description: The meta document.
+          description: The meta document. It carries no deprecation headers, because meta ignores `Rookery-Contract`; the range in the body says the same.
           headers:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
-            Deprecation:
-              $ref: '#/components/headers/Deprecation'
-            Sunset:
-              $ref: '#/components/headers/Sunset'
-            Link:
-              $ref: '#/components/headers/Link'
           content:
             application/json:
               schema:
@@ -808,6 +802,8 @@ paths:
       summary: Remove a link
       description: |2-
 
+
+        Only the link's creator, the source message's author, their person acting directly or a manager may remove it (DEFAULT D-61).
 
         Rules: R-LINK-8
       tags:

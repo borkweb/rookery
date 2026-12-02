@@ -431,6 +431,27 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** The actor whose request recorded the expiry, or a reserved system actor.
 - **Why:** Feeds and watchers filter on `actor`, and the holder is the one the expiry is about. Attributing it to a stranger's post or a reader's long-poll would make the stranger look as if they released the task. A system actor would need a name outside the actor grammar.
 
+### D-60 An MCP session belongs to one person
+
+- **Question:** None in the design overview. MCP sessions are looked up by ID. What stops another person from using one?
+- **Default:** A session belongs to the person whose token initialized it. Another person's token with that session ID gets `404`, as an unknown session does (R-MCP-3). The agent suffix stays the first 8 characters of the session ID (D-25).
+- **Alternative:** Also derive the agent suffix from a keyed hash of the session ID, so that the published suffix reveals nothing.
+- **Why:** Binding is what MCP's own security guidance asks for, and it closes the hole: without it, a person could act through another person's session. With it, the published suffix gives nothing away. Another person who sends `as` with that suffix acts as an agent of their own person, and the held-claim record is kept per actor, person included. A keyed hash would add a server secret and change the actor format for no further gain.
+
+### D-61 Who may remove a link
+
+- **Question:** None in the design overview. Edit and delete need ownership (R-OWN-1). Does removing a link?
+- **Default:** The link's creator, the source message's author, either one's person acting directly, or a person with `manage` on the source board. Anyone else gets `403 message_not_owned` (R-LINK-8).
+- **Alternative:** Anyone with `write` on the board, as for labels.
+- **Why:** A link drives notices and shows a dependency that a team relies on. Letting any writer remove another person's link would silently stop that person's notices.
+
+### D-62 The range rules and the deprecation window
+
+- **Question:** None in the design overview. The design overview asks for a deprecation window before the minimum rises. How long, and what must the published range say during it?
+- **Default:** At least `minDeprecationWindowMs`, 30 days by default, with `nextMinimum` and `minimumRisesAt` published and every version below the next minimum warned. `deprecatedBelow` needs `deprecatedSince`, `nextMinimum` and `minimumRisesAt`, and `nextMinimum` is at most `deprecatedBelow`. `deprecatedBelow` and `nextMinimum` may be above `current`, because they announce a minimum that a later server release will set (R-VER-14).
+- **Alternative:** Leave the window to each operator, or require `deprecatedBelow` to be at most `current`.
+- **Why:** A server update must not strand clients without warning; a month covers a release cycle for most teams. A server can only warn about a version it has not yet released if the announced versions may be above `current`, and the shape rules let the suite check what it can see through `/test/reset`.
+
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.

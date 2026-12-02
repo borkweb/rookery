@@ -603,8 +603,15 @@
           "type": "integer"
         },
         "contract": {
-          "description": "Narrow the accepted range to test the handshake (R-TEST-4). minimum is at most the server's current version.",
+          "description": "Narrow the accepted range to test the handshake (R-TEST-4). minimum is at most the server's current version. A range that breaks R-VER-14 gets 400 usage.",
           "type": "object",
+          "dependentRequired": {
+            "deprecatedBelow": [
+              "deprecatedSince",
+              "nextMinimum",
+              "minimumRisesAt"
+            ]
+          },
           "properties": {
             "minimum": {
               "$ref": "contract-version.schema.json"

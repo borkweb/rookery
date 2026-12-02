@@ -347,7 +347,7 @@ The contract uses MAJOR.MINOR.PATCH:
 
 - A **minor** version only adds things: optional fields, endpoints, event types, capabilities and error codes. Old and new clients and servers keep working together both ways.
 - A **patch** changes no wire shape.
-- Only a **major** version forces an upgrade.
+- Only a **major** version changes a wire shape incompatibly. A server may still raise its minimum within a major, but only after a deprecation window (rule R-VER-14).
 - While the contract is 0.x, 0.x minors also stay compatible both ways (rule R-VER-10).
 
 A server ignores request fields it does not know (R-VER-6). A client ignores response fields, event types and error codes it does not know (R-VER-7). The message object is closed at exactly 14 keys, so a new key needs a major version.

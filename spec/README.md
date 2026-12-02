@@ -47,7 +47,7 @@ The contract uses MAJOR.MINOR.PATCH (`schemas/contract-version.schema.json`):
 
 - A **minor** version only adds things: optional request fields and parameters, endpoints, event types, capabilities, response fields and error codes. Old and new clients and servers keep working together both ways.
 - A **patch** changes no wire shape: prose, examples, tests.
-- Only a **major** version forces an upgrade.
+- Only a **major** version changes a wire shape incompatibly. A server may still raise its `minimum` within a major, after a deprecation window (R-VER-14, DEFAULT D-62).
 - While the contract is 0.x, 0.x minors also stay compatible both ways. This differs from plain semver (DEFAULT D-3). The rule is R-VER-10.
 - **0.1.0 is withdrawn.** It was a draft with no implementation, and no server may list it in its range. 0.2.0 is the first version a server implements, and from 0.2.0 on a minor only adds (DEFAULT D-50). `CHANGES.md` lists what changed in each version.
 - **Capabilities.** A minor that adds a field a client depends on also adds a capability name in meta, and a client sends the field only to a server that lists it (R-VER-13, R-VER-C8, DEFAULT D-52).
@@ -188,7 +188,7 @@ The local client does not sync with a server yet. These parts of the contract ha
 
 | Contract | Client today | Why |
 | --- | --- | --- |
-| R-VER-C1 to R-VER-C8 | spec only | The client has no sync, outbox or handshake code yet. These rules wait for the client's sync phase. |
+| R-VER-C1 to R-VER-C10 | spec only | The client has no sync, outbox or handshake code yet. These rules wait for the client's sync phase. |
 | R-VER-12 (client part: drop unknown keys before validating) | spec only | The client reads no server records yet. |
 | R-AUTH-6 (profile to `Rookery-Agent`) | spec only | The client sends no requests to a server yet. |
 | R-TEST-8 (refuse a test-mode server) | spec only | The client has no server config yet. |
