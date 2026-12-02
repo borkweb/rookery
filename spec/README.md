@@ -230,6 +230,8 @@ The local client does not sync with a server yet. These parts of the contract ha
 | Actor names | `alice/claude:1a2b3c4d` | the profile grammar has no `/` | `<person>/<agent>`, where the agent keeps the profile grammar (R-AUTH-4) |
 | MCP task operations | the 8 tools "as an interface" | `rookery_tasks` has 8 ops; unblock, reopen, cancel, assign and needs are CLI only | the same 8 ops; the rest are on the sync API only |
 | Server-wide event order | one cursor for each synced board | `rookery ui` merges the board files into one order as it first reads each event: the events already stored by time, then board, then board cursor, and each later batch after them. Its cursor is `<start id>.<position>`, valid for one start of `rookery ui` | one server-wide order that never moves (R-EVT-2, R-EVT-3); a cursor the server never issued is `usage` (R-EVT-5) |
+| Idempotency of other writes | every write takes a key | the CLI and MCP keep keys for creates only; `rookery ui` keeps a reply's key in the store, scoped to its actor, and the key of every other write in memory for as long as it runs | every write except `PUT /files` and `POST /batch` takes `Idempotency-Key`, kept at least 7 days (R-IDEM-1, R-IDEM-7) |
+| Proof files over the web UI | a proof file is a path on the machine | the CLI and MCP copy a path into the store; `rookery ui` takes `fileId`, a file the store already holds, and stores the item with `verified: false` | a file item names an uploaded file by `fileId` (R-FILE-4) |
 | Proposed message ids | the server makes every id | the CLI and MCP never propose one; through `rookery ui`, the store takes a proposed id and refuses one in use with `message_exists` | a client may propose an id (R-ID-2) |
 
 ## Checking this folder

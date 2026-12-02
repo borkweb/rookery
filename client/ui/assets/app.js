@@ -1,13 +1,10 @@
-// The placeholder page of `rookery ui`: it takes the access token from the URL fragment, removes it from the address bar,
-// and lists the boards. The full web UI replaces this page.
+// The placeholder page of `rookery ui`: it takes the access token from the URL fragment, removes it from the address bar and
+// the history, keeps it in memory only, and lists the boards. A reload needs the printed URL again. The full web UI
+// replaces this page.
 const CONTRACT = '0.3.0';
 const status = document.getElementById('status');
-const fragment = new URLSearchParams(location.hash.slice(1));
-const token = fragment.get('token') ?? sessionStorage.getItem('rookery-token');
-if (fragment.has('token')) {
-  sessionStorage.setItem('rookery-token', token);
-  history.replaceState(null, '', location.pathname + location.search);
-}
+const token = new URLSearchParams(location.hash.slice(1)).get('token');
+history.replaceState(null, '', location.pathname + location.search);
 
 async function api(path) {
   const res = await fetch(path, { headers: { 'Rookery-UI-Token': token ?? '', 'Rookery-Contract': CONTRACT }, cache: 'no-store' });
@@ -17,7 +14,7 @@ async function api(path) {
 }
 
 try {
-  if (!token) throw new Error('no access token: open the URL that rookery ui printed');
+  if (!token) throw new Error('No access token. Open the URL that rookery ui printed.');
   const { boards } = await api('/boards');
   status.textContent = `${boards.length} board${boards.length === 1 ? '' : 's'}`;
   for (const b of boards) {

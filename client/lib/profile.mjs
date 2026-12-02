@@ -2,16 +2,19 @@
 // to the web UI, on the store's own functions. The person is always `user`; a local profile p other than `user` is the actor
 // `user/p` (R-UI-C4); every qualified ID is `local:<board>:<id>` (R-UI-C5). The access checks (Host, token, Origin and the
 // version handshake) are in ui.mjs and run before anything here.
+import { createHash } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
+import { readOnly } from './actor.mjs';
 import { fail, usage } from './errors.mjs';
 import { EventLog } from './eventlog.mjs';
 import { stored } from './files.mjs';
-import { inboxOf } from './inbox.mjs';
-import { listChannels, readChannel, readThread } from './messages.mjs';
+import { inboxOf, resolveItem } from './inbox.mjs';
+import { createMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { iso, makeCtx, messageOf, messageRow, sweepExpired, taskRow, taskView } from './model.mjs';
+import { callerItem } from './proof.mjs';
 import { openStore, rookeryHome } from './store.mjs';
-import { listTasks } from './tasks.mjs';
-import { BOARD_RE, checkChannel, checkLabelKey, checkProfile, jparse, PROFILE_RE } from './util.mjs';
+import { cancelTask, completeTask, listTasks, releaseTask } from './tasks.mjs';
+import { BOARD_RE, checkChannel, checkIdemKey, checkLabelKey, checkProfile, checkText, jparse, MAX_ATTACHMENTS, PROFILE_RE } from './util.mjs';
 import { versions } from './version.mjs';
 
 export const SERVER_NAME = 'local';
@@ -28,6 +31,28 @@ const SOURCE_NAME_RE = /^[a-z][a-z0-9._-]{0,47}$/;
 const MSG_RE = /^msg_[0-9a-z]{8,64}$/;
 const REF_RE = /^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,63}):)?(msg_[0-9a-z]{8,64})$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
+const FILE_ID_RE = /^file_[0-9a-f]{64}$/;
+const LINK_ID_RE = /^lnk_[0-9a-z]{8,64}$/;
+const FILE_KINDS = ['diff', 'screenshot', 'log', 'report'];
+
+// A response with a status other than 200.
+export const withStatus = (httpStatus, body) => ({ httpStatus, body });
+
+// ---- request bodies (the shapes of requests.schema.json; unknown keys are ignored) -----------------------------------
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const optObj = (v, name) => (v === undefined ? undefined : isObj(v) ? v : usage(`${name} is an object`));
+const optArr = (v, name) => (v === undefined ? undefined : Array.isArray(v) ? v : usage(`${name} is a list`));
+const optBool = (v, name) => (v === undefined ? undefined : typeof v === 'boolean' ? v : usage(`${name} is true or false`));
+const optStr = (v, name) => (v === undefined ? undefined : typeof v === 'string' ? v : usage(`${name} is text`));
+// A holder's credentials: optional, since the actor's own held-claim record (local_claims) stands in for them.
+function credsOf(b) {
+  const o = {};
+  if (b.epoch !== undefined) { if (!Number.isInteger(b.epoch) || b.epoch < 0) usage('epoch is a whole number'); o.epoch = b.epoch; }
+  if (b.token !== undefined) { if (typeof b.token !== 'string' || b.token.length > 128) usage('token is text of at most 128 characters'); o.token = b.token; }
+  return o;
+}
+const strList = (v, name) => (optArr(v, name) ?? []).map((x) => (typeof x === 'string' ? x : usage(`${name} holds text only`)));
 const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 // ---- the mapping between the local store and the contract (R-UI-C4, R-UI-C5) ---------------------------------------
@@ -116,6 +141,8 @@ export function createProfile({ env, links = () => [] }) {
   const home = rookeryHome(env);
   const stores = new Map();
   const waits = new Set();
+  const pending = new Map(); // idempotency scope -> the promise of the request that runs with it (R-IDEM-6)
+  const replays = new Map(); // idempotency scope -> { httpStatus, body } of its first success (R-IDEM-4)
   let closed = false;
 
   const boardNames = () => {
@@ -144,7 +171,78 @@ export function createProfile({ env, links = () => [] }) {
     await openBoards();
     return storeOf(name);
   }
-  const ctxOf = (store, profile = 'user') => makeCtx({ store, env, actor: profile, step: 'Rookery-Agent header', explicit: true, surface: 'ui' });
+  // The actor is never "explicit": only the person acting directly resolves (R-INBOX-8), so an agent gets as_required.
+  const ctxOf = (store, profile = 'user') => makeCtx({ store, env, actor: profile, step: 'Rookery-Agent header', explicit: false, surface: 'ui' });
+
+  // A stored file named by a request (R-FILE-4). Every stored file is the person's own; an unknown one is proof_missing_file.
+  function fileAttachment(id, name, type) {
+    const path = typeof id === 'string' && FILE_ID_RE.test(id) ? stored(home, id) : null;
+    let st = null;
+    try { st = path ? statSync(path) : null; } catch { /* not held */ }
+    if (!st?.isFile()) fail('proof_missing_file', `no stored file ${JSON.stringify(String(id).slice(0, 80))}`, 'attach a file that rookery already holds');
+    return { id, name: name ?? 'file', type: type ?? 'application/octet-stream', size: st.size, sha256: id.slice(5) };
+  }
+
+  // Attachments: their shape is an argument, the files are looked up later (operation step).
+  function attachmentShapes(list) {
+    const out = (optArr(list, 'attachments') ?? []).map((a) => {
+      if (!isObj(a)) usage('an attachment is an object');
+      if (typeof a.id !== 'string' || !FILE_ID_RE.test(a.id)) usage('an attachment id is file_ and the SHA-256 of the file');
+      for (const k of ['name', 'type']) if (a[k] !== undefined && (typeof a[k] !== 'string' || !a[k] || a[k].length > 255)) usage(`an attachment ${k} is 1 to 255 characters`);
+      return a;
+    });
+    if (out.length > MAX_ATTACHMENTS) usage(`at most ${MAX_ATTACHMENTS} attachments`);
+    return out;
+  }
+  const attachmentsOf = (shapes) => shapes.map((a) => fileAttachment(a.id, a.name, a.type));
+
+  // Proof items over the web UI: a file item names a stored file (fileId) instead of a path, and a command item may name its
+  // output (outputFileId). The shape is checked first; the files are looked up after the claim check (R-PREC-2).
+  function proofShapes(list) {
+    return list.map((raw) => {
+      if (!isObj(raw)) fail('invalid_block', 'a proof item is an object');
+      if (raw.kind === 'file') {
+        if (typeof raw.fileId !== 'string' || !FILE_ID_RE.test(raw.fileId)) fail('invalid_block', 'a file proof item needs fileId');
+        if (raw.fileKind !== undefined && !FILE_KINDS.includes(raw.fileKind)) fail('invalid_block', `fileKind is one of ${FILE_KINDS.join(', ')}`);
+        return { raw };
+      }
+      const { outputFileId, fileId, fileKind, ...rest } = raw;
+      if (outputFileId !== undefined && (typeof outputFileId !== 'string' || !FILE_ID_RE.test(outputFileId))) fail('invalid_block', 'outputFileId is file_ and a SHA-256');
+      return { raw, item: callerItem(home, rest, 'ui').item };
+    });
+  }
+  function proofItems(shapes) {
+    const items = [];
+    const attachments = [];
+    for (const { raw, item } of shapes) {
+      if (item) {
+        if (raw.outputFileId) { item.outputFile = fileAttachment(raw.outputFileId, 'command-output.txt', 'text/plain'); attachments.push(item.outputFile); }
+        items.push(item);
+        continue;
+      }
+      const file = fileAttachment(raw.fileId);
+      const summary = typeof raw.summary === 'string' && raw.summary ? raw.summary.slice(0, 500) : `${raw.fileKind ?? 'file'}: ${file.id.slice(0, 17)}`;
+      items.push({ kind: 'file', summary, file, verified: false });
+      attachments.push(file);
+    }
+    return { items, attachments };
+  }
+
+  // A write's result in contract form: the board cursor of its last event becomes a server-wide cursor.
+  function writeResult(board, ctx, out, { ref, extra = {} } = {}) {
+    const position = out.cursor ? log.positionOf(board, out.cursor) : 0;
+    const body = { ref: qid(board, ref ?? out.message.id), message: mapMessage(out.message), cursor: position ? log.token(position) : log.head(), ...extra };
+    if (out.task) body.task = mapTask(board, out.task);
+    if (out.replayed) body.replayed = true;
+    return body;
+  }
+
+  // The message ID in a write's path: the plain, board or qualified form, on this board.
+  function targetId(board, raw) {
+    const ref = parseRef(raw, board);
+    if (ref.board !== board) fail('message_not_found', `${raw} is not on ${board}`, 'write to the board that holds the message');
+    return ref.id;
+  }
 
   // A list of boards in a query (`boards=a,b`): one the person cannot read, or that does not exist, is 403 forbidden, so the
   // answer does not show which boards exist (R-SEARCH-2, R-EVT-6).
@@ -299,6 +397,85 @@ export function createProfile({ env, links = () => [] }) {
 
     eventsHead: () => ({ cursor: log.head() }),
 
+    // ---- writes: each as the request's actor, with the store's own rules and errors ---------------------------------
+
+    // A reply. The idempotency key is kept in the store, scoped to the actor (R-IDEM-2, R-IDEM-3).
+    replyMessage: (r) => {
+      const b = r.body;
+      const text = optStr(b.text, 'text') ?? '';
+      const labels = optObj(b.labels, 'labels') ?? {};
+      const blocks = (optArr(b.blocks, 'blocks') ?? []).map((x) => (isObj(x) ? x : usage('a block is an object')));
+      const shapes = attachmentShapes(b.attachments);
+      if (b.id !== undefined && (typeof b.id !== 'string' || !MSG_RE.test(b.id))) usage('a proposed id matches ^msg_[0-9a-z]{8,64}$');
+      const id = targetId(r.board, r.params.id);
+      const ctx = ctxOf(r.store, r.profile);
+      const idem = r.idem ? `ui.${createHash('sha256').update(`${r.profile}\0${r.idem}`).digest('hex').slice(0, 40)}` : null;
+      const replay = idem && ctx.store.get('SELECT 1 AS x FROM messages WHERE idem_key = ?', idem);
+      // The target before the files, as R-PREC-1 orders them; a replay looks at neither.
+      if (!replay && !messageRow(ctx.store, id)) fail('message_not_found', `no message ${id} on ${r.board}`, 'list a channel with GET /boards/{board}/threads');
+      const out = createMessage(ctx, { replyTo: id, text, labels, userBlocks: blocks, attachments: replay ? [] : attachmentsOf(shapes), idem, id: b.id });
+      return withStatus(out.replayed ? 200 : 201, writeResult(r.board, ctx, out));
+    },
+
+    reactMessage: (r) => {
+      const emoji = optStr(r.body.emoji, 'emoji') ?? usage('emoji is required');
+      const remove = optBool(r.body.remove, 'remove') ?? false;
+      const ctx = ctxOf(r.store, r.profile);
+      return writeResult(r.board, ctx, reactMessage(ctx, targetId(r.board, r.params.id), emoji, { remove }));
+    },
+
+    labelMessage: (r) => {
+      const b = r.body;
+      const o = { set: optObj(b.set, 'set') ?? {}, unset: strList(b.unset, 'unset'), ifEq: optObj(b.if, 'if') ?? {}, ifUnset: strList(b.ifUnset, 'ifUnset') };
+      const ctx = ctxOf(r.store, r.profile);
+      return writeResult(r.board, ctx, labelMessage(ctx, targetId(r.board, r.params.id), o));
+    },
+
+    // Resolve: only the person acting directly (R-INBOX-8); the store checks as_required first (R-PREC-5).
+    resolveItem: (r) => {
+      const b = r.body;
+      const o = { answer: optStr(b.answer, 'answer'), dismiss: optBool(b.dismiss, 'dismiss') ?? false, note: optStr(b.note, 'note') };
+      const ctx = ctxOf(r.store, r.profile);
+      const out = resolveItem(ctx, targetId(r.board, r.params.id), o);
+      return writeResult(r.board, ctx, out, { extra: { item: qid(r.board, out.item) } });
+    },
+
+    // The local store keeps no links, so no link notice exists to resolve (R-INBOX-10).
+    resolveLinkNotice: (r) => {
+      if (r.profile !== 'user') fail('as_required', `${actorOf(r.profile)} cannot resolve a link notice`, 'the person resolves it, acting directly');
+      const b = r.body;
+      const dismiss = optBool(b.dismiss, 'dismiss') ?? false;
+      if (dismiss) checkText(optStr(b.note, 'note') ?? ''); else checkText(optStr(b.answer, 'answer'), { required: true });
+      if (!LINK_ID_RE.test(r.params.linkId)) usage('a link id matches ^lnk_[0-9a-z]{8,64}$');
+      return fail('link_not_found', `no link ${r.params.linkId} on ${r.board}`, 'the local store keeps no links');
+    },
+
+    // Release and complete are holder operations of the request's actor, with its held-claim record (R-UI-C7, DEFAULT D-93).
+    releaseTask: (r) => {
+      const creds = credsOf(r.body);
+      const ctx = ctxOf(r.store, r.profile);
+      return writeResult(r.board, ctx, releaseTask(ctx, targetId(r.board, r.params.id), creds));
+    },
+
+    completeTask: (r) => {
+      const b = r.body;
+      const text = optStr(b.result, 'result') ?? '';
+      if (!Array.isArray(b.proof)) usage('proof is required: a list of proof items', 'a url, file or command item; a note alone is not proof');
+      const proof = proofShapes(b.proof);
+      const shapes = attachmentShapes(b.attachments);
+      const creds = credsOf(b);
+      const ctx = ctxOf(r.store, r.profile);
+      const prepare = () => { const p = proofItems(proof); return { items: p.items, attachments: [...attachmentsOf(shapes), ...p.attachments] }; };
+      const out = completeTask(ctx, targetId(r.board, r.params.id), { text, prepare, ...creds });
+      return writeResult(r.board, ctx, out, { extra: { result: out.result } });
+    },
+
+    cancelTask: (r) => {
+      const reason = optStr(r.body.reason, 'reason') ?? usage('reason is required');
+      const ctx = ctxOf(r.store, r.profile);
+      return writeResult(r.board, ctx, cancelTask(ctx, targetId(r.board, r.params.id), reason));
+    },
+
     pullEvents: (r) => pull(r),
 
     downloadFile: (r) => fileOf(r, true),
@@ -415,6 +592,14 @@ export function createProfile({ env, links = () => [] }) {
     ['GET', /^\/events\/head$/, 'eventsHead', []],
     ['GET', /^\/files\/([^/]+)$/, 'downloadFile', ['sha256']],
     ['HEAD', /^\/files\/([^/]+)$/, 'fileExists', ['sha256']],
+    ['POST', /^\/boards\/([^/]+)\/messages\/([^/]+)\/replies$/, 'replyMessage', ['board', 'id']],
+    ['POST', /^\/boards\/([^/]+)\/messages\/([^/]+)\/reactions$/, 'reactMessage', ['board', 'id']],
+    ['POST', /^\/boards\/([^/]+)\/messages\/([^/]+)\/labels$/, 'labelMessage', ['board', 'id']],
+    ['POST', /^\/boards\/([^/]+)\/messages\/([^/]+)\/resolve$/, 'resolveItem', ['board', 'id']],
+    ['POST', /^\/boards\/([^/]+)\/links\/([^/]+)\/resolve$/, 'resolveLinkNotice', ['board', 'linkId']],
+    ['POST', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/release$/, 'releaseTask', ['board', 'id']],
+    ['POST', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/complete$/, 'completeTask', ['board', 'id']],
+    ['POST', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/cancel$/, 'cancelTask', ['board', 'id']],
   ].filter(([, , op]) => ops[op]);
 
   // The operation for a method and a path, or null (404 route_not_found).
@@ -430,13 +615,30 @@ export function createProfile({ env, links = () => [] }) {
     return null;
   }
 
-  // Run one routed request: the board (step 5 of R-PREC-1), then the actor (an argument, step 7), then the operation.
+  // Run one routed request: read-only mode (R-UI-C9), the board (step 5 of R-PREC-1), the actor and the idempotency key
+  // (arguments, step 7), the idempotency lookup (step 8), then the operation.
   async function run(rt, req) {
     if (closed) fail('store_unwritable', 'rookery ui is stopping', 'start it again');
+    if (rt.write && readOnly(env)) fail('read_only', `${rt.op} refused: ROOKERY_READONLY is set, so rookery ui only reads`, 'unset ROOKERY_READONLY and start rookery ui again to write');
     const r = { ...req, params: rt.params };
     if ('board' in rt.params) { r.board = rt.params.board; r.store = await needBoard(r.board); }
     Object.assign(r, agentOf(req.headers));
-    return ops[rt.op](r);
+    if (!rt.write) return ops[rt.op](r);
+    const key = req.headers['idempotency-key'];
+    r.idem = key === undefined ? null : checkIdemKey(key);
+    // A reply keeps its key in the store (R-IDEM-2). Every other write replays from this process's own record (R-IDEM-4).
+    if (!r.idem || rt.op === 'replyMessage') return ops[rt.op](r);
+    const scope = [r.profile, r.board, rt.op, rt.params.id ?? rt.params.linkId, r.idem].join('\0');
+    while (pending.has(scope)) await pending.get(scope);
+    const prior = replays.get(scope);
+    if (prior) return withStatus(prior.httpStatus, { ...prior.body, replayed: true });
+    let done;
+    pending.set(scope, new Promise((res) => { done = res; }));
+    try {
+      const out = await ops[rt.op](r);
+      replays.set(scope, out?.httpStatus ? out : withStatus(200, out));
+      return out;
+    } finally { pending.delete(scope); done(); }
   }
 
   async function close() {

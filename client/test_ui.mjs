@@ -34,8 +34,8 @@ test('every case of spec/vectors/local-access.json gets the expected answer (R-U
     const body = c.method === 'POST' ? { text: 'a reply from the vectors' } : undefined;
     const r = await uiRequest(ui, { method: c.method, path: c.path, host: portOf(c.host), origin: portOf(c.origin), token, body });
     if (c.expect === 'allowed') {
-      assert.ok(![401, 403].includes(r.status), `${c.name}: got ${r.status} ${r.text.slice(0, 200)}`);
-      assert.ok(r.status !== 404 || c.kind === 'api-write', `${c.name}: got 404`);
+      assert.ok(r.status >= 200 && r.status < 300, `${c.name}: got ${r.status} ${r.text.slice(0, 200)}`);
+      if (c.kind === 'api-write') assert.equal(r.json.message.re, MSG, `${c.name}: the reply was written`);
     } else {
       assert.equal(r.status, c.expect, `${c.name}: ${r.text.slice(0, 200)}`);
       assert.equal(r.json?.reason, c.expect === 401 ? 'unauthenticated' : 'forbidden', c.name);

@@ -87,4 +87,5 @@ An error that rookery does not name (a bug) is `internal`. On the CLI, set `ROOK
 | `request_too_large` | A request body to `rookery ui` is over 1 MB. HTTP 413. | Send a smaller request. |
 | `cross_server_reference` | A reference names a server other than `local`. | Refer only to messages on this machine. |
 | `message_exists` | A post or reply through `rookery ui` proposes a message id that is already in use. | Propose another id, or leave it out. |
+| `link_not_found` | The web UI resolves a link notice. The local store keeps no links, so there is none. HTTP 404. | None. |
 | `internal` | An unexpected error. Exit 1. | Run again with `ROOKERY_DEBUG=1` and report the output. |

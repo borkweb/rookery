@@ -176,7 +176,7 @@ async function handle(req, res, s) {
     createReadStream(out.file).pipe(res);
     return undefined;
   }
-  return sendJson(res, out?.status ?? 200, out?.status ? out.body : out);
+  return sendJson(res, out?.httpStatus ?? 200, out?.httpStatus ? out.body : out);
 }
 
 // ---- the server ----------------------------------------------------------------------------------------------------

@@ -208,11 +208,13 @@ export function releaseTask(ctx, id, creds = {}) {
   });
 }
 
-// complete: the proof items were prepared before this transaction; the rules and the claim are checked inside it.
-export function completeTask(ctx, id, { text, items = [], attachments = [], epoch, token } = {}) {
+// complete: the proof items were prepared before this transaction; the rules and the claim are checked inside it. `prepare`,
+// when given, builds { items, attachments } after the claim check, so its errors come after claim_lost (contract R-PREC-2).
+export function completeTask(ctx, id, { text, items = [], attachments = [], prepare, epoch, token } = {}) {
   const body = checkText(text);
   return write(ctx, () => {
     const { row, t } = guard(ctx, 'complete', id, { epoch, token });
+    if (prepare) ({ items, attachments } = prepare());
     checkProofRules(items, { requireVerified: !!t.require_verified, status: 'done' });
     const reply = insertMessage(ctx, { channel: row.channel, text: body || 'Completed.', re: id, blocks: items.map(proofBlock), attachments });
     const done = setState(ctx, id, 'completed', { ...clearClaim, result: reply.id });

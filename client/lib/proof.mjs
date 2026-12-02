@@ -74,7 +74,7 @@ function fileItem(home, path, kind, surface) {
 }
 
 // A caller's own item (CLI --proof, MCP proof). `verified` from the caller is never kept.
-function callerItem(home, raw, surface) {
+export function callerItem(home, raw, surface) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('invalid_block', 'a proof item is an object');
   const kind = raw.kind;
   if (kind === 'file') {
