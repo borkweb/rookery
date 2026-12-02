@@ -1,8 +1,9 @@
 // messages.mjs — post, reply, edit, delete, react, label, read. The message model.
+import { simpleFold } from './casefold.mjs';
 import { fail, usage } from './errors.mjs';
 import { applyLabels, cancelTaskRow, emit, iso, lastCursor, messageOf, messageRow, needMessage, rootOf, taskRow, taskView, write } from './model.mjs';
 import { checkBlockData, isReservedName, needSchema } from './schemas.mjs';
-import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef, simpleLower } from './util.mjs';
+import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
 
 const isUser = (ctx) => ctx.actor === 'user';
 // Edit and delete: the author or user; a source card only by its own source actor (contract R-SOURCE-4).
@@ -153,7 +154,7 @@ export function readChannel(ctx, channel, { by, labels = {}, text, limit = 20, b
     if (r.seq >= beforeSeq) continue;
     const m = messageOf(ctx, r);
     if (by && m.by !== by) continue;
-    if (text && !simpleLower(m.text).includes(simpleLower(text))) continue;
+    if (text && !simpleFold(m.text).includes(simpleFold(text))) continue;
     if (!labelsMatch(m.labels, labels)) continue;
     const agg = ctx.store.get('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE re = ?', r.id);
     const t = taskRow(ctx.store, r.id);

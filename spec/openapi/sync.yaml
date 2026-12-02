@@ -241,7 +241,7 @@ paths:
         explode: true
       - in: query
         name: text
-        description: Case-insensitive substring.
+        description: Case-insensitive substring, by Unicode 15.1 simple case folding (R-MSG-10).
         schema:
           type: string
       - in: query

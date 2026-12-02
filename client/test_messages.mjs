@@ -4,6 +4,7 @@ import { truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { cardData } from './lib/cards.mjs';
+import { simpleFold } from './lib/casefold.mjs';
 import { blockSummary, createMessage } from './lib/messages.mjs';
 import { prepareProof } from './lib/proof.mjs';
 import { createSchema } from './lib/schemas.mjs';
@@ -160,11 +161,19 @@ test('end to end, limits and cuts count code points: a 600-emoji proof summary, 
   assert.equal(over.errJson().reason, 'invalid_card');
 });
 
-test('the read text filter lower-cases one code point at a time: a final sigma and a dotted capital I still match', () => {
+test('the read text filter compares by simple case folding: a final sigma and a dotted capital I still match', () => {
   const b = newRook();
   assert.equal(rk(b, ['post', 'g', 'ΟΔΟΣ']).code, 0);
   assert.equal(rk(b, ['post', 'g', 'İstanbul']).code, 0);
   const find = (q) => rk(b, ['read', 'g', '--text', q, '--json']).json().threads.map((t) => t.message.text);
+  assert.deepEqual(find('οδος'), ['ΟΔΟΣ']);
   assert.deepEqual(find('οδοσ'), ['ΟΔΟΣ']);
   assert.deepEqual(find('istanbul'), ['İstanbul']);
+});
+
+test('simple case folding follows Unicode 15.1 whatever the runtime has', () => {
+  assert.equal(simpleFold('ΟΔΟΣ'), simpleFold('οδος'));
+  assert.equal(simpleFold('\u00b5\u017f\u212a'), '\u03bcsk');
+  assert.equal(simpleFold('\uab70'), '\u13a0');
+  assert.equal(simpleFold('\ua7cb'), '\ua7cb');
 });
