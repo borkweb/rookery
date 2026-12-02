@@ -468,8 +468,9 @@ export function createProfile({ env, links = () => [] }) {
         for (const row of store.all('SELECT * FROM messages WHERE deleted = 0')) {
           if (channel && !(channel.endsWith('/') ? row.channel === channel.slice(0, -1) || row.channel.startsWith(channel) : row.channel === channel)) continue;
           if (!simpleFold(row.text).includes(folded)) continue;
+          // A message with no position yet was written after this search's head, so it belongs to a later search.
           const position = at.get(row.id) ?? 0;
-          if (position >= below) continue;
+          if (position === 0 || position >= below) continue;
           hits.push({ position, board, seq: row.seq, ctx, row });
         }
       }
@@ -674,12 +675,13 @@ export function createProfile({ env, links = () => [] }) {
       return true;
     };
     const page = () => eventPage(from, limit, wanted, matches);
+    // A waiting pull records the lapsed claims of the boards it covers before it reads, and again whenever one lapses
+    // (R-LEASE-5), as the CLI's wait does.
+    const sweep = () => { for (const b of wanted) sweepExpired(ctxOf(storeOf(b))); };
+    if (wait > 0) sweep();
     let result = (log.ingest(), page());
     if (result.events.length || wait === 0) return result;
-    // A waiting pull records the lapsed claims of the boards it covers, before it reads and again whenever one lapses.
     const deadline = Date.now() + wait;
-    const sweep = () => { for (const b of wanted) sweepExpired(ctxOf(storeOf(b))); };
-    sweep();
     for (;;) {
       log.ingest();
       result = page();

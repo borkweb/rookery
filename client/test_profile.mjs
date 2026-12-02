@@ -391,3 +391,16 @@ test('a stored file that cannot be read is a 500 internal, and the server keeps 
   assert.equal((await get('/meta')).status, 200);
   assert.equal((await get(`/files/${f.sha256}`)).text, 'locked away\n');
 });
+
+test('a waiting pull records a lapsed claim before it reads (R-LEASE-5)', async () => {
+  const { cursor } = await ok('/events/head');
+  const id = await freshTask('lapses soon');
+  const claude = await inproc(b, { as: 'claude' });
+  claimTask(claude.ctx, id, { lease: 1000 });
+  claude.close();
+  await sleep(1300);
+  const page = await ok(`/events?boards=general&after=${cursor}&wait=5000&limit=500`);
+  const types = page.events.filter((e) => e.message?.id === id).map((e) => e.type);
+  assert.deepEqual(types.slice(-2), ['task.expired', 'task.ready'], types.join(','));
+  assert.equal(page.events.find((e) => e.type === 'task.expired').actor, 'user/claude');
+});
