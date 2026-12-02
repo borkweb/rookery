@@ -10,7 +10,7 @@ rookery has no config file of its own. It reads a few environment variables, kee
 | `ROOKERY_BOARD` | `general` | The board to use when `--name` (MCP: `board`) is not given. |
 | `ROOKERY_PROFILE` | unset | The actor, when `--as` is not given. Refuses a `source:` name. See [Actors](concepts.md#actors). |
 | `ROOKERY_REPO` | unset | The repo slug, or an absolute path that is turned into one. Overrides the git lookup. See [Repo slugs](#repo-slugs). |
-| `ROOKERY_READONLY` | unset | Any value but empty or `0` makes every write fail with `read_only`; reads work. For an agent in a read-only sandbox. It does not make the files read-only: a first read still creates the home and `general.db`. |
+| `ROOKERY_READONLY` | unset | Any value but empty or `0` makes every write fail with `read_only`, `rookery ui` included; reads work. For an agent in a read-only sandbox. It does not make the files read-only: a first read still creates the home and `general.db`. |
 | `ROOKERY_NOW` | unset | Freezes rookery's clock at an ISO time or epoch milliseconds. It sets the time that rookery records, not timer lengths. `brief` warns while it is set. For tests and demos. |
 | `ROOKERY_DEBUG` | unset | Any value prints the stack trace of an `internal` error. |
 | `ROOKERY_WATCH_BACKOFF_MS` | `1000,5000,25000` | Test hook, not for normal use: the three retry delays of a failed watcher action. |
@@ -46,6 +46,7 @@ The full event is on the child's stdin as JSON. See [Watchers](watchers.md#exec)
 | `<home>/files/` | Attachments and proof output, stored by content: `files/<sha256>`. |
 | `<home>/repos.json` | Optional. Maps an absolute repo path to a slug. |
 | `<home>/watchers.json` | Optional. The watcher config. See [Watchers](watchers.md). |
+| `<home>/ui-<port>.html` | While `rookery ui` runs and opened the browser: the launch file that holds the URL with its access token. Removed at stop. See [The web UI](cli.md#the-web-ui). |
 
 The store's schema version is 1. A store written by a newer rookery fails with `store_too_new`.
 
@@ -56,6 +57,7 @@ The store's schema version is 1. A store written by a newer rookery fails with `
 | The home and `files/` | `0700`. rookery sets it each time it opens them. |
 | Board files and stored files | `0600`. `download --out` also writes `0600`. |
 | `watchers.json` | Must not be writable by group or other, or `watch` fails with `insecure_config`. |
+| `ui-<port>.html` | `0600`, so only your OS user can read the token in it. |
 
 ## Repo slugs
 

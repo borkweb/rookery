@@ -2,9 +2,10 @@
 // to the web UI, on the store's own functions. The person is always `user`; a local profile p other than `user` is the actor
 // `user/p` (R-UI-C4); every qualified ID is `local:<board>:<id>` (R-UI-C5). The access checks (Host, token, Origin and the
 // version handshake) are in ui.mjs and run before anything here.
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { readOnly } from './actor.mjs';
+import { simpleFold } from './casefold.mjs';
 import { fail, usage } from './errors.mjs';
 import { EventLog } from './eventlog.mjs';
 import { stored } from './files.mjs';
@@ -137,12 +138,27 @@ function parseRef(raw, board) {
 
 // ---- the profile ------------------------------------------------------------------------------------------------------
 
+// `links` lists the links of the server as [{ link, sourceStatus }], link in contract form (link.schema.json). The local store
+// keeps no links, so it is empty; a test passes its own to check the backlinks view (R-VIEW-3). sourceStatus is the status
+// a stub shows for a source on a board that is not one of this home's boards.
 export function createProfile({ env, links = () => [] }) {
   const home = rookeryHome(env);
   const stores = new Map();
   const waits = new Set();
   const pending = new Map(); // idempotency scope -> the promise of the request that runs with it (R-IDEM-6)
   const replays = new Map(); // idempotency scope -> { httpStatus, body } of its first success (R-IDEM-4)
+  const pageKey = randomBytes(32); // signs page tokens, so a token this start did not issue is refused (R-SEARCH-2)
+
+  // A page token: where the last page ended, bound to its query by an HMAC. Only this start of rookery ui can make one.
+  const mac = (kind, query, last) => createHmac('sha256', pageKey).update(`${kind}\0${query}\0${last}`).digest('base64url').slice(0, 32);
+  const pageToken = (kind, query, last) => `${Buffer.from(last).toString('base64url')}.${mac(kind, query, last)}`;
+  function readPage(kind, query, token) {
+    if (token === null) return null;
+    const m = /^([A-Za-z0-9_-]{1,200})\.([A-Za-z0-9_-]{32})$/.exec(token);
+    const last = m ? Buffer.from(m[1], 'base64url').toString('utf8') : null;
+    if (!m || !timingSafeEqual(Buffer.from(m[2]), Buffer.from(mac(kind, query, last)))) usage('this page token was not issued for this query', 'start again without page');
+    return last;
+  }
   let closed = false;
 
   const boardNames = () => {
@@ -172,6 +188,14 @@ export function createProfile({ env, links = () => [] }) {
     return storeOf(name);
   }
   // The actor is never "explicit": only the person acting directly resolves (R-INBOX-8), so an agent gets as_required.
+  // The position of each message's message.posted event in the server-wide order: the insertion order of R-SEARCH-2.
+  function postedPositions(board) {
+    const at = log.at.get(board) ?? new Map();
+    const out = new Map();
+    for (const e of storeOf(board).all("SELECT message_id, MIN(cursor) AS c FROM events WHERE type = 'message.posted' GROUP BY message_id")) out.set(e.message_id, at.get(Number(e.c)) ?? 0);
+    return out;
+  }
+
   const ctxOf = (store, profile = 'user') => makeCtx({ store, env, actor: profile, step: 'Rookery-Agent header', explicit: false, surface: 'ui' });
 
   // A stored file named by a request (R-FILE-4). Every stored file is the person's own; an unknown one is proof_missing_file.
@@ -326,13 +350,15 @@ export function createProfile({ env, links = () => [] }) {
       const ctx = ctxOf(r.store);
       const row = needTarget(ctx, r.board, r.params.id);
       const t = readThread(ctx, row.id);
-      return { ref: qid(r.board, row.id), message: mapMessage(t.message), replies: t.replies.map(mapMessage), ...(t.task ? { task: mapTask(r.board, t.task) } : {}), links: [], cursor };
+      const from = qid(r.board, row.re ?? row.id);
+      return { ref: qid(r.board, row.id), message: mapMessage(t.message), replies: t.replies.map(mapMessage), ...(t.task ? { task: mapTask(r.board, t.task) } : {}), links: links().map((x) => x.link).filter((l) => l.from === from), cursor };
     },
 
     listLinks: (r) => {
       const cursor = log.head();
       needTarget(ctxOf(r.store), r.board, r.params.id);
-      return { links: links({ from: { board: r.board } }).filter((l) => l.from === qid(r.board, r.params.id)), cursor };
+      const from = qid(r.board, needTarget(ctxOf(r.store), r.board, r.params.id).id);
+      return { links: links().map((x) => x.link).filter((l) => l.from === from), cursor };
     },
 
     listTasks: (r) => {
@@ -396,6 +422,88 @@ export function createProfile({ env, links = () => [] }) {
     },
 
     eventsHead: () => ({ cursor: log.head() }),
+
+    // ---- search and the views (R-SEARCH-1 to R-SEARCH-3, R-VIEW-1 to R-VIEW-3) -----------------------------------------
+
+    // Exact search: the text filter's simple case folding and a code-point substring, newest first, in stable pages.
+    searchMessages: async (r) => {
+      const { q } = r;
+      const boards = await boardList(q.get('boards'));
+      const text = q.get('q');
+      if (text === null || Array.from(text).length < 1 || Array.from(text).length > 200) usage('q is 1 to 200 characters');
+      const wide = q.get('wide');
+      if (wide !== null && wide !== 'true' && wide !== 'false') usage('wide is true or false');
+      const limit = intParam(q, 'limit', { def: 20, max: MAX_PAGE });
+      const channel = channelFilter(q.get('channel') ?? undefined);
+      const query = JSON.stringify([text, q.get('boards'), channel ?? null, wide === 'true']);
+      const after = readPage('search', query, q.get('page'));
+      const below = after === null ? Infinity : Number(after);
+      const cursor = log.head();
+      const folded = simpleFold(text);
+      const hits = [];
+      for (const board of boards) {
+        const store = storeOf(board);
+        const ctx = ctxOf(store);
+        const at = postedPositions(board);
+        for (const row of store.all('SELECT * FROM messages WHERE deleted = 0')) {
+          if (channel && !(channel.endsWith('/') ? row.channel === channel.slice(0, -1) || row.channel.startsWith(channel) : row.channel === channel)) continue;
+          if (!simpleFold(row.text).includes(folded)) continue;
+          const position = at.get(row.id) ?? 0;
+          if (position >= below) continue;
+          hits.push({ position, board, seq: row.seq, ctx, row });
+        }
+      }
+      hits.sort((a, b) => b.position - a.position || (a.board < b.board ? -1 : a.board > b.board ? 1 : b.seq - a.seq));
+      const pageHits = hits.slice(0, limit);
+      const next = hits.length > limit ? pageToken('search', query, String(pageHits.at(-1).position)) : null;
+      return { hits: pageHits.map((h) => ({ ref: qid(h.board, h.row.id), board: h.board, message: mapMessage(messageOf(h.ctx, h.row)) })), next, cursor };
+    },
+
+    // Counts as reads show them: a lapsed claim counts as ready, and nothing is written (R-VIEW-1).
+    boardCounts: (r) => {
+      const cursor = log.head();
+      const ctx = ctxOf(r.store);
+      const now = ctx.now();
+      const tasks = Object.fromEntries(STATES.map((s) => [s, 0]));
+      for (const t of r.store.all('SELECT state, claim_until FROM tasks')) tasks[t.state === 'claimed' && t.claim_until < now ? 'ready' : t.state] += 1;
+      const open = Number(r.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND json_extract(labels, '$."rookery.inbox"') = 'open'`).n);
+      return { board: r.board, tasks, cards: { open }, cursor };
+    },
+
+    // The events of a task's thread from the event log, as GET /events?ids=<task> shows them (R-VIEW-2). The local store never
+    // deletes an event, so the history is never truncated.
+    taskHistory: (r) => {
+      const limit = intParam(r.q, 'limit', { def: 100, max: MAX_PAGE });
+      const id = targetId(r.board, r.params.id);
+      const from = log.parse(r.q.get('after') ?? undefined);
+      const row = messageRow(r.store, id);
+      if (!row || !taskRow(r.store, id)) fail('message_not_found', `${id} is not a task on ${r.board}`, 'list the tasks with GET /boards/{board}/tasks');
+      log.ingest();
+      const root = row.re ?? row.id;
+      const page = eventPage(from, limit, new Set([r.board]), (board, e) => EVENT_TYPES.has(e.type) && e.re === root);
+      return { ...page, truncated: false };
+    },
+
+    // The links whose target is this message, oldest first, in pages; a source on a board that is not one of this home's
+    // boards shows only its stub (R-VIEW-3, R-LINK-4).
+    listBacklinks: (r) => {
+      const limit = intParam(r.q, 'limit', { def: 100, max: MAX_PAGE });
+      const to = qid(r.board, targetId(r.board, r.params.id));
+      const after = readPage('backlinks', to, r.q.get('page'));
+      const cursor = log.head();
+      needTarget(ctxOf(r.store), r.board, r.params.id);
+      const key = (l) => `${l.createdAt}\0${l.id}`;
+      const all = links().filter((x) => x.link.to === to).sort((a, b) => (key(a.link) < key(b.link) ? -1 : key(a.link) > key(b.link) ? 1 : 0))
+        .filter((x) => after === null || key(x.link) > after);
+      const page = all.slice(0, limit);
+      const backlinks = page.map(({ link, sourceStatus }) => {
+        const src = parseRef(link.from, null);
+        const row = src.board && stores.has(src.board) ? messageRow(storeOf(src.board), src.id) : null;
+        if (row) return { link, source: targetOf(src.board, ctxOf(storeOf(src.board)), row) };
+        return { link: null, source: { ref: link.from, board: src.board, id: src.id, status: sourceStatus ?? 'message', stub: true } };
+      });
+      return { backlinks, next: all.length > limit ? pageToken('backlinks', to, key(page.at(-1).link)) : null, cursor };
+    },
 
     // ---- writes: each as the request's actor, with the store's own rules and errors ---------------------------------
 
@@ -492,6 +600,20 @@ export function createProfile({ env, links = () => [] }) {
     return { file: path, size: st.size, body };
   }
 
+  // One page of events after the position `from`: at most `limit` that match, the cursor of the last one when more follow,
+  // else the head, since every event up to it was read (R-EVT-4).
+  function eventPage(from, limit, wanted, matches) {
+    const events = [];
+    let stop = 0;
+    for (const { position, board, row } of log.walk(from, wanted)) {
+      if (!matches(board, row)) continue;
+      if (events.length === limit) return { events, cursor: log.token(stop), more: true };
+      events.push(eventOf(board, row, position));
+      stop = position;
+    }
+    return { events, cursor: log.token(log.entries.length), more: false };
+  }
+
   // GET /events (R-EVT-4 to R-EVT-7, R-LEASE-5, R-LINK-6).
   async function pull(r) {
     const { q } = r;
@@ -533,17 +655,7 @@ export function createProfile({ env, links = () => [] }) {
       }
       return true;
     };
-    const page = () => {
-      const events = [];
-      let stop = 0;
-      for (const { position, board, row } of log.walk(from, wanted)) {
-        if (!matches(board, row)) continue;
-        if (events.length === limit) return { events, cursor: log.token(stop), more: true };
-        events.push(eventOf(board, row, position));
-        stop = position;
-      }
-      return { events, cursor: events.length === limit ? log.token(stop) : log.token(log.entries.length), more: false };
-    };
+    const page = () => eventPage(from, limit, wanted, matches);
     let result = (log.ingest(), page());
     if (result.events.length || wait === 0) return result;
     // A waiting pull records the lapsed claims of the boards it covers, before it reads and again whenever one lapses.
@@ -585,6 +697,9 @@ export function createProfile({ env, links = () => [] }) {
     ['GET', /^\/boards\/([^/]+)\/messages\/([^/]+)$/, 'readThread', ['board', 'id']],
     ['GET', /^\/boards\/([^/]+)\/messages\/([^/]+)\/links$/, 'listLinks', ['board', 'id']],
     ['GET', /^\/boards\/([^/]+)\/tasks$/, 'listTasks', ['board']],
+    ['GET', /^\/boards\/([^/]+)\/counts$/, 'boardCounts', ['board']],
+    ['GET', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/history$/, 'taskHistory', ['board', 'id']],
+    ['GET', /^\/boards\/([^/]+)\/messages\/([^/]+)\/backlinks$/, 'listBacklinks', ['board', 'id']],
     ['GET', /^\/search$/, 'searchMessages', []],
     ['GET', /^\/refs$/, 'resolveRefs', []],
     ['GET', /^\/inbox$/, 'getInbox', []],
@@ -600,7 +715,7 @@ export function createProfile({ env, links = () => [] }) {
     ['POST', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/release$/, 'releaseTask', ['board', 'id']],
     ['POST', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/complete$/, 'completeTask', ['board', 'id']],
     ['POST', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/cancel$/, 'cancelTask', ['board', 'id']],
-  ].filter(([, , op]) => ops[op]);
+  ];
 
   // The operation for a method and a path, or null (404 route_not_found).
   function route(method, path) {
