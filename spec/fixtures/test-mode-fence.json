@@ -23,8 +23,7 @@
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
-          "WWW-Authenticate": "Bearer"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -41,9 +40,8 @@
         "/hint",
         "/next"
       ],
-      "capture": {
-        "m1": "/message",
-        "h1": "/hint"
+      "matchHeaders": {
+        "WWW-Authenticate": "^Bearer\\b"
       }
     },
     {
@@ -60,8 +58,7 @@
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
-          "WWW-Authenticate": "Bearer"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -73,7 +70,23 @@
         }
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
-      "note": "Byte-equal to the /test/ response before it: the captured message and hint must match (R-TEST-2)."
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "sameAs": {
+        "step": 0,
+        "pointers": [
+          "/reason"
+        ],
+        "headers": [
+          "Rookery-Contract-Supported"
+        ]
+      },
+      "matchHeaders": {
+        "WWW-Authenticate": "^Bearer\\b"
+      }
     },
     {
       "name": "/test/reset with the control token",
@@ -90,8 +103,7 @@
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
-          "WWW-Authenticate": "Bearer"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -108,9 +120,8 @@
         "/hint",
         "/next"
       ],
-      "capture": {
-        "m2": "/message",
-        "h2": "/hint"
+      "matchHeaders": {
+        "WWW-Authenticate": "^Bearer\\b"
       }
     },
     {
@@ -128,8 +139,7 @@
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
-          "WWW-Authenticate": "Bearer"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -141,7 +151,23 @@
         }
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
-      "note": "Byte-equal to the /test/ response before it: the captured message and hint must match (R-TEST-2)."
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "sameAs": {
+        "step": 2,
+        "pointers": [
+          "/reason"
+        ],
+        "headers": [
+          "Rookery-Contract-Supported"
+        ]
+      },
+      "matchHeaders": {
+        "WWW-Authenticate": "^Bearer\\b"
+      }
     },
     {
       "name": "/test/reset with the probe token",
@@ -162,7 +188,7 @@
         },
         "body": {
           "reason": "route_not_found",
-          "message": "no such route",
+          "message": "no route POST /test/reset",
           "hint": "check the path",
           "next": [
             "check the path"
@@ -174,11 +200,7 @@
         "/message",
         "/hint",
         "/next"
-      ],
-      "capture": {
-        "m3": "/message",
-        "h3": "/hint"
-      }
+      ]
     },
     {
       "name": "an unknown path with the probe token",
@@ -199,7 +221,7 @@
         },
         "body": {
           "reason": "route_not_found",
-          "message": "no such route",
+          "message": "no route POST /no/such/path",
           "hint": "check the path",
           "next": [
             "check the path"
@@ -207,7 +229,20 @@
         }
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
-      "note": "Byte-equal to the /test/ response before it: the captured message and hint must match (R-TEST-2)."
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "sameAs": {
+        "step": 4,
+        "pointers": [
+          "/reason"
+        ],
+        "headers": [
+          "Rookery-Contract-Supported"
+        ]
+      }
     }
   ]
 }

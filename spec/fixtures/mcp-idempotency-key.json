@@ -233,7 +233,14 @@
       "captureHeaders": {
         "session": "Mcp-Session-Id"
       },
-      "note": "The live Mcp-Session-Id replaces the recorded one in later steps, including inside the actor name."
+      "note": "The live Mcp-Session-Id replaces the recorded one in later steps, and its first 8 characters (s8) replace the recorded ones inside actor names (R-MCP-7).",
+      "derive": {
+        "s8": {
+          "from": "session",
+          "start": 0,
+          "end": 8
+        }
+      }
     },
     {
       "name": "initialized",

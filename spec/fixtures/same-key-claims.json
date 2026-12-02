@@ -162,7 +162,8 @@
         "/cursor"
       ],
       "capture": {
-        "t": "/message/id"
+        "t": "/message/id",
+        "c0": "/cursor"
       }
     },
     {
@@ -246,7 +247,72 @@
           "replayed": true
         }
       ],
-      "note": "Requests with one key are serialized: every response carries the same epoch and token, 15 with replayed: true, and there is one task.claimed (R-IDEM-6). The suite runs the concurrency probe first (R-TEST-9) and repeats this step 5 times on fresh tasks."
+      "equalAcross": [
+        "/epoch",
+        "/token",
+        "/until",
+        "/cursor"
+      ],
+      "note": "The suite runs the concurrency probe first (R-TEST-9) and repeats this step 5 times on fresh tasks (R-IDEM-6)."
+    },
+    {
+      "name": "exactly one task.claimed",
+      "request": {
+        "method": "GET",
+        "path": "/events?boards=alpha&after=c0000001701&types=task.claimed",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "events": [
+            {
+              "cursor": "c0000001702",
+              "type": "task.claimed",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "bob/claude:5a5a5a5a",
+              "payload": {
+                "by": "bob/claude:5a5a5a5a",
+                "epoch": 1,
+                "until": "2030-01-01T00:30:00.000Z",
+                "leaseMs": 1800000
+              },
+              "message": {
+                "id": "msg_0mx5ab0100f0f0f0f0f0",
+                "channel": "race",
+                "text": "one key",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "claimed"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "cursor": "c0000001702",
+          "more": false
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
+      "variable": [
+        "/events/0/cursor",
+        "/cursor"
+      ]
     }
   ]
 }

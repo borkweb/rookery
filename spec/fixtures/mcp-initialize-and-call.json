@@ -172,7 +172,14 @@
       "captureHeaders": {
         "session": "Mcp-Session-Id"
       },
-      "note": "The live Mcp-Session-Id replaces the recorded one in later steps, including inside the actor name."
+      "note": "The live Mcp-Session-Id replaces the recorded one in later steps, and its first 8 characters (s8) replace the recorded ones inside actor names (R-MCP-7).",
+      "derive": {
+        "s8": {
+          "from": "session",
+          "start": 0,
+          "end": 8
+        }
+      }
     },
     {
       "name": "initialized",
@@ -250,11 +257,10 @@
       },
       "variable": [
         "/result/content/0/text/message/id",
-        "/result/content/0/text/message/by",
         "/result/content/0/text/ref",
         "/result/content/0/text/cursor"
       ],
-      "note": "The suite checks that message.by is alice/mcp:fancy-client-2: followed by the first 8 characters of the live session ID (R-MCP-7)."
+      "note": "message.by is alice/mcp:fancy-client-2: plus the derived s8 (R-MCP-7)."
     },
     {
       "name": "tools/call with an error",
@@ -299,7 +305,9 @@
         }
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolResult",
-      "note": "The suite compares the text up to the first ':' (the code) and checks the shape '<code>: <message>\\nhint: <hint>' (R-MCP-5)."
+      "match": {
+        "/result/content/0/text": "^message_not_found: [^\\n]+\\nhint: "
+      }
     }
   ]
 }

@@ -119,3 +119,43 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | N-15 | R-TIME-4, R-LEASE-4 | fixed | R-TIME-4 requires millisecond precision in storage and comparison, with a test at a half-second boundary. |
 | N-16 | R-EVT-2 | fixed | D-9 now notes the throughput limit of one ordered log and keeps a sequence for each board as the alternative for a later major. |
 | N-17 | R-SYNC-C5, R-MOVE-4 | fixed | R-SYNC-C5: a queued op that gets `message_moved` is retargeted once to `next[0]` with the same key. |
+
+### Findings of the 0.2.0 review
+
+An independent review of this version before its release found 1 BLOCKER, 15 IMPORTANT (the F findings) and 17 NIT (the M findings). Each is fixed, declined with a reason, or deferred to 0.3.0 with a reason.
+
+| Finding | Subject | Status | Resolution |
+| --- | --- | --- | --- |
+| F-1 | The client's code-point change broke its own block validation | fixed | The client's block validator counts `minLength` and `maxLength` in code points, and the `tasks run` output tail and card fields cut on whole code points. End-to-end tests cover a 600-emoji proof summary, a 3,000-emoji `did`, long card fields and an output tail; they fail on the code before the fix. |
+| F-2 | Upload responses showed another person's file metadata | open | |
+| F-3 | Fixture comparison exceptions lived in prose notes | fixed | The fixture format gains `match`, `matchHeaders`, `sameAs`, `derive` and `equalAcross`, and defines how `parallel` bodies are checked. A `note` never changes a comparison. `test-mode-fence`, `mcp-session-lifetime`, `same-key-claims`, `mcp-initialize-and-call` and `deprecation-warning` now state every exception in those fields; `same-key-claims` also checks for exactly one `task.claimed`. |
+| F-4 | The test-mode fence compared bytes, failing correct servers | fixed | R-TEST-2 compares the status, the error `reason`, `Rookery-Contract-Supported`, and the presence of a `Bearer` challenge with any RFC 6750 parameters; messages, `hint`, `next` and per-request headers may differ (D-54 changed). errors.md says that no rule or fixture compares `hint` or `next`. |
+| F-5 | The MCP actor suffix had no charset or randomness | open | |
+| F-6 | The session-lifetime test could not fail a real-time expiry | open | |
+| F-7 | `cursor_expired` could expire a cursor the server had just issued | open | |
+| F-8 | The renew lease and the task view's lease were open | open | |
+| F-9 | A same-key wait had no bound | open | |
+| F-10 | Request JSON parsing and number round-trip were undefined | open | |
+| F-11 | Pattern anchors with `|`, and `.`, were undefined | open | |
+| F-12 | R-VER-10 allowed new error codes and event types but banned tightening | open | |
+| F-13 | The concurrency probe proved long-poll concurrency, not write concurrency | open | |
+| F-14 | A move exposed other people's attachments | open | |
+| F-15 | Who may edit or delete a source card was undefined | open | |
+| F-16 | The replay of a create with `claim: true` had two rules | open | |
+| M-1 | D-13 said person, not actor | open | |
+| M-2 | R-IDEM-2's cursor wording for task creates | open | |
+| M-3 | Gaps in the range rules | open | |
+| M-4 | R-TEST-9's list of race groups | open | |
+| M-5 | `token: null` allowed on a fresh claim | open | |
+| M-6 | R-MCP-13's test and the unused token | fixed | `mcp-session-lifetime` now continues the claim in the second session with the epoch and token it captured, and matches the `claim_not_held` text instead of relying on a note. |
+| M-7 | An `after` the server did not issue | open | |
+| M-8 | Malformed `dependsOn` and the skipped op's code | open | |
+| M-9 | Per-person links and who removes them | open | |
+| M-10 | `idempotencyKey` on `rookery_tasks` create | open | |
+| M-11 | The `emoji` schema counted bytes as characters | open | |
+| M-12 | The case-insensitive text filter | open | |
+| M-13 | CHANGES mapped an unpublished review | open | |
+| M-14 | R-IDEM-9 missing from README item 4 | open | |
+| M-15 | The `test-mode` capability on a production server | open | |
+| M-16 | The design overview's replay wording | open | |
+| M-17 | A replayed write result is history | open | |

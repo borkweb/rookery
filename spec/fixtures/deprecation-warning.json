@@ -245,7 +245,9 @@
       "capture": {
         "m1": "/message/id"
       },
-      "note": "The Link header (rel=\"deprecation\") is checked for presence; its URL depends on the base URL."
+      "matchHeaders": {
+        "Link": "rel=\"deprecation\""
+      }
     },
     {
       "name": "a newer minor with an unknown field",

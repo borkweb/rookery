@@ -93,11 +93,16 @@ The conformance suite replays each fixture against a server in test mode:
 
 1. It sends each step's request, after it has replaced every captured recorded value with its live value. A capture applies to the rest of its own response and to every later step. It replaces every occurrence of the recorded literal, including inside longer strings, so `ref` (`test:alpha:<id>`) follows a captured `<id>`.
 2. It compares the status, the listed headers and the body with the recording.
-3. At a `variable` pointer it checks only that the value exists and is valid against the schema. Everywhere else the values must be equal.
+3. At a `variable` pointer it checks only that the value exists and is valid against the schema. Everywhere else the values must be equal, except as items 5 to 10 say.
 4. A `*` segment in a pointer matches every array index or object key.
 5. `embeddedJson` names strings that hold JSON, such as an MCP tool result's text. The suite parses them, and pointers can continue inside them.
-6. `parallel` sends a step several times at once and checks the counts in `outcomes`.
-7. A body whose schema is `fixture.schema.json#/$defs/rawBody` is raw bytes: the string's UTF-8, as an upload to `PUT /files/{sha256}` sends them.
+6. `match` maps a pointer to an ECMA-262 regular expression, tested as a search, and `matchHeaders` does the same for a header, which must be present. A matched value is not compared with the recording. Example: `^claim_not_held: ` for an MCP error text, whose wording is not part of the contract.
+7. `sameAs` compares this step's live response with an earlier step's live response: the status always, plus each listed pointer and header. Nothing else in the two responses has to be equal.
+8. `derive` names part of an earlier capture, by code-point offsets, and substitutes it like a capture. Example: the first 8 characters of a captured session ID, which appear inside an MCP actor name.
+9. `parallel` sends a step several times at once. The suite does not compare those bodies with the recording, which only shows one response's shape; it checks each against `responseSchema`, the counts in `outcomes` (status, `reason`, and `replayed`, where `false` means absent or false), and the pointers in `equalAcross`, whose values must be equal in every response.
+10. A body whose schema is `fixture.schema.json#/$defs/rawBody` is raw bytes: the string's UTF-8, as an upload to `PUT /files/{sha256}` sends them.
+
+A `note` is for people. It never changes how a step is compared: every exception to an exact comparison is in one of the fields above.
 
 Every fixture starts with `POST /test/reset` and a frozen clock at `2030-01-01T00:00:00.000Z`, so times are fixed and need no variable marker. The one exception is a fixture with `start: production`, which runs against the second start without test mode (item 3 of "How a server claims conformance"), with no reset and no test clock. A captured value replaces the same recorded literal in later steps, so equal values express equality. For example, the head cursor after a refused write must equal the head before it.
 

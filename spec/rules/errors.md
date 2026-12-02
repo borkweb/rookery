@@ -8,7 +8,7 @@ Contract version 0.2.0. Each error is a response with a non-2xx status and the b
 
 - `reason` is a code from this registry. A client MUST treat a code it does not know as a generic error with the HTTP status (R-VER-7).
 - `message` is for people. Its wording is not part of the contract.
-- `hint` is a string or `null`. `next` is a list of strings, empty when there is nothing to suggest. The local CLI puts the hint in `next`. A server MAY do the same.
+- `hint` is a string or `null`. `next` is a list of strings, empty when there is nothing to suggest. The local CLI puts the hint in `next`. A server MAY do the same. Like `message`, the wording of `hint` and `next` is not part of the contract: no rule or fixture compares them, and a client acts only on `reason` and the status.
 - Over the MCP endpoint, a rookery error is a tool result with `isError: true` and the text `<reason>: <message>` and, when there is a hint, `\nhint: <hint>` (R-MCP-5).
 - A version refusal adds `upgrade`, `contract` and `clientVersion` to the body (R-VER-3).
 - An error changes nothing: no row, no event, no idempotency record, no lease change (R-PREC-6).

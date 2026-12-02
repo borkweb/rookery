@@ -233,7 +233,14 @@
       "captureHeaders": {
         "session": "Mcp-Session-Id"
       },
-      "note": "The live Mcp-Session-Id replaces the recorded one in later steps, including inside the actor name."
+      "note": "The live Mcp-Session-Id replaces the recorded one in later steps, and its first 8 characters (s8) replace the recorded ones inside actor names (R-MCP-7).",
+      "derive": {
+        "s8": {
+          "from": "session",
+          "start": 0,
+          "end": 8
+        }
+      }
     },
     {
       "name": "initialized",
@@ -312,13 +319,12 @@
       },
       "variable": [
         "/result/content/0/text/token",
-        "/result/content/0/text/cursor",
-        "/result/content/0/text/task/claim/by"
+        "/result/content/0/text/cursor"
       ],
       "capture": {
         "ltok": "/result/content/0/text/token"
       },
-      "note": "The actor is mcp:fancy-client-2 plus the first 8 characters of the live session ID (R-MCP-7)."
+      "note": "The actor is mcp:fancy-client-2 plus the first 8 characters of the live session ID, s8 (R-MCP-7)."
     },
     {
       "name": "advance the clock 82800000 ms",
@@ -398,7 +404,6 @@
         "/result/content/0/text": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/renewResult"
       },
       "variable": [
-        "/result/content/0/text/task/claim/by",
         "/result/content/0/text/cursor"
       ]
     },
@@ -469,7 +474,14 @@
       "captureHeaders": {
         "session2": "Mcp-Session-Id"
       },
-      "note": "A new session is a new actor, mcp:fancy-client-2:<its own 8 characters>."
+      "note": "A new session is a new actor, mcp:fancy-client-2:<its own 8 characters> (s8b).",
+      "derive": {
+        "s8b": {
+          "from": "session2",
+          "start": 0,
+          "end": 8
+        }
+      }
     },
     {
       "name": "renew in the second session with no credentials",
@@ -516,7 +528,67 @@
         }
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolResult",
-      "note": "The suite compares the code before the first ':' (R-MCP-5)."
+      "match": {
+        "/result/content/0/text": "^claim_not_held: "
+      }
+    },
+    {
+      "name": "renew in the second session with the epoch and token",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "headers": {
+          "Authorization": "Bearer alice-token-000000000001",
+          "Mcp-Session-Id": "6f6621b2c3d4e5f60718293a4b5c6d7e",
+          "MCP-Protocol-Version": "2025-06-18"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/call",
+          "params": {
+            "name": "rookery_tasks",
+            "arguments": {
+              "op": "renew",
+              "board": "alpha",
+              "id": "msg_0mx5ab0090e0e0e0e0e0",
+              "epoch": 1,
+              "token": "aabbccddeeff00112233445566778899"
+            }
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolCall",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"ref\":\"test:alpha:msg_0mx5ab0090e0e0e0e0e0\",\"message\":{\"id\":\"msg_0mx5ab0090e0e0e0e0e0\",\"channel\":\"long\",\"text\":\"a day's work\",\"re\":null,\"replyTo\":null,\"by\":\"alice\",\"labels\":{\"board.task\":\"claimed\"},\"reactions\":{},\"attachments\":[],\"blocks\":[],\"from\":null,\"noSync\":true,\"revision\":1,\"createdAt\":\"2030-01-01T00:00:00.000Z\"},\"task\":{\"state\":\"claimed\",\"owner\":\"alice\",\"for\":null,\"needs\":[],\"claim\":{\"by\":\"alice/mcp:fancy-client-2:5e5510a1\",\"epoch\":1,\"until\":\"2030-01-02T23:00:00.000Z\"},\"leaseMs\":86400000,\"result\":null,\"reason\":null,\"blockKind\":null,\"requireVerified\":false},\"epoch\":1,\"until\":\"2030-01-02T23:00:00.000Z\",\"leaseMs\":86400000,\"cursor\":\"c0000001604\"}"
+              }
+            ],
+            "isError": false
+          }
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolResult",
+      "embeddedJson": [
+        "/result/content/0/text"
+      ],
+      "embeddedSchemas": {
+        "/result/content/0/text": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/renewResult"
+      },
+      "variable": [
+        "/result/content/0/text/cursor"
+      ],
+      "note": "Holder operations check the epoch and token, never the actor (R-CLAIM-3), so the new session continues the claim; the claim stays with the first session's actor."
     }
   ]
 }

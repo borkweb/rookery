@@ -223,10 +223,30 @@ def strings_outside(node, path, variable, out):
 
 
 nlint = 0
+nmatch = 0
 for p in fx:
     d = docs.get(p)
     known = set()
-    for i, st in enumerate(d.get("steps", [])):
+    recorded = {}  # capture name -> recorded value, for derive
+    steps = d.get("steps", [])
+    for i, st in enumerate(steps):
+        name_i = f"{os.path.basename(p)} step {i}"
+        # the comparison matchers: regexes compile, sameAs names an earlier step, equalAcross needs parallel
+        for ptr, rx in list(st.get("match", {}).items()) + list(st.get("matchHeaders", {}).items()):
+            nmatch += 1
+            try:
+                re.compile(rx)
+            except re.error as e:
+                bad(f"{name_i}: match {ptr} is not a valid regular expression: {e}")
+        for h in st.get("matchHeaders", {}):
+            if h in st["response"].get("headers", {}):
+                bad(f"{name_i}: header {h} is both matched and listed literally")
+        same = st.get("sameAs")
+        if same is not None and not 0 <= same["step"] < i:
+            bad(f"{name_i}: sameAs names step {same['step']}, which is not an earlier step")
+        if st.get("equalAcross") and not st.get("parallel"):
+            bad(f"{name_i}: equalAcross without parallel")
+
         known.update(GEN.findall(json.dumps(st["request"])))
         body = copy_body = json.loads(json.dumps(st["response"].get("body")))
         for ptr in st.get("embeddedJson", []):
@@ -236,7 +256,8 @@ for p in fx:
             parent[key] = json.loads(parent[key])
         for name, ptr in st.get("capture", {}).items():
             try:
-                known.add(str(get_ptr(copy_body, ptr)))
+                recorded[name] = str(get_ptr(copy_body, ptr))
+                known.add(recorded[name])
             except Exception:  # noqa: BLE001
                 bad(f"{os.path.basename(p)} step {i}: capture {name} {ptr} not in the recorded body")
         for name, h in st.get("captureHeaders", {}).items():
@@ -244,16 +265,33 @@ for p in fx:
             if val is None:
                 bad(f"{os.path.basename(p)} step {i}: captureHeaders {h} not in recorded headers")
             else:
+                recorded[name] = val
                 known.add(val)
-                known.add(val[:8])
+        for dname, spec in st.get("derive", {}).items():
+            if spec["from"] not in recorded:
+                bad(f"{name_i}: derive {dname} from {spec['from']}, which neither this step nor an earlier one captured")
+            else:
+                part = recorded[spec["from"]][spec["start"]:spec["end"]]
+                recorded[dname] = part
+                known.add(part)
+        for ptr in st.get("match", {}):
+            try:
+                if not isinstance(get_ptr(copy_body, ptr), str):
+                    bad(f"{name_i}: match {ptr} names a value that is not a string")
+            except Exception:  # noqa: BLE001
+                bad(f"{name_i}: match {ptr} not in the recorded body")
+        # values that are not compared literally: variable and matched pointers, and every body of a parallel step
+        loose = list(st.get("variable", [])) + list(st.get("match", {}))
+        if st.get("parallel"):
+            loose = [""]
         out = []
-        strings_outside(copy_body, [], st.get("variable", []), out)
+        strings_outside(copy_body, [], loose, out)
         for ptr, sval in out:
             for tok in GEN.findall(sval):
                 nlint += 1
                 if tok not in known and not any(tok in k for k in known):
                     bad(f"{os.path.basename(p)} step {i} ({st['name']}): {tok} at {ptr} is neither variable, captured nor sent in a request")
-print(f"[replay-lint] {nlint} server-generated values outside variable pointers checked")
+print(f"[replay-lint] {nlint} server-generated values outside variable pointers checked; {nmatch} matchers compile")
 
 # 9. negative cases: documents the schemas must refuse (and one they must accept), so a loosened schema fails here.
 post_fx = docs.get(f"{SPEC}/fixtures/post.json")
