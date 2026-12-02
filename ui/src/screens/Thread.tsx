@@ -5,6 +5,7 @@ import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { api, ApiError, seg } from '../api';
 import { Attachments, Blocks } from '../components/Blocks';
 import { ReplyComposer } from '../components/Composer';
+import { LabelEditor } from '../components/LabelEditor';
 import { Markdown } from '../components/Markdown';
 import { askOf, ResolveForm, resolvableRoot } from '../components/Resolve';
 import { TaskActions } from '../components/TaskActions';
@@ -17,7 +18,10 @@ import type { Backlinks, Board, Event, History, Message, Task, Thread } from '..
 
 const HIDDEN_LABELS = ['board.task'];
 
-function MessageView({ m, root, result }: { m: Message; root?: boolean; result?: boolean }) {
+// The writes a message offers, when the board permits them.
+type Edit = { board: string; onDone: () => void } | null;
+
+function MessageView({ m, root, result, edit }: { m: Message; root?: boolean; result?: boolean; edit: Edit }) {
   return (
     <article className={`message${root ? ' root' : ''}${result ? ' result' : ''}`} id={m.id}>
       <header className="message-head">
@@ -31,7 +35,7 @@ function MessageView({ m, root, result }: { m: Message; root?: boolean; result?:
       {m.deleted ? <p className="muted">This message was deleted.</p> : <Markdown text={m.text} />}
       <Blocks blocks={m.blocks} />
       <Attachments list={m.attachments} />
-      <Labels labels={m.labels} skip={HIDDEN_LABELS} />
+      {edit && !m.deleted ? <LabelEditor board={edit.board} m={m} skip={HIDDEN_LABELS} onDone={edit.onDone} /> : <Labels labels={m.labels} skip={HIDDEN_LABELS} />}
       {Object.keys(m.reactions).length ? (
         <ul className="reactions" aria-label="Reactions">
           {Object.entries(m.reactions).map(([e, who]) => <li key={e} title={who.join(', ')}>{e} <span className="mono">{who.length}</span></li>)}
@@ -174,6 +178,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
   const m = t.message;
   const card = m.labels['rookery.card'];
   const perms = permsOf(boardInfo.data, refused);
+  const edit: Edit = perms.write ? { board, onDone: thread.reload } : null;
   const rootId = m.id;
 
   return (
@@ -190,9 +195,9 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
       {perms.readOnly ? <p className="read-only-note" role="note">This board is read-only here: rookery ui runs with ROOKERY_READONLY, so the page offers no writes.</p> : null}
       <div className="thread-layout">
         <div className="thread-main">
-          <MessageView m={m} root />
+          <MessageView m={m} root edit={edit} />
           <Section title="Replies" icon={<MessageSquare size={15} aria-hidden="true" />} count={t.replies.length}>
-            {t.replies.length ? t.replies.map((r) => <MessageView key={r.id} m={r} result={t.task?.result === r.id} />) : <Empty icon={<MessageSquare size={22} aria-hidden="true" />}>No replies yet.</Empty>}
+            {t.replies.length ? t.replies.map((r) => <MessageView key={r.id} m={r} result={t.task?.result === r.id} edit={edit} />) : <Empty icon={<MessageSquare size={22} aria-hidden="true" />}>No replies yet.</Empty>}
             {perms.write && !m.deleted ? <ReplyComposer key={rootId} board={board} id={rootId} onDone={() => { setNotice('Reply posted.'); thread.reload(); }} /> : null}
           </Section>
         </div>

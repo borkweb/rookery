@@ -464,3 +464,11 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .composer textarea { width: 100%; min-height: 96px; }
 .composer .sr-label { gap: 0; }
 .composer-preview { min-height: 96px; padding: 8px 10px; border-radius: 8px; border: 1px dashed var(--line-strong); }
+.label-editor .labels { align-items: center; }
+.label-chip { display: inline-flex; align-items: center; gap: 1px; }
+.chip-x { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-2); cursor: pointer; }
+.chip-x:hover:not(:disabled) { background: var(--surface-3); color: var(--bad); }
+.chip-add { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; border: 1px dashed var(--line-strong); background: none; color: var(--text-2); font-size: 11px; cursor: pointer; }
+.chip-add:hover { color: var(--text); border-color: var(--text-2); }
+.inline-form { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.label-editor .form-error, .reaction-editor .form-error { margin-top: 8px; }
