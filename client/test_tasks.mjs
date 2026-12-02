@@ -55,9 +55,22 @@ test('a lapsed claim reads as ready without a write, and the next write sweeps i
   assert.equal(rk(b, ['tasks', 'list', '--json'], later).json().tasks[0].task.state, 'ready');
   assert.deepEqual(stats(), before, 'reads wrote nothing');
   assert.equal(rk(b, ['post', 'other', 'any write'], later).code, 0);
-  const types = rk(b, ['events', '--json']).json().events.map((e) => e.type);
-  assert.deepEqual(types.filter((t) => t.startsWith('task.')), ['task.created', 'task.ready', 'task.claimed', 'task.expired', 'task.ready']);
+  const events = rk(b, ['events', '--json']).json().events;
+  assert.deepEqual(events.map((e) => e.type).filter((t) => t.startsWith('task.')), ['task.created', 'task.ready', 'task.claimed', 'task.expired', 'task.ready']);
   db.close();
+});
+
+test('an expiry names the expired holder as its actor, not the actor whose write recorded it', () => {
+  const b = newRook();
+  const t0 = '2030-01-01T00:00:00.000Z';
+  const id = rk(b, ['tasks', 'create', 'ci', 'lapses'], { ROOKERY_NOW: t0 }).out.trim();
+  assert.equal(rk(b, ['tasks', 'claim', id, '--lease', '1m'], { ROOKERY_NOW: t0, ROOKERY_PROFILE: 'holder' }).code, 0);
+  assert.equal(rk(b, ['post', 'other', 'a write by someone else'], { ROOKERY_NOW: '2030-01-01T00:02:00.000Z', ROOKERY_PROFILE: 'stranger' }).code, 0);
+  const events = rk(b, ['events', '--json']).json().events;
+  const expiry = events.slice(events.findIndex((e) => e.type === 'task.expired'));
+  assert.deepEqual(expiry.slice(0, 2).map((e) => [e.type, e.actor]), [['task.expired', 'holder'], ['task.ready', 'holder']]);
+  assert.equal(expiry[0].payload.by, 'holder');
+  assert.equal(events.at(-1).actor, 'stranger');
 });
 
 test('the claim token appears only in the claim result and in local_claims', async () => {

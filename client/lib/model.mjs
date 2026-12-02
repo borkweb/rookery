@@ -113,8 +113,9 @@ export function sweepExpired(ctx) {
     for (const t of rows) {
       ctx.store.run("UPDATE tasks SET state = 'ready', token = NULL, claim_by = NULL, claim_until = NULL WHERE id = ?", t.id);
       const row = applyLabels(ctx, t.id, { 'board.task': 'ready' });
-      emit(ctx, 'task.expired', { row, payload: { by: t.claim_by, epoch: t.epoch } });
-      emit(ctx, 'task.ready', { row });
+      // The expired holder is the actor of its expiry, whoever's command recorded it (contract R-LEASE-2).
+      emit(ctx, 'task.expired', { row, payload: { by: t.claim_by, epoch: t.epoch }, actor: t.claim_by });
+      emit(ctx, 'task.ready', { row, actor: t.claim_by });
     }
     return rows.length;
   });

@@ -446,10 +446,9 @@
       "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
       "variable": [
         "/events/*/cursor",
-        "/cursor",
-        "/events/*/actor"
+        "/cursor"
       ],
-      "note": "The actor of task.expired is the writer whose request recorded it; the suite does not compare it."
+      "note": "task.expired and its task.ready carry the expired holder as actor, whoever's request recorded them (R-LEASE-2)."
     }
   ]
 }

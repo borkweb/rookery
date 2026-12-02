@@ -73,10 +73,10 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** A separate sequence for each board, with a compound cursor for a multi-board pull.
 - **Why:** Selective sync pulls a set of boards plus linked IDs in one request (overview decision 10), and cross-board steps (a completion that readies a task on another board, a move) need one order across boards. A single order gives that with one cursor. Opaque strings let a server use integers or any other encoding.
 
-### D-10 Only a waiting event pull records lapsed leases
+### D-10 Among reads, only a waiting event pull records lapsed leases
 
 - **Question:** None in the design overview. Lease expiry is lazy, but a watcher that waits for `task.expired` needs it recorded without another write.
-- **Default:** `GET /events` with `wait` greater than 0 records lapsed claims on its boards before it reads, and returns early when a lease lapses during the wait. A plain `GET /events` writes nothing (R-LEASE-5, R-MSG-13).
+- **Default:** Every write records lapsed leases first (R-LEASE-2). Among reads, only `GET /events` with `wait` greater than 0 records them: before it reads, and again when a lease on its boards lapses during the wait. It then returns only an event that matches its filter, and otherwise waits on. Its boards are those in `boards` plus the readable boards of its `ids`. A plain `GET /events` writes nothing (R-LEASE-5, R-MSG-13). Changed in 0.2.0: the title said "only", and the wake rule was open.
 - **Alternative:** Every events pull records expiry, or none does.
 - **Why:** This copies the local code: `rookery events` never writes, and `rookery wait` sweeps on each poll. The local tests assert that reads change nothing, including the event count.
 
@@ -416,6 +416,20 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Default:** The idempotency record of a claim may keep the raw token while the claim lasts, protected like a bearer token at rest. When the claim ends, the server drops it, and a replay returns `token: null` (R-IDEM-9).
 - **Alternative:** Keep the token for the whole retention time, or never replay the token.
 - **Why:** A lost claim response must not lose the token while the claim is live; that is why claims take keys (D-12). After the claim ends, the token opens nothing, so keeping it is only a risk.
+
+### D-58 A plain claim uses the task's lease; a checkout lease stays with its claim
+
+- **Question:** None in the design overview. What lease does a claim without `leaseMs` get after an earlier claim set one, including a multi-day checkout?
+- **Default:** The task's stored `leaseMs` (30 minutes until a plain claim sets another), clamped to the new claim's own bound. A checkout's lease is not stored on the task; a renew uses the lease of the claim it renews (R-LEASE-4).
+- **Alternative:** Every claim without `leaseMs` gets the 30-minute default.
+- **Why:** It keeps the local behavior, where a task remembers the lease its work needs, and it stops a checkout of several days from becoming the lease of the next ordinary claim.
+
+### D-59 The expired holder is the actor of an expiry
+
+- **Question:** None in the design overview. Every event has an actor, but an expiry is recorded by whichever request comes next, maybe another person's read.
+- **Default:** `task.expired` and its `task.ready` carry the expired holder as `actor`, the same value as `payload.by` (R-LEASE-2).
+- **Alternative:** The actor whose request recorded the expiry, or a reserved system actor.
+- **Why:** Feeds and watchers filter on `actor`, and the holder is the one the expiry is about. Attributing it to a stranger's post or a reader's long-poll would make the stranger look as if they released the task. A system actor would need a name outside the actor grammar.
 
 ## Open questions outside the contract
 

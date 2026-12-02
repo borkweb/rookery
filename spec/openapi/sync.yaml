@@ -1924,7 +1924,7 @@ paths:
       operationId: pullEvents
       summary: Pull events after a cursor, for a set of boards and linked IDs
       description: |-
-        Selective sync: `boards` and `ids` select; the other filters narrow. With `wait`, a bounded long-poll that needs no long-running server process (DEFAULT D-11); a waiting pull records lapsed leases first (DEFAULT D-10). One server-wide order (DEFAULT D-9).
+        Selective sync: `boards` and `ids` select; the other filters narrow. With `wait`, a bounded long-poll that needs no long-running server process (DEFAULT D-11); a waiting pull records lapsed leases on its boards first and when one lapses during the wait, then returns only a matching event (DEFAULT D-10). Every write also records them first (R-LEASE-2). One server-wide order (DEFAULT D-9).
 
         Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13
       tags:

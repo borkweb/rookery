@@ -55,7 +55,7 @@ A claim returns an epoch, a token, the lease length and the time it ends:
 
 Each claim adds 1 to the epoch, so an old holder's token stops working the moment someone else claims. The tasks table stores only the SHA-256 of the token; reads never show it.
 
-**Lazy expiry.** No process watches the clock. A lapsed claim reads as `ready` at once. The next write to the board records it: the task becomes `ready` in the store, with a `task.expired` event and a `task.ready` event. A `wait` wakes at the earliest lease end, so it sees an expiry on time.
+**Lazy expiry.** No process watches the clock. A lapsed claim reads as `ready` at once. The next write to the board records it: the task becomes `ready` in the store, with a `task.expired` event and a `task.ready` event. Both name the expired holder as their actor, whoever's write recorded them. A `wait` wakes at the earliest lease end, so it sees an expiry on time.
 
 **Claiming the next task.** `tasks claim --ready <channel>` takes the oldest ready task in the channel (or the subtree, with a trailing `/`) that matches every `--label` and, with `--from`, that owner. It skips tasks assigned to another profile. It runs in one transaction, so two claimers never get the same task. With `--wait <d>`, it waits for a task to become ready, then fails with `timeout`.
 
