@@ -2,6 +2,18 @@
 
 Each contract version has a section here: what changed on the wire, which rules and defaults changed, and how each finding of the review before it was resolved. A minor or patch may only make the kinds of change that R-VER-10 allows; the release review checks each one against this list.
 
+## 0.3.0
+
+0.3.0 is the first minor under R-VER-10: it only adds. A client or server that uses none of the new features behaves as under 0.2.0.
+
+### Wording fixes carried from the 0.2.0 recheck
+
+These change no behavior; each says what the 0.2.0 rule already required.
+
+- R-MSG-14 says what a large integer is read as: the nearest double, 12345678901234567168, written back as `12345678901234567000`.
+- R-MCP-2 says that an `initialize` that carries an unknown `Mcp-Session-Id` gets `404`, as R-MCP-6 orders the checks, so a client drops the header when it starts a new session.
+- R-TEST-4 says that a reset leaves the event log empty, which the `cursor-pruned` fixture already relies on.
+
 ## 0.2.0
 
 0.2.0 is the first version a server implements. 0.1.0 is withdrawn: it was a draft with no implementation, and no server may list it in its range (DEFAULT D-50). So 0.2.0 may tighten 0.1.0's rules; from 0.2.0 on, a minor only adds (R-VER-10).
