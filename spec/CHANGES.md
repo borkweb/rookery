@@ -41,12 +41,12 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-13 | R-ID-2, R-BATCH-3 | open | |
 | I-14 | R-MCP-3, R-MCP-7, R-CLAIM-6 | open | |
 | I-15 | R-MCP-3, R-MCP-7 | fixed | A session belongs to the person whose token initialized it; another person's token with that session ID gets the same 404 as an unknown session (D-60). The suggested keyed-hash suffix is not adopted: once sessions are bound, the published suffix gives another person nothing, since any `as` they send names an agent of their own person. |
-| I-16 | R-EVT-10 | open | |
-| I-17 | R-EVT-5 | open | |
-| I-18 | R-EVT-5, R-LABEL-6, R-MSG-10 | open | |
-| I-19 | R-CLAIM-7, R-TASK-7, R-MSG-10, R-INBOX-2 | open | |
-| I-20 | R-LINK-2, R-LINK-7 | open | |
-| I-21 | R-LINK-1, R-LINK-7 | open | |
+| I-16 | R-EVT-10 | fixed | A read's cursor may not be later than the state the read shows: the server reads the head first, or both in one snapshot. A concurrent read-then-pull test checks that no post is lost. |
+| I-17 | R-EVT-13, R-SYNC-C1 | fixed | Meta gains `limits.eventRetentionMs` (at least 7 days, 30 by default). A pull from a position older than that, other than the head, gets the new `410 cursor_expired`, and the client reads its boards again (D-63). |
+| I-18 | R-EVT-5, R-LABEL-6, R-MSG-10 | fixed | The filter is `label`, repeated, one `key=value` each, in the rules, their tests and the OpenAPI document alike. |
+| I-19 | R-AUTH-7, R-CLAIM-7, R-TASK-7, R-MSG-10, R-CLAIM-5 | fixed | R-AUTH-7: a person value matches the person and all their actors, and an actor value matches exactly, in every filter and in `for` (D-64). |
+| I-20 | R-LINK-7, R-LINK-2 | fixed | A link notice changes only on a recorded transition, including the `task.expired` that a write records; an unrecorded lapse changes reads, not the notice. |
+| I-21 | R-LINK-1, R-LINK-7 | fixed | Each person has their own link for a pair: a repeat by the same person replays it, and another person gets a new link with its own notices (D-65). |
 | I-22 | R-VER-14, R-VER-1, R-VER-8 | fixed | R-VER-14 sets the range rules (`deprecatedBelow` needs `deprecatedSince`, `nextMinimum` and `minimumRisesAt`; `nextMinimum` is at most `deprecatedBelow`) and a deprecation window of at least 30 days before `minimum` rises (D-62). The schemas carry the field dependencies; the reset refuses a range that breaks the rest. |
 | I-23 | R-VER-3, R-VER-6 | fixed | Versions compare part by part as integers, and the test checks `0.10.0` against a minimum of `0.2.0` and refuses `0.1.9`. |
 | I-24 | R-VER-13, R-VER-C8 | fixed | A minor that adds a field, parameter or endpoint whose effect a client depends on adds a capability name; a server that implements it lists the name, and a client sends the addition only to a server that lists it (D-52). |
@@ -66,7 +66,7 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | N-4 | R-VER-10, R-VER-14 | fixed | The README and the design overview now say that only a major changes a wire shape incompatibly, and that a server may raise its minimum within a major after a deprecation window. |
 | N-5 | R-VER-14, R-VER-8, R-TEST-4 | fixed | `deprecatedBelow` and `nextMinimum` may be above `current`: they announce a minimum that a later server release sets (D-62). `minimum` may not. |
 | N-6 | R-VER-C10, R-VER-C4 | fixed | R-VER-C10: when a refusal says `clientVersion: null` but meta accepts the client, the client keeps the mark, reports the stripped header in `brief`, and checks on the back-off instead of looping. |
-| N-7 | R-EVT-4 | open | |
+| N-7 | R-EVT-4 | fixed | `more` is true exactly when a matching event existed after `cursor` at the read, and the test covers a page that ends on the last event. |
 | N-8 | R-MCP-12, R-MCP-8, R-PROOF-6 | fixed | The MCP endpoint ignores `Rookery-Machine`, so no MCP write stores a client-verified command item. |
 | N-9 | R-INBOX-8 | open | |
 | N-10 | R-MOVE-2 | open | |
@@ -75,5 +75,5 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | N-13 | R-PERM-3, R-INBOX-7 | open | |
 | N-14 | R-INBOX-2 | open | |
 | N-15 | R-TIME-4, R-LEASE-4 | open | |
-| N-16 | R-EVT-2 | open | |
+| N-16 | R-EVT-2 | fixed | D-9 now notes the throughput limit of one ordered log and keeps a sequence for each board as the alternative for a later major. |
 | N-17 | R-MOVE-4, R-VER-C5 | open | |

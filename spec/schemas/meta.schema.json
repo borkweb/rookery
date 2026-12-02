@@ -113,7 +113,8 @@
         "maxWaitMs",
         "maxBatchOps",
         "maxPageSize",
-        "idempotencyRetentionMs"
+        "idempotencyRetentionMs",
+        "eventRetentionMs"
       ],
       "properties": {
         "maxTextChars": {
@@ -162,6 +163,11 @@
           "minimum": 100
         },
         "idempotencyRetentionMs": {
+          "type": "integer",
+          "minimum": 604800000
+        },
+        "eventRetentionMs": {
+          "description": "How long the server keeps events. At least 7 days; 30 days by default. A cursor older than this gets 410 cursor_expired (R-EVT-13, DEFAULT D-63).",
           "type": "integer",
           "minimum": 604800000
         }

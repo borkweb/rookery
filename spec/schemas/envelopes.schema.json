@@ -178,7 +178,7 @@
           "$ref": "ids.schema.json#/$defs/cursor"
         },
         "more": {
-          "description": "true when the page stopped at the limit.",
+          "description": "true exactly when at least one matching event existed after cursor when the page was read (R-EVT-4).",
           "type": "boolean"
         }
       }

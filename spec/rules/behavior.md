@@ -38,6 +38,7 @@ Tests run against a server in test mode (R-TEST-1). The suite starts each test w
 - [Outbox replay](#outbox-replay): R-BATCH
 - [The MCP endpoint](#the-mcp-endpoint): R-MCP
 - [Test mode](#test-mode): R-TEST
+- [Sync and the outbox (client)](#sync-and-the-outbox-client): R-SYNC-C
 - [The local client](#the-local-client): R-LOCAL
 
 ## Versioning and the handshake (server)
@@ -158,6 +159,9 @@ Test: `GET /me` with `Rookery-Agent: codex:abcd1234` returns `{person: "alice", 
 
 **R-AUTH-6** The local client MUST map a local profile to the agent header unchanged, map `user` to no header, and send `source:<name>` only for a write made with `--source <name>`. Source: new. Client rule.
 Test: Client test: writes as `--as user`, as `claude:1a2b3c4d` and with `--source tracker` send no header, `claude:1a2b3c4d` and `source:tracker`.
+
+**R-AUTH-7** Wherever a request names a person or an actor to match against stored actors, a person value MUST match that person and every actor of that person, and an actor value MUST match exactly that actor. This holds for `from` on claim-ready (R-CLAIM-7), `for` on the task list (R-TASK-7), `by` on threads (R-MSG-10), and a task's `for` at claim time (R-CLAIM-5) (DEFAULT D-64). Source: new; locally every value is one profile, so equality was enough.
+Test: alice/claude:a owns a ready task in `q/`. claim-ready in `q/` with `from=alice` claims it; on a fresh task, `from=alice/claude:b` gets 409 `nothing_ready`. A task `for: bob/claude:x` is listed by `GET /boards/alpha/tasks?for=bob` and by `for=bob/claude:x`, not by `for=bob/claude:y`. alice/claude:a posts in `c`; `threads?channel=c&by=alice` lists it, and `by=alice/claude:b` does not.
 
 ## Permissions
 
@@ -339,7 +343,7 @@ Test: Label `x=y` with `if: {k: other}` when `k=v`: 409, and `x` is absent.
 Test: Label `x=y` with `if: {"rookery.status": "done"}` on a done card: 200.
 
 **R-LABEL-6** A label filter (on `threads` and on events) MUST match when every key equals its value on the message itself or on its thread root. Source: `events.mjs` `matches`; local design spec "Read filters".
-Test: Root labeled `team=a`; a reply with no labels. `GET /events?boards=alpha&labels=team=a` returns the reply's `message.posted`.
+Test: Root labeled `team=a`; a reply with no labels. `GET /events?boards=alpha&label=team=a` returns the reply's `message.posted`. With a second `label=x=y` that neither has: nothing.
 
 **R-LABEL-7** The server MUST write the reserved labels exactly as follows, and no others in this version: `board.task` (task state), `rookery.card=handoff`, `rookery.status=<card status>`, `rookery.inbox=open|done`, `rookery.choice=<option label>`, `rookery.deleted=true`, `rookery.source=<name>` and `rookery.source-ref=<ref>` (R-SOURCE-1), `rookery.for=<person>` (R-CARD-6), `rookery.origin=<machine>` (R-PROOF-6). Source: `docs/data-model.md`; `rookery.for` and `rookery.origin` are new.
 Test: Covered by the card, source card, delete, resolve and proof tests.
@@ -622,8 +626,8 @@ Test: alice has a source card and a plain needs-decision card. `GET /inbox` list
 
 ## Links
 
-**R-LINK-1** `POST /boards/{b}/messages/{id}/links` with `{to}` MUST link a thread root to a message on any board of the same server, record `by` and `createdAt`, emit `link.added` on the source board and return the link. Linking the same pair again MUST return the existing link with `replayed: true`. A link from a reply MUST get `400 usage`. Source: overview "Links between boards"; new.
-Test: Link alpha root A to beta B: 201, `from: test:alpha:A`, `to: test:beta:B`. Again: 200, `replayed: true`, one `link.added`.
+**R-LINK-1** `POST /boards/{b}/messages/{id}/links` with `{to}` MUST link a thread root to a message on any board of the same server, record `by` and `createdAt`, emit `link.added` on the source board and return the link. Each person has their own link for a pair: linking the same pair again by the same person (any of their actors) MUST return that person's existing link with `replayed: true`, and another person linking the same pair gets a new link of their own, with its own notices (DEFAULT D-65). A link from a reply MUST get `400 usage`. Source: overview "Links between boards"; new.
+Test: Link alpha root A to beta B as alice: 201, `from: test:alpha:A`, `to: test:beta:B`. Again as alice/claude:x: 200, `replayed: true`, one `link.added`. bob links A to B: 201, a second link ID, and a second `link.added`. Claim B: alice and bob each get one `link` notice.
 
 **R-LINK-2** A link's `target.status` MUST be: `deleted` when the target is deleted; else the task state (with lazy expiry) when it is a task; else `rookery.status` when it is a card; else `message`. Source: overview "Status on every link".
 Test: Link to a task; read the link: `ready`. Claim the task: `claimed`. Let the lease lapse: `ready` with no write.
@@ -640,8 +644,8 @@ Test: `GET /refs?ids=test:alpha:A,beta:B` as carol: a stub for A and a full targ
 **R-LINK-6** `GET /events` with `ids` MUST return the events of those messages (and of their threads) from every board. On a board the person cannot read, each event MUST carry `stub` (the target's status after the event) and no `message`, and its payload MUST be `{}`. Source: overview "Change notices"; new.
 Test: carol pulls `GET /events?ids=test:alpha:A`; after A is claimed, she gets `task.claimed` with `stub.status: claimed`, no message and an empty payload.
 
-**R-LINK-7** When a link's target changes status, the server MUST open a link notice for the person who made the link, or replace the open one for that link. The notice is an inbox item of type `link` with `previousStatus` and the current `link`. Resolving it closes it (R-INBOX-10). An unknown link ID MUST get `404 link_not_found` (DEFAULT D-29). Source: overview "Change notices"; new.
-Test: alice links to B. B moves from ready to claimed to completed. alice's inbox has one `link` item with `previousStatus: claimed` and status `completed`. She resolves it: the inbox is empty.
+**R-LINK-7** When a link's target changes status, the server MUST open a link notice for the person who made the link, or replace the open one for that link. The notice is an inbox item of type `link` with `previousStatus` and the current `link`. A notice MUST change only on a recorded transition: an event that changes the target's status, including the `task.expired` that R-LEASE-2 records. A lapse that no write has recorded yet changes the link's status in reads (R-LINK-2), not the notice. Resolving it closes it (R-INBOX-10). An unknown link ID MUST get `404 link_not_found` (DEFAULT D-29). Source: overview "Change notices"; new.
+Test: alice links to B. B moves from ready to claimed to completed. alice's inbox has one `link` item with `previousStatus: claimed` and status `completed`. She resolves it: the inbox is empty. Link to task C, claim C with `leaseMs: 60000`, and advance the clock 61 s: `GET /refs` says `ready`, while the notice still says `claimed` and the head is unchanged. A post to C's board records the expiry: the notice now says `previousStatus: claimed`, status `ready`.
 
 **R-LINK-8** `DELETE /boards/{b}/messages/{id}/links/{linkId}` MUST remove the link and emit `link.removed`, and needs `write`. An unknown link MUST get `404 link_not_found`. Only the link's creator (the exact actor in its `by`), the source message's author, the person of either one acting directly, or a person with `manage` on the source board MAY remove it; anyone else MUST get `403 message_not_owned`, after `link_not_found` (DEFAULT D-61). Source: new.
 Test: alice links her root A to B. bob (with `write`) removes the link: 403 `message_not_owned`, and the link stays. alice/claude:x removes it: 403. dave (with `manage`) or alice removes it: 200 and `link.removed`. Remove it again: 404 `link_not_found`.
@@ -680,10 +684,10 @@ Test: Write to `alpha`, then to `beta`, then to `alpha`; `GET /events?boards=alp
 **R-EVT-3** Once a reader has received an event at a position, no event at an earlier position that matches the same filter may appear later. A server MUST make each new event visible only after every event before it in the order is visible. Source: overview "The conformance suite".
 Test: 8 writers each post 50 messages to `alpha` at once while a reader pulls `GET /events?boards=alpha&after=<cursor>&limit=7` in a loop from the start; the reader receives each of the 400 `message.posted` events exactly once, and the union equals a final full pull. Run 3 times.
 
-**R-EVT-4** An events page MUST be `{events, cursor, more}`, where `cursor` is the resume position: passing it as `after` continues with no gap and no repeat. With no events after `after`, `cursor` MUST equal the head. Source: new; the local `queryEvents` returns the head as `cursor` even when it stops at `limit`, and returns the true position as `scanned`; the contract follows `scanned`.
-Test: Write 5 events; `limit=2` three times, each with the previous `cursor`, returns 2, 2 and 1 events, `more: true, true, false`.
+**R-EVT-4** An events page MUST be `{events, cursor, more}`, where `cursor` is the resume position: passing it as `after` continues with no gap and no repeat. With no events after `after`, `cursor` MUST equal the head. `more` MUST be true exactly when at least one matching event existed after `cursor` when the page was read, so a page that ends with the last matching event says `more: false`. Source: new; the local `queryEvents` returns the head as `cursor` even when it stops at `limit`, and returns the true position as `scanned`; the contract follows `scanned`.
+Test: Write 5 events; `limit=2` three times, each with the previous `cursor`, returns 2, 2 and 1 events, `more: true, true, false`. On a fresh reset, write 4 events; `limit=2` twice returns 2 and 2 events, `more: true, false`.
 
-**R-EVT-5** `GET /events` MUST take the filters `boards` (a comma list), `ids` (qualified message IDs, R-LINK-6), `types`, `channel` (subtree with a trailing `/`), `re` (a thread root), `labels` (R-LABEL-6), `after`, `limit` (default 100, at most `maxPageSize`) and `wait`. It MUST need `boards` or `ids`, else `400 usage`. `boards` and `ids` are joined with OR; every other filter narrows. An `after` that the server did not issue MUST get `400 usage`. Source: `events.mjs` `queryEvents`; `boards` and `ids` are new (selective sync, overview decision 10).
+**R-EVT-5** `GET /events` MUST take the filters `boards` (a comma list), `ids` (qualified message IDs, R-LINK-6), `types`, `channel` (subtree with a trailing `/`), `re` (a thread root), `label` (repeated, one `<key>=<value>` each, every one must match, R-LABEL-6), `after`, `limit` (default 100, at most `maxPageSize`) and `wait`. It MUST need `boards` or `ids`, else `400 usage`. `boards` and `ids` are joined with OR; every other filter narrows. An `after` that the server did not issue MUST get `400 usage`. Source: `events.mjs` `queryEvents`; `boards` and `ids` are new (selective sync, overview decision 10).
 Test: Post to `alpha` and `beta` and post a reply in thread T on `gamma`; `boards=alpha&ids=test:gamma:T` returns the `alpha` post and the reply and not the `beta` post.
 
 **R-EVT-6** `GET /events` MUST return `403 forbidden` when `boards` names a board that the person cannot read. Events from `ids` on unreadable boards follow R-LINK-6. Source: new.
@@ -698,14 +702,17 @@ Test: After a post, `head.cursor` equals the post result's `cursor`.
 **R-EVT-9** A write result MUST carry `cursor`: the position of the last event that the write emitted. A replay carries the cursor of the original event (R-IDEM-2). Source: local design spec "Every write result includes cursor".
 Test: A post's `cursor` equals the cursor of its `message.posted` event in `GET /events`.
 
-**R-EVT-10** A read result (thread, threads, tasks, inbox, refs, links) MUST carry `cursor`, the head at the time of the read, so that a client can read and then pull events after it with no gap. Source: `messages.mjs` (`cursor: lastCursor`).
-Test: Read a thread, post, pull `after=<read cursor>`: the post's event is the first event.
+**R-EVT-10** A read result (thread, threads, tasks, inbox, refs, links) MUST carry `cursor`, the head at the time of the read, so that a client can read and then pull events after it with no gap. The cursor MUST NOT be later than the state that the read shows: the server reads the head before the data, or reads both in one snapshot. An earlier cursor is safe, because the client applies an event it already saw a second time with no effect. Source: `messages.mjs` (`cursor: lastCursor`); the snapshot rule is new.
+Test: Read a thread, post, pull `after=<read cursor>`: the post's event is the first event. After the concurrency probe (R-TEST-9), 4 writers post to channel `c` on `alpha` while a reader loops: read `threads?channel=c`, then pull `GET /events?boards=alpha&after=<read cursor>`. Every post that a read does not show is in the pull that follows it. Run 3 times.
 
 **R-EVT-11** The server MUST emit only the event types in `event.schema.json#/$defs/type`, each with the payload that `$defs/payloads` gives, plus `board` and `actor` on every event. `watcher.failed` is local only. Source: local design spec "Events"; `message.moved`, `task.broken`, `link.added` and `link.removed` are new.
 Test: Every event in every test validates against `event.schema.json` and has a known type.
 
 **R-EVT-12** An event's `message` MUST be the message as stored right after the event's change. Source: `model.mjs` `emit` (`rowToMessage` at emit time).
 Test: After an edit, the `message.edited` event's message has the new text and revision 2.
+
+**R-EVT-13** The server MUST keep events for at least `limits.eventRetentionMs`, which is at least 7 days and 30 days by default. A pull whose `after` names a position that the server issued, that is not the head, and whose event committed more than `eventRetentionMs` ago by the server clock MUST get `410 cursor_expired`, with a hint to read the boards again. A cursor that the server never issued stays `400 usage` (R-EVT-5). The client then re-reads its boards (R-SYNC-C1) (DEFAULT D-63). Source: new.
+Test: Reset with `eventRetentionMs: 604800000`. Post A and keep its cursor; post B; advance the test clock 8 days; post C. `GET /events?boards=alpha&after=<A's cursor>`: 410 `cursor_expired`. `after=<C's cursor>`: 200 and an empty page. On a fresh reset, post A, advance 8 days with no write, and pull `after=<head>`: 200 and an empty page, because the head never expires.
 
 ## Files and attachments
 
@@ -819,6 +826,13 @@ Test: Client test: a fake server with `testMode: true` gets no write; `brief` na
 
 **R-TEST-9** In a conformance run, the server MUST serve at least 16 requests at once. Before each group of race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3), the suite MUST run a concurrency probe, and a server that fails the probe fails the suite. A server that serializes its writes is correct, but it must still accept and hold 16 requests at once, so that the race tests produce real overlap (DEFAULT D-54). Source: new.
 Test: The probe. Reset with `maxWaitMs: 20000`. Hold 15 `GET /events?boards=alpha&after=<head>&wait=10000` long-polls at once, wait until the server has accepted all 15 connections, then `POST` a message to `alpha` on a 16th connection. The post returns within 1 s, and each of the 15 long-polls returns that post's `message.posted` within 1 s of the post's response.
+
+## Sync and the outbox (client)
+
+These rules bind the local client once it syncs with a server. No client code syncs yet, so each one is spec only (README, "Contract ahead of the client"); its `Test:` line describes the client test that will check it. The conformance suite does not run them.
+
+**R-SYNC-C1** When a pull gets `410 cursor_expired`, the client MUST read every board it syncs for that server again, replace its copy of each with the read, and continue pulling from the read's `cursor`. It MUST NOT drop the outbox or any queued write (DEFAULT D-63). Source: new.
+Test: Client test with a fake server that answers the next pull with `cursor_expired`: the client reads each synced board once, its next pull uses the read's cursor, and its outbox is unchanged.
 
 ## The local client
 

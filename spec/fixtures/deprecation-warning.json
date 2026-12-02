@@ -157,7 +157,8 @@
             "maxWaitMs": 20000,
             "maxBatchOps": 100,
             "maxPageSize": 500,
-            "idempotencyRetentionMs": 604800000
+            "idempotencyRetentionMs": 604800000,
+            "eventRetentionMs": 2592000000
           },
           "proofPolicy": {
             "origins": [
@@ -189,6 +190,7 @@
         "/limits/maxBatchOps",
         "/limits/maxPageSize",
         "/limits/idempotencyRetentionMs",
+        "/limits/eventRetentionMs",
         "/mcp/path"
       ]
     },

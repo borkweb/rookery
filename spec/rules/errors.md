@@ -25,7 +25,7 @@ When a request breaks more than one rule, the server returns the first error in 
 6. **Board permission for the operation:** `forbidden` (R-PERM-3).
 7. **Arguments:** `usage`, `invalid_channel`, `invalid_label`, `invalid_profile`, `text_too_long`, `reserved_label`, `reserved_schema`, `invalid_schema`, `cross_server_reference`, `no_repo`, and `as_required` on resolve. The server validates every argument before it reads any stored row. `invalid_card` and `invalid_block` from validating the shape of a request also belong here.
 8. **Idempotency lookup:** a key that is already recorded returns the stored result here, with no error (R-IDEM-2).
-9. **Target:** `message_not_found`, `message_moved`, `link_not_found`.
+9. **Target:** `message_not_found`, `message_moved`, `link_not_found`, and for an events pull, `cursor_expired` (R-EVT-13).
 10. **Operation:** the order of each family below.
 
 The order for each operation family, from the local code:
@@ -105,6 +105,12 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | `no_repo` | 400 | A card with neither a channel nor a repo slug. Locally: no step of the slug order found one (DEFAULT D-47). | R-CARD-3, R-LOCAL-C3 |
 | `source_card` | 409 | `resolve` on a source card. The item is answered in the source tool, which closes the card (DEFAULT D-43). | R-SOURCE-6, R-PREC-5 |
 | `link_not_found` | 404 | No link with this ID from this message. | R-LINK-8, R-LINK-7 |
+
+### Events
+
+| Code | HTTP | Meaning | Rules |
+| --- | --- | --- | --- |
+| `cursor_expired` | 410 | The `after` cursor names a position older than the server keeps events for (`limits.eventRetentionMs`). Read the boards again and continue from the read's cursor (DEFAULT D-63). | R-EVT-13, R-SYNC-C1 |
 
 ### Tasks, claims and leases
 

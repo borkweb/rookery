@@ -71,7 +71,7 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Question:** None in the design overview. The overview speaks of an event cursor for each synced board.
 - **Default:** All events on a server share one order, the commit order. A cursor is an opaque string naming a position in it. A client may keep one position for each board, and pulls several boards in one request from one position (R-EVT-2).
 - **Alternative:** A separate sequence for each board, with a compound cursor for a multi-board pull.
-- **Why:** Selective sync pulls a set of boards plus linked IDs in one request (overview decision 10), and cross-board steps (a completion that readies a task on another board, a move) need one order across boards. A single order gives that with one cursor. Opaque strings let a server use integers or any other encoding.
+- **Why:** Selective sync pulls a set of boards plus linked IDs in one request (overview decision 10), and cross-board steps (a completion that readies a task on another board, a move) need one order across boards. A single order gives that with one cursor. Opaque strings let a server use integers or any other encoding. The cost: every write on a server goes through one ordered log, which limits write throughput. That is fine at team scale; a sequence for each board, with compound cursors, stays the documented alternative for a later major.
 
 ### D-10 Among reads, only a waiting event pull records lapsed leases
 
@@ -451,6 +451,27 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Default:** At least `minDeprecationWindowMs`, 30 days by default, with `nextMinimum` and `minimumRisesAt` published and every version below the next minimum warned. `deprecatedBelow` needs `deprecatedSince`, `nextMinimum` and `minimumRisesAt`, and `nextMinimum` is at most `deprecatedBelow`. `deprecatedBelow` and `nextMinimum` may be above `current`, because they announce a minimum that a later server release will set (R-VER-14).
 - **Alternative:** Leave the window to each operator, or require `deprecatedBelow` to be at most `current`.
 - **Why:** A server update must not strand clients without warning; a month covers a release cycle for most teams. A server can only warn about a version it has not yet released if the announced versions may be above `current`, and the shape rules let the suite check what it can see through `/test/reset`.
+
+### D-63 Events are kept at least 30 days by default, and an older cursor expires
+
+- **Question:** None in the design overview. A server prunes its event log at some point. What does a client that pulls from a pruned position get?
+- **Default:** `limits.eventRetentionMs` in meta, at least 7 days and 30 days by default. A pull from a position older than that, other than the head, gets `410 cursor_expired`, and the client reads its boards again (R-EVT-13, R-SYNC-C1).
+- **Alternative:** Keep every event forever, or answer a pruned cursor with `400 usage` like a forged one.
+- **Why:** One log for the whole server grows without bound. A distinct code lets a client tell "read everything again" from "you sent garbage". Basing expiry on the event's age makes the answer the same on every server, whether or not it has pruned yet, so the suite can test it. The head never expires, so an idle client that missed nothing keeps its place.
+
+### D-64 A person value matches all of that person's actors
+
+- **Question:** None in the design overview. Filters and assignments take a person or an actor. Does `from=alice` match a task owned by `alice/claude:a`?
+- **Default:** A person value matches the person and every actor of that person; an actor value matches exactly (R-AUTH-7).
+- **Alternative:** Plain string equality everywhere.
+- **Why:** It is the rule that `for` already follows at claim time (D-17), and it is what a person means by "my tasks". Equality would make `from=alice` miss every task an agent of alice made.
+
+### D-65 Each person has their own link for a pair
+
+- **Question:** None in the design overview. Two people link the same pair of messages. Is that one link or two?
+- **Default:** Two. A repeat by the same person replays that person's link; another person gets a new link, with its own notices (R-LINK-1).
+- **Alternative:** One link per pair, with a list of followers for notices.
+- **Why:** Notices go to the link's creator (D-29). With one shared link, the second person would get the first person's link as a replay and never a notice. Separate links need no follower list and keep removal rights simple (D-61).
 
 ## Open questions outside the contract
 

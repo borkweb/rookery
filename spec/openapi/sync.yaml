@@ -213,7 +213,7 @@ paths:
       description: |-
         The server form of `read <channel>`. Channels travel in the query, never in a path segment, so that no host has to accept an encoded `/`.
 
-        Rules: R-MSG-10, R-TIME-5, R-EVT-10, R-LEASE-1
+        Rules: R-MSG-10, R-TIME-5, R-EVT-10, R-LEASE-1, R-AUTH-7
       tags:
       - Messages
       parameters:
@@ -743,6 +743,8 @@ paths:
       description: |2-
 
 
+        Each person has their own link for a pair; a repeat by the same person replays it (DEFAULT D-65).
+
         Rules: R-LINK-1, R-LINK-9, R-ID-4, R-ID-5
       tags:
       - Links
@@ -1128,7 +1130,7 @@ paths:
       description: |-
         A lapsed claim reads as ready.
 
-        Rules: R-TASK-7, R-LEASE-1
+        Rules: R-TASK-7, R-LEASE-1, R-AUTH-7
       tags:
       - Tasks
       parameters:
@@ -1253,7 +1255,7 @@ paths:
       description: |2-
 
 
-        Rules: R-CLAIM-7, R-CLAIM-5, R-LEASE-4, R-LEASE-6
+        Rules: R-CLAIM-7, R-CLAIM-5, R-LEASE-4, R-LEASE-6, R-AUTH-7
       tags:
       - Tasks
       parameters:
@@ -1922,7 +1924,9 @@ paths:
       description: |-
         Selective sync: `boards` and `ids` select; the other filters narrow. With `wait`, a bounded long-poll that needs no long-running server process (DEFAULT D-11); a waiting pull records lapsed leases on its boards first and when one lapses during the wait, then returns only a matching event (DEFAULT D-10). Every write also records them first (R-LEASE-2). One server-wide order (DEFAULT D-9).
 
-        Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13
+        A cursor older than `limits.eventRetentionMs` gets 410 `cursor_expired` (DEFAULT D-63).
+
+        Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-EVT-13, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13
       tags:
       - Events
       parameters:
@@ -1992,6 +1996,12 @@ paths:
             application/json:
               schema:
                 $ref: ../schemas/envelopes.schema.json#/$defs/eventsPage
+        '410':
+          description: '`cursor_expired`: the `after` cursor is older than the server keeps events (R-EVT-13).'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/error.schema.json
         '426':
           $ref: '#/components/responses/UpgradeRequired'
         '401':

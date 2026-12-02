@@ -188,7 +188,7 @@ The local client does not sync with a server yet. These parts of the contract ha
 
 | Contract | Client today | Why |
 | --- | --- | --- |
-| R-VER-C1 to R-VER-C10 | spec only | The client has no sync, outbox or handshake code yet. These rules wait for the client's sync phase. |
+| R-VER-C1 to R-VER-C10, R-SYNC-C1 and later | spec only | The client has no sync, outbox or handshake code yet. These rules wait for the client's sync phase. |
 | R-VER-12 (client part: drop unknown keys before validating) | spec only | The client reads no server records yet. |
 | R-AUTH-6 (profile to `Rookery-Agent`) | spec only | The client sends no requests to a server yet. |
 | R-TEST-8 (refuse a test-mode server) | spec only | The client has no server config yet. |
