@@ -136,3 +136,26 @@ test('a character is one code point: limits count code points, and cuts never sp
   assert.ok(sum.isWellFormed());
   assert.equal([...sum.slice('rec@1: '.length)].length, 160);
 });
+
+test('end to end, limits and cuts count code points: a 600-emoji proof summary, a 3,000-emoji did, and long card fields', () => {
+  const b = newRook();
+  const smile = '\u{1F600}';
+  const id = rk(b, ['tasks', 'create', 'cp', 'emoji proof']).out.trim();
+  assert.equal(rk(b, ['tasks', 'claim', id]).code, 0);
+  const item = JSON.stringify({ kind: 'url', url: 'https://example.test/ci', summary: smile.repeat(600) });
+  const done = rk(b, ['tasks', 'complete', id, '--proof', item, '--json']);
+  assert.equal(done.code, 0, done.err);
+  const reply = rk(b, ['read', id, '--json']).json().replies[0];
+  const summary = reply.blocks[0].data.summary;
+  assert.ok(summary.isWellFormed());
+  assert.equal([...summary].length, 500);
+  assert.equal(summary, `${smile.repeat(499)}\u2026`);
+  const card = rk(b, ['card', 'cards/demo', '--status', 'in-progress', '--asked', 'a', '--did', smile.repeat(3000), '--branch', `x${smile.repeat(600)}`, '--json']);
+  assert.equal(card.code, 0, card.err);
+  const data = card.json().message.blocks[0].data;
+  assert.equal([...data.did].length, 3000);
+  assert.ok(data.branch.isWellFormed());
+  assert.equal([...data.branch].length, 500);
+  const over = rk(b, ['card', 'cards/demo', '--status', 'in-progress', '--asked', 'a', '--did', smile.repeat(4001), '--json']);
+  assert.equal(over.errJson().reason, 'invalid_card');
+});

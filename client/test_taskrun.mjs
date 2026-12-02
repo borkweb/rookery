@@ -66,3 +66,14 @@ test('tasks run with a command that cannot start gives the claim back at once (N
   assert.equal(state(b, id), 'ready', 'a spawn error released the claim');
   assert.equal(rk(b, ['tasks', 'claim', id]).code, 0, 'another claimer can take it now');
 });
+
+test('tasks run keeps the last 4,000 code points of the output, never half a surrogate pair', () => {
+  const b = newRook();
+  const id = mkTask(b);
+  const run = rk(b, ['tasks', 'run', id, '--', NODE, '-e', "process.stdout.write('x' + '\\u{1F600}'.repeat(4000))"]);
+  assert.equal(run.code, 0, run.err);
+  const out = rk(b, ['read', id, '--json']).json().replies[0].blocks[0].data.output;
+  assert.ok(out.isWellFormed());
+  assert.equal([...out].length, 4000);
+  assert.equal(out, '\u{1F600}'.repeat(4000));
+});

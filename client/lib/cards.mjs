@@ -6,7 +6,7 @@ import { applyLabels, emit, messageOf, messageRow, write } from './model.mjs';
 import { checkProofRules } from './proof.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { needRepo } from './actor.mjs';
-import { charCount, checkLabels, checkText, cut, jparse } from './util.mjs';
+import { charCount, checkLabels, checkText, cut, headChars, jparse } from './util.mjs';
 
 const STATUSES = ['done', 'in-progress', 'blocked', 'needs-decision', 'failed'];
 const KINDS = ['decision', 'review', 'unblock', 'info'];
@@ -48,7 +48,7 @@ export function cardData(o) {
   }
   const next = str('next', o.next);
   if (next) data.next = next;
-  for (const k of ['repo', 'repoPath', 'branch', 'run', 'task']) if (o[k]) data[k] = String(o[k]).slice(0, 500);
+  for (const k of ['repo', 'repoPath', 'branch', 'run', 'task']) if (o[k]) data[k] = headChars(String(o[k]), 500);
   checkBlockData(BUILTIN['rookery-handoff@1'], data);
   return data;
 }

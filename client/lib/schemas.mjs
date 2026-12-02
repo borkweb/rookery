@@ -1,7 +1,7 @@
 // schemas.mjs — the JSON Schema subset, the two built-in schemas and the schema registry.
 import { fail } from './errors.mjs';
 import { emit, iso, write } from './model.mjs';
-import { jparse, parseSchemaRef } from './util.mjs';
+import { charCount, jparse, parseSchemaRef } from './util.mjs';
 
 const TYPES = new Set(['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']);
 const KEYWORDS = new Set(['type', 'properties', 'required', 'additionalProperties', 'enum', 'const', 'items', 'minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'maxItems', 'pattern']);
@@ -41,8 +41,9 @@ export function validate(def, data, path = '$') {
   if (def.enum && !def.enum.some((e) => same(e, data))) errs.push(`${path}: not one of ${JSON.stringify(def.enum)}`);
   if ('const' in def && !same(def.const, data)) errs.push(`${path}: must equal ${JSON.stringify(def.const)}`);
   if (typeof data === 'string') {
-    if (def.minLength !== undefined && data.length < def.minLength) errs.push(`${path}: shorter than ${def.minLength}`);
-    if (def.maxLength !== undefined && data.length > def.maxLength) errs.push(`${path}: longer than ${def.maxLength}`);
+    // Lengths count code points (contract D-69); data.length (UTF-16 units) is only a fast path, never the answer.
+    if (def.minLength !== undefined && data.length < def.minLength * 2 && charCount(data) < def.minLength) errs.push(`${path}: shorter than ${def.minLength}`);
+    if (def.maxLength !== undefined && data.length > def.maxLength && charCount(data) > def.maxLength) errs.push(`${path}: longer than ${def.maxLength}`);
     if (def.pattern !== undefined && !new RegExp(def.pattern).test(data)) errs.push(`${path}: does not match ${def.pattern}`);
   }
   if (typeof data === 'number') {

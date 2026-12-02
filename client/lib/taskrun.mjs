@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { fail } from './errors.mjs';
 import { storeBuffer } from './files.mjs';
 import { claimReady, claimTask, completeTask, failTask, releaseTask, renewTask } from './tasks.mjs';
-import { cut, MAX_FILE_BYTES } from './util.mjs';
+import { cut, MAX_FILE_BYTES, tailChars } from './util.mjs';
 
 // Returns the exit code of rookery. Writes nothing after a lost claim.
 export async function runTask(ctx, { id, ready, lease, labels, from, argv }) {
@@ -59,7 +59,7 @@ export async function runTask(ctx, { id, ready, lease, labels, from, argv }) {
   const att = storeBuffer(ctx.store.home, output, 'command-output.txt');
   const command = argv.join(' ');
   if (exit.code === 0) {
-    const item = { kind: 'command', summary: `ran ${cut(command, 120)}, exit 0`, command, exitCode: 0, output: output.toString('utf8').slice(-4000), outputFile: att, verified: true };
+    const item = { kind: 'command', summary: `ran ${cut(command, 120)}, exit 0`, command, exitCode: 0, output: tailChars(output.toString('utf8'), 4000), outputFile: att, verified: true };
     completeTask(ctx, taskId, { text: `Completed by ${cut(command, 120)}.`, items: [item], attachments: [att], ...creds });
   } else {
     failTask(ctx, taskId, `exit ${exit.code}: ${cut(command, 200)}`, { creds });
