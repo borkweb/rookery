@@ -6,7 +6,7 @@ import { applyLabels, emit, messageOf, messageRow, write } from './model.mjs';
 import { checkProofRules } from './proof.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { needRepo } from './actor.mjs';
-import { checkLabels, checkText, cut, jparse } from './util.mjs';
+import { charCount, checkLabels, checkText, cut, jparse } from './util.mjs';
 
 const STATUSES = ['done', 'in-progress', 'blocked', 'needs-decision', 'failed'];
 const KINDS = ['decision', 'review', 'unblock', 'info'];
@@ -15,7 +15,7 @@ const LIMITS = { asked: 2000, did: 4000, next: 2000 };
 const str = (name, v, { required = false } = {}) => {
   if (v === undefined || v === null || v === '') { if (required) fail('invalid_card', `${name} is required`, 'a card needs asked, did and status'); return undefined; }
   if (typeof v !== 'string') fail('invalid_card', `${name} must be text`);
-  if (LIMITS[name] && v.length > LIMITS[name]) fail('invalid_card', `${name} is ${v.length} characters`, `at most ${LIMITS[name]} characters`);
+  if (LIMITS[name] && v.length > LIMITS[name] && charCount(v) > LIMITS[name]) fail('invalid_card', `${name} is ${charCount(v)} characters`, `at most ${LIMITS[name]} characters`);
   return v;
 };
 

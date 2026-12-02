@@ -4,9 +4,10 @@ import { truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { cardData } from './lib/cards.mjs';
-import { createMessage } from './lib/messages.mjs';
+import { blockSummary, createMessage } from './lib/messages.mjs';
 import { prepareProof } from './lib/proof.mjs';
 import { createSchema } from './lib/schemas.mjs';
+import { cut, tailChars } from './lib/util.mjs';
 import { call, INIT, inproc, mcpSession, newRook, rk, rkAsync, toolJson } from './testkit.mjs';
 
 const BOARD_KEYS = ['attachments', 'blocks', 'by', 'channel', 'createdAt', 'from', 'id', 'labels', 'noSync', 're', 'reactions', 'replyTo', 'revision', 'text'];
@@ -116,4 +117,22 @@ test('every input rule rejects its nearest bad value with its code', async () =>
   assert.equal(cli(['read', 'c/x', '--name', 'Bad Board']), 'usage');
   assert.equal(rk(b, ['post', 'c/x', 'ok', ...files.slice(0, 10).flatMap((f) => ['--attach', f])]).code, 0, 'ten attachments pass');
   h.close();
+});
+
+test('a character is one code point: limits count code points, and cuts never split a surrogate pair', () => {
+  const b = newRook();
+  const smile = '\u{1F600}';
+  assert.equal(rk(b, ['post', 'cp', smile.repeat(10_000)]).code, 0, '10,000 code points (20,000 UTF-16 units) pass');
+  const over = rk(b, ['post', 'cp', smile.repeat(10_001), '--json']);
+  assert.equal(over.code, 1);
+  assert.equal(over.errJson().reason, 'text_too_long');
+  const s = cut(smile.repeat(600), 500);
+  assert.equal([...s].length, 500);
+  assert.ok(s.isWellFormed() && s.endsWith('\u2026'));
+  const tail = tailChars(`x${smile.repeat(4000)}`, 4000);
+  assert.ok(tail.isWellFormed());
+  assert.equal([...tail].length, 4000);
+  const sum = blockSummary({ schema: 'rec', version: 1, data: { s: smile.repeat(200) } });
+  assert.ok(sum.isWellFormed());
+  assert.equal([...sum.slice('rec@1: '.length)].length, 160);
 });

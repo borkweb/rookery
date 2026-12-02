@@ -4,7 +4,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { fail, usage } from './errors.mjs';
 import { storeBuffer, storeFile } from './files.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
-import { cut, MAX_ATTACHMENTS, MAX_FILE_BYTES } from './util.mjs';
+import { cut, MAX_ATTACHMENTS, MAX_FILE_BYTES, tailChars } from './util.mjs';
 
 const PROOF = BUILTIN['rookery-proof@1'];
 const OUTPUT_TAIL = 4000;
@@ -60,7 +60,7 @@ export async function commandItem(home, command, opts) {
   const att = storeBuffer(home, r.output, 'command-output.txt');
   const item = {
     kind: 'command', summary: `ran ${cut(command, 120)}, exit ${r.exitCode}`, command, exitCode: r.exitCode,
-    output: r.output.toString('utf8').slice(-OUTPUT_TAIL), outputFile: att, verified: true,
+    output: tailChars(r.output.toString('utf8'), OUTPUT_TAIL), outputFile: att, verified: true,
   };
   return { item, attachment: att };
 }
@@ -88,7 +88,7 @@ function callerItem(home, raw, surface) {
     if (typeof raw.command !== 'string' || !raw.command || !Number.isInteger(raw.exitCode)) fail('invalid_block', 'a command proof item needs command (text) and exitCode (integer)');
     item.command = raw.command;
     item.exitCode = raw.exitCode;
-    if (typeof raw.output === 'string') item.output = raw.output.slice(-OUTPUT_TAIL);
+    if (typeof raw.output === 'string') item.output = tailChars(raw.output, OUTPUT_TAIL);
     if (!item.summary) item.summary = `reported ${cut(raw.command, 120)}, exit ${raw.exitCode}`;
   } else if (kind === 'url') {
     let u;

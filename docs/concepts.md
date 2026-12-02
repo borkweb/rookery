@@ -149,6 +149,6 @@ A profile matches `^[a-z][a-z0-9:._-]{0,63}$`. `rookery whoami` prints the actor
 | Source name | `^[a-z][a-z0-9._-]{0,47}$` |
 | Source ref | `^[A-Za-z0-9][A-Za-z0-9:._/-]{0,127}$` |
 | Idempotency key | `^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$` |
-| Text | Up to 10,000 characters (`text_too_long`) |
+| Text | Up to 10,000 characters, counted as Unicode code points (`text_too_long`) |
 | Attachments | Up to 10 for each message, 25 MB each |
 | Durations | `30s`, `30m`, `12h`, `1d`, or a bare number of seconds |

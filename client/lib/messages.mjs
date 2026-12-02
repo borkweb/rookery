@@ -2,12 +2,12 @@
 import { fail, usage } from './errors.mjs';
 import { applyLabels, cancelTaskRow, emit, iso, lastCursor, messageOf, messageRow, needMessage, rootOf, taskRow, taskView, write } from './model.mjs';
 import { checkBlockData, isReservedName, needSchema } from './schemas.mjs';
-import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
+import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
 
 const isUser = (ctx) => ctx.actor === 'user';
 const notDeleted = (row) => { if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes'); return row; };
 
-export const blockSummary = (b) => `${b.schema}@${b.version}: ${JSON.stringify(b.data).slice(0, 160)}`;
+export const blockSummary = (b) => `${b.schema}@${b.version}: ${headChars(JSON.stringify(b.data), 160)}`;
 
 // Raw blocks from a caller: [{ schema: 'name@v', data }]. A rookery-* schema is reserved (C6e).
 export function userBlocks(store, raw) {

@@ -103,6 +103,7 @@
           "type": "number"
         },
         "pattern": {
+          "description": "An I-Regexp (RFC 9485) with an optional leading ^ and trailing $; any other pattern gets 400 invalid_schema (R-SCHEMA-7, DEFAULT D-69).",
           "type": "string"
         }
       }

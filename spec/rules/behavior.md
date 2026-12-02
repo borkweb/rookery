@@ -2,7 +2,7 @@
 
 Contract version 0.1.0. These are the rules that a schema cannot express. Each rule has a stable ID, one normative statement, and a `Test:` line that describes the black-box HTTP check the conformance suite runs. A rule ID never changes meaning. A removed rule keeps its ID, marked "withdrawn".
 
-Words: "the server" is any implementation of this contract. "Person" is the account that a token authenticates. "Agent" is the optional name under a person. "Actor" is `<person>` or `<person>/<agent>`. "Write" is any request that can change stored state. "Atomic step" means that the step's checks and writes take effect together or not at all, and that no other request sees a state between them. The contract names the guarantee and never the mechanism.
+Words: "the server" is any implementation of this contract. "Person" is the account that a token authenticates. "Agent" is the optional name under a person. "Actor" is `<person>` or `<person>/<agent>`. "Write" is any request that can change stored state. "Atomic step" means that the step's checks and writes take effect together or not at all, and that no other request sees a state between them. The contract names the guarantee and never the mechanism. A "character" is one Unicode code point: every length limit counts code points, never UTF-16 units or bytes (unless it says bytes), and every cut keeps whole code points (DEFAULT D-69).
 
 Each rule cites its source in the local rookery client in this repo: a test in `client/test_*.mjs`, a module in `client/lib/`, or the design overview in `docs/central-server.md`, cited as `overview` with a section name, a decision number or a question number. A bare `test_<name>.mjs` means `client/test_<name>.mjs`, and a bare `<name>.mjs` means `client/lib/<name>.mjs`. A rule with no local source says "new".
 
@@ -134,8 +134,8 @@ Test: `POST /boards/alpha/tasks/{id}/claim` with `{"leaseMs": "30m"}` returns `4
 **R-TIME-3** Cursors MUST be opaque strings. A client MUST NOT parse, compare or do arithmetic on them, even when a server uses digits. Source: new; local cursors are integers.
 Test: Not a server test beyond the schema: every `cursor` in every response is a string.
 
-**R-TIME-4** The server clock MUST decide every time on that server: `createdAt`, lease ends, expiry and deprecation windows. A client's time is never used. Source: overview "Clock skew".
-Test: In test mode, set the clock to `2030-01-01T00:00:00Z`; a post's `createdAt` and a claim's `until` (with `leaseMs: 60000`) are `2030-01-01T00:00:00.000Z` and `2030-01-01T00:01:00.000Z`.
+**R-TIME-4** The server clock MUST decide every time on that server: `createdAt`, lease ends, expiry and deprecation windows. A client's time is never used. The server MUST store and compare every time with millisecond precision; a store that keeps only seconds breaks lease ends and their order. Source: overview "Clock skew".
+Test: In test mode, set the clock to `2030-01-01T00:00:00Z`; a post's `createdAt` and a claim's `until` (with `leaseMs: 60000`) are `2030-01-01T00:00:00.000Z` and `2030-01-01T00:01:00.000Z`. Set the clock to `2030-01-01T00:00:00.500Z` and claim with `leaseMs: 1000`: `until` is `2030-01-01T00:00:01.500Z`; advance 999 ms and the task is still claimed; advance 2 ms more and it reads as ready.
 
 **R-TIME-5** Every order that the contract defines (channel threads newest first, replies, task lists, claim-ready's "oldest", inbox) MUST use the server's insertion order. It MUST NOT use `createdAt`, which can be equal under a frozen clock, or the time part of a message ID. Source: local `ORDER BY seq`.
 Test: With the clock frozen, post `a`, `b`, `c` to one channel; the channel page lists `c`, `b`, `a`. Create tasks `t1`, `t2`; `claim-ready` claims `t1`.
@@ -226,11 +226,11 @@ Test: Covered by the `post` fixture.
 **R-MSG-3** A channel MUST be 1 to 8 segments joined by `/`, each matching `^[a-z0-9][a-z0-9._-]{0,63}$`; else `400 invalid_channel`. The first post to a channel creates it. Source: `test_messages.mjs`, "every input rule rejects its nearest bad value".
 Test: Post to `Chat`, `a/b/c/d/e/f/g/h/i` and `c/<65 a's>`: each 400 `invalid_channel`. Post to `a/b/c/d/e/f/g/h`: 201.
 
-**R-MSG-4** Text MUST be at most 10,000 characters; else `400 text_too_long`. Source: `util.mjs` `checkText`.
-Test: Post 10,000 characters: 201. Post 10,001: 400 `text_too_long`.
+**R-MSG-4** Text MUST be at most 10,000 characters (code points); else `400 text_too_long`. Source: `util.mjs` `checkText`; `test_messages.mjs`, "a character is one code point".
+Test: Post 10,000 characters: 201. Post 10,001: 400 `text_too_long`. Post 10,000 copies of U+1F600 (20,000 UTF-16 units): 201. Post 10,001 of them: 400 `text_too_long`.
 
-**R-MSG-5** A post or reply MUST have text, a block or an attachment; else `400 usage`. With no text and a block, the text MUST be `<schema>@<version>: ` followed by the first 160 characters of the block data's JSON. Source: `messages.mjs` `createMessage`, `blockSummary`.
-Test: A post with only `{channel}` returns 400 `usage`. A post with one block `rec@1 {"n":1}` and no text has text `rec@1: {"n":1}`.
+**R-MSG-5** A post or reply MUST have text, a block or an attachment; else `400 usage`. With no text and a block, the text MUST be `<schema>@<version>: ` followed by the first 160 characters of the block data's JSON. That JSON MUST be compact (no whitespace between tokens), keep object keys in the order the request sent them, escape only what JSON requires (`"`, `\` and the control characters U+0000 to U+001F, as `\b`, `\t`, `\n`, `\f`, `\r` or a lower-case `\u00xx`), write `/` and every other character as itself, and write a number whose value is an integer as a plain integer and any other number in the shortest form that reads back as the same double, as ECMA-262 `Number.prototype.toString` does (DEFAULT D-69). Source: `messages.mjs` `createMessage`, `blockSummary`.
+Test: A post with only `{channel}` returns 400 `usage`. A post with one block `rec@1 {"n":1}` and no text has text `rec@1: {"n":1}`. With the data `{"b":"a/é","a":1.0,"c":0.1}` (a schema that allows those keys), the text is `rec@1: {"b":"a/é","a":1,"c":0.1}`. With a string of 200 copies of U+1F600, the text after `rec@1: ` is 160 code points.
 
 **R-MSG-6** Threads MUST be one level deep. A reply to a root has `re` = root and `replyTo` = null. A reply to a reply has `re` = the root and `replyTo` = the reply. A reply goes to the root's channel. Source: `test_messages.mjs` (`re`, `replyTo`); `messages.mjs`.
 Test: Reply to root R, then reply to that reply; the second has `re: R` and `replyTo: <first reply>`, both in R's channel.
@@ -351,8 +351,8 @@ Test: Covered by the card, source card, delete, resolve and proof tests.
 
 ## Schemas and blocks
 
-**R-SCHEMA-1** A user schema definition MUST use only the keywords `type`, `properties`, `required`, `additionalProperties` (boolean), `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems` and `pattern`. Any other keyword MUST get `400 invalid_schema` at create time. Source: `schemas.mjs` `checkDefinition`.
-Test: Create `bad@1` with `{"oneOf": []}`: 400 `invalid_schema`.
+**R-SCHEMA-1** A user schema definition MUST use only the keywords `type`, `properties`, `required`, `additionalProperties` (boolean), `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems` and `pattern`. Any other keyword MUST get `400 invalid_schema` at create time. The type `integer` means a JSON number whose value is an integer, as JSON Schema 2020-12 defines it, so `1.0` and `1e2` are integers and `1.5` is not; `minLength` and `maxLength` count characters (code points) (DEFAULT D-69). Source: `schemas.mjs` `checkDefinition`.
+Test: Create `bad@1` with `{"oneOf": []}`: 400 `invalid_schema`. Create `int@1` requiring an integer `n`: blocks with `n: 1.0` and `n: 1e2` are accepted, `n: 1.5` gets 422 `invalid_block`.
 
 **R-SCHEMA-2** Creating `name@version` again with the same definition (compared with keys sorted) MUST return `created: false`. With a different definition it MUST get `409 schema_immutable`. Source: `schemas.mjs` `createSchema`.
 Test: Create `rec@1` twice: `created: true`, then `created: false` with no second `schema.created` event. Create `rec@1` with a different `required`: 409.
@@ -369,8 +369,8 @@ Test: Create `rec@1` requiring an integer `n`; post `{n: "x"}`: 422 `invalid_blo
 **R-SCHEMA-6** User schemas MUST belong to one board (DEFAULT D-27). Creating one emits `schema.created` on that board, with no message. Source: local, one registry per board file.
 Test: Create `rec@1` on `alpha`; a post with `rec@1` to `beta` gets 422 `schema_not_found`.
 
-**R-SCHEMA-7** `pattern` MUST use ECMA-262 regular expression syntax. A server MUST refuse, with `400 invalid_schema` at create time, a pattern that it cannot evaluate with ECMA-262 semantics. Source: local design spec ("`pattern` runs a JavaScript RegExp").
-Test: Create a schema with pattern `(` : 400 `invalid_schema`. Create one with `^[a-z]+$` and post `"abc"` and `"A"`: 201 and 422.
+**R-SCHEMA-7** A `pattern` MUST be an I-Regexp (RFC 9485), with an optional leading `^` and an optional trailing `$`. It matches as JSON Schema says, as a search anywhere in the value unless anchored, where `^` matches only at the start of the value and `$` only at its very end (never before a final newline). Every other pattern, including backreferences, lookaround, lazy quantifiers, flags, `\d`, `\w`, `\s` and `\b`, MUST get `400 invalid_schema` at create time on every server, so that the same schema exists on every server or on none (DEFAULT D-69). Source: local design spec ("`pattern` runs a JavaScript RegExp"); the subset is new.
+Test: Create a schema with pattern `(` : 400 `invalid_schema`. With `(a)\1`, `(?=a)`, `a*?` or `\d+`: 400 each. Create one with `^[a-z]+$` and post `"abc"`, `"A"` and `"abc\n"`: 201, 422 and 422. Create one with `[0-9]` (no anchors) and post `"x1y"`: 201.
 
 ## Tasks and the operations table
 
@@ -532,7 +532,7 @@ Test: Reset with `origins: [server, client]`. Complete with a verified command i
 Test: With policy `[server]`, create a task with `requireVerified: true`: 422 `proof_unverified`, and the channel has no new thread. With policy `[server, client]`, create one, then complete it with a file item: 422 `proof_unverified`; with a client-verified command item: 200.
 
 **R-PROOF-8** The server MUST keep only the last 4,000 characters of a command item's `output` and cut `summary` to 500 characters (the last character becomes `…`). An empty summary MUST default to `reported <command cut to 120>, exit <code>` for a command and `url: <url cut to 120>` for a url. Source: `proof.mjs` `callerItem`, `cut`.
-Test: A command item with an output of 5,000 characters is stored with the last 4,000.
+Test: A command item with an output of 5,000 characters is stored with the last 4,000. A summary of 600 copies of U+1F600 is stored as 499 of them and `…`, with no broken surrogate pair.
 
 **R-PROOF-9** On complete, every file named by a `file` item or an `outputFileId` MUST also become an attachment of the reply, once each, and at most 10 attachments in all; else `400 usage`. Each such file MUST pass the read check of R-FILE-4 first; else `422 proof_missing_file`. Source: `proof.mjs` `prepareProof`.
 Test: Complete with two file items that name one file: the reply has one attachment.

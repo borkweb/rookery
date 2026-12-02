@@ -57,10 +57,17 @@ export function checkIdemKey(k) {
   return k;
 }
 
+// A character is one Unicode code point, never a UTF-16 unit, so every limit and every cut counts the same in every
+// language (contract D-69). These helpers never split a surrogate pair.
+export const charCount = (s) => { let n = 0; for (const _ of s) n += 1; return n; };
+export const headChars = (s, n) => (s.length <= n ? s : [...s].slice(0, n).join(''));
+export const tailChars = (s, n) => { if (s.length <= n) return s; const c = [...s]; return c.length > n ? c.slice(-n).join('') : s; };
+
 export function checkText(t, { required = false } = {}) {
   if (t === undefined || t === null) t = '';
   if (typeof t !== 'string') usage('text must be a string');
-  if (t.length > MAX_TEXT) fail('text_too_long', `text is ${t.length} characters`, `at most ${MAX_TEXT} characters; put the rest in a file and attach it`);
+  const n = t.length > MAX_TEXT ? charCount(t) : t.length;
+  if (n > MAX_TEXT) fail('text_too_long', `text is ${n} characters`, `at most ${MAX_TEXT} characters; put the rest in a file and attach it`);
   if (required && !t) usage('text is required');
   return t;
 }
@@ -84,7 +91,7 @@ export const newId = (now = Date.now()) => `msg_${Math.floor(now).toString(36).p
 export const newToken = () => randomBytes(16).toString('hex');
 
 export const clean = (s) => String(s ?? '').replace(CONTROL_G, '');
-export const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+export const cut = (s, n) => (s.length > n && charCount(s) > n ? `${headChars(s, n - 1)}…` : s);
 export const jparse = (s, fallback) => { try { return JSON.parse(s); } catch { return fallback; } };
 
 // Normalize free text into one channel segment (lower case, disallowed characters become -).

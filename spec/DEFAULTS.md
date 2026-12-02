@@ -494,6 +494,13 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** Apply R-INBOX-7 as for cards, so team leads with `resolve` close notices too.
 - **Why:** A notice tells one person that something they linked changed; it asks the team nothing. Letting a lead close it would hide it from the one person it is for. The agent rule matches every other resolve (D-22).
 
+### D-69 Characters, JSON text, integers and patterns mean one thing in every language
+
+- **Question:** None in the design overview. The local client's limits, cuts, block summaries and schema checks used JavaScript's own meanings, which PHP, Rust and other languages do not share.
+- **Default:** A character is one Unicode code point; limits count code points and cuts keep whole ones. A block summary's JSON is compact, keeps key order, escapes only what JSON requires, and writes numbers as ECMA-262 does. An `integer` is a number whose value is an integer, as JSON Schema 2020-12 says. A `pattern` is an I-Regexp (RFC 9485) with optional `^` and `$` anchors, and every server refuses any other pattern at create (R-MSG-4, R-MSG-5, R-SCHEMA-1, R-SCHEMA-7).
+- **Alternative:** UTF-16 units as JavaScript counts them; "integer" as a number written without a fraction; ECMA-262 patterns, with each server refusing what it cannot run.
+- **Why:** Code points are what PHP's `mb_strlen` and Rust's `chars()` count, and they never split a character. JavaScript cannot tell `1.0` from `1` after parsing, so an integer rule based on how the number was written could not be met by a JavaScript server. A pattern subset that every engine evaluates alike means a schema exists on every server or on none, and the anchors keep the common `^...$` form working the same everywhere.
+
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.

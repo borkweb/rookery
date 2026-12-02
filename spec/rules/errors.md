@@ -85,7 +85,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | `invalid_channel` | 400 | A channel that breaks the segment grammar or has more than 8 segments. | R-MSG-3 |
 | `invalid_label` | 400 | A label key that breaks its grammar, a value over 256 bytes or with a control character, or a source name or source ref that breaks its grammar. | R-LABEL-1, R-SOURCE-1 |
 | `reserved_label` | 400 | A caller label under `board.` or `rookery.`. | R-LABEL-2 |
-| `text_too_long` | 400 | Text over 10,000 characters. | R-MSG-4 |
+| `text_too_long` | 400 | Text over 10,000 characters (Unicode code points). | R-MSG-4 |
 | `message_not_found` | 404 | No message with this ID on this board, a task operation on a message that is not a task, or a card close whose source key names no card. | R-PREC-2, R-MSG-10, R-SOURCE-5 |
 | `message_moved` | 409 | The message moved to another board. `next` holds its new qualified ID. | R-MOVE-4 |
 | `message_deleted` | 409 | A write to a soft-deleted message. | R-MSG-11, R-SOURCE-2 |
@@ -95,7 +95,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | `label_conflict` | 409 | A label condition (`if`, `ifUnset`) failed. Nothing changed. | R-LABEL-4 |
 | `schema_not_found` | 422 | A block names a schema that the board does not have. | R-SCHEMA-5 |
 | `schema_immutable` | 409 | A schema version exists with a different definition. | R-SCHEMA-2 |
-| `invalid_schema` | 400 | A schema definition uses a keyword outside the subset, or a pattern the server cannot compile. | R-SCHEMA-1, R-SCHEMA-7 |
+| `invalid_schema` | 400 | A schema definition uses a keyword outside the subset, or a pattern outside the I-Regexp subset. | R-SCHEMA-1, R-SCHEMA-7 |
 | `invalid_block` | 422 | Block data that does not match its schema, or a proof item that breaks the proof item rules. | R-SCHEMA-5, R-PROOF-11 |
 | `reserved_schema` | 400 | A `rookery-*` schema in a post or reply block, or a new schema under that name. | R-SCHEMA-3 |
 

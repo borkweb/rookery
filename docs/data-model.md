@@ -18,7 +18,7 @@ This page is the field-level reference for what rookery stores: boards, messages
 | --- | --- | --- |
 | `id` | string | `msg_...` |
 | `channel` | string | |
-| `text` | string | Up to 10,000 characters. Empty after a delete. |
+| `text` | string | Up to 10,000 characters, counted as Unicode code points. Empty after a delete. |
 | `re` | string or null | The root id of a reply. |
 | `replyTo` | string or null | The reply that a reply answers. |
 | `by` | string | The actor. |
