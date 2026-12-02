@@ -432,3 +432,12 @@ test('arguments are checked before the idempotency lookup, and the in-memory rec
   assert.equal((await lbl('2')).message.labels.aged, '2', 'an expired record does not replay');
   await q.close();
 });
+
+test('each proof item is checked against rookery-proof@1, as the CLI checks it: a note with no summary is invalid_block (U1-9)', async () => {
+  const id = await freshTask('empty note', { claimAs: 'claude' });
+  const r = await post(`/boards/general/tasks/${id}/complete`, { proof: [{ kind: 'url', url: 'https://example.com/ci/1' }, { kind: 'note' }] }, { agent: 'claude' });
+  assert.equal(r.status, 422, r.text);
+  assert.equal(r.json.reason, 'invalid_block');
+  assert.match(r.json.message, /rookery-proof@1/);
+  assert.equal((await ok(`/boards/general/messages/${id}`)).task.state, 'claimed', 'nothing was written');
+});
