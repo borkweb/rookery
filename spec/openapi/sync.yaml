@@ -2391,7 +2391,7 @@ paths:
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
 
-        Holds the request, and one store connection from the pool the writes use, for `ms` of real time, then answers `{held: ms}`; an `ms` over 10,000 gets 400 `usage`. It goes through the same request path, middleware and worker pool as `POST /boards/{board}/messages`, so 16 at once measure the write path's concurrency (DEFAULT D-54).
+        Holds the request for `ms` of real time, then answers `{held: ms}`; an `ms` over 10,000 gets 400 `usage`. It goes through the same request path, middleware and worker pool as `POST /boards/{board}/messages` and touches no store, so 16 at once measure how many write requests the HTTP path serves at once. A server that serializes its writes in the store is correct (DEFAULT D-54).
 
         Rules: R-TEST-9
       tags:
