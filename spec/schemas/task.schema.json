@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://rookery.invalid/contract/schemas/task.schema.json",
   "title": "Task view",
-  "description": "The task fields of a thread root. A lapsed claim reads as state ready with claim null (R-LEASE-1). No token, no token hash.",
+  "description": "The task fields of a thread root. A lapsed claim reads as state ready with claim null (R-LEASE-1). No token, no token hash. A shared task (R-SHARE-3) adds participation, max, completion, blind, participants and results, and its claim is always null; a single task carries none of those six keys.",
   "type": "object",
   "required": [
     "state",
@@ -77,6 +77,174 @@
     },
     "requireVerified": {
       "type": "boolean"
+    },
+    "participation": {
+      "description": "Present only on a shared task (R-SHARE-3).",
+      "const": "shared"
+    },
+    "max": {
+      "description": "Shared task: the most active participations at once, or null for no limit (R-SHARE-2).",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "completion": {
+      "$ref": "#/$defs/completion"
+    },
+    "blind": {
+      "description": "Shared task: results are shown only to the owner's person and each result's author's person (R-SHARE-15).",
+      "type": "boolean"
+    },
+    "participants": {
+      "description": "Shared task: the active participations, oldest first, as claim objects (R-SHARE-3).",
+      "type": "array",
+      "items": {
+        "$ref": "claim.schema.json"
+      }
+    },
+    "results": {
+      "description": "Shared task: the results of the round, oldest first (R-SHARE-3). A hidden one shows only who and when (R-SHARE-15).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/result"
+      }
+    }
+  },
+  "dependentRequired": {
+    "participation": [
+      "max",
+      "completion",
+      "blind",
+      "participants",
+      "results"
+    ],
+    "max": [
+      "participation",
+      "completion",
+      "blind",
+      "participants",
+      "results"
+    ],
+    "completion": [
+      "participation",
+      "max",
+      "blind",
+      "participants",
+      "results"
+    ],
+    "blind": [
+      "participation",
+      "max",
+      "completion",
+      "participants",
+      "results"
+    ],
+    "participants": [
+      "participation",
+      "max",
+      "completion",
+      "blind",
+      "results"
+    ],
+    "results": [
+      "participation",
+      "max",
+      "completion",
+      "blind",
+      "participants"
+    ]
+  },
+  "$defs": {
+    "completion": {
+      "title": "Completion rule",
+      "description": "When the results of a shared task complete it: any, all, owner, or quorum:<n> with n from 1 to 100 (R-SHARE-2, R-SHARE-7).",
+      "type": "string",
+      "pattern": "^(any|all|owner|quorum:([1-9]|[1-9][0-9]|100))$"
+    },
+    "result": {
+      "title": "Participant result",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "by",
+            "epoch",
+            "at",
+            "outcome",
+            "result",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "$ref": "ids.schema.json#/$defs/actor"
+            },
+            "epoch": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "at": {
+              "$ref": "ids.schema.json#/$defs/timestamp"
+            },
+            "outcome": {
+              "enum": [
+                "completed",
+                "failed"
+              ]
+            },
+            "result": {
+              "description": "completed: the reply ID.",
+              "anyOf": [
+                {
+                  "$ref": "ids.schema.json#/$defs/messageId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reason": {
+              "description": "failed: the reason.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "by",
+            "epoch",
+            "at",
+            "hidden"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "$ref": "ids.schema.json#/$defs/actor"
+            },
+            "epoch": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "at": {
+              "$ref": "ids.schema.json#/$defs/timestamp"
+            },
+            "hidden": {
+              "const": true
+            }
+          }
+        }
+      ]
     }
   }
 }

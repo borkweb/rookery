@@ -14,6 +14,44 @@ These change no behavior; each says what the 0.2.0 rule already required.
 - R-MCP-2 says that an `initialize` that carries an unknown `Mcp-Session-Id` gets `404`, as R-MCP-6 orders the checks, so a client drops the header when it starts a new session.
 - R-TEST-4 says that a reset leaves the event log empty, which the `cursor-pruned` fixture already relies on.
 
+### Shared tasks
+
+All additive under R-VER-10, behind the capability `shared-tasks`, which every server that claims 0.3.0 lists (R-SHARE-1, D-72). No client or server implements them yet; the five fixtures are written by hand (README, "Contract ahead of the client").
+
+Wire changes:
+
+- New optional task-create fields `participation`, `max`, `completion` and `blind` (R-SHARE-2).
+- New response keys on a shared task's view only: `participation`, `max`, `completion`, `blind`, `participants` and `results` (R-SHARE-3). A single task's view is unchanged.
+- New endpoints `POST /boards/{b}/tasks/{id}/join` and `.../finish` (R-SHARE-4, R-SHARE-8), with the batch ops `task.join` and `task.finish` and the `rookery_tasks` ops `join` and `finish` (R-SHARE-16).
+- New optional field `epoch` on break, used only on a shared task (R-SHARE-13).
+- New event types `task.joined`, `task.left`, `task.result` and `task.stopped` (R-SHARE-10). Each change of the `board.task` label still rides on a 0.2.0 event type.
+- New error codes `task_full` and `task_not_shared`, returned only by the new endpoints. On the 0.2.0 endpoints a shared task gets 0.2.0 codes (D-73).
+- New capability `shared-tasks`.
+
+New rules R-SHARE-1 to R-SHARE-16. R-TASK-2, R-TASK-8, R-CLAIM-6, R-CLAIM-7, R-LEASE-7, R-MOVE-3, R-PREC-2 and R-TEST-9 each gain a sentence that points to them; none changes for a single task. R-VER-C8 names the shared-task fields. New defaults D-72 to D-83.
+
+Fixtures: `shared-join-and-full`, `shared-completion-all`, `shared-lapse`, `shared-finish` and `shared-blind`. The two race rules (R-SHARE-12, and the once-only lapse of R-SHARE-11) need many distinct actors at once, which a fixture's `parallel` step cannot send, so their `Test:` lines run them after the concurrency probe.
+
+The deep review's shared-task checklist, item by item:
+
+| Item | Resolved by |
+| --- | --- |
+| Q22: is `blind` in the first version? | Yes; shown only to the owner and the author, hidden on every read surface, never lifted in 0.3.0 (R-SHARE-15, D-83). |
+| Q23: may the owner change `max`? | No: `max`, `completion`, `participation` and `blind` are fixed at create (R-SHARE-2, D-74). |
+| Q24: under `all`, does a participant who left count? | No: only results count (R-SHARE-7, D-75). |
+| `quorum:n` edge cases and error code | `n` from 1 to 100, no leading zeros, `n` above `max` accepted; `400 usage`, no new code (R-SHARE-2, D-74). |
+| The operations table, each operation against each state | R-SHARE-13 (D-77). |
+| `claim` on a shared task; `join` on a single task | A claim joins; a join gets `409 task_not_shared` (R-SHARE-4, D-73). |
+| Does `claim-ready` join shared tasks? | No (R-SHARE-5, R-CLAIM-7, D-76). |
+| Does `state=ready` include a shared task with participants? | Yes, while it takes joins (R-SHARE-5, D-76). |
+| The lapse event for each participant, once, with the expiry actor | `task.expired` per participation, recorded once, with the participant as actor (R-SHARE-11, D-81). |
+| How a lapse counts under `all` and `quorum` | It counts toward nothing (R-SHARE-7, D-75). |
+| The idempotency targets of join, leave and each result | The task ID, in the actor's scope (R-SHARE-14, D-82). |
+| The held-claim record for each participant | Per actor and task, naming the latest participation (R-SHARE-14, D-82). |
+| Stop notices | `task.stopped` events and `task_finished`; no inbox item, because the item type is a closed enum (R-SHARE-9, D-79). Deferred: an inbox item for a stop, to a major. |
+| `blind` on every read surface, with a fixture step for each | R-SHARE-15 names the task view, thread reads and channel counts, a read of the reply, events, references, the `task.result` payload and files; `shared-blind` has a step for each. |
+| Races: joins never exceed `max`; exactly one result completes | R-SHARE-12, tested after the concurrency probe. |
+
 ## 0.2.0
 
 0.2.0 is the first version a server implements. 0.1.0 is withdrawn: it was a draft with no implementation, and no server may list it in its range (DEFAULT D-50). So 0.2.0 may tighten 0.1.0's rules; from 0.2.0 on, a minor only adds (R-VER-10).

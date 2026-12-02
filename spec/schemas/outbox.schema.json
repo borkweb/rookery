@@ -23,6 +23,7 @@
         "task.create",
         "task.claim",
         "task.claimReady",
+        "task.join",
         "task.renew",
         "task.release",
         "task.complete",
@@ -33,7 +34,8 @@
         "task.cancel",
         "task.assign",
         "task.needs",
-        "task.break"
+        "task.break",
+        "task.finish"
       ]
     },
     "op": {

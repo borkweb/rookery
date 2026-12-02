@@ -33,6 +33,7 @@ The order for each operation family, from the local code:
 | Family | Order after step 9 | Rule |
 | --- | --- | --- |
 | Task operations | `task_finished`; then for `claim`: `task_waiting`, `task_blocked`, `task_claimed`, then `task_assigned`; for holder operations: `claim_not_held`, then `claim_lost`; for the others: `task_state`, then `task_not_owned`. Then, for `complete`: the proof errors in the order `proof_missing_file`, `invalid_block`, `proof_required`, `proof_failed`, `proof_unverified`. | R-PREC-2, R-PROOF-10 |
+| Shared tasks: join and finish | `task_not_shared` (a single task), then `task_finished`; then for `join`: `task_waiting`, `task_claimed` (the actor already has an active participation or a result in this round), `task_full`, then `task_assigned`; for `finish`: `task_state` (no completed result for `completed`), then `task_not_owned`. Every other operation on a shared task keeps the order of the row above: a claim checks `task_claimed` where a join checks `task_full`, and `block` gets `task_state` after the holder checks. | R-SHARE-4, R-SHARE-6, R-SHARE-8 |
 | Task create and needs | `proof_unverified` (`requireVerified` on a server whose policy cannot verify a command), `invalid_needs` (a root that is a reply or deleted, or a need that is missing, the task itself or a cycle), `invalid_card` (a root that is a card), then for create with `claim: true`: `task_waiting` | R-TASK-3, R-TASK-4, R-NEEDS-2 |
 | Claim-ready | `nothing_ready` when no ready task matches | R-CLAIM-7 |
 | Schema create | `schema_immutable` | R-SCHEMA-2 |
@@ -126,13 +127,15 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
 | `nothing_ready` | 409 | `claim-ready` found no ready task that matches. | R-CLAIM-7 |
-| `task_claimed` | 409 | The task is claimed: a losing claim in a race, a claim on a held task, or a move of a claimed task. | R-CLAIM-2, R-MOVE-3 |
+| `task_claimed` | 409 | The task is claimed: a losing claim in a race, a claim on a held task, or a move of a claimed task. On a shared task: a claim when the task takes no join, a join or claim by an actor that already has an active participation or a result in this round, or a move while a participation is active. | R-CLAIM-2, R-MOVE-3, R-SHARE-4, R-SHARE-13 |
 | `task_waiting` | 409 | A claim on a waiting task, or `claim: true` at create on a task that waits. | R-TASK-2, R-TASK-4 |
 | `task_blocked` | 409 | A claim on a blocked task. | R-TASK-2 |
 | `task_finished` | 409 | An operation on a `completed`, `failed` or `canceled` task that the operation does not start from. | R-TASK-2 |
 | `task_assigned` | 403 | A claim by someone the task is not `for`. | R-CLAIM-5 |
 | `task_not_owned` | 403 | An owner operation by someone other than the owner, the owner's person or a manager. | R-OWN-2 |
-| `task_state` | 409 | An owner operation from a state it does not start from, when the state is not finished. | R-TASK-2 |
+| `task_state` | 409 | An owner operation from a state it does not start from, when the state is not finished. On a shared task also: block, needs while a participation is active, break without the `epoch` of an active participation, and finish `completed` with no completed result. | R-TASK-2, R-SHARE-6, R-SHARE-8, R-SHARE-13 |
+| `task_full` | 409 | A join on a shared task that takes no join: `max` participations are active, or the completion is `all` and the round has a result. | R-SHARE-4, R-SHARE-5, R-SHARE-12 |
+| `task_not_shared` | 409 | A join or a finish on a single task. Claim it instead, or use the single-task operations. | R-SHARE-4, R-SHARE-8 |
 | `claim_not_held` | 409 | A holder operation with no epoch and token, and no held-claim record for this actor. | R-CLAIM-6 |
 | `claim_lost` | 409 | A holder operation with a wrong epoch or token, or after the lease lapsed or was broken. Claim again. | R-CLAIM-3, R-LEASE-3, R-LEASE-7 |
 | `invalid_needs` | 422 | A need that is not a task, is the task itself, makes a cycle, or does not exist. Also: a task create from a reply or a deleted root, as the local code does. | R-NEEDS-2, R-TASK-3 |

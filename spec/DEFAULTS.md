@@ -515,6 +515,94 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** No limit, so a retry gets `503 unavailable` for as long as the request hangs; or release the key after a time without rolling back.
 - **Why:** A stuck promise or a lock wait would otherwise block a key, and every retry with it, until the server restarts. Releasing the key without a rollback would let the hung request commit later, after a retry ran, and apply the write twice. Thirty seconds is three times the 10-second wait of a later request, far above any write the contract asks for, and counted after the body is read, so a slow upload does not count.
 
+## Defaults added in 0.3.0
+
+D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local profile, and D-105 to D-119 for routing. A number that a range does not use stays unused.
+
+### D-72 Shared tasks are in 0.3.0, behind a capability that every 0.3.0 server lists
+
+- **Question:** Overview Q22 and the 0.2.0 review: are shared tasks specified now, or left for a later version?
+- **Default:** Now. The fields and endpoints sit behind the capability `shared-tasks`. A server that claims 0.3.0 or later lists it and implements every R-SHARE rule (R-SHARE-1). A client sends none of them to a server that does not list it, whatever version the server reports (R-VER-C8). No server and no client implements them yet, so their fixtures are written by hand (README, "Contract ahead of the client").
+- **Alternative:** Leave shared tasks out until a client needs them, or make the capability optional for 0.3.0 servers.
+- **Why:** The task model is easiest to extend before servers exist, and a capability lets a 0.2.0 server stay correct: it would ignore `participation` and make a single task, which is the wrong 2xx that R-VER-13 guards against. Making it mandatory for 0.3.0 keeps one meaning for "a 0.3.0 server", so a client checks one name instead of a matrix of optional features.
+
+### D-73 A claim on a shared task joins it; a join on a single task is refused
+
+- **Question:** What does `claim` do on a shared task, and what does `join` do on a single task?
+- **Default:** A claim on a shared task is a join: it adds a participation and returns the claim result for it, with a token. A join on a single task gets `409 task_not_shared`. Every refusal of an existing endpoint on a shared task uses a code of 0.2.0: a claim on a task that takes no join gets `task_claimed`, a block gets `task_state`. The two new codes, `task_full` and `task_not_shared`, come only from the new endpoints (R-SHARE-4).
+- **Alternative:** Refuse a claim on a shared task, or let a join on a single task claim it.
+- **Why:** A 0.2.0 client that meets a shared task made by a newer client can still take part with the calls it knows, and its later renew, complete and release act on its participation. A join on a single task would take the whole task from a caller that asked to share it, so it is refused. R-VER-10 lets a new code apply only to a new field, parameter or endpoint, so the old endpoints keep their old codes.
+
+### D-74 The participation fields are fixed at create, with small bounds
+
+- **Question:** Overview Q23: may the owner change `max` after the create? And the edges of `quorum:n`: its grammar, its bounds, its relation to `max`, and its error code.
+- **Default:** `participation`, `max`, `completion` and `blind` are fixed at create. `max` is 1 to 100, or absent for no limit. `completion` is `any`, `all`, `owner` or `quorum:<n>` with `n` from 1 to 100, written without leading zeros. Each bad value, and any of the three without `participation: shared`, gets `400 usage`; there is no new code. `n` above `max` is accepted: `max` counts active participations, and a finished one frees its place, so the quorum can still be reached (R-SHARE-2).
+- **Alternative:** An owner operation that changes `max`; a separate integer field for the quorum; refusing `n` above `max`.
+- **Why:** A change of `max` while participants work would need rules for who is dropped and how the state moves, for little gain: the owner can cancel and create again. Small bounds keep every number inside the range that every JSON parser reads exactly. The grammar is one anchored pattern of ASCII literals, which every regex engine reads the same.
+
+### D-75 Leaves, lapses and breaks are not results
+
+- **Question:** Overview Q24: under `all`, does a participant who left count? And how does a lapse count under `all` and `quorum`?
+- **Default:** Only a result counts. A leave, a lapse or a break ends a participation without a result, and no completion rule counts it. Under `all`, the task finishes when the round has a result and no active participation remains; it is `completed` if any result completed, else `failed` with the last failure's reason. A participant who left before the first result never counts; one who leaves after it no longer holds the task open. Under `any` and `quorum`, a failed result never fails the task, because more participants can still join; only the owner fails it, with finish or cancel (R-SHARE-7).
+- **Alternative:** Count a leave or a lapse as a failed result; under `all`, wait for every participant that ever joined.
+- **Why:** A lapse says nothing about the work, so counting it as a failure would let one crashed agent fail a task that others completed. Waiting for everyone who ever joined could block the task forever on an agent that will never come back.
+
+### D-76 Claim-ready skips shared tasks, and `ready` means "takes joins"
+
+- **Question:** Does `claim-ready` join shared tasks? Does `state=ready` list a shared task that already has participants?
+- **Default:** `claim-ready` never selects a shared task. A shared task in an open state is `ready` while it takes joins, with or without participants, and `claimed` when it has participants and takes none: `max` are active, or `all` has its first result. So `state=ready` lists it while a join can succeed (R-SHARE-5).
+- **Alternative:** Let `claim-ready` join shared tasks; or make a shared task `claimed` as soon as anyone joins.
+- **Why:** An agent loop that calls `claim-ready` again after each task would join the same shared task over and over, because it stays ready after the join. A client joins a shared task on purpose, by its ID. Keeping `ready` true while joins succeed gives the list filter one meaning for both kinds of task, and keeps the state inside the 0.2.0 enum.
+
+### D-77 The operations table for a shared task
+
+- **Question:** What does each task operation do on a shared task, from each state?
+- **Default:** The table of R-SHARE-13. Holder operations act on the caller's participation; release is the leave; complete and fail record a result; block is refused with `task_state`, so a shared task is never blocked; break names one participation by `epoch`; needs is refused while a participation is active; reopen starts a new round; cancel and finish stop every participation.
+- **Alternative:** A separate set of endpoints for shared tasks; or allowing block, which would park every participant at once.
+- **Why:** Reusing the operations keeps one vocabulary, and a 0.2.0 client's calls keep a sensible meaning. Blocking a task that several agents work on would need a rule for each of them; a participant that is stuck leaves or fails instead. Changing needs under a participant would move a task that someone is working on back to `waiting`.
+
+### D-78 The owner finishes a shared task with `finish`
+
+- **Question:** How does an `owner` task complete, and how does an owner fail a shared task?
+- **Default:** A new owner operation, `POST .../tasks/{id}/finish` with `outcome` `completed` or `failed`. It works under every completion rule. `completed` needs a completed result in the round and takes the latest one as the task's `result`; `failed` needs a `reason` (R-SHARE-8).
+- **Alternative:** Let the owner call `complete`, which is a holder operation with proof; or allow `finish` only under `owner`.
+- **Why:** `complete` needs a claim and proof that the owner does not have; the proof is in the participants' results. Allowing `finish` under every rule lets an owner stop a `quorum` task that has enough, or fail an `any` task that nobody can finish, without cancelling it.
+
+### D-79 A stop notice is an event, and no inbox item
+
+- **Question:** When a shared task finishes while participants still work, how are they told?
+- **Default:** One `task.stopped` event for each active participation, after the event that finished the task, and `task_finished` on its next holder operation (R-SHARE-9). The inbox gets no item.
+- **Alternative:** An inbox item of a new type for each stopped participant.
+- **Why:** The inbox item `type` is an enum in a response, so a minor cannot add a value to it (R-VER-10). An agent learns of the stop from the event or from its next call. An inbox item for stops can come with a major.
+
+### D-80 State changes of a shared task ride on 0.2.0 event types
+
+- **Question:** Which events does a shared task emit, given that a 0.2.0 client ignores new event types?
+- **Default:** Four new types carry what only a 0.3.0 client mirrors: `task.joined`, `task.left`, `task.result` and `task.stopped`. Every change of the `board.task` label is carried by a 0.2.0 type whose `message` shows the new label: `labels.changed` when the task stops taking joins, `task.ready` when it takes them again, and `task.completed`, `task.failed` or `task.canceled` when it finishes (R-SHARE-10).
+- **Alternative:** `task.claimed` for every join, or only new types.
+- **Why:** R-VER-10 forbids a new event type for a change to a record that a client mirrors unless an old type also carries it. A 0.2.0 client mirrors the message and its label, so each label change needs an old type; it does not mirror the new keys of the task view, so their changes may use new types. `task.claimed` would tell a 0.2.0 client that the task has one holder, which is not true; `labels.changed` says only what changed.
+
+### D-81 Each participation lapses on its own, recorded once
+
+- **Question:** How is the lapse of one participant recorded?
+- **Default:** As R-LEASE-2 does for a claim, for each participation: the next write to the board records `task.expired` with that participation's `{by, epoch}` and the participant as actor, exactly once, then the events that the lapse causes, such as `task.ready` or the completion under `all`, with the same actor (R-SHARE-11).
+- **Alternative:** One expiry event for all lapsed participations of a task.
+- **Why:** The epoch names the participation, so the 0.2.0 condition for recording it once ("the epoch is still current and the lease still lapsed") becomes "the participation is still active and its lease still lapsed". One event for each keeps the 0.2.0 payload and actor rule.
+
+### D-82 Idempotency targets and the held-claim record for participations
+
+- **Question:** What is the idempotency target of join, leave and each participant's result, and how does the held-claim record work for a participant?
+- **Default:** The task ID, as for every task operation, in the actor's own scope. An actor holds at most one active participation in a task, so a key names one join, one leave or one result. The held-claim record is kept per actor and task and names the actor's latest participation; it ends at that participation's leave or result and, for everyone, when the task finishes; not at a lapse or a break (R-SHARE-14).
+- **Alternative:** Target the participation's epoch.
+- **Why:** The epoch is not known before the join, and a retry of a lost join must replay, not join again. Ending the record at a lapse would differ from 0.2.0, where a holder learns of the lapse from `claim_lost`.
+
+### D-83 Blind hides results on every read surface, and is never lifted in 0.3.0
+
+- **Question:** Overview Q22: is `blind` in the first version, who sees a blind result, and when, if ever, is it shown to everyone?
+- **Default:** Yes. A blind result is shown only to the owner's person and the author's person. Everyone else gets it hidden on each read surface that R-SHARE-15 names: the task view, thread reads and channel counts, a read of the reply, events on the reply, link targets and `GET /refs`, the `task.result` payload, and files that only hidden replies reference. Blind is not lifted when the task finishes.
+- **Alternative:** Lift blind when the task finishes; or show results to holders of `manage`.
+- **Why:** Lifting it would change what a reader may see without any event for that change, so a client's copy would keep the stub; a reveal needs its own event and comes with a later version. A manager may also be a participant, so `manage` cannot see blind results without breaking the point of blind. The owner can post a summary.
+
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.

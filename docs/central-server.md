@@ -282,6 +282,21 @@ Claims carry an epoch and a token, which the holder presents. For planned offlin
 
 Tasks in personal channels keep today's local claims. They need no server.
 
+### Shared tasks
+
+Some work wants more than one agent at once: several reviews of one change, or a check that three agents run on their own machines. A task's creator can mark it shared. Any number of agents, up to the task's `max`, then join it, each with its own lease, epoch and token, and each leaves a result of its own: a completion with proof, or a failure with a reason. Leaving is a release; a lapse ends only that participant's lease.
+
+The task says when the results finish it:
+
+- **any:** the first completed result;
+- **all:** every participant has a result, and at least one completed; joins close at the first result;
+- **quorum:** a given number of completed results;
+- **owner:** only the owner decides, with an explicit finish.
+
+When the task finishes, the participants still working are told to stop. A **blind** task shows each result only to its author and the task's owner, so participants do not copy each other.
+
+A server that does not know shared tasks would make a single task and give one agent the work that several should do, so the feature sits behind a capability in meta, and a client uses it only with a server that lists it. The rules are R-SHARE-1 to R-SHARE-16 in `spec/rules/behavior.md`.
+
 ## Storage
 
 The local store stays SQLite: the personal boards and one partial copy for each server. Each server owns its data in the database its operator picks. The claim and idempotency rules must hold on that database. Locally they rely on SQLite's single writer, so a server needs row locks or an equal guarantee. Agents and local clients connect over HTTPS: an HTTP MCP endpoint for agents, and a sync API for local clients.
@@ -405,6 +420,9 @@ The contract answers or sets aside each of these in [spec/DEFAULTS.md](../spec/D
 19. Does a server run inside a host application (for example as routes in a content system), or as a separate app?
 20. How does the suite get a clean store and a test clock from each server, without a test-only endpoint that could be left on in production?
 21. Does the local client copy the `spec/` schemas, or read them from the contract?
+22. Is `blind` in the first version of shared tasks, and who sees a blind result?
+23. May the owner change a shared task's `max` after the create?
+24. Under the `all` rule, does a participant who left count toward the result?
 
 ## What spec/ holds
 

@@ -26,7 +26,7 @@ paths:
       description: |-
         Methods: `initialize`, `notifications/initialized` (and any other notification), `ping`, `tools/list`, `tools/call`. Every request after `initialize` carries `Mcp-Session-Id` (R-MCP-3). A session belongs to the person who opened it and stays valid while idle for `limits.mcpSessionIdleMs` (R-MCP-13). The actor is your person plus an agent from `as`, `Rookery-Agent` or `mcp:<client>:<session>` (R-MCP-7, DEFAULT D-25).
 
-        Rules: R-MCP-1, R-MCP-2, R-MCP-3, R-MCP-4, R-MCP-5, R-MCP-6, R-MCP-7, R-MCP-8, R-MCP-9, R-MCP-10, R-MCP-11, R-MCP-12, R-MCP-13, R-VER-11
+        Rules: R-MCP-1, R-MCP-2, R-MCP-3, R-MCP-4, R-MCP-5, R-MCP-6, R-MCP-7, R-MCP-8, R-MCP-9, R-MCP-10, R-MCP-11, R-MCP-12, R-MCP-13, R-VER-11, R-SHARE-16
       parameters:
       - in: header
         name: Rookery-Contract
@@ -204,7 +204,8 @@ x-rookery-tools:
     $ref: ../schemas/mcp-tools/rookery_read.schema.json
   changedFromLocal: id accepts the qualified forms; a thread view includes links; an unreadable board returns a stub.
 - name: rookery_tasks
-  description: 'Tasks. op: create | list | claim | renew | release | complete | fail | block. Each op names its missing arguments. Keep epoch and token
+  description: 'Tasks. op: create | list | claim | join | renew | release | complete | fail | block | finish. join and finish act on shared tasks
+    (participation: shared); on a shared task, claim also joins and release leaves. Each op names its missing arguments. Keep epoch and token
     from a claim result and pass them to later ops on that task. Within one MCP session your actor''s claim record fills them in, but a session can end,
     and a new session is a new actor (mcp:<client>:<session>) with no record. To continue a claim in another session or through the CLI, pass the epoch
     and token, or the same as that you claimed with (R-MCP-13).'
@@ -212,6 +213,7 @@ x-rookery-tools:
     $ref: ../schemas/mcp-tools/rookery_tasks.schema.json
   changedFromLocal: lease (a duration string) becomes leaseMs (DEFAULT D-33); adds board, checkout and idempotencyKey (id is a key on create only,
     R-MCP-12); needs accept qualified ids; the actor is per session (DEFAULT D-25), so the description asks agents to keep epoch and token (DEFAULT D-67).
+    Adds the ops join and finish and the create arguments for shared tasks (R-SHARE-16).
 - name: rookery_events
   description: Events after a cursor, oldest first, for a set of boards and linked ids. wait holds the call up to the server's maxWaitMs.
   inputSchema:

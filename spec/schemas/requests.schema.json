@@ -338,10 +338,43 @@
         },
         "requireVerified": {
           "type": "boolean"
+        },
+        "participation": {
+          "description": "single (the default) or shared (R-SHARE-2). Needs the shared-tasks capability (R-VER-C8).",
+          "enum": [
+            "single",
+            "shared"
+          ]
+        },
+        "max": {
+          "description": "Shared only: the most active participations at once (R-SHARE-2).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "completion": {
+          "$ref": "task.schema.json#/$defs/completion"
+        },
+        "blind": {
+          "description": "Shared only: hide results from everyone but the owner and each author (R-SHARE-15).",
+          "type": "boolean"
         }
       }
     },
     "claim": {
+      "type": "object",
+      "properties": {
+        "leaseMs": {
+          "$ref": "ids.schema.json#/$defs/durationMs"
+        },
+        "checkout": {
+          "type": "boolean"
+        }
+      }
+    },
+    "join": {
+      "title": "Join",
+      "description": "POST .../tasks/{id}/join (R-SHARE-4): the same fields as a claim.",
       "type": "object",
       "properties": {
         "leaseMs": {
@@ -488,6 +521,57 @@
         "reason": {
           "$ref": "ids.schema.json#/$defs/text"
         }
+      }
+    },
+    "break": {
+      "title": "Break",
+      "description": "POST .../tasks/{id}/break (R-LEASE-7). epoch names the participation on a shared task (R-SHARE-13); a single task ignores it.",
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "finish": {
+      "title": "Finish",
+      "description": "POST .../tasks/{id}/finish (R-SHARE-8): the owner completes or fails a shared task. reason is required for failed.",
+      "type": "object",
+      "required": [
+        "outcome"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "completed",
+            "failed"
+          ]
+        },
+        "reason": {
+          "$ref": "ids.schema.json#/$defs/text"
+        }
+      },
+      "if": {
+        "required": [
+          "outcome"
+        ],
+        "properties": {
+          "outcome": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
       }
     },
     "empty": {

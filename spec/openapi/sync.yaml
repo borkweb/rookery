@@ -213,7 +213,7 @@ paths:
       description: |-
         The server form of `read <channel>`. Channels travel in the query, never in a path segment, so that no host has to accept an encoded `/`.
 
-        Rules: R-MSG-10, R-TIME-5, R-EVT-10, R-LEASE-1, R-AUTH-7
+        Rules: R-MSG-10, R-TIME-5, R-EVT-10, R-LEASE-1, R-AUTH-7, R-SHARE-15
       tags:
       - Messages
       parameters:
@@ -343,7 +343,7 @@ paths:
       description: |-
         The server form of `read <id>`. A moved message gets `409 message_moved` (R-MOVE-4).
 
-        Rules: R-MSG-10, R-LEASE-1, R-LINK-3, R-LINK-4, R-EVT-10, R-MOVE-4
+        Rules: R-MSG-10, R-LEASE-1, R-LINK-3, R-LINK-4, R-EVT-10, R-MOVE-4, R-SHARE-15
       tags:
       - Messages
       parameters:
@@ -617,7 +617,7 @@ paths:
       description: |-
         Keeps the ID, the replies, the task and the history. The old path then answers `409 message_moved` (DEFAULT D-28).
 
-        Rules: R-MOVE-1, R-MOVE-2, R-MOVE-3, R-MOVE-4, R-MOVE-5, R-MOVE-6, R-REV-3
+        Rules: R-MOVE-1, R-MOVE-2, R-MOVE-3, R-MOVE-4, R-MOVE-5, R-MOVE-6, R-REV-3, R-SHARE-13
       tags:
       - Cards
       parameters:
@@ -707,7 +707,7 @@ paths:
       description: |2-
 
 
-        Rules: R-LINK-2, R-LINK-3, R-LINK-4
+        Rules: R-LINK-2, R-LINK-3, R-LINK-4, R-SHARE-15
       tags:
       - Links
       parameters:
@@ -1132,7 +1132,7 @@ paths:
       description: |-
         A lapsed claim reads as ready.
 
-        Rules: R-TASK-7, R-LEASE-1, R-AUTH-7
+        Rules: R-TASK-7, R-LEASE-1, R-AUTH-7, R-SHARE-3, R-SHARE-5, R-SHARE-15
       tags:
       - Tasks
       parameters:
@@ -1194,7 +1194,7 @@ paths:
       description: |-
         With `claim: true` the result is a claim result (R-TASK-4).
 
-        Rules: R-TASK-3, R-TASK-4, R-NEEDS-1, R-NEEDS-2, R-IDEM-2, R-IDEM-8, R-CARD-5, R-TASK-8
+        Rules: R-TASK-3, R-TASK-4, R-NEEDS-1, R-NEEDS-2, R-IDEM-2, R-IDEM-8, R-CARD-5, R-TASK-8, R-SHARE-1, R-SHARE-2, R-SHARE-10
       tags:
       - Tasks
       parameters:
@@ -1257,7 +1257,7 @@ paths:
       description: |2-
 
 
-        Rules: R-CLAIM-7, R-CLAIM-5, R-LEASE-4, R-LEASE-6, R-AUTH-7
+        Rules: R-CLAIM-7, R-CLAIM-5, R-LEASE-4, R-LEASE-6, R-AUTH-7, R-SHARE-5
       tags:
       - Tasks
       parameters:
@@ -1301,7 +1301,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-CLAIM-1, R-CLAIM-2, R-CLAIM-5, R-CLAIM-8, R-LEASE-4, R-LEASE-6, R-PREC-2
+        Rules: R-TASK-2, R-TASK-8, R-CLAIM-1, R-CLAIM-2, R-CLAIM-5, R-CLAIM-8, R-LEASE-4, R-LEASE-6, R-PREC-2, R-SHARE-4, R-SHARE-10, R-SHARE-12
       tags:
       - Tasks
       parameters:
@@ -1339,6 +1339,51 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         default:
           $ref: '#/components/responses/Error'
+  /boards/{board}/tasks/{id}/join:
+    post:
+      operationId: joinTask
+      summary: Join a shared task (shared-tasks)
+      description: |-
+        Adds a participation in the actor's name and returns its claim result. Needs the `shared-tasks` capability (R-SHARE-1, R-VER-C8). On a single task: `409 task_not_shared`; on a shared task that takes no join: `409 task_full` (DEFAULT D-73).
+
+        Rules: R-SHARE-1, R-SHARE-4, R-SHARE-5, R-SHARE-10, R-SHARE-12, R-SHARE-14, R-CLAIM-5, R-LEASE-4, R-LEASE-6
+      tags:
+      - Tasks
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Machine'
+      - $ref: '#/components/parameters/Board'
+      - $ref: '#/components/parameters/MessageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/requests.schema.json#/$defs/join
+      responses:
+        '200':
+          description: The result.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/claim.schema.json#/$defs/result
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
   /boards/{board}/tasks/{id}/renew:
     post:
       operationId: renewTask
@@ -1346,7 +1391,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-CLAIM-3, R-CLAIM-6, R-LEASE-3, R-LEASE-4
+        Rules: R-TASK-2, R-TASK-8, R-CLAIM-3, R-CLAIM-6, R-LEASE-3, R-LEASE-4, R-SHARE-6, R-SHARE-11
       tags:
       - Tasks
       parameters:
@@ -1391,7 +1436,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-CLAIM-3, R-CLAIM-6
+        Rules: R-TASK-2, R-TASK-8, R-CLAIM-3, R-CLAIM-6, R-SHARE-6, R-SHARE-7, R-SHARE-10
       tags:
       - Tasks
       parameters:
@@ -1436,7 +1481,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-TASK-6, R-PROOF-1, R-PROOF-2, R-PROOF-3, R-PROOF-5, R-PROOF-6, R-PROOF-7, R-PROOF-9, R-PROOF-10, R-NEEDS-3, R-PREC-2
+        Rules: R-TASK-2, R-TASK-8, R-TASK-6, R-PROOF-1, R-PROOF-2, R-PROOF-3, R-PROOF-5, R-PROOF-6, R-PROOF-7, R-PROOF-9, R-PROOF-10, R-NEEDS-3, R-PREC-2, R-SHARE-6, R-SHARE-7, R-SHARE-10, R-SHARE-12, R-SHARE-15
       tags:
       - Tasks
       parameters:
@@ -1481,7 +1526,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-TASK-5, R-NEEDS-4
+        Rules: R-TASK-2, R-TASK-8, R-TASK-5, R-NEEDS-4, R-SHARE-6, R-SHARE-7, R-SHARE-10
       tags:
       - Tasks
       parameters:
@@ -1526,7 +1571,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-TASK-5, R-INBOX-1
+        Rules: R-TASK-2, R-TASK-8, R-TASK-5, R-INBOX-1, R-SHARE-6
       tags:
       - Tasks
       parameters:
@@ -1571,7 +1616,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-NEEDS-5
+        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-NEEDS-5, R-SHARE-13
       tags:
       - Tasks
       parameters:
@@ -1616,7 +1661,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-NEEDS-5
+        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-NEEDS-5, R-SHARE-13
       tags:
       - Tasks
       parameters:
@@ -1661,7 +1706,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-TASK-5, R-NEEDS-4
+        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-TASK-5, R-NEEDS-4, R-SHARE-9, R-SHARE-13
       tags:
       - Tasks
       parameters:
@@ -1706,7 +1751,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-CLAIM-5
+        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-CLAIM-5, R-SHARE-13
       tags:
       - Tasks
       parameters:
@@ -1751,7 +1796,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-NEEDS-1, R-NEEDS-2, R-NEEDS-5, R-NEEDS-6
+        Rules: R-TASK-2, R-TASK-8, R-OWN-2, R-NEEDS-1, R-NEEDS-2, R-NEEDS-5, R-NEEDS-6, R-SHARE-13
       tags:
       - Tasks
       parameters:
@@ -1796,7 +1841,7 @@ paths:
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
 
-        Rules: R-TASK-2, R-TASK-8, R-LEASE-7
+        Rules: R-TASK-2, R-TASK-8, R-LEASE-7, R-SHARE-13
       tags:
       - Tasks
       parameters:
@@ -1811,7 +1856,52 @@ paths:
         content:
           application/json:
             schema:
-              $ref: ../schemas/requests.schema.json#/$defs/reason
+              $ref: ../schemas/requests.schema.json#/$defs/break
+      responses:
+        '200':
+          description: The result.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/envelopes.schema.json#/$defs/writeResult
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
+  /boards/{board}/tasks/{id}/finish:
+    post:
+      operationId: finishTask
+      summary: Complete or fail a shared task (owner; shared-tasks)
+      description: |-
+        The owner completes a shared task with the latest completed result, or fails it with a reason, under any completion rule, and stops every active participation (DEFAULT D-78, DEFAULT D-79). Needs the `shared-tasks` capability. On a single task: `409 task_not_shared`.
+
+        Rules: R-SHARE-1, R-SHARE-8, R-SHARE-9, R-SHARE-10, R-SHARE-12, R-SHARE-14, R-OWN-2, R-NEEDS-3
+      tags:
+      - Tasks
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Machine'
+      - $ref: '#/components/parameters/Board'
+      - $ref: '#/components/parameters/MessageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/requests.schema.json#/$defs/finish
       responses:
         '200':
           description: The result.
@@ -1841,7 +1931,7 @@ paths:
       description: |2-
 
 
-        Rules: R-LINK-5, R-LINK-3, R-LINK-4, R-ID-4, R-ID-5, R-MOVE-5
+        Rules: R-LINK-5, R-LINK-3, R-LINK-4, R-ID-4, R-ID-5, R-MOVE-5, R-SHARE-15
       tags:
       - Links
       parameters:
@@ -1928,7 +2018,7 @@ paths:
 
         When the first event after `after` is older than `limits.eventRetentionMs`, the pull gets 410 `cursor_expired` (DEFAULT D-63).
 
-        Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-EVT-13, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13
+        Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-EVT-13, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13, R-SHARE-15
       tags:
       - Events
       parameters:
@@ -2114,7 +2204,7 @@ paths:
       description: |2-
 
 
-        Rules: R-FILE-5
+        Rules: R-FILE-5, R-SHARE-15
       tags:
       - Files
       parameters:
@@ -2154,7 +2244,7 @@ paths:
       description: |2-
 
 
-        Rules: R-FILE-6
+        Rules: R-FILE-6, R-SHARE-15
       tags:
       - Files
       parameters:
