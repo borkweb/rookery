@@ -1,0 +1,44 @@
+// The web UI: the top bar, then the screen of the route, or the token page when the page has no valid token.
+import { useCallback, useEffect, useState } from 'react';
+import { isLocked, onUnauthorized } from './api';
+import { Gate } from './components/Gate';
+import { TopBar } from './components/TopBar';
+import { RefreshContext } from './hooks';
+import { useRoute } from './router';
+import { BoardScreen } from './screens/Board';
+import { BoardsScreen } from './screens/Boards';
+import { InboxScreen } from './screens/Inbox';
+import { SearchScreen } from './screens/Search';
+import { ThreadScreen } from './screens/Thread';
+import { useTheme } from './theme';
+import { Empty } from './components/ui';
+
+export function App() {
+  const route = useRoute();
+  const { theme, toggle } = useTheme();
+  const [locked, setLocked] = useState(isLocked);
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => onUnauthorized(() => setLocked(true)), []);
+  const doRefresh = useCallback(() => {
+    setRefresh((n) => n + 1);
+    setBusy(true);
+    window.setTimeout(() => setBusy(false), 600);
+  }, []);
+  useEffect(() => { window.scrollTo?.(0, 0); }, [route.name, route.name === 'thread' ? route.id : null]);
+  return (
+    <RefreshContext.Provider value={refresh}>
+      <TopBar route={route} theme={theme} onToggleTheme={toggle} onRefresh={doRefresh} busy={busy} locked={locked} />
+      {locked ? <Gate /> : (
+        <main className="main">
+          {route.name === 'boards' ? <BoardsScreen /> : null}
+          {route.name === 'board' ? <BoardScreen route={route} /> : null}
+          {route.name === 'thread' ? <ThreadScreen board={route.board} id={route.id} onChanged={doRefresh} /> : null}
+          {route.name === 'search' ? <SearchScreen q={route.q} board={route.board} /> : null}
+          {route.name === 'inbox' ? <InboxScreen /> : null}
+          {route.name === 'missing' ? <Empty>No page here. <a href="#/">Show the boards</a>.</Empty> : null}
+        </main>
+      )}
+    </RefreshContext.Provider>
+  );
+}

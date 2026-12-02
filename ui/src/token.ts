@@ -1,0 +1,32 @@
+// token.ts — the access token of `rookery ui` (R-UI-C3, DEFAULT D-92). The page gets it once, in the fragment of the URL
+// that `rookery ui` printed or opened: `#token=<32 hex>`, and `&board=<name>` when --board was given. takeLaunch reads the
+// fragment and at once replaces it with a route that holds no token, so the token leaves the address bar and the history.
+// The token lives only in this module's memory: never in localStorage, sessionStorage or a cookie. A reload therefore has
+// no token, and the page asks the person to open the printed URL again.
+
+let token: string | null = null;
+
+export type Launch = { token: string | null; board: string | null };
+
+const TOKEN_RE = /^[0-9a-f]{32}$/;
+const BOARD_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export function takeLaunch(win: Pick<Window, 'location' | 'history'> = window): Launch {
+  const hash = win.location.hash.replace(/^#/, '');
+  if (!/(^|&)token=/.test(hash)) return { token: null, board: null };
+  const params = new URLSearchParams(hash);
+  const raw = params.get('token');
+  const b = params.get('board');
+  const board = b && BOARD_RE.test(b) ? b : null;
+  // The route that replaces the fragment: the board the URL named, else the board list.
+  win.history.replaceState(null, '', `${win.location.pathname}${win.location.search}#/${board ? `b/${board}` : ''}`);
+  token = raw && TOKEN_RE.test(raw) ? raw : null;
+  return { token, board };
+}
+
+export const getToken = (): string | null => token;
+
+// Tests only: forget the token, as a reload would.
+export function forgetToken(): void {
+  token = null;
+}

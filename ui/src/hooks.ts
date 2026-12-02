@@ -1,0 +1,56 @@
+// hooks.ts — loading data from the API, with an abort when the inputs change and a reload that the top bar's refresh
+// button and each write can trigger.
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { api, ApiError } from './api';
+
+export const RefreshContext = createContext(0);
+
+export type Load<T> = { data: T | null; error: ApiError | null; loading: boolean; reload: () => void };
+
+export function useApi<T>(path: string | null): Load<T> {
+  const refresh = useContext(RefreshContext);
+  const [tick, setTick] = useState(0);
+  const [state, setState] = useState<{ data: T | null; error: ApiError | null; loading: boolean; key: string | null }>({ data: null, error: null, loading: path !== null, key: null });
+  useEffect(() => {
+    if (path === null) {
+      setState({ data: null, error: null, loading: false, key: null });
+      return undefined;
+    }
+    const ac = new AbortController();
+    setState((s) => ({ data: s.key === path ? s.data : null, error: null, loading: true, key: path }));
+    api<T>(path, { signal: ac.signal }).then(
+      (data) => { if (!ac.signal.aborted) setState({ data, error: null, loading: false, key: path }); },
+      (e) => {
+        if (ac.signal.aborted) return;
+        setState({ data: null, error: e instanceof ApiError ? e : new ApiError(0, 'internal', String(e?.message ?? e), null), loading: false, key: path });
+      },
+    );
+    return () => ac.abort();
+  }, [path, refresh, tick]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { data: state.data, error: state.error, loading: state.loading, reload };
+}
+
+// Many paths at once, as one load: every answer, or the first error.
+export function useApiAll<T>(paths: string[] | null): Load<T[]> {
+  const key = paths === null ? null : JSON.stringify(paths);
+  const refresh = useContext(RefreshContext);
+  const [state, setState] = useState<{ data: T[] | null; error: ApiError | null; loading: boolean }>({ data: null, error: null, loading: paths !== null });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (key === null) {
+      setState({ data: null, error: null, loading: false });
+      return undefined;
+    }
+    const list = JSON.parse(key) as string[];
+    const ac = new AbortController();
+    setState((s) => ({ ...s, error: null, loading: true }));
+    Promise.all(list.map((p) => api<T>(p, { signal: ac.signal }))).then(
+      (data) => { if (!ac.signal.aborted) setState({ data, error: null, loading: false }); },
+      (e) => { if (!ac.signal.aborted) setState({ data: null, error: e instanceof ApiError ? e : new ApiError(0, 'internal', String(e?.message ?? e), null), loading: false }); },
+    );
+    return () => ac.abort();
+  }, [key, refresh, tick]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { ...state, reload };
+}

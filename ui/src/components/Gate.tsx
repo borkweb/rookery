@@ -1,0 +1,22 @@
+// The page for a request without a valid token (401), or a page opened without one: the token lives only in memory, so a
+// reload, a bookmark or a new tab needs the URL that `rookery ui` printed (R-UI-C3).
+import { KeyRound } from 'lucide-react';
+
+export function Gate() {
+  return (
+    <div className="gate" role="main">
+      <div className="gate-card">
+        <KeyRound size={40} aria-hidden="true" />
+        <h2>Open the URL that rookery ui printed</h2>
+        <p>
+          This page needs the access token from that URL. It keeps the token in memory only, so a reload, a bookmark or a
+          new tab cannot reuse it, and the token changes each time <code>rookery ui</code> starts.
+        </p>
+        <p>
+          Go back to the terminal where <code>rookery ui</code> runs and open the URL it printed, which looks like{' '}
+          <code>http://127.0.0.1:&lt;port&gt;/#token=…</code>. If it has stopped, start it again.
+        </p>
+      </div>
+    </div>
+  );
+}

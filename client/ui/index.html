@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>rookery</title>
-<link rel="stylesheet" href="/assets/app.css">
-<script type="module" src="/assets/app.js"></script>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
+  <script type="module" crossorigin src="/assets/app.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime.js">
+  <link rel="modulepreload" crossorigin href="/assets/markdown.js">
+  <link rel="stylesheet" crossorigin href="/assets/app.css">
 </head>
 <body>
-<main>
-<h1>rookery</h1>
-<p id="status">Loading.</p>
-<ul id="boards"></ul>
-</main>
+<div id="root"></div>
 </body>
 </html>
