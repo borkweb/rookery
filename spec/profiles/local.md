@@ -1,13 +1,13 @@
 # The local profile
 
-Contract version 0.3.0 adds this profile. The local profile is the part of the contract that the local rookery client serves to the web UI on one machine, from its own store, with `rookery ui`. It is a subset of the server profile, the profile that a central server implements: each operation behaves as the server profile defines it, except for the points below. The rules are R-UI-C1 to R-UI-C10 in `../rules/behavior.md`. They are client rules, so the conformance suite does not run them, and the suite never runs against the local profile: it has no test mode (R-UI-C6).
+Contract version 0.3.0 adds this profile. The local profile is the part of the contract that the local rookery client serves to the web UI on one machine, from its own store, with `rookery ui`. It is a subset of the server profile, the profile that a central server implements: each operation behaves as the server profile defines it, except for the points below. The rules are R-UI-C1 to R-UI-C10 in `../rules/behavior.md`, and `../vectors/local-access.json` lists the access decisions of R-UI-C2 and R-UI-C3. They are client rules, so the conformance suite does not run them, and the suite never runs against the local profile: it has no test mode (R-UI-C6).
 
 ## How the local store maps onto the API
 
 | Point | Server profile | Local profile |
 | --- | --- | --- |
-| Address | any HTTPS base URL | loopback only, `127.0.0.1` or `::1`, plain HTTP; a request for any other `Host` gets `403 forbidden` (R-UI-C1, R-UI-C2, DEFAULT D-92) |
-| Authentication | a bearer token for each person (R-AUTH-1) | no login and no bearer token; every write carries the write token of the served page in `Rookery-UI-Token` and the profile's own `Origin` (R-UI-C3, DEFAULT D-92) |
+| Address | any HTTPS base URL | loopback only, `127.0.0.1` or `::1`, plain HTTP, never port 80; a request to any path, the UI's files included, for any other `Host` gets `403 forbidden` (R-UI-C1, R-UI-C2, DEFAULT D-92) |
+| Authentication | a bearer token for each person (R-AUTH-1) | no login and no bearer token; every API request, reads and `GET /meta` included, carries the access token in `Rookery-UI-Token`, else `401 unauthenticated`; every write also carries `Origin: http://<the checked Host>`, else `403 forbidden`. The token is new at each start and is delivered once, in the fragment of the URL that `rookery ui` prints or opens; no response carries it (R-UI-C3, DEFAULT D-92) |
 | Person | from the token | always `user` (R-UI-C4, DEFAULT D-93) |
 | Actors | `<person>` or `<person>/<agent>` | `user` for the local profile `user`; `user/<profile>` for any other local profile, because the local profile grammar has no `/` (R-UI-C4, DEFAULT D-93) |
 | Server name in qualified IDs | the canonical name from meta (R-ID-3) | `local`, so IDs read `local:<board>:<id>` (R-UI-C5, DEFAULT D-93) |
@@ -15,6 +15,7 @@ Contract version 0.3.0 adds this profile. The local profile is the part of the c
 | Test mode | R-TEST | none: `testMode: false`, and every `/test/` path gets `404 route_not_found` (R-UI-C6, DEFAULT D-94) |
 | Capabilities | every name of its version (R-VER-13) | only the names whose operations it serves (R-UI-C6) |
 | Browser access | a server that serves the web UI serves it from the API's own origin; no CORS (R-UI-C10, DEFAULT D-95) | the same origin as the UI it serves |
+| Threat model | each server's own | the local store's file permissions are the boundary; the profile must not widen it to another OS user or to a process without the token (DEFAULT D-92) |
 
 ## Operations
 

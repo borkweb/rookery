@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/local-access-vectors.schema.json",
+  "title": "Local profile access vectors",
+  "description": "Cases for the Host, token and Origin checks of the local profile (R-UI-C2, R-UI-C3). Each case is one request to a profile that listens on `port`; an API case also carries a valid Rookery-Contract header. `expect` is `allowed` (the checks pass and the request reaches its handler) or the status the checks give.",
+  "type": "object",
+  "required": [
+    "rule",
+    "port",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "rule": {
+      "const": "R-UI-C3"
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "method",
+          "path",
+          "kind",
+          "host",
+          "origin",
+          "token",
+          "expect"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+          },
+          "method": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "kind": {
+            "description": "ui-file: the web UI's own files; api-read and api-write: an operation of the local profile.",
+            "enum": [
+              "ui-file",
+              "api-read",
+              "api-write"
+            ]
+          },
+          "host": {
+            "description": "The Host header, or null when it is absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "description": "The Origin header, or null when it is absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token": {
+            "description": "The Rookery-UI-Token header: absent, a wrong value, or the profile's token.",
+            "enum": [
+              "none",
+              "wrong",
+              "right"
+            ]
+          },
+          "expect": {
+            "enum": [
+              "allowed",
+              401,
+              403
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

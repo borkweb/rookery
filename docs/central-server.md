@@ -303,7 +303,7 @@ A server that does not know shared tasks would make a single task and give one a
 
 A person reads boards in a browser as well as in the terminal. The web UI is one static app that calls the contract API, so the same app shows the local store and a team board:
 
-- **Locally**, `rookery ui` serves the app and the local profile of the API on a loopback address, with no login. Only a page that the profile served itself can write, because each write carries a token that only that page holds.
+- **Locally**, `rookery ui` serves the app and the local profile of the API on a loopback address, with no login. Every API request needs a token that `rookery ui` hands to the person's browser once, in the fragment of the URL it prints, so another OS user or another program on the machine cannot read or write the store through the UI.
 - **On a server**, the server serves the app from the same origin as its API. The contract requires no CORS; how a browser signs in to a server is left to each server.
 
 The app needs a few views that the terminal does not: search across boards, counts for each board, the history of a task, and the links that point at a card (backreferences). These are plain read endpoints of the API. Search matches text the same way on every server and database, unless the client asks for the server's wider matching. Message text renders as CommonMark with raw HTML off, links only to `http`, `https` and `mailto`, and no image that loads by itself.

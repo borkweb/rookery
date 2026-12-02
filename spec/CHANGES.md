@@ -86,9 +86,9 @@ Deep-review change 7 and open decision 3, item by item:
 | Local profile: the person | `user`, and the actor `user/<profile>` (R-UI-C4, D-93). |
 | Local profile: the handshake header | Required, as on a server (R-UI-C6, D-94). |
 | Local profile: no test mode | `testMode: false`, `/test/` paths get 404, and the conformance suite does not run against it (R-UI-C6, D-94). |
-| Local profile: loopback only, no login, same-origin write token | R-UI-C1 to R-UI-C3 (D-92). |
+| Local profile: loopback only, no login, same-origin write token | R-UI-C1 to R-UI-C3 (D-92). Changed by the 0.3.0 review (F3-12): the token now guards every API request, reads included, and is delivered once in a URL fragment; the threat model is stated; the cases are in `vectors/local-access.json`. |
 | Browser access (Q26) | A server that serves the UI serves it same-origin; the contract requires no CORS (R-UI-C10, D-95). |
-| Browser sign-in and token storage (Q27) | Deferred to each server, like token issuing (Q2 in the table of questions outside the contract); the local write token lives in page memory only (R-UI-C3, D-95). |
+| Browser sign-in and token storage (Q27) | Deferred to each server, like token issuing (Q2 in the table of questions outside the contract); the local access token lives in page memory only (R-UI-C3, D-95). |
 | Q25: the UI's JavaScript framework | Outside the contract (DEFAULTS, "Open questions outside the contract"). |
 | Open decision 3: the local profile inside the contract | A named profile in `profiles/local.md`, `x-rookery-profiles` on every operation, checked by `check-spec.py`, and the client area R-UI-C (R-UI-C7). |
 

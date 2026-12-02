@@ -1,0 +1,263 @@
+{
+  "rule": "R-UI-C3",
+  "port": 4321,
+  "cases": [
+    {
+      "name": "ui-page",
+      "method": "GET",
+      "path": "/",
+      "kind": "ui-file",
+      "host": "127.0.0.1:4321",
+      "origin": null,
+      "token": "none",
+      "expect": "allowed"
+    },
+    {
+      "name": "ui-page-host-upper-case",
+      "method": "GET",
+      "path": "/",
+      "kind": "ui-file",
+      "host": "LOCALHOST:4321",
+      "origin": null,
+      "token": "none",
+      "expect": "allowed",
+      "note": "The name is compared ASCII case-insensitively."
+    },
+    {
+      "name": "ui-page-rebinding",
+      "method": "GET",
+      "path": "/",
+      "kind": "ui-file",
+      "host": "evil.example.test:4321",
+      "origin": null,
+      "token": "none",
+      "expect": 403,
+      "note": "A page on a name that resolves to loopback (DNS rebinding)."
+    },
+    {
+      "name": "ui-script-rebinding",
+      "method": "GET",
+      "path": "/assets/app.js",
+      "kind": "ui-file",
+      "host": "evil.example.test:4321",
+      "origin": null,
+      "token": "none",
+      "expect": 403,
+      "note": "The Host check covers the UI's files too."
+    },
+    {
+      "name": "ui-page-no-port",
+      "method": "GET",
+      "path": "/",
+      "kind": "ui-file",
+      "host": "localhost",
+      "origin": null,
+      "token": "none",
+      "expect": 403
+    },
+    {
+      "name": "ui-page-trailing-dot",
+      "method": "GET",
+      "path": "/",
+      "kind": "ui-file",
+      "host": "localhost.:4321",
+      "origin": null,
+      "token": "none",
+      "expect": 403
+    },
+    {
+      "name": "ui-page-other-port",
+      "method": "GET",
+      "path": "/",
+      "kind": "ui-file",
+      "host": "127.0.0.1:4322",
+      "origin": null,
+      "token": "none",
+      "expect": 403
+    },
+    {
+      "name": "ui-page-no-host",
+      "method": "GET",
+      "path": "/",
+      "kind": "ui-file",
+      "host": null,
+      "origin": null,
+      "token": "none",
+      "expect": 403
+    },
+    {
+      "name": "meta-no-token",
+      "method": "GET",
+      "path": "/meta",
+      "kind": "api-read",
+      "host": "127.0.0.1:4321",
+      "origin": null,
+      "token": "none",
+      "expect": 401,
+      "note": "Unlike R-VER-5 on a server, meta needs the token."
+    },
+    {
+      "name": "meta-token",
+      "method": "GET",
+      "path": "/meta",
+      "kind": "api-read",
+      "host": "127.0.0.1:4321",
+      "origin": null,
+      "token": "right",
+      "expect": "allowed"
+    },
+    {
+      "name": "read-no-token",
+      "method": "GET",
+      "path": "/boards",
+      "kind": "api-read",
+      "host": "127.0.0.1:4321",
+      "origin": null,
+      "token": "none",
+      "expect": 401,
+      "note": "Another OS user or a program without the token cannot read."
+    },
+    {
+      "name": "read-wrong-token",
+      "method": "GET",
+      "path": "/boards",
+      "kind": "api-read",
+      "host": "127.0.0.1:4321",
+      "origin": null,
+      "token": "wrong",
+      "expect": 401
+    },
+    {
+      "name": "read-token",
+      "method": "GET",
+      "path": "/boards",
+      "kind": "api-read",
+      "host": "127.0.0.1:4321",
+      "origin": null,
+      "token": "right",
+      "expect": "allowed"
+    },
+    {
+      "name": "read-ipv6-token",
+      "method": "GET",
+      "path": "/boards",
+      "kind": "api-read",
+      "host": "[::1]:4321",
+      "origin": null,
+      "token": "right",
+      "expect": "allowed"
+    },
+    {
+      "name": "read-rebinding-with-token",
+      "method": "GET",
+      "path": "/boards",
+      "kind": "api-read",
+      "host": "evil.example.test:4321",
+      "origin": null,
+      "token": "right",
+      "expect": 403,
+      "note": "Host comes first, whatever the token."
+    },
+    {
+      "name": "write-no-token",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "127.0.0.1:4321",
+      "origin": "http://127.0.0.1:4321",
+      "token": "none",
+      "expect": 401
+    },
+    {
+      "name": "write-wrong-token",
+      "method": "DELETE",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa",
+      "kind": "api-write",
+      "host": "127.0.0.1:4321",
+      "origin": "http://127.0.0.1:4321",
+      "token": "wrong",
+      "expect": 401
+    },
+    {
+      "name": "write-token-no-origin",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "127.0.0.1:4321",
+      "origin": null,
+      "token": "right",
+      "expect": 403
+    },
+    {
+      "name": "write-token-foreign-origin",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "127.0.0.1:4321",
+      "origin": "http://evil.example.test",
+      "token": "right",
+      "expect": 403
+    },
+    {
+      "name": "write-token-null-origin",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "127.0.0.1:4321",
+      "origin": "null",
+      "token": "right",
+      "expect": 403
+    },
+    {
+      "name": "write-token-https-origin",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "127.0.0.1:4321",
+      "origin": "https://127.0.0.1:4321",
+      "token": "right",
+      "expect": 403
+    },
+    {
+      "name": "write-token-other-loopback-name",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "localhost:4321",
+      "origin": "http://127.0.0.1:4321",
+      "token": "right",
+      "expect": 403,
+      "note": "The own origin is http:// plus this request's Host, not any loopback name."
+    },
+    {
+      "name": "write-token-own-origin",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "localhost:4321",
+      "origin": "http://localhost:4321",
+      "token": "right",
+      "expect": "allowed"
+    },
+    {
+      "name": "write-token-own-origin-case",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "LOCALHOST:4321",
+      "origin": "http://localhost:4321",
+      "token": "right",
+      "expect": "allowed"
+    },
+    {
+      "name": "write-token-own-origin-ipv6",
+      "method": "POST",
+      "path": "/boards/general/messages/msg_0mx5ab0500aaaaaaaaaa/replies",
+      "kind": "api-write",
+      "host": "[::1]:4321",
+      "origin": "http://[::1]:4321",
+      "token": "right",
+      "expect": "allowed"
+    }
+  ]
+}

@@ -453,7 +453,8 @@ for y in ("sync.yaml", "mcp.yaml"):
             if "local" in prof:
                 local_ops.add(name)
 lp = f"{SPEC}/profiles/local.md"
-table = set(re.findall(r"^\| `([A-Za-z]+)` \|", open(lp).read(), re.M)) if os.path.exists(lp) else set()
+ops_md = open(lp).read().split("\n## Operations\n", 1)[-1].split("\n## ", 1)[0] if os.path.exists(lp) else ""
+table = set(re.findall(r"^\| `([A-Za-z]+)` \|", ops_md, re.M))
 if not os.path.exists(lp):
     bad("profiles/local.md is missing")
 for name in sorted(local_ops - table):
@@ -546,7 +547,33 @@ def check_remote_keys(d, name):
     return len(d["cases"])
 
 
+def local_access(c, port):
+    """The reference decision of R-UI-C2 and R-UI-C3 for one request."""
+    host = c["host"]
+    if host is None or not re.fullmatch(rf"(127\.0\.0\.1|localhost|\[::1\]):{port}", host, re.I | re.A):
+        return 403
+    if c["kind"] == "ui-file":
+        return "allowed"
+    if c["token"] != "right":
+        return 401
+    if c["kind"] == "api-write" and (c["origin"] is None or c["origin"].lower() != f"http://{host}".lower()):
+        return 403
+    return "allowed"
+
+
+def check_local_access(d, name):
+    names = [c["name"] for c in d["cases"]]
+    if len(names) != len(set(names)):
+        bad(f"{name}: duplicate case names")
+    for c in d["cases"]:
+        got = local_access(c, d["port"])
+        if got != c["expect"]:
+            bad(f"{name} {c['name']}: the reference decision is {got!r}, the case says {c['expect']!r}")
+    return len(d["cases"])
+
+
 VECTORS = {"markdown.json": ("markdown-vectors.schema.json", check_markdown),
+           "local-access.json": ("local-access-vectors.schema.json", check_local_access),
            "remote-keys.json": ("remote-key-vectors.schema.json", check_remote_keys)}
 nvec = 0
 for p in sorted(glob.glob(f"{SPEC}/vectors/*")):

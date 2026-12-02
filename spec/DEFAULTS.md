@@ -617,12 +617,12 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 - **Alternative:** Keep a separate history table for each task, without a time bound.
 - **Why:** The log already holds every change in order, with the actor, so a second store would duplicate it and could disagree with it. A server that wants longer history keeps events longer. `truncated` tells the UI to say "history before this point is gone" instead of failing.
 
-### D-92 The local profile is loopback only, with no login and a same-origin write token
+### D-92 The local profile is loopback only, and every API request needs a token delivered once
 
 - **Question:** Overview Q27, for the local machine: how does the browser reach the local store safely without a login?
-- **Default:** `rookery ui` listens on `127.0.0.1` or `::1` only, refuses any `Host` but its own loopback names, and serves the API and the UI from one origin. Reads need no token. Every write needs the profile's own `Origin` and a write token that is new at each start and appears only in the served page (R-UI-C1 to R-UI-C3).
-- **Alternative:** A bearer token on the local profile too; or no check at all, because the address is loopback.
-- **Why:** Loopback is reachable by every page the browser opens, so the address alone is not enough. The `Host` check stops a page on a name that resolves to loopback, and the `Origin` and token checks stop a page on another origin from writing, since it can neither read the page nor set the header without a CORS grant. A bearer token would need a login on a one-person machine.
+- **Default:** The threat model: the boundary is the local store's file permissions, which let only the person's OS user read or write it. The web UI MUST NOT widen that boundary, neither to another OS user on the machine nor to a local process or browser page of any user that does not hold the token. A process that runs as the person's own OS user can already read the store's files, so the profile does not try to stop it. So `rookery ui` listens on `127.0.0.1` or `::1` only, never on port 80, and checks `Host` on every path, the UI's files included. Every API request, reads included, needs an access token that is new at each start; every write also needs the profile's own `Origin`, which is `http://` plus the request's checked `Host`. The token is delivered once, in the fragment of the URL that `rookery ui` prints or opens through a launch file readable only by the person's OS user; no response, page or command line carries it (R-UI-C1 to R-UI-C3). `vectors/local-access.json` gives the access decisions.
+- **Alternative:** No token on reads, and the write token in the served page, which any local process or other OS user could fetch; or a bearer token with a login.
+- **Why:** Every OS user and every process on the machine can connect to a loopback port, so a loopback address protects nothing by itself, and a page that hands out its token protects nothing either. A fragment is never sent in a request, so nobody can fetch the token from the profile; only someone who can read the person's terminal or launch file has it, and those are already inside the boundary. The `Host` check stops DNS rebinding, and the `Origin` check stops a page on another origin from writing even if it guessed a request shape. A login would add nothing on a one-person store.
 
 ### D-93 On the local profile the person is `user` and the server name is `local`
 
@@ -641,7 +641,7 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 ### D-95 The web UI is served same-origin, and the contract needs no CORS
 
 - **Question:** Overview Q26 and Q27: who serves the web app, and how does a browser sign in to a central server and keep its token?
-- **Default:** The local client serves the web UI for the local profile. A server that serves the web UI serves it from the same origin as its API. The contract requires no CORS and no client depends on a CORS header (R-UI-C10). Browser sign-in to a central server, and where a browser keeps a server token, are deployment questions left to each server, like token issuing (Q2); the local profile's write token lives only in the page's memory (R-UI-C3).
+- **Default:** The local client serves the web UI for the local profile. A server that serves the web UI serves it from the same origin as its API. The contract requires no CORS and no client depends on a CORS header (R-UI-C10). Browser sign-in to a central server, and where a browser keeps a server token, are deployment questions left to each server, like token issuing (Q2); the local profile's access token lives only in the page's memory (R-UI-C3).
 - **Alternative:** Specify CORS headers so one hosted UI can call any server; specify a browser login flow.
 - **Why:** Same origin needs no new header and no preflight rules in any server, and keeps tokens away from other origins. A hosted UI that calls many servers, and a browser login, can come in a later minor once a server needs them; CHANGES.md records the deferral.
 
