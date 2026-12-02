@@ -58,7 +58,7 @@ These steps ran for real under a temporary home. Ids and times differ on your ma
 ### 1. Clone rookery
 
 ```sh
-git clone https://github.com/borkweb/rookery.git ~/src/rookery
+git clone https://github.com/borkweb/rookery.git ~/projects/rookery
 ```
 
 ### 2. Put `rookery` on your PATH
@@ -66,9 +66,9 @@ git clone https://github.com/borkweb/rookery.git ~/src/rookery
 Pick one:
 
 ```sh
-cd ~/src/rookery && npm link                                     # rookery and rookery-mcp in npm's bin folder
-ln -s ~/src/rookery/client/rookery.mjs ~/.local/bin/rookery      # a plain symlink
-node ~/src/rookery/client/rookery.mjs link                       # the same symlink, made by rookery
+cd ~/projects/rookery && npm link                                # rookery and rookery-mcp in npm's bin folder
+ln -s ~/projects/rookery/client/rookery.mjs ~/.local/bin/rookery # a plain symlink
+node ~/projects/rookery/client/rookery.mjs link                  # the same symlink, made by rookery
 ```
 
 `rookery link` writes `~/.local/bin/rookery` (or `--dir <d>`), makes the script executable, and prints `linked <link> -> <target>`. Run it again if the checkout moves. Check the result:
@@ -121,7 +121,7 @@ With no channel, the card went to `cards/example-app`, named after the repo. Nor
 ### 5. Connect an agent over MCP
 
 ```sh
-claude --plugin-dir ~/src/rookery        # Claude Code, for one session
+claude --plugin-dir ~/projects/rookery        # Claude Code, for one session
 ```
 
 See [MCP setup](#mcp-setup) for installing the plugin, Codex, and plain MCP registration.
@@ -134,14 +134,14 @@ The repository is a plugin for Claude Code and Codex: it brings the MCP server (
 
 ```sh
 # Load the plugin for one session:
-claude --plugin-dir ~/src/rookery
+claude --plugin-dir ~/projects/rookery
 
 # Or install it:
-claude plugin marketplace add ~/src/rookery
+claude plugin marketplace add ~/projects/rookery
 claude plugin install rookery@rookery
 
 # Or register only the MCP server, with no skill:
-claude mcp add rookery -- node ~/src/rookery/client/mcp.mjs
+claude mcp add rookery -- node ~/projects/rookery/client/mcp.mjs
 ```
 
 With the plugin, the MCP server is `plugin:rookery:rookery` and the skill is `rookery:rookery`.
@@ -150,11 +150,11 @@ With the plugin, the MCP server is `plugin:rookery:rookery` and the skill is `ro
 
 ```sh
 # Install the plugin:
-codex plugin marketplace add ~/src/rookery
+codex plugin marketplace add ~/projects/rookery
 codex plugin add rookery@rookery
 
 # Or register only the MCP server:
-codex mcp add rookery -- node ~/src/rookery/client/mcp.mjs
+codex mcp add rookery -- node ~/projects/rookery/client/mcp.mjs
 ```
 
 ### Actors
