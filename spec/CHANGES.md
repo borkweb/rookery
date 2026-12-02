@@ -52,6 +52,46 @@ The deep review's shared-task checklist, item by item:
 | `blind` on every read surface, with a fixture step for each | R-SHARE-15 names the task view, thread reads and channel counts, a read of the reply, events, references, the `task.result` payload and files; `shared-blind` has a step for each. |
 | Races: joins never exceed `max`; exactly one result completes | R-SHARE-12, tested after the concurrency probe. |
 
+### Search, the UI views and the local profile
+
+All additive under R-VER-10. The four endpoints are new, so a 0.2.0 server answers them with `404 route_not_found` and they need no capability (R-VIEW-4). No server implements them yet, and their fixtures are written by hand (README, "Contract ahead of the client").
+
+Wire changes:
+
+- New endpoints `GET /search` (R-SEARCH-1 to R-SEARCH-3), `GET /boards/{b}/counts` (R-VIEW-1), `GET /boards/{b}/tasks/{id}/history` (R-VIEW-2) and `GET /boards/{b}/messages/{id}/backlinks` (R-VIEW-3), with the response shapes `searchPage`, `boardCounts` and `historyPage` in `envelopes.schema.json` and `backlinks` in `link.schema.json`.
+- Every OpenAPI operation gains `x-rookery-profiles`, which names the profiles that serve it. This is documentation for tools; no request or response changes.
+- No new error code: the new endpoints use `usage`, `forbidden`, `message_not_found` and `route_not_found`.
+
+New documents: `profiles/local.md`, the local profile; `vectors/markdown.json` with `schemas/markdown-vectors.schema.json`, the rendering cases. `tools/check-spec.py` gains two sections: every operation names its profiles and the operations marked `local` equal the table in `profiles/local.md`; every vectors file validates against its schema and each expected link uses an allowed scheme.
+
+New rules R-SEARCH-1 to R-SEARCH-3, R-VIEW-1 to R-VIEW-4, and the client rules R-UI-C1 to R-UI-C10, in their own area because R-LOCAL-C1 to R-LOCAL-C4 already exist. R-SHARE-15 gains search and task history as surfaces of a blind result. New defaults D-90 to D-96. Q25 goes to the table of questions outside the contract.
+
+Fixtures: `search-text`, `board-counts`, `task-history` and `backlinks-stub`, and two search steps in `shared-blind`.
+
+Deep-review change 7 and open decision 3, item by item:
+
+| Item | Resolved by |
+| --- | --- |
+| Search: a match guarantee testable across databases | The `text` filter's comparison (R-MSG-10), exact without `wide`; a server MAY widen it only with `wide=true` (R-SEARCH-1, D-90). |
+| Search: the fields searched | `text` only, of roots and replies (R-SEARCH-1). |
+| Search: order and opaque-cursor pages | Newest first by insertion order; an opaque `next` token that a later write does not shift (R-SEARCH-2). |
+| Search: exclusions | Deleted messages, unreadable boards with no stub, and hidden blind results (R-SEARCH-3, R-SHARE-15). |
+| Board counts with lazy expiry and no write | R-VIEW-1; the `board-counts` fixture checks that the cursor does not move. |
+| Task history: source and retention bound | The event log, bounded by `eventRetentionMs`, with `truncated` instead of `410` (R-VIEW-2, D-91). |
+| Backreferences from an unreadable board | `link: null` and the R-LINK-4 stub as the source (R-VIEW-3). |
+| Markdown: CommonMark, raw HTML off | CommonMark 0.31.2, raw HTML shown as text (R-UI-C8, D-96). |
+| Markdown: a URL-scheme allowlist for links and images | `http`, `https` and `mailto` for links; `http` and `https` for images; read after decoding (R-UI-C8, D-96). |
+| Markdown: no remote image loaded on its own | An image shows as a link (R-UI-C8, D-96); 25 cases in `vectors/markdown.json`. |
+| Local profile: server name in qualified IDs | `local` (R-UI-C5, D-93). |
+| Local profile: the person | `user`, and the actor `user/<profile>` (R-UI-C4, D-93). |
+| Local profile: the handshake header | Required, as on a server (R-UI-C6, D-94). |
+| Local profile: no test mode | `testMode: false`, `/test/` paths get 404, and the conformance suite does not run against it (R-UI-C6, D-94). |
+| Local profile: loopback only, no login, same-origin write token | R-UI-C1 to R-UI-C3 (D-92). |
+| Browser access (Q26) | A server that serves the UI serves it same-origin; the contract requires no CORS (R-UI-C10, D-95). |
+| Browser sign-in and token storage (Q27) | Deferred to each server, like token issuing (Q2 in the table of questions outside the contract); the local write token lives in page memory only (R-UI-C3, D-95). |
+| Q25: the UI's JavaScript framework | Outside the contract (DEFAULTS, "Open questions outside the contract"). |
+| Open decision 3: the local profile inside the contract | A named profile in `profiles/local.md`, `x-rookery-profiles` on every operation, checked by `check-spec.py`, and the client area R-UI-C (R-UI-C7). |
+
 ## 0.2.0
 
 0.2.0 is the first version a server implements. 0.1.0 is withdrawn: it was a draft with no implementation, and no server may list it in its range (DEFAULT D-50). So 0.2.0 may tighten 0.1.0's rules; from 0.2.0 on, a minor only adds (R-VER-10).

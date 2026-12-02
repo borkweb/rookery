@@ -22,6 +22,7 @@ paths:
   /mcp:
     post:
       operationId: mcpMessage
+      x-rookery-profiles: [server]
       summary: Send one JSON-RPC message
       description: |-
         Methods: `initialize`, `notifications/initialized` (and any other notification), `ping`, `tools/list`, `tools/call`. Every request after `initialize` carries `Mcp-Session-Id` (R-MCP-3). A session belongs to the person who opened it and stays valid while idle for `limits.mcpSessionIdleMs` (R-MCP-13). The actor is your person plus an agent from `as`, `Rookery-Agent` or `mcp:<client>:<session>` (R-MCP-7, DEFAULT D-25).
@@ -132,6 +133,7 @@ paths:
                 $ref: ../schemas/mcp.schema.json#/$defs/error
     get:
       operationId: mcpStream
+      x-rookery-profiles: [server]
       summary: Not offered
       description: The server sends no server-initiated messages, so it offers no SSE stream (R-MCP-1).
       responses:
@@ -142,6 +144,7 @@ paths:
               $ref: '#/components/headers/ContractSupported'
     delete:
       operationId: mcpEndSession
+      x-rookery-profiles: [server]
       summary: End a session
       parameters:
       - in: header

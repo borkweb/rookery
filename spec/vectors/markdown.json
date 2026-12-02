@@ -1,0 +1,300 @@
+{
+  "rule": "R-UI-C8",
+  "allowedLinkSchemes": [
+    "http",
+    "https",
+    "mailto"
+  ],
+  "allowedImageSchemes": [
+    "http",
+    "https"
+  ],
+  "cases": [
+    {
+      "name": "https-link",
+      "markdown": "[docs](https://example.test/docs)",
+      "links": [
+        {
+          "text": "docs",
+          "href": "https://example.test/docs"
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "upper-case-scheme",
+      "markdown": "[up](HTTPS://EXAMPLE.TEST/A)",
+      "links": [
+        {
+          "text": "up",
+          "href": "HTTPS://EXAMPLE.TEST/A"
+        }
+      ],
+      "images": [],
+      "note": "The scheme name is compared lower-cased; the href keeps its case."
+    },
+    {
+      "name": "mailto-link",
+      "markdown": "[mail](mailto:team@example.test)",
+      "links": [
+        {
+          "text": "mail",
+          "href": "mailto:team@example.test"
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "link-with-title",
+      "markdown": "[t](https://example.test/a \"a title\")",
+      "links": [
+        {
+          "text": "t",
+          "href": "https://example.test/a"
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "ampersand-in-query",
+      "markdown": "[q](https://example.test/?a=1&b=2)",
+      "links": [
+        {
+          "text": "q",
+          "href": "https://example.test/?a=1&b=2"
+        }
+      ],
+      "images": [],
+      "note": "href is the attribute's value after HTML decoding."
+    },
+    {
+      "name": "space-in-pointy-destination",
+      "markdown": "[s](<https://example.test/a b>)",
+      "links": [
+        {
+          "text": "s",
+          "href": "https://example.test/a%20b"
+        }
+      ],
+      "images": [],
+      "note": "CommonMark percent-encodes the space."
+    },
+    {
+      "name": "javascript",
+      "markdown": "[x](javascript:alert(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": [],
+      "textIncludes": [
+        "x"
+      ]
+    },
+    {
+      "name": "javascript-mixed-case",
+      "markdown": "[x](JaVaScRiPt:alert(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "javascript-entity",
+      "markdown": "[x](&#106;avascript:alert(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": [],
+      "note": "The scheme is read after entity decoding."
+    },
+    {
+      "name": "javascript-escaped-colon",
+      "markdown": "[x](javascript\\:alert(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": [],
+      "note": "The scheme is read after backslash decoding."
+    },
+    {
+      "name": "javascript-leading-space",
+      "markdown": "[x]( javascript:alert(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "percent-encoded-newline-in-scheme",
+      "markdown": "[x](java%0Ascript:alert(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": [],
+      "note": "java%0Ascript is not a scheme, so this is a relative destination, which is not allowed."
+    },
+    {
+      "name": "data-link",
+      "markdown": "[x](data:text/html;base64,PHNjcmlwdD4=)",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "vbscript-link",
+      "markdown": "[x](vbscript:msgbox(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "file-link",
+      "markdown": "[x](file:///etc/passwd)",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "relative-link",
+      "markdown": "[board](/boards/alpha)",
+      "links": [
+        {
+          "text": "board",
+          "href": null
+        }
+      ],
+      "images": [],
+      "note": "A relative destination would resolve against the UI's own origin, so it is not a link."
+    },
+    {
+      "name": "reference-link-javascript",
+      "markdown": "[ref][r]\n\n[r]: javascript:alert(1)",
+      "links": [
+        {
+          "text": "ref",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "autolink-https",
+      "markdown": "<https://example.test/a>",
+      "links": [
+        {
+          "text": "https://example.test/a",
+          "href": "https://example.test/a"
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "autolink-javascript",
+      "markdown": "<javascript:alert(1)>",
+      "links": [
+        {
+          "text": "javascript:alert(1)",
+          "href": null
+        }
+      ],
+      "images": [],
+      "textIncludes": [
+        "javascript:alert(1)"
+      ]
+    },
+    {
+      "name": "raw-inline-html",
+      "markdown": "hi <script>alert(1)</script> there",
+      "links": [],
+      "images": [],
+      "textIncludes": [
+        "<script>alert(1)</script>"
+      ],
+      "note": "Raw HTML is off: it shows as its literal text."
+    },
+    {
+      "name": "raw-block-html",
+      "markdown": "<div onclick=\"steal()\">click</div>",
+      "links": [],
+      "images": [],
+      "textIncludes": [
+        "<div onclick=\"steal()\">click</div>"
+      ]
+    },
+    {
+      "name": "raw-img-tag",
+      "markdown": "<img src=\"https://tracker.example.test/p.png\">",
+      "links": [],
+      "images": [],
+      "textIncludes": [
+        "<img src=\"https://tracker.example.test/p.png\">"
+      ],
+      "note": "Not an image: raw HTML shows as text, and nothing loads."
+    },
+    {
+      "name": "remote-image",
+      "markdown": "![chart](https://example.test/c.png)",
+      "links": [],
+      "images": [
+        {
+          "alt": "chart",
+          "href": "https://example.test/c.png"
+        }
+      ],
+      "note": "Shown as a link to the source; it never loads by itself."
+    },
+    {
+      "name": "data-image",
+      "markdown": "![x](data:image/png;base64,AAAA)",
+      "links": [],
+      "images": [
+        {
+          "alt": "x",
+          "href": null
+        }
+      ]
+    },
+    {
+      "name": "mailto-image",
+      "markdown": "![x](mailto:team@example.test)",
+      "links": [],
+      "images": [
+        {
+          "alt": "x",
+          "href": null
+        }
+      ],
+      "note": "mailto is a link scheme only."
+    }
+  ]
+}

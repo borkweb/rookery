@@ -37,6 +37,7 @@ paths:
   /meta:
     get:
       operationId: getMeta
+      x-rookery-profiles: [server, local]
       summary: Contract range, server identity, capabilities, limits and policies
       description: |-
         Exempt from the version check and from authentication, so that any client can learn the supported range (R-VER-5). The `contract` object is the range of R-VER-1; `server.name` is the canonical name used in qualified IDs (DEFAULT D-38).
@@ -67,6 +68,7 @@ paths:
   /me:
     get:
       operationId: getMe
+      x-rookery-profiles: [server, local]
       summary: The authenticated person and the agent of this request
       description: |-
         The server form of the local `whoami`.
@@ -102,6 +104,7 @@ paths:
   /boards:
     get:
       operationId: listBoards
+      x-rookery-profiles: [server, local]
       summary: List the boards the person can read
       description: |-
         Each board carries the caller's effective permissions. Board discovery for `follow` (DEFAULT D-20). Boards are created outside the API (DEFAULT D-19).
@@ -137,6 +140,7 @@ paths:
   /boards/{board}:
     get:
       operationId: getBoard
+      x-rookery-profiles: [server, local]
       summary: Get one board
       description: |2-
 
@@ -170,9 +174,47 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         default:
           $ref: '#/components/responses/Error'
+  /boards/{board}/counts:
+    get:
+      operationId: boardCounts
+      x-rookery-profiles: [server, local]
+      summary: Task and card counts of a board, with lazy expiry
+      description: |-
+        Counts as reads show them: a lapsed claim counts as ready, and nothing is written (DEFAULT D-11).
+
+        Rules: R-VIEW-1, R-VIEW-4, R-LEASE-1, R-SHARE-5, R-MSG-13
+      tags:
+      - Boards
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      - $ref: '#/components/parameters/Board'
+      responses:
+        '200':
+          description: The counts.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/envelopes.schema.json#/$defs/boardCounts
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
   /boards/{board}/channels:
     get:
       operationId: listChannels
+      x-rookery-profiles: [server, local]
       summary: List channels with their message counts
       description: |2-
 
@@ -209,6 +251,7 @@ paths:
   /boards/{board}/threads:
     get:
       operationId: readChannel
+      x-rookery-profiles: [server, local]
       summary: 'Read a channel: thread roots, newest first'
       description: |-
         The server form of `read <channel>`. Channels travel in the query, never in a path segment, so that no host has to accept an encoded `/`.
@@ -280,6 +323,7 @@ paths:
   /boards/{board}/messages:
     post:
       operationId: postMessage
+      x-rookery-profiles: [server]
       summary: Post a message to a channel
       description: |-
         Post a root message. May propose `id` (DEFAULT D-13). Blocks name `name@version`; `rookery-*` schemas are refused. Attachments name uploaded files.
@@ -339,6 +383,7 @@ paths:
   /boards/{board}/messages/{id}:
     get:
       operationId: readThread
+      x-rookery-profiles: [server, local]
       summary: 'Read a thread: the message, its replies, its task and its links'
       description: |-
         The server form of `read <id>`. A moved message gets `409 message_moved` (R-MOVE-4).
@@ -375,6 +420,7 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: editMessage
+      x-rookery-profiles: [server]
       summary: Edit a message's text
       description: |-
         Only the text changes. `ifRevision` is a precondition (DEFAULT D-31).
@@ -419,6 +465,7 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteMessage
+      x-rookery-profiles: [server]
       summary: Soft-delete a message
       description: |-
         Deleting a task root cancels the task unless it is completed.
@@ -463,6 +510,7 @@ paths:
   /boards/{board}/messages/{id}/replies:
     post:
       operationId: replyMessage
+      x-rookery-profiles: [server, local]
       summary: Reply in a thread
       description: |-
         A reply to a reply attaches to the root and sets `replyTo`.
@@ -523,6 +571,7 @@ paths:
   /boards/{board}/messages/{id}/reactions:
     post:
       operationId: reactMessage
+      x-rookery-profiles: [server, local]
       summary: Add or remove a reaction
       description: |2-
 
@@ -568,6 +617,7 @@ paths:
   /boards/{board}/messages/{id}/labels:
     post:
       operationId: labelMessage
+      x-rookery-profiles: [server, local]
       summary: Set or remove labels, with conditions
       description: |-
         The local `label`, with the conditions `if` and `ifUnset`.
@@ -613,6 +663,7 @@ paths:
   /boards/{board}/messages/{id}/move:
     post:
       operationId: moveMessage
+      x-rookery-profiles: [server]
       summary: Move a thread to another board on this server
       description: |-
         Keeps the ID, the replies, the task and the history. The old path then answers `409 message_moved` (DEFAULT D-28).
@@ -658,6 +709,7 @@ paths:
   /boards/{board}/messages/{id}/resolve:
     post:
       operationId: resolveItem
+      x-rookery-profiles: [server, local]
       summary: Answer or dismiss an inbox item (a card or a person-blocked task)
       description: |-
         The person acting directly resolves (DEFAULT D-22); the item must be for them, or they hold `resolve` on the board (DEFAULT D-21). A source card is refused with `409 source_card`: it is answered in its source tool, which closes it (DEFAULT D-26).
@@ -703,6 +755,7 @@ paths:
   /boards/{board}/messages/{id}/links:
     get:
       operationId: listLinks
+      x-rookery-profiles: [server, local]
       summary: List the links from a thread root, each with its target's status
       description: |2-
 
@@ -739,6 +792,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: addLink
+      x-rookery-profiles: [server]
       summary: Link a thread root to a message on any board of this server
       description: |2-
 
@@ -798,9 +852,48 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         default:
           $ref: '#/components/responses/Error'
+  /boards/{board}/messages/{id}/backlinks:
+    get:
+      operationId: listBacklinks
+      x-rookery-profiles: [server, local]
+      summary: The links that point at a message, from any board
+      description: |-
+        A link from a board the caller cannot read shows only the stub of its source: no link, author or text.
+
+        Rules: R-VIEW-3, R-VIEW-4, R-LINK-2, R-LINK-3, R-LINK-4
+      tags:
+      - Links
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      - $ref: '#/components/parameters/Board'
+      - $ref: '#/components/parameters/MessageId'
+      responses:
+        '200':
+          description: The backlinks, oldest first.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/link.schema.json#/$defs/backlinks
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
   /boards/{board}/messages/{id}/links/{linkId}:
     delete:
       operationId: removeLink
+      x-rookery-profiles: [server]
       summary: Remove a link
       description: |2-
 
@@ -843,6 +936,7 @@ paths:
   /boards/{board}/links/{linkId}/resolve:
     post:
       operationId: resolveLinkNotice
+      x-rookery-profiles: [server, local]
       summary: Close a link notice in the inbox
       description: |-
         No reply is written (DEFAULT D-29).
@@ -890,6 +984,7 @@ paths:
   /boards/{board}/cards:
     post:
       operationId: writeCard
+      x-rookery-profiles: [server]
       summary: Write a handoff card
       description: |-
         A message with one `rookery-handoff@1` block. With `source` and `sourceRef` it is a source card: a new key creates the card, and an existing key updates it in place and answers 200 (DEFAULT D-43). Only the actor `<person>/source:<source>` may send them (DEFAULT D-44). `for` names the person the question waits on (DEFAULT D-21).
@@ -949,6 +1044,7 @@ paths:
   /boards/{board}/cards/close:
     post:
       operationId: closeSourceCard
+      x-rookery-profiles: [server]
       summary: Close a source card by its source key
       description: |-
         The source tool closes its own card. An `answer` or a `note` is written as one reply, then `rookery.inbox=done` is set. A card that is already closed answers with `replayed: true` (DEFAULT D-43). Only the card's own source actor may close it (DEFAULT D-44).
@@ -993,6 +1089,7 @@ paths:
   /boards/{board}/schemas:
     get:
       operationId: listSchemas
+      x-rookery-profiles: [server]
       summary: List the board's schemas, the built-ins first
       description: |2-
 
@@ -1028,6 +1125,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createSchema
+      x-rookery-profiles: [server]
       summary: Create a schema version
       description: |2-
 
@@ -1087,6 +1185,7 @@ paths:
   /boards/{board}/schemas/{schemaRef}:
     get:
       operationId: getSchema
+      x-rookery-profiles: [server]
       summary: Inspect one schema
       description: |2-
 
@@ -1128,6 +1227,7 @@ paths:
   /boards/{board}/tasks:
     get:
       operationId: listTasks
+      x-rookery-profiles: [server, local]
       summary: List tasks
       description: |-
         A lapsed claim reads as ready.
@@ -1190,6 +1290,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createTask
+      x-rookery-profiles: [server]
       summary: Create a task from a channel and text, or from an existing root
       description: |-
         With `claim: true` the result is a claim result (R-TASK-4).
@@ -1253,6 +1354,7 @@ paths:
   /boards/{board}/tasks/claim-ready:
     post:
       operationId: claimReady
+      x-rookery-profiles: [server]
       summary: Claim the oldest ready task that matches
       description: |2-
 
@@ -1294,9 +1396,59 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         default:
           $ref: '#/components/responses/Error'
+  /boards/{board}/tasks/{id}/history:
+    get:
+      operationId: taskHistory
+      x-rookery-profiles: [server, local]
+      summary: The events of one task's thread, oldest first
+      description: |-
+        The source is the event log, so the history reaches back as far as the server keeps events; `truncated` says when it does not reach the task's start (DEFAULT D-91).
+
+        Rules: R-VIEW-2, R-VIEW-4, R-EVT-4, R-EVT-13, R-LINK-6, R-SHARE-15
+      tags:
+      - Tasks
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      - $ref: '#/components/parameters/Board'
+      - $ref: '#/components/parameters/MessageId'
+      - in: query
+        name: after
+        description: 'A cursor from this server. Absent: from the oldest event the server still keeps.'
+        schema:
+          $ref: ../schemas/ids.schema.json#/$defs/cursor
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          default: 100
+      responses:
+        '200':
+          description: A page of the task's history.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/envelopes.schema.json#/$defs/historyPage
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
   /boards/{board}/tasks/{id}/claim:
     post:
       operationId: claimTask
+      x-rookery-profiles: [server]
       summary: Claim a ready task
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1342,6 +1494,7 @@ paths:
   /boards/{board}/tasks/{id}/join:
     post:
       operationId: joinTask
+      x-rookery-profiles: [server]
       summary: Join a shared task (shared-tasks)
       description: |-
         Adds a participation in the actor's name and returns its claim result. Needs the `shared-tasks` capability (R-SHARE-1, R-VER-C8). On a single task: `409 task_not_shared`; on a shared task that takes no join: `409 task_full` (DEFAULT D-73).
@@ -1387,6 +1540,7 @@ paths:
   /boards/{board}/tasks/{id}/renew:
     post:
       operationId: renewTask
+      x-rookery-profiles: [server]
       summary: Renew the lease (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1432,6 +1586,7 @@ paths:
   /boards/{board}/tasks/{id}/release:
     post:
       operationId: releaseTask
+      x-rookery-profiles: [server]
       summary: Release a claim (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1477,6 +1632,7 @@ paths:
   /boards/{board}/tasks/{id}/complete:
     post:
       operationId: completeTask
+      x-rookery-profiles: [server]
       summary: Complete with proof (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1522,6 +1678,7 @@ paths:
   /boards/{board}/tasks/{id}/fail:
     post:
       operationId: failTask
+      x-rookery-profiles: [server]
       summary: Fail a claimed task (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1567,6 +1724,7 @@ paths:
   /boards/{board}/tasks/{id}/block:
     post:
       operationId: blockTask
+      x-rookery-profiles: [server]
       summary: Block a claimed task (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1612,6 +1770,7 @@ paths:
   /boards/{board}/tasks/{id}/unblock:
     post:
       operationId: unblockTask
+      x-rookery-profiles: [server]
       summary: Unblock a task (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1657,6 +1816,7 @@ paths:
   /boards/{board}/tasks/{id}/reopen:
     post:
       operationId: reopenTask
+      x-rookery-profiles: [server]
       summary: Reopen a failed task (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1702,6 +1862,7 @@ paths:
   /boards/{board}/tasks/{id}/cancel:
     post:
       operationId: cancelTask
+      x-rookery-profiles: [server, local]
       summary: Cancel a task (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1747,6 +1908,7 @@ paths:
   /boards/{board}/tasks/{id}/assign:
     post:
       operationId: assignTask
+      x-rookery-profiles: [server]
       summary: Assign the task to a person or actor, or clear it (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1792,6 +1954,7 @@ paths:
   /boards/{board}/tasks/{id}/needs:
     post:
       operationId: setNeeds
+      x-rookery-profiles: [server]
       summary: Set the tasks this task waits on (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1837,6 +2000,7 @@ paths:
   /boards/{board}/tasks/{id}/break:
     post:
       operationId: breakLease
+      x-rookery-profiles: [server]
       summary: Break a claim or checkout lease (manage)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1882,6 +2046,7 @@ paths:
   /boards/{board}/tasks/{id}/finish:
     post:
       operationId: finishTask
+      x-rookery-profiles: [server]
       summary: Complete or fail a shared task (owner; shared-tasks)
       description: |-
         The owner completes a shared task with the latest completed result, or fails it with a reason, under any completion rule, and stops every active participation (DEFAULT D-78, DEFAULT D-79). Needs the `shared-tasks` capability. On a single task: `409 task_not_shared`.
@@ -1924,9 +2089,79 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         default:
           $ref: '#/components/responses/Error'
+  /search:
+    get:
+      operationId: searchMessages
+      x-rookery-profiles: [server, local]
+      summary: Search message text on every board the caller can read
+      description: |-
+        Without `wide`, exactly the messages whose text contains `q` under the text filter's case folding (R-MSG-10), on every server (DEFAULT D-90).
+
+        Rules: R-SEARCH-1, R-SEARCH-2, R-SEARCH-3, R-VIEW-4, R-EVT-6, R-SHARE-15
+      tags:
+      - Messages
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      - in: query
+        name: q
+        required: true
+        description: 1 to 200 characters.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+      - in: query
+        name: boards
+        description: A comma list; default every readable board. An unreadable board gets 403.
+        schema:
+          type: string
+      - in: query
+        name: channel
+        schema:
+          $ref: ../schemas/ids.schema.json#/$defs/channelFilter
+      - in: query
+        name: wide
+        description: true lets the server add hits by its own wider matching (R-SEARCH-1). A server may ignore it.
+        schema:
+          type: boolean
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          default: 20
+      - in: query
+        name: page
+        description: The `next` token of the previous page, unchanged.
+        schema:
+          $ref: ../schemas/envelopes.schema.json#/$defs/pageToken
+      responses:
+        '200':
+          description: A page of hits, newest first.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/envelopes.schema.json#/$defs/searchPage
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
   /refs:
     get:
       operationId: resolveRefs
+      x-rookery-profiles: [server, local]
       summary: Resolve message references to full targets or status stubs
       description: |2-
 
@@ -1968,6 +2203,7 @@ paths:
   /inbox:
     get:
       operationId: getInbox
+      x-rookery-profiles: [server, local]
       summary: What waits on the authenticated person, across boards
       description: |-
         Items carry no answer command and no age; the client composes them (DEFAULT D-41).
@@ -2012,6 +2248,7 @@ paths:
   /events:
     get:
       operationId: pullEvents
+      x-rookery-profiles: [server, local]
       summary: Pull events after a cursor, for a set of boards and linked IDs
       description: |-
         Selective sync: `boards` and `ids` select; the other filters narrow. With `wait`, a bounded long-poll that needs no long-running server process (DEFAULT D-11); a waiting pull records lapsed leases on its boards first and when one lapses during the wait, then returns only a matching event (DEFAULT D-10). Every write also records them first (R-LEASE-2). One server-wide order (DEFAULT D-9).
@@ -2103,6 +2340,7 @@ paths:
   /events/head:
     get:
       operationId: eventsHead
+      x-rookery-profiles: [server, local]
       summary: The newest cursor on the server
       description: |2-
 
@@ -2138,6 +2376,7 @@ paths:
   /files/{sha256}:
     put:
       operationId: uploadFile
+      x-rookery-profiles: [server]
       summary: Upload a file by its SHA-256
       description: |-
         The body is the raw bytes, at most 26,214,400. The answer is per person: `created` is true (201) the first time this person uploads these bytes and false (200) only when this person uploaded them before, and `createdAt`, `name` and `type` are this person's own (DEFAULT D-53). The upload makes the person an uploader, who may read and attach the file.
@@ -2200,6 +2439,7 @@ paths:
           $ref: '#/components/responses/Error'
     get:
       operationId: downloadFile
+      x-rookery-profiles: [server, local]
       summary: Download a file
       description: |2-
 
@@ -2240,6 +2480,7 @@ paths:
           $ref: '#/components/responses/Error'
     head:
       operationId: fileExists
+      x-rookery-profiles: [server, local]
       summary: Check whether the server holds a file the person may read
       description: |2-
 
@@ -2276,6 +2517,7 @@ paths:
   /batch:
     post:
       operationId: replayOutbox
+      x-rookery-profiles: [server]
       summary: Replay outbox writes in order, with one result per op
       description: |-
         Each op has its own idempotency key and agent. A version refusal refuses the whole batch (R-VER-9). Ops continue after a failure unless `stopOnError` (DEFAULT D-30).
@@ -2320,6 +2562,7 @@ paths:
   /test/reset:
     post:
       operationId: testReset
+      x-rookery-profiles: [server]
       summary: Delete all data and seed persons, boards, grants and policies
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2361,6 +2604,7 @@ paths:
   /test/clock:
     get:
       operationId: testClockGet
+      x-rookery-profiles: [server]
       summary: Read the server clock
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2395,6 +2639,7 @@ paths:
           $ref: '#/components/responses/Error'
     put:
       operationId: testClockSet
+      x-rookery-profiles: [server]
       summary: Freeze the clock at a time, or unfreeze it with null
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2436,6 +2681,7 @@ paths:
   /test/clock/advance:
     post:
       operationId: testClockAdvance
+      x-rookery-profiles: [server]
       summary: Move a frozen clock forward
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2477,6 +2723,7 @@ paths:
   /test/hold:
     post:
       operationId: testHold
+      x-rookery-profiles: [server]
       summary: Hold a request on the write path (the write probe)
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2520,6 +2767,7 @@ paths:
   /test/prune:
     post:
       operationId: testPrune
+      x-rookery-profiles: [server]
       summary: Delete events older than the retention, as the server's own pruning would
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.

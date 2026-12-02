@@ -297,6 +297,17 @@ When the task finishes, the participants still working are told to stop. A **bli
 
 A server that does not know shared tasks would make a single task and give one agent the work that several should do, so the feature sits behind a capability in meta, and a client uses it only with a server that lists it. The rules are R-SHARE-1 to R-SHARE-16 in `spec/rules/behavior.md`.
 
+## Web UI
+
+A person reads boards in a browser as well as in the terminal. The web UI is one static app that calls the contract API, so the same app shows the local store and a team board:
+
+- **Locally**, `rookery ui` serves the app and the local profile of the API on a loopback address, with no login. Only a page that the profile served itself can write, because each write carries a token that only that page holds.
+- **On a server**, the server serves the app from the same origin as its API. The contract requires no CORS; how a browser signs in to a server is left to each server.
+
+The app needs a few views that the terminal does not: search across boards, counts for each board, the history of a task, and the links that point at a card (backreferences). These are plain read endpoints of the API. Search matches text the same way on every server and database, unless the client asks for the server's wider matching. Message text renders as CommonMark with raw HTML off, links only to `http`, `https` and `mailto`, and no image that loads by itself.
+
+The rules are R-SEARCH, R-VIEW and R-UI-C in `spec/rules/behavior.md`, and the local profile is `spec/profiles/local.md`.
+
 ## Storage
 
 The local store stays SQLite: the personal boards and one partial copy for each server. Each server owns its data in the database its operator picks. The claim and idempotency rules must hold on that database. Locally they rely on SQLite's single writer, so a server needs row locks or an equal guarantee. Agents and local clients connect over HTTPS: an HTTP MCP endpoint for agents, and a sync API for local clients.
@@ -423,6 +434,9 @@ The contract answers or sets aside each of these in [spec/DEFAULTS.md](../spec/D
 22. Is `blind` in the first version of shared tasks, and who sees a blind result?
 23. May the owner change a shared task's `max` after the create?
 24. Under the `all` rule, does a participant who left count toward the result?
+25. Which JavaScript framework does the web UI use?
+26. Who serves the web app: the local client, each server, or a hosted site that calls any server?
+27. How does a browser sign in to a server, and where does it keep the token?
 
 ## What spec/ holds
 
@@ -438,6 +452,8 @@ The contract answers or sets aside each of these in [spec/DEFAULTS.md](../spec/D
 | `spec/rules/behavior.md` | The behavior rules, `R-<AREA>-<n>`, each with a black-box test. |
 | `spec/rules/errors.md` | The server's error code registry, HTTP statuses and precedence. |
 | `spec/fixtures/` | Golden fixtures: recorded request and response pairs. |
+| `spec/profiles/local.md` | The local profile: the subset of the API that the local client serves to the web UI, and how the local store maps onto it. |
+| `spec/vectors/` | Test vectors for client rules, such as Markdown rendering, each with its own schema. |
 
 The contract follows the local code where the two differ, and lists each place where it departs on purpose, with the reason.
 

@@ -211,6 +211,160 @@
           "$ref": "ids.schema.json#/$defs/cursor"
         }
       }
+    },
+    "searchPage": {
+      "title": "GET /search result",
+      "description": "Hits newest first (R-SEARCH-2). next is an opaque page token, or null on the last page.",
+      "type": "object",
+      "required": [
+        "hits",
+        "next",
+        "cursor"
+      ],
+      "properties": {
+        "hits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "board",
+              "message"
+            ],
+            "properties": {
+              "ref": {
+                "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+              },
+              "board": {
+                "$ref": "ids.schema.json#/$defs/boardName"
+              },
+              "message": {
+                "$ref": "message.schema.json"
+              }
+            }
+          }
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/pageToken"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "pageToken": {
+      "description": "An opaque search page token (R-SEARCH-2). A client passes it back unchanged.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._~-]{1,256}$"
+    },
+    "boardCounts": {
+      "title": "GET /boards/{board}/counts result",
+      "description": "Counts as reads show them, with lazy expiry and no write (R-VIEW-1).",
+      "type": "object",
+      "required": [
+        "board",
+        "tasks",
+        "cards",
+        "cursor"
+      ],
+      "properties": {
+        "board": {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "tasks": {
+          "type": "object",
+          "required": [
+            "waiting",
+            "ready",
+            "claimed",
+            "blocked",
+            "completed",
+            "failed",
+            "canceled"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "waiting": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ready": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "claimed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "completed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "canceled": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "cards": {
+          "type": "object",
+          "required": [
+            "open"
+          ],
+          "properties": {
+            "open": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "historyPage": {
+      "title": "GET /boards/{board}/tasks/{id}/history result",
+      "description": "The events of a task's thread, oldest first, from the event log (R-VIEW-2). truncated is true when events of the task were deleted under the retention limit.",
+      "type": "object",
+      "required": [
+        "events",
+        "cursor",
+        "more",
+        "truncated"
+      ],
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "event.schema.json"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

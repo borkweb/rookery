@@ -1,0 +1,774 @@
+{
+  "id": "search-text",
+  "title": "Search matches message text by the text filter's simple case folding, newest first in stable pages, and leaves out deleted messages and unreadable boards",
+  "rules": [
+    "R-SEARCH-1",
+    "R-SEARCH-2",
+    "R-SEARCH-3",
+    "R-MSG-10"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "alice posts École du soir",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "notes",
+          "text": "École du soir"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0400aaaaaaaaaa",
+          "message": {
+            "id": "msg_0mx5ab0400aaaaaaaaaa",
+            "channel": "notes",
+            "text": "École du soir",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004001"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m1": "/message/id"
+      }
+    },
+    {
+      "name": "alice posts ECOLE",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "notes",
+          "text": "ECOLE"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0401bbbbbbbbbb",
+          "message": {
+            "id": "msg_0mx5ab0401bbbbbbbbbb",
+            "channel": "notes",
+            "text": "ECOLE",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004002"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m2": "/message/id"
+      }
+    },
+    {
+      "name": "alice posts İstanbul trip",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "notes",
+          "text": "İstanbul trip"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0402cccccccccc",
+          "message": {
+            "id": "msg_0mx5ab0402cccccccccc",
+            "channel": "notes",
+            "text": "İstanbul trip",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004003"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m3": "/message/id"
+      }
+    },
+    {
+      "name": "alice posts istanbul notes",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "notes",
+          "text": "istanbul notes"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0403dddddddddd",
+          "message": {
+            "id": "msg_0mx5ab0403dddddddddd",
+            "channel": "notes",
+            "text": "istanbul notes",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004004"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m4": "/message/id"
+      }
+    },
+    {
+      "name": "alice posts école again",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "notes",
+          "text": "école again"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0404eeeeeeeeee",
+          "message": {
+            "id": "msg_0mx5ab0404eeeeeeeeee",
+            "channel": "notes",
+            "text": "école again",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004005"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m5": "/message/id"
+      }
+    },
+    {
+      "name": "alice deletes it",
+      "request": {
+        "method": "DELETE",
+        "path": "/boards/alpha/messages/msg_0mx5ab0404eeeeeeeeee",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0404eeeeeeeeee",
+          "message": {
+            "id": "msg_0mx5ab0404eeeeeeeeee",
+            "channel": "notes",
+            "text": "",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "rookery.deleted": "true",
+              "rookery.inbox": "done"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 2,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004006"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "carol posts on beta",
+      "request": {
+        "method": "POST",
+        "path": "/boards/beta/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        },
+        "body": {
+          "channel": "plans",
+          "text": "école on beta"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:beta:msg_0mx5ab0405ffffffffff",
+          "message": {
+            "id": "msg_0mx5ab0405ffffffffff",
+            "channel": "plans",
+            "text": "école on beta",
+            "re": null,
+            "replyTo": null,
+            "by": "carol",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004007"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m6": "/message/id"
+      }
+    },
+    {
+      "name": "bob searches école: exact folding, newest first, no deleted message",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=%C3%A9cole",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "hits": [
+            {
+              "ref": "test:beta:msg_0mx5ab0405ffffffffff",
+              "board": "beta",
+              "message": {
+                "id": "msg_0mx5ab0405ffffffffff",
+                "channel": "plans",
+                "text": "école on beta",
+                "re": null,
+                "replyTo": null,
+                "by": "carol",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "ref": "test:alpha:msg_0mx5ab0400aaaaaaaaaa",
+              "board": "alpha",
+              "message": {
+                "id": "msg_0mx5ab0400aaaaaaaaaa",
+                "channel": "notes",
+                "text": "École du soir",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "next": null,
+          "cursor": "c0000004007"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/searchPage",
+      "variable": [
+        "/cursor"
+      ],
+      "note": "ECOLE does not contain é, and simple case folding never maps é to e; the deleted message is left out (R-SEARCH-1, R-SEARCH-3)."
+    },
+    {
+      "name": "carol searches école: alpha is not readable to her",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=%C3%A9cole",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "hits": [
+            {
+              "ref": "test:beta:msg_0mx5ab0405ffffffffff",
+              "board": "beta",
+              "message": {
+                "id": "msg_0mx5ab0405ffffffffff",
+                "channel": "plans",
+                "text": "école on beta",
+                "re": null,
+                "replyTo": null,
+                "by": "carol",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "next": null,
+          "cursor": "c0000004007"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/searchPage",
+      "variable": [
+        "/cursor"
+      ],
+      "note": "No stub for a board she cannot read (R-SEARCH-3)."
+    },
+    {
+      "name": "bob searches istanbul, one hit a page",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=istanbul&limit=1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "hits": [
+            {
+              "ref": "test:alpha:msg_0mx5ab0403dddddddddd",
+              "board": "alpha",
+              "message": {
+                "id": "msg_0mx5ab0403dddddddddd",
+                "channel": "notes",
+                "text": "istanbul notes",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "next": "page-token-1",
+          "cursor": "c0000004007"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/searchPage",
+      "variable": [
+        "/cursor",
+        "/next"
+      ],
+      "capture": {
+        "pg": "/next"
+      },
+      "note": "U+0130 folds to i, so İstanbul matches too, on the next page (R-SEARCH-1)."
+    },
+    {
+      "name": "a new match is written between the pages",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "notes",
+          "text": "istanbul again"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0406gggggggggg",
+          "message": {
+            "id": "msg_0mx5ab0406gggggggggg",
+            "channel": "notes",
+            "text": "istanbul again",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000004008"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m7": "/message/id"
+      }
+    },
+    {
+      "name": "the second page continues after the first, without the new match",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=istanbul&limit=1&page=page-token-1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "hits": [
+            {
+              "ref": "test:alpha:msg_0mx5ab0402cccccccccc",
+              "board": "alpha",
+              "message": {
+                "id": "msg_0mx5ab0402cccccccccc",
+                "channel": "notes",
+                "text": "İstanbul trip",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "next": null,
+          "cursor": "c0000004008"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/searchPage",
+      "variable": [
+        "/cursor"
+      ],
+      "note": "R-SEARCH-2."
+    },
+    {
+      "name": "carol names a board she cannot read",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=x&boards=alpha",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "forbidden",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "an empty query",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "usage",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/markdown-vectors.schema.json",
+  "title": "Markdown rendering vectors",
+  "description": "Cases for the web UI's rendering rule (R-UI-C8): each Markdown input with the links, images and visible text it must give. A renderer passes a case when its links and images equal the lists, in order, and its visible text contains every string of textIncludes and none of textExcludes.",
+  "type": "object",
+  "required": [
+    "rule",
+    "allowedLinkSchemes",
+    "allowedImageSchemes",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "rule": {
+      "const": "R-UI-C8"
+    },
+    "allowedLinkSchemes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9+.-]*$"
+      }
+    },
+    "allowedImageSchemes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9+.-]*$"
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "markdown",
+          "links",
+          "images"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "links": {
+            "description": "Each link or autolink, in order: its text and its href, or null when the destination is not allowed and the text shows with no link.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "text",
+                "href"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "href": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "images": {
+            "description": "Each image, in order: its alt text and the href of the link it shows as, or null when the source is not allowed. No image loads by itself.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "alt",
+                "href"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "alt": {
+                  "type": "string"
+                },
+                "href": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "textIncludes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "textExcludes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

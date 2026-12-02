@@ -1,8 +1,9 @@
 """Check the server contract in spec/: JSON parses, schemas compile and their $refs resolve, fixtures validate against the
 schemas they name, the OpenAPI documents validate, every error code the client emits is in rules/errors.md, every cited rule
 ID and DEFAULT marker is defined, fixtures are replayable, a set of invalid documents is still refused, every rule has a
-Test line, every server error code is in the precedence list, no spec file cites a path outside the repo, and CHANGES.md has a
-section for the version in VERSION.
+Test line, every server error code is in the precedence list, no spec file cites a path outside the repo, CHANGES.md has a
+section for the version in VERSION, every OpenAPI operation names its profiles and the local profile's table matches them, and
+the vectors in spec/vectors validate and pass their own checks.
 
 Usage: uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py [spec-dir]
 The spec directory defaults to spec/ beside the repo root. Exit 0 when every check passes, 1 otherwise.
@@ -395,9 +396,9 @@ if os.path.exists(beh):
 if os.path.exists(errors_md):
     prec = em.split("## Precedence", 1)[1].split("## Server codes", 1)[0]
     server = em.split("## Server codes", 1)[1].split("## Client-only codes", 1)[0]
-    registry = [m for m in re.findall(r"^\| `([a-z_]+)` \|", server, re.M)]
-    unplaced = [c for c in registry if f"`{c}`" not in prec]
-    print(f"[precedence] {len(registry)} server codes; not in the precedence list: {unplaced or 'none'}")
+    server_codes = [m for m in re.findall(r"^\| `([a-z_]+)` \|", server, re.M)]
+    unplaced = [c for c in server_codes if f"`{c}`" not in prec]
+    print(f"[precedence] {len(server_codes)} server codes; not in the precedence list: {unplaced or 'none'}")
     for c in unplaced:
         bad(f"error code {c} is not in the precedence list")
 
@@ -408,7 +409,8 @@ UP = re.compile(r"(?<![.\w])(?:\.\./)+[\w.{}/-]*")
 REPO = os.path.dirname(SPEC)
 nout = 0
 for p in sorted(glob.glob(f"{SPEC}/**/*", recursive=True)):
-    if not os.path.isfile(p):
+    # Vectors are input data, not citations: their URLs and paths (a file: URL, a local path) are cases to parse, never to open.
+    if not os.path.isfile(p) or os.sep + "vectors" + os.sep in p:
         continue
     text = open(p).read()
     rel = os.path.relpath(p, REPO)
@@ -423,6 +425,85 @@ for p in sorted(glob.glob(f"{SPEC}/**/*", recursive=True)):
         elif "](" + t + ")" in text and not os.path.exists(dest):
             bad(f"{rel}: link {t} does not resolve")
 print(f"[paths] {nout} relative paths checked; no home, temp or outside-repo path allowed")
+
+# 13. profiles: every OpenAPI operation lists x-rookery-profiles, a subset of {server, local} that includes server, and the
+#     operations marked local are exactly the table in profiles/local.md (R-UI-C7).
+import yaml  # noqa: E402
+
+PROFILES = {"server", "local"}
+local_ops, nops = set(), 0
+for y in ("sync.yaml", "mcp.yaml"):
+    path = f"{SPEC}/openapi/{y}"
+    if not os.path.exists(path):
+        continue
+    with open(path) as f:
+        api = yaml.safe_load(f)
+    for route, item in api.get("paths", {}).items():
+        for method, op in item.items():
+            if method not in ("get", "put", "post", "delete", "patch", "head", "options"):
+                continue
+            nops += 1
+            prof = op.get("x-rookery-profiles")
+            name = op.get("operationId", f"{method} {route}")
+            if not isinstance(prof, list) or not prof:
+                bad(f"{y} {name}: no x-rookery-profiles")
+                continue
+            if not set(prof) <= PROFILES or len(set(prof)) != len(prof) or "server" not in prof:
+                bad(f"{y} {name}: x-rookery-profiles {prof} must be distinct names from {sorted(PROFILES)} and include server")
+            if "local" in prof:
+                local_ops.add(name)
+lp = f"{SPEC}/profiles/local.md"
+table = set(re.findall(r"^\| `([A-Za-z]+)` \|", open(lp).read(), re.M)) if os.path.exists(lp) else set()
+if not os.path.exists(lp):
+    bad("profiles/local.md is missing")
+for name in sorted(local_ops - table):
+    bad(f"operation {name} is marked local but is not in profiles/local.md")
+for name in sorted(table - local_ops):
+    bad(f"profiles/local.md lists {name}, which no operation marks local")
+print(f"[profiles] {nops} operations name their profiles; {len(local_ops)} are in the local profile; table matches: "
+      f"{'yes' if local_ops == table else 'no'}")
+
+
+# 14. vectors: each file in vectors/ validates against its own schema and passes its own check.
+def check_markdown(d, name):
+    links, images = set(d["allowedLinkSchemes"]), set(d["allowedImageSchemes"])
+    if not images <= links:
+        bad(f"{name}: an image scheme that links may not use")
+    names = [c["name"] for c in d["cases"]]
+    if len(names) != len(set(names)):
+        bad(f"{name}: duplicate case names")
+    for c in d["cases"]:
+        for kind, items, allowed in (("link", c["links"], links), ("image", c["images"], images)):
+            for it in items:
+                href = it["href"]
+                if href is None:
+                    continue
+                m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*):", href)
+                if not m or m.group(1).lower() not in allowed:
+                    bad(f"{name} {c['name']}: {kind} href {href!r} does not use an allowed scheme")
+    return len(d["cases"])
+
+
+VECTORS = {"markdown.json": ("markdown-vectors.schema.json", check_markdown)}
+nvec = 0
+for p in sorted(glob.glob(f"{SPEC}/vectors/*")):
+    name = os.path.basename(p)
+    if name not in VECTORS:
+        bad(f"vectors/{name} has no schema and check in check-spec.py")
+        continue
+    sid, fn = VECTORS[name]
+    d = docs.get(p)
+    if d is None:
+        continue
+    errs = list(validator_for(sid).iter_errors(d))
+    for e in errs:
+        bad(f"vectors/{name} vs {sid}: {e.message} at {list(e.path)}")
+    if not errs:
+        n = fn(d, f"vectors/{name}")
+        nvec += n
+        print(f"[vectors] vectors/{name}: {n} cases validate against {sid} and pass their check")
+for name in sorted(set(VECTORS) - {os.path.basename(p) for p in glob.glob(f"{SPEC}/vectors/*")}):
+    bad(f"vectors/{name} is missing")
 
 print("RESULT", "FAIL" if fails else "PASS", len(fails))
 sys.exit(1 if fails else 0)

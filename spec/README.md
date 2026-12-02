@@ -25,7 +25,13 @@ spec/
     errors.md            the error code registry, HTTP statuses and precedence
   fixtures/
     *.json               golden fixtures: recorded request and response pairs
+  profiles/
+    local.md             the local profile: the subset of the API that the local client serves to the web UI
+  vectors/
+    markdown.json        test vectors for client rules, each checked against its own schema in schemas/
 ```
+
+Every operation in the two OpenAPI documents names the profiles that serve it in `x-rookery-profiles`: `server`, the whole contract that a central server implements, and `local`, the subset in `profiles/local.md`. The conformance suite runs only against the server profile.
 
 The repo around this folder holds `client/` (the local rookery client) and `tools/` (the checks), and later `conformance/` (the suite) and one folder for each server, such as `server-php/` and `server-node/` or `server-rust/` (DEFAULT D-1). The client changes with this folder in the same commit and keeps no copy of it (DEFAULT D-2).
 
@@ -108,7 +114,7 @@ Every fixture starts with `POST /test/reset` and a frozen clock at `2030-01-01T0
 
 Once the local client syncs, its tests will use the same fixtures as fake server responses. Today no client code reads them (see "Contract ahead of the client").
 
-Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`. Added in 0.2.0: `cursor-expired`, `batch-depends-on`, `claim-replay-after-end`, `same-key-claims`, `file-attach-needs-read`, `mcp-idempotency-key`, `mcp-session-lifetime`, `test-mode-fence`, `control-token-scope`, `range-rules`, `person-matches-actors`, `create-claim-replay`, `i-json`, `test-hold`, `cursor-pruned` and `mcp-i-json`. Added in 0.3.0, written by hand because no server or client implements shared tasks yet: `shared-join-and-full`, `shared-completion-all`, `shared-lapse`, `shared-finish` and `shared-blind`. `CHANGES.md` lists the rules that no fixture can show, and why.
+Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`. Added in 0.2.0: `cursor-expired`, `batch-depends-on`, `claim-replay-after-end`, `same-key-claims`, `file-attach-needs-read`, `mcp-idempotency-key`, `mcp-session-lifetime`, `test-mode-fence`, `control-token-scope`, `range-rules`, `person-matches-actors`, `create-claim-replay`, `i-json`, `test-hold`, `cursor-pruned` and `mcp-i-json`. Added in 0.3.0, written by hand because no server or client implements shared tasks yet: `shared-join-and-full`, `shared-completion-all`, `shared-lapse`, `shared-finish` and `shared-blind`; and, written by hand for the same reason, `search-text`, `board-counts`, `task-history` and `backlinks-stub`. `CHANGES.md` lists the rules that no fixture can show, and why.
 
 ## How a server claims conformance
 
@@ -128,13 +134,14 @@ Sync API (`openapi/sync.yaml`):
 | Area | Endpoints |
 | --- | --- |
 | Meta | `GET /meta`, `GET /me` |
-| Boards | `GET /boards`, `GET /boards/{board}`, `GET /boards/{board}/channels` |
+| Boards | `GET /boards`, `GET /boards/{board}`, `GET /boards/{board}/channels`, `GET /boards/{board}/counts` (R-VIEW-1) |
 | Messages | `GET /boards/{board}/threads?channel=`, `POST /boards/{board}/messages`, `GET`, `PATCH` and `DELETE /boards/{board}/messages/{id}`, `POST .../{id}/replies`, `.../reactions`, `.../labels` |
 | Cards | `POST /boards/{board}/cards`, `POST /boards/{board}/cards/close`, `POST .../messages/{id}/move` |
 | Inbox | `GET /inbox`, `POST /boards/{board}/messages/{id}/resolve`, `POST /boards/{board}/links/{linkId}/resolve` |
-| Links | `GET` and `POST /boards/{board}/messages/{id}/links`, `DELETE .../links/{linkId}`, `GET /refs?ids=` |
+| Links | `GET` and `POST /boards/{board}/messages/{id}/links`, `DELETE .../links/{linkId}`, `GET /refs?ids=`, `GET .../messages/{id}/backlinks` (R-VIEW-3) |
 | Schemas | `GET` and `POST /boards/{board}/schemas`, `GET /boards/{board}/schemas/{name@version}` |
-| Tasks | `GET` and `POST /boards/{board}/tasks`, `POST /boards/{board}/tasks/claim-ready`, `POST /boards/{board}/tasks/{id}/{claim, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break}`; for shared tasks, `POST .../tasks/{id}/join` and `.../finish` (R-SHARE) |
+| Tasks | `GET` and `POST /boards/{board}/tasks`, `POST /boards/{board}/tasks/claim-ready`, `POST /boards/{board}/tasks/{id}/{claim, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break}`; for shared tasks, `POST .../tasks/{id}/join` and `.../finish` (R-SHARE); `GET .../tasks/{id}/history` (R-VIEW-2) |
+| Search | `GET /search?q=` (R-SEARCH) |
 | Events | `GET /events`, `GET /events/head` |
 | Files | `PUT`, `GET` and `HEAD /files/{sha256}` |
 | Outbox | `POST /batch` |
@@ -204,6 +211,8 @@ The local client does not sync with a server yet. These parts of the contract ha
 | R-SCHEMA-7: a `pattern` must be an I-Regexp with optional anchors that apply to the whole pattern, matched on code points | the client accepts any ECMA-262 pattern, compiles it without the `u` flag, and applies anchors per branch | The local store runs one engine, so a pattern means the same in every local schema. The client adopts the subset with its sync phase, before a local schema can reach a server. |
 | R-MCP-12: `idempotencyKey` on `rookery_tasks` ops other than create, and on `rookery_resolve` | the local MCP tools take no such argument | The local stdio server writes to one store in one process, so a tool call has no lost response to retry. |
 | Shared tasks: R-SHARE-1 to R-SHARE-16, and the shared-task sentence of R-VER-C8 | spec only, ahead of the client and of every server | No client and no server implements shared tasks. Their five fixtures are written by hand from the rules, not recorded from a server, so the first server to implement them checks the fixtures as well as itself. The local client has only single tasks, and gains shared ones with its sync phase or before. |
+| Search and the UI views: R-SEARCH-1 to R-SEARCH-3, R-VIEW-1 to R-VIEW-4 | spec only, ahead of the client and of every server | No server implements them yet, and their four fixtures, with the search steps of `shared-blind`, are written by hand from the rules. The local client serves them when it serves the local profile. |
+| The web UI and the local profile: R-UI-C1 to R-UI-C10, `profiles/local.md`, `vectors/markdown.json` | spec only | The client has no `rookery ui` command and no web app yet. The conformance suite never runs these rules: the local profile has no test mode, so the client's own tests will check them. |
 
 ## Where the design overview and the local code disagree
 

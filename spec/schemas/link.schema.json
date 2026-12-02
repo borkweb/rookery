@@ -203,6 +203,59 @@
           "$ref": "ids.schema.json#/$defs/cursor"
         }
       }
+    },
+    "backlinks": {
+      "title": "GET .../messages/{id}/backlinks result",
+      "description": "The links that point at a message, oldest first (R-VIEW-3). On a source board the caller cannot read, link is null and source is the stub.",
+      "type": "object",
+      "required": [
+        "backlinks",
+        "cursor"
+      ],
+      "properties": {
+        "backlinks": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "link",
+                  "source"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "link": {
+                    "$ref": "#"
+                  },
+                  "source": {
+                    "$ref": "#/$defs/full"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "link",
+                  "source"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "link": {
+                    "type": "null"
+                  },
+                  "source": {
+                    "$ref": "#/$defs/stub"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
     }
   }
 }

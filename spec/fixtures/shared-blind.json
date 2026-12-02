@@ -1,9 +1,10 @@
 {
   "id": "shared-blind",
-  "title": "A blind result is shown only to the owner and its author: every other reader gets it hidden in the task view, thread reads, channel counts, a read of the reply, events, references and its file",
+  "title": "A blind result is shown only to the owner and its author: every other reader gets it hidden in the task view, thread reads, channel counts, a read of the reply, events, references, its file and search",
   "rules": [
     "R-SHARE-15",
     "R-SHARE-10",
+    "R-SEARCH-3",
     "R-FILE-5",
     "R-LINK-4",
     "R-LINK-6"
@@ -777,6 +778,97 @@
         "/next"
       ],
       "note": "Surface (7) of R-SHARE-15: only a hidden reply references the file, and dave never uploaded it (R-FILE-5)."
+    },
+    {
+      "name": "dave searches the reply's text: no hit",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=my%20notes",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "hits": [],
+          "next": null,
+          "cursor": "c0000003405"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/searchPage",
+      "variable": [
+        "/cursor"
+      ],
+      "note": "Surface (8) of R-SHARE-15 (R-SEARCH-3)."
+    },
+    {
+      "name": "alice searches it: one hit",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=my%20notes",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "hits": [
+            {
+              "ref": "test:alpha:msg_0mx5ab0341kkkkkkkkkk",
+              "board": "alpha",
+              "message": {
+                "id": "msg_0mx5ab0341kkkkkkkkkk",
+                "channel": "review",
+                "text": "my notes",
+                "re": "msg_0mx5ab0340jjjjjjjjjj",
+                "replyTo": null,
+                "by": "bob",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [
+                  {
+                    "schema": "rookery-proof",
+                    "version": 1,
+                    "data": {
+                      "kind": "file",
+                      "summary": "file: notes.txt",
+                      "file": {
+                        "id": "file_1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e",
+                        "name": "notes.txt",
+                        "type": "text/plain",
+                        "size": 12,
+                        "sha256": "1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e"
+                      },
+                      "verified": true
+                    }
+                  }
+                ],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "next": null,
+          "cursor": "c0000003405"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/searchPage",
+      "variable": [
+        "/cursor"
+      ]
     },
     {
       "name": "alice, the owner, sees the reply and the result",

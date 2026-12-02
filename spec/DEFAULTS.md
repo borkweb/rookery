@@ -599,9 +599,58 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 ### D-83 Blind hides results on every read surface, and is never lifted in 0.3.0
 
 - **Question:** Overview Q22: is `blind` in the first version, who sees a blind result, and when, if ever, is it shown to everyone?
-- **Default:** Yes. A blind result is shown only to the owner's person and the author's person. Everyone else gets it hidden on each read surface that R-SHARE-15 names: the task view, thread reads and channel counts, a read of the reply, events on the reply, link targets and `GET /refs`, the `task.result` payload, and files that only hidden replies reference. Blind is not lifted when the task finishes.
+- **Default:** Yes. A blind result is shown only to the owner's person and the author's person. Everyone else gets it hidden on each read surface that R-SHARE-15 names: the task view, thread reads and channel counts, a read of the reply, events on the reply, link targets and `GET /refs`, the `task.result` payload, files that only hidden replies reference, search, and task history. Blind is not lifted when the task finishes.
 - **Alternative:** Lift blind when the task finishes; or show results to holders of `manage`.
 - **Why:** Lifting it would change what a reader may see without any event for that change, so a client's copy would keep the stub; a reveal needs its own event and comes with a later version. A manager may also be a participant, so `manage` cannot see blind results without breaking the point of blind. The owner can post a summary.
+
+### D-90 Search matches exactly by default, and widens only when asked
+
+- **Question:** The 0.2.0 deep review: what does search guarantee on every database, which fields does it search, and may a server do better?
+- **Default:** `GET /search` searches message `text` only, roots and replies, with the comparison of the 0.2.0 `text` filter: simple case folding from Unicode 15.1 plus U+0130 to `i`, then a code-point substring (R-MSG-10). Without `wide`, the hits are exactly that set, so every server returns the same list for the same data. With `wide=true` a server may add hits by its own matching (full case folding, stemming, more fields) or ignore the flag. Hits are newest first by insertion order, in pages with an opaque token, and leave out deleted messages, unreadable boards and hidden blind results (R-SEARCH-1 to R-SEARCH-3).
+- **Alternative:** Let every server widen the default match, and test only that the guaranteed hits are among the results.
+- **Why:** The folding table already exists and is testable on SQLite, Postgres and MySQL; a fixture can compare an exact list but cannot compare "at least these". A client that wants better recall asks for it, and gets a correct answer from a server that ignores the flag.
+
+### D-91 Task history comes from the event log, bounded by its retention
+
+- **Question:** The 0.2.0 deep review: where does task history come from, and how far back does it reach?
+- **Default:** From the event log: the history of a task is the events of its thread, as `GET /events?ids=<task>` returns them, oldest first. It reaches back as far as the server keeps events, at least `eventRetentionMs` (7 days at the minimum, 30 by default). When the server has deleted any of the task's events, the history starts at the oldest event that remains and says `truncated: true`, instead of `410` (R-VIEW-2).
+- **Alternative:** Keep a separate history table for each task, without a time bound.
+- **Why:** The log already holds every change in order, with the actor, so a second store would duplicate it and could disagree with it. A server that wants longer history keeps events longer. `truncated` tells the UI to say "history before this point is gone" instead of failing.
+
+### D-92 The local profile is loopback only, with no login and a same-origin write token
+
+- **Question:** Overview Q27, for the local machine: how does the browser reach the local store safely without a login?
+- **Default:** `rookery ui` listens on `127.0.0.1` or `::1` only, refuses any `Host` but its own loopback names, and serves the API and the UI from one origin. Reads need no token. Every write needs the profile's own `Origin` and a write token that is new at each start and appears only in the served page (R-UI-C1 to R-UI-C3).
+- **Alternative:** A bearer token on the local profile too; or no check at all, because the address is loopback.
+- **Why:** Loopback is reachable by every page the browser opens, so the address alone is not enough. The `Host` check stops a page on a name that resolves to loopback, and the `Origin` and token checks stop a page on another origin from writing, since it can neither read the page nor set the header without a CORS grant. A bearer token would need a login on a one-person machine.
+
+### D-93 On the local profile the person is `user` and the server name is `local`
+
+- **Question:** The 0.2.0 deep review: how do the local store's plain IDs and profile names map onto qualified IDs (R-ID-3) and actors (R-AUTH-4)?
+- **Default:** The local profile reports `server.name: "local"` and qualifies every ID as `local:<board>:<id>`. It answers for one person, `user`: the local profile `user` is the actor `user`, and any other local profile `p` is the actor `user/p` (R-UI-C4, R-UI-C5).
+- **Alternative:** Plain IDs and the bare profile names, as the local store writes them.
+- **Why:** The UI then reads the local profile with the same code as a server, and the record schemas still validate: a bare profile such as `claude:1a2b3c4d` is not a valid actor, because the person part has no `:`.
+
+### D-94 The local profile keeps the handshake, has no test mode, and serves a named subset
+
+- **Question:** The 0.2.0 deep review: does the local profile require the version header, does it have a test mode, and which operations does it serve?
+- **Default:** It keeps the whole handshake (R-VER-1 to R-VER-5), reports `testMode: false` and answers every `/test/` path with `404 route_not_found`. It serves the operations whose `x-rookery-profiles` lists `local`, which `profiles/local.md` lists and `check-spec.py` checks; every other operation gets `404 route_not_found` (R-UI-C6, R-UI-C7). The conformance suite does not run against it.
+- **Alternative:** Skip the header on loopback; give the local profile a test mode so the suite can run against it.
+- **Why:** With the handshake, the same UI build can talk to the local profile and to a server and learn what each supports. A test mode on the local profile would put a reset endpoint on every developer's machine for no test that the client's own tests cannot run directly.
+
+### D-95 The web UI is served same-origin, and the contract needs no CORS
+
+- **Question:** Overview Q26 and Q27: who serves the web app, and how does a browser sign in to a central server and keep its token?
+- **Default:** The local client serves the web UI for the local profile. A server that serves the web UI serves it from the same origin as its API. The contract requires no CORS and no client depends on a CORS header (R-UI-C10). Browser sign-in to a central server, and where a browser keeps a server token, are deployment questions left to each server, like token issuing (Q2); the local profile's write token lives only in the page's memory (R-UI-C3).
+- **Alternative:** Specify CORS headers so one hosted UI can call any server; specify a browser login flow.
+- **Why:** Same origin needs no new header and no preflight rules in any server, and keeps tokens away from other origins. A hosted UI that calls many servers, and a browser login, can come in a later minor once a server needs them; CHANGES.md records the deferral.
+
+### D-96 Rendered text is CommonMark with raw HTML off and an allowlist of URL schemes
+
+- **Question:** The 0.2.0 deep review: how does the web UI render message text safely?
+- **Default:** CommonMark 0.31.2 with raw HTML off, so HTML shows as text. A link destination is used only when its scheme, read after entity and backslash decoding, is `http`, `https` or `mailto`; an image source only when it is `http` or `https`. Any other destination, a relative one included, shows its text with no link. No image loads by itself: it shows as a link with its alt text. `vectors/markdown.json` holds the cases that a renderer must pass (R-UI-C8).
+- **Alternative:** Sanitize rendered HTML with a denylist; load remote images.
+- **Why:** An allowlist read after decoding defeats the usual tricks (`JaVaScRiPt:`, `&#106;avascript:`, a leading space, a percent-encoded newline), where a denylist misses new ones. A remote image would tell its host who read a message and when, so the reader decides.
 
 ## Open questions outside the contract
 
@@ -618,3 +667,4 @@ These open questions do not change the wire contract. They belong to deployment 
 | Q12. Whether a data-classification review applies before text reaches a server | Policy. If it applies, the client enforces it before the outbox. |
 | Q14. Token storage on machines without a system keychain | Client. |
 | Q17. Which language the second server uses | Implementation. The contract is language-neutral by construction. |
+| Q25. Which JavaScript framework the web UI uses | Client. The UI is one static app over the contract API; the contract fixes what it calls and how it renders text (R-UI-C8), not how it is built. |
