@@ -289,7 +289,7 @@
       }
     },
     "rawBody": {
-      "description": "A raw request or response body, such as the bytes of PUT /files/{sha256}. A string is sent or compared as its UTF-8 bytes.",
+      "description": "A raw request or response body. A string is sent or compared as its UTF-8 bytes, with the step's own Content-Type header. Any request may use it, for example an upload, or JSON that a parsed fixture cannot hold (an escaped lone surrogate, a duplicate key, 1e400).",
       "type": "string"
     }
   }

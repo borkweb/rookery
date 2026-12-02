@@ -504,10 +504,9 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-70 Request bodies are I-JSON
 
 - **Question:** None in the design overview. JSON parsers differ on lone surrogates, duplicate keys and large numbers: PHP and Rust refuse an escaped lone surrogate that JavaScript and Python accept, and JavaScript rounds `12345678901234567890` where Python keeps it.
-- **Default:** Every request body is I-JSON (RFC 7493): no lone surrogate, no duplicate key, and every number finite and within 2^53 - 1; anything else is `400 usage`. Numbers are stored as doubles and written back as ECMA-262 writes them (R-MSG-14).
-- **Alternative:** Accept whatever each parser accepts, or keep numbers as the text the client sent.
-- **Why:** I-JSON is the subset that every common parser reads the same way, so one request gets one answer on every server. Keeping numbers as text would need a custom parser in JavaScript, and a JavaScript server must be able to conform.
-
+- **Default:** Every JSON request body is I-JSON (RFC 7493): no lone surrogate, every number finite, and every integer literal within 2^53 - 1; anything else is `400 usage` (on MCP, `-32700` for a broken envelope, an `isError` `usage` result for broken tool arguments). A duplicate key takes its last value, at its first position. Numbers are stored as doubles and written back as ECMA-262 writes them (R-MSG-14). Changed after the 0.2.0 delta review: duplicate keys were refused, and the number cap covered every number.
+- **Alternative:** Accept whatever each parser accepts; refuse duplicate keys; or keep numbers as the text the client sent.
+- **Why:** These are the cases the standard parsers of JavaScript, PHP, Python and Rust can each detect or already agree on, so one request gets one answer on every server with no hand-written parser. All of them already read a duplicate key as its last value, so defining that costs nothing, while refusing it would need a custom parser in each language. Keeping numbers as text would need one too, and a JavaScript server must be able to conform.
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.

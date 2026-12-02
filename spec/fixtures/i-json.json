@@ -1,6 +1,6 @@
 {
   "id": "i-json",
-  "title": "Request bodies are I-JSON: a lone surrogate or an out-of-range number is refused; -0 and 1.0 are written back as 0 and 1",
+  "title": "Request bodies are I-JSON: a lone surrogate or an out-of-range number is refused; a duplicate key takes its last value; -0 and 1.0 come back as 0 and 1",
   "rules": [
     "R-MSG-14",
     "R-MSG-5",
@@ -108,14 +108,12 @@
         "path": "/boards/alpha/messages",
         "headers": {
           "Rookery-Contract": "0.2.0",
-          "Authorization": "Bearer alice-token-000000000001"
+          "Authorization": "Bearer alice-token-000000000001",
+          "Content-Type": "application/json"
         },
-        "body": {
-          "channel": "j",
-          "text": "\ud800"
-        }
+        "body": "{\"channel\":\"j\",\"text\":\"\\ud800\"}"
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
       "response": {
         "status": 400,
         "headers": {
@@ -135,7 +133,56 @@
         "/message",
         "/hint",
         "/next"
-      ]
+      ],
+      "note": "A raw body, so the escape reaches the server as written and the fixture file holds no lone surrogate."
+    },
+    {
+      "name": "a duplicate key takes its last value, at the first key's place",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"channel\":\"j\",\"channel\":\"k\",\"text\":\"dup\"}"
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0121b3b3b3b3b3",
+          "message": {
+            "id": "msg_0mx5ab0121b3b3b3b3b3",
+            "channel": "k",
+            "text": "dup",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000001900"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "ij2": "/message/id"
+      }
     },
     {
       "name": "a schema for numbers",
@@ -178,27 +225,18 @@
       ]
     },
     {
-      "name": "an integer beyond 2^53 - 1",
+      "name": "an integer literal beyond 2^53 - 1",
       "request": {
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
           "Rookery-Contract": "0.2.0",
-          "Authorization": "Bearer alice-token-000000000001"
+          "Authorization": "Bearer alice-token-000000000001",
+          "Content-Type": "application/json"
         },
-        "body": {
-          "channel": "j",
-          "blocks": [
-            {
-              "schema": "nums@1",
-              "data": {
-                "big": 12345678901234567890
-              }
-            }
-          ]
-        }
+        "body": "{\"channel\":\"j\",\"blocks\":[{\"schema\":\"nums@1\",\"data\":{\"big\":12345678901234567890}}]}"
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
       "response": {
         "status": 400,
         "headers": {
@@ -206,10 +244,10 @@
         },
         "body": {
           "reason": "usage",
-          "message": "12345678901234567890 is outside the I-JSON number range",
-          "hint": "send numbers within 2^53 - 1",
+          "message": "12345678901234567890 is outside the I-JSON integer range",
+          "hint": "send integers within 2^53 - 1",
           "next": [
-            "send numbers within 2^53 - 1"
+            "send integers within 2^53 - 1"
           ]
         }
       },
@@ -221,7 +259,41 @@
       ]
     },
     {
-      "name": "-0, 1.0 and U+2028",
+      "name": "a number that is not finite as a double",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"channel\":\"j\",\"blocks\":[{\"schema\":\"nums@1\",\"data\":{\"huge\":1e400}}]}"
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "response": {
+        "status": 400,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "usage",
+          "message": "1e400 is not a finite number",
+          "hint": "send finite numbers",
+          "next": [
+            "send finite numbers"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "-0, 1.0, 1e20 and U+2028",
       "request": {
         "method": "POST",
         "path": "/boards/alpha/messages",
@@ -237,7 +309,8 @@
               "data": {
                 "z": -0.0,
                 "f": 1.0,
-                "u": "a\u2028b"
+                "e": 1e+20,
+                "u": "a b"
               }
             }
           ]
@@ -254,7 +327,7 @@
           "message": {
             "id": "msg_0mx5ab0120b2b2b2b2b2",
             "channel": "j",
-            "text": "nums@1: {\"z\":0,\"f\":1,\"u\":\"a\u2028b\"}",
+            "text": "nums@1: {\"z\":0,\"f\":1,\"e\":100000000000000000000,\"u\":\"a b\"}",
             "re": null,
             "replyTo": null,
             "by": "alice",
@@ -268,7 +341,8 @@
                 "data": {
                   "z": 0,
                   "f": 1,
-                  "u": "a\u2028b"
+                  "e": 100000000000000000000,
+                  "u": "a b"
                 }
               }
             ],

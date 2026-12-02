@@ -100,7 +100,7 @@ The conformance suite replays each fixture against a server in test mode:
 7. `sameAs` compares this step's live response with an earlier step's live response: the status always, plus each listed pointer and header. Nothing else in the two responses has to be equal.
 8. `derive` names part of an earlier capture, by code-point offsets, and substitutes it like a capture. Example: the first 8 characters of a captured session ID, which appear inside an MCP actor name.
 9. `parallel` sends a step several times at once. The suite does not compare those bodies with the recording, which only shows one response's shape; it checks each against `responseSchema`, the counts in `outcomes` (status, `reason`, and `replayed`, where `false` means absent or false), and the pointers in `equalAcross`, whose values must be equal in every response.
-10. A body whose schema is `fixture.schema.json#/$defs/rawBody` is raw bytes: the string's UTF-8, as an upload to `PUT /files/{sha256}` sends them.
+10. A body whose schema is `fixture.schema.json#/$defs/rawBody` is raw bytes: the string's UTF-8, sent with the step's own `Content-Type` header. Any request may use it: an upload to `PUT /files/{sha256}`, or a JSON body that a parsed fixture cannot hold, such as an escaped lone surrogate, a duplicate key or `1e400`.
 
 A `note` is for people. It never changes how a step is compared: every exception to an exact comparison is in one of the fields above.
 
@@ -108,7 +108,7 @@ Every fixture starts with `POST /test/reset` and a frozen clock at `2030-01-01T0
 
 Once the local client syncs, its tests will use the same fixtures as fake server responses. Today no client code reads them (see "Contract ahead of the client").
 
-Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`. Added in 0.2.0: `cursor-expired`, `batch-depends-on`, `claim-replay-after-end`, `same-key-claims`, `file-attach-needs-read`, `mcp-idempotency-key`, `mcp-session-lifetime`, `test-mode-fence`, `control-token-scope`, `range-rules`, `person-matches-actors`, `create-claim-replay`, `i-json`, `test-hold` and `cursor-pruned`. `CHANGES.md` lists the 0.2.0 rules that no fixture can show, and why.
+Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`. Added in 0.2.0: `cursor-expired`, `batch-depends-on`, `claim-replay-after-end`, `same-key-claims`, `file-attach-needs-read`, `mcp-idempotency-key`, `mcp-session-lifetime`, `test-mode-fence`, `control-token-scope`, `range-rules`, `person-matches-actors`, `create-claim-replay`, `i-json`, `test-hold`, `cursor-pruned` and `mcp-i-json`. `CHANGES.md` lists the 0.2.0 rules that no fixture can show, and why.
 
 ## How a server claims conformance
 

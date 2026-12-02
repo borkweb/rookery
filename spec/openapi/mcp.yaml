@@ -92,7 +92,7 @@ paths:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
         '400':
-          description: No `Mcp-Session-Id` after initialize, an unsupported `MCP-Protocol-Version`, or `server_upgrade_required` (as a JSON-RPC error -32001).
+          description: No `Mcp-Session-Id` after initialize, an unsupported `MCP-Protocol-Version`, `server_upgrade_required` (as a JSON-RPC error -32001), or a body that does not parse or is not I-JSON (as -32700 with `id` null, R-MCP-6).
           headers:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
