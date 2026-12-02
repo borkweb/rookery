@@ -13,6 +13,7 @@ spec/
   README.md              this file
   VERSION                the contract version
   DEFAULTS.md            each open question the contract answered, as D-1, D-2, ...
+  CHANGES.md             what changed in each version, and how each review finding was resolved
   openapi/
     sync.yaml            the sync API (OpenAPI 3.1): for local rookeries and other clients
     mcp.yaml             the HTTP MCP endpoint (OpenAPI 3.1) and its eight tools
@@ -48,6 +49,8 @@ The contract uses MAJOR.MINOR.PATCH (`schemas/contract-version.schema.json`):
 - A **patch** changes no wire shape: prose, examples, tests.
 - Only a **major** version forces an upgrade.
 - While the contract is 0.x, 0.x minors also stay compatible both ways. This differs from plain semver (DEFAULT D-3). The rule is R-VER-10.
+- **0.1.0 is withdrawn.** It was a draft with no implementation, and no server may list it in its range. 0.2.0 is the first version a server implements, and from 0.2.0 on a minor only adds (DEFAULT D-50). `CHANGES.md` lists what changed in each version.
+- **Capabilities.** A minor that adds a field a client depends on also adds a capability name in meta, and a client sends the field only to a server that lists it (R-VER-13, R-VER-C8, DEFAULT D-52).
 
 Each side has duties:
 
@@ -76,7 +79,7 @@ The handshake:
   - schema descriptions cite rules where a schema cannot express one.
 - **Defaults.** A point that rests on a chosen default carries the marker `DEFAULT D-n`, and `DEFAULTS.md` has the entry: the question, the default, the main alternative and why.
 - **Schemas.** Each schema has an `$id` under `https://rookery.invalid/contract/schemas/`. The `.invalid` host never resolves, so tools must load the local files. Schemas reference each other with relative `$ref`s, which resolve against the files in this folder. The OpenAPI documents `$ref` the schemas and never redefine them.
-- **Request bodies are open, record shapes are closed.** Request schemas do not set `additionalProperties: false`, because a server ignores unknown fields (R-VER-6). The message, the claim, the task view and the two built-in blocks are closed.
+- **Request bodies are open, record shapes are closed.** Request schemas do not set `additionalProperties: false`, because a server ignores unknown fields (R-VER-6). The message, the claim, the task view and the two built-in blocks are closed. "Closed" binds the server: it sends no key beyond its own version's schema. A client drops the keys it does not know before it validates a record, so a later minor may add keys to the claim and the task view; only the message stays at 14 keys until a major (R-VER-12, DEFAULT D-51).
 
 ## Golden fixtures
 
@@ -97,7 +100,7 @@ The conformance suite replays each fixture against a server in test mode:
 
 Every fixture starts with `POST /test/reset` and a frozen clock at `2030-01-01T00:00:00.000Z`, so times are fixed and need no variable marker. A captured value replaces the same recorded literal in later steps, so equal values express equality. For example, the head cursor after a refused write must equal the head before it.
 
-The local client's tests use the same fixtures as fake server responses.
+Once the local client syncs, its tests will use the same fixtures as fake server responses. Today no client code reads them (see "Contract ahead of the client").
 
 Starter fixtures: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`.
 
@@ -178,6 +181,17 @@ Points where the contract deliberately departs from the local code, each with it
 | MCP `repo`, file proof, attachments | absolute paths | slugs and uploaded file IDs (DEFAULT D-32) |
 | MCP `lease`, `after` | `30m`, an integer | `leaseMs`, an opaque string (DEFAULT D-33) |
 | Brief | `watcherFailures` | no `watcherFailures`; adds `server` (R-MCP-9) |
+
+## Contract ahead of the client
+
+The local client does not sync with a server yet. These parts of the contract have no client code, or the client has not caught up with them. Each row says why. A row leaves this table when the client implements it, in the same commit as its test.
+
+| Contract | Client today | Why |
+| --- | --- | --- |
+| R-VER-C1 to R-VER-C8 | spec only | The client has no sync, outbox or handshake code yet. These rules wait for the client's sync phase. |
+| R-VER-12 (client part: drop unknown keys before validating) | spec only | The client reads no server records yet. |
+| R-AUTH-6 (profile to `Rookery-Agent`) | spec only | The client sends no requests to a server yet. |
+| R-TEST-8 (refuse a test-mode server) | spec only | The client has no server config yet. |
 
 ## Where the design overview and the local code disagree
 

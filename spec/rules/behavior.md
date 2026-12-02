@@ -10,8 +10,8 @@ Tests run against a server in test mode (R-TEST-1). The suite starts each test w
 
 ## Contents
 
-- [Versioning and the handshake (server)](#versioning-and-the-handshake-server): R-VER-1 to R-VER-11
-- [Versioning and the handshake (client)](#versioning-and-the-handshake-client): R-VER-C1 to R-VER-C7
+- [Versioning and the handshake (server)](#versioning-and-the-handshake-server): R-VER-1 to R-VER-13
+- [Versioning and the handshake (client)](#versioning-and-the-handshake-client): R-VER-C1 to R-VER-C8
 - [Time, durations and cursors](#time-durations-and-cursors): R-TIME
 - [Authentication and actors](#authentication-and-actors): R-AUTH
 - [Permissions](#permissions): R-PERM
@@ -42,7 +42,7 @@ Tests run against a server in test mode (R-TEST-1). The suite starts each test w
 
 ## Versioning and the handshake (server)
 
-The version scheme is in `README.md`. In short: MAJOR.MINOR.PATCH, a minor only adds optional things, a patch changes no wire shape, and only a major forces an upgrade. While the contract is 0.x, 0.x minors stay compatible both ways (DEFAULT D-3).
+The version scheme is in `README.md`. In short: MAJOR.MINOR.PATCH, a minor only adds optional things, a patch changes no wire shape, and only a major forces an upgrade. While the contract is 0.x, 0.x minors stay compatible both ways (DEFAULT D-3). Version 0.1.0 is a withdrawn draft that no server may list in its range; 0.2.0 is the first version a server implements, and these rules bind from it on (DEFAULT D-50).
 
 **R-VER-1** The server MUST publish its supported range at `GET /meta` as `contract: { minimum, current, deprecatedBelow?, deprecatedSince?, nextMinimum?, minimumRisesAt? }`, and MUST put `Rookery-Contract-Supported: min=<minimum>, current=<current>` (plus `, deprecated-below=<v>` when set) on every response, success or error, from every endpoint. Source: new.
 Test: Send `GET /meta`, a successful write, a `404 route_not_found`, a `401 unauthenticated` and a `426 upgrade_required`; each response carries `Rookery-Contract-Supported` whose `min` and `current` equal `contract.minimum` and `contract.current` from meta.
@@ -71,15 +71,21 @@ Test: Reset with `contract: { minimum: "0.1.0", deprecatedBelow: "0.2.0", deprec
 **R-VER-9** The server MUST refuse a `POST /batch` with an incompatible version as a whole, and apply no op. Source: new.
 Test: Send a batch of two posts with `0.0.1`: 426. Then `GET /boards/alpha/threads?channel=v` lists no thread, and head is unchanged.
 
-**R-VER-10** A minor version MUST add only optional request fields, optional parameters, new endpoints, new event types, new capabilities, new response fields and new error codes. A patch version MUST NOT change any wire shape. Any other change MUST bump the major. Source: new.
-Test: Not a server test. The contract repo's CI checks it: for a minor or patch bump, every schema in the previous release still validates every fixture of that release.
+**R-VER-10** From 0.2.0 on, a minor version MUST add only optional request fields, optional parameters, new endpoints, new event types, new capabilities, new response fields and new error codes, and MUST NOT tighten an existing rule. A patch version MUST NOT change any wire shape. Any other change MUST bump the major. Version 0.1.0 is withdrawn, so no server MAY list it in its range (DEFAULT D-50). Source: new.
+Test: Not a server test, and no tool checks it mechanically. The release review checks it: `CHANGES.md` lists every wire change of a release, and the reviewer confirms that each change of a minor or patch is of a kind this rule allows. `tools/check-spec.py` checks only that `CHANGES.md` has a section for the version in `VERSION`. For the server side: `GET /meta` reports a `contract.minimum` of `0.2.0` or above.
 
 **R-VER-11** On the MCP endpoint, the server MUST apply R-VER-3 and R-VER-4 when the `Rookery-Contract` header is present, and MUST NOT require it when it is absent (DEFAULT D-7). The `initialize` result MUST carry the range in `_meta["rookery/contract"]` and the text `rookery contract <current>` in `instructions`. A refused MCP request gets the HTTP status of R-VER-3 and a JSON-RPC error with code `-32001` whose `data` is the error body. Source: new.
 Test: (1) `POST /mcp` initialize with no `Rookery-Contract` returns 200, an `Mcp-Session-Id` header and the range in `_meta["rookery/contract"]`. (2) Initialize with `Rookery-Contract: 0.0.1` returns 426, a JSON-RPC error `-32001` with `data.reason: upgrade_required`, and no `Mcp-Session-Id` header. (3) A `tools/list` with no `Mcp-Session-Id` returns 400 (R-MCP-3).
 
+**R-VER-12** The closed record shapes (the message, the claim, the task view and the two built-in blocks) bind the server: a server MUST NOT send a key that its own contract version's schema does not define. A client MUST drop the keys it does not know from a record before it validates the record against its own schema, so that a newer minor's added keys never fail an older client. The message never gains a key in a minor (R-VER-7) (DEFAULT D-51). Source: new.
+Test: For the server: every record in every fixture and every test validates against the closed schema of the server's version, with no extra key. Client rule otherwise: no client code syncs yet (spec only, see the README table).
+
+**R-VER-13** A minor version that adds an optional request field, parameter or endpoint whose effect a client depends on, so that a server which ignores it (R-VER-6) would give a wrong 2xx, MUST also add a capability name to `$defs/capability` in `meta.schema.json`. A server that implements the addition MUST list the name in `GET /meta` `capabilities`. The 0.2.0 baseline needs no such name: every 0.2.0 server lists every name in `$defs/capability` (DEFAULT D-52). Source: new.
+Test: `GET /meta` lists every name of `$defs/capability` for the server's version. For the contract: the release review checks that each optional field added by a minor either names its capability or says why ignoring it is harmless.
+
 ## Versioning and the handshake (client)
 
-These rules bind the local rookery client. The client's own tests check them against the golden fixtures as fake server responses. The conformance suite does not run them.
+These rules bind the local rookery client. The conformance suite does not run them. No client code syncs with a server yet, so each rule here is spec only until the client's sync phase (README, "Contract ahead of the client"); its `Test:` line describes the client test that will check it, with the golden fixtures as fake server responses.
 
 The client reports its versions with `rookery version --json`: `{ "cli": "<semver>", "store": <the store's user_version>, "contract": "<this contract's VERSION>", "integration": "<semver>" }`. `contract` is the version it sends in `Rookery-Contract` (R-VER-2). `rookery --version` prints the CLI version. `integration` versions the surface that other local tools build on (source cards, `card close`, read-only mode, idempotency keys, `--json` output, `wait` and `events` cursors, `tasks` claim and complete, `inbox --json`, `brief --json` and exec watchers) with its own semver, starting at 1.0.0. It is separate from the contract version, and a server never sees it (DEFAULT D-49).
 
@@ -103,6 +109,9 @@ Test: Client test: after the refusal, `rookery read <server>:<board>:<id>` retur
 
 **R-VER-C7** The client MUST read the `Deprecation` and `Sunset` headers, keep working, and show one `brief` warning with the sunset date when there is one. Source: new.
 Test: Client test with the `deprecation-warning` fixture: the write succeeds, and `brief` has a warning that names the server and the date `2027-03-01`.
+
+**R-VER-C8** A client MUST NOT send a request field, parameter or endpoint that a minor above the server's `contract.current` added unless the server lists that addition's capability in `GET /meta` (R-VER-13). Without the capability, the client MUST either do without the addition or keep the write queued and show why in `brief` (DEFAULT D-52). Source: new.
+Test: Client test with a fake server whose meta lacks a capability: the client sends no request that uses the field it names.
 
 ## Time, durations and cursors
 

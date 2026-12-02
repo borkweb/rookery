@@ -359,6 +359,29 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** Tools check the CLI version or the contract version.
 - **Why:** The CLI version changes for fixes that no tool sees, and the contract version describes the server wire, not the local CLI. A separate version gives a tool one number to check for what it uses.
 
+## Defaults added in 0.2.0
+
+### D-50 0.1.0 is a withdrawn draft
+
+- **Question:** None in the design overview. The 0.1.0 draft was public before its review. Its fixes tighten rules that a 0.1.0 client could rely on, which R-VER-10 does not allow in a minor.
+- **Default:** 0.1.0 is withdrawn: a draft with no implementation, which no server may list in its range. 0.2.0 is the first version a server implements, and R-VER-10 binds strictly from 0.2.0 on: a minor only adds (R-VER-10).
+- **Alternative:** Call the fixes a major bump to 1.0.0, or keep 0.1.0 listable and accept the tightening as an exception.
+- **Why:** No server or client implemented 0.1.0, so withdrawing it strands nobody. A 1.0.0 would promise a stability the contract has not earned yet, and an exception would make R-VER-10 mean less from its first use.
+
+### D-51 Closed record shapes bind the server; clients drop unknown keys
+
+- **Question:** None in the design overview. The message, the claim, the task view and the built-in blocks set `additionalProperties: false`. May a minor add a key to them, and what does an older client do with it?
+- **Default:** "Closed" binds the server: it sends no key beyond its own version's schema. A client drops the keys it does not know from a record before it validates it, so a newer minor's added keys never fail an older client. The message is the one exception: it gains no key before a major (R-VER-12, R-VER-7).
+- **Alternative:** The server shapes each response to the version in the request's `Rookery-Contract`.
+- **Why:** It keeps the schemas strict for the server, which the suite tests, and lets a minor add fields to the task view and the claim without a major. Shaping each response per version would give every server more work and need its own tests. A client that validated against its own closed schema without dropping keys would refuse every addition.
+
+### D-52 A field a client depends on comes with a capability
+
+- **Question:** None in the design overview. A server ignores unknown request fields (R-VER-6). How does a newer-minor client know that a server honors a field it depends on?
+- **Default:** A minor that adds such a field, parameter or endpoint adds a capability name. A server that implements it lists the name in `GET /meta`, and a client does not send the addition to a server that does not list it (R-VER-13, R-VER-C8). The 0.2.0 baseline needs no name: every 0.2.0 server lists them all.
+- **Alternative:** The server echoes the fields it honored in each response.
+- **Why:** The client already reads meta for the handshake, so one list costs nothing per request. An echo would change every response shape and still tell the client only after the write.
+
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.
