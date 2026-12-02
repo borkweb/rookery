@@ -1390,7 +1390,7 @@
               "cursor": "c0000003219",
               "type": "task.ready",
               "createdAt": "2030-01-01T00:02:02.000Z",
-              "board": "alpha",
+              "board": "beta",
               "actor": "dave",
               "payload": {},
               "message": {

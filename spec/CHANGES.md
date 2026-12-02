@@ -207,6 +207,14 @@ The 0.3.0 recheck's NITs, in its wording, one line each. 0.3.0 leaves each as it
 - N6: `shared-blind` has no step for a write or claim result, or for the MCP views (`rookery_brief`, `rookery_tasks`), of surface (1).
 - N7: When several participations lapse and one write records them all, the order in which they are recorded is not stated; under `all`, it decides the `actor` of the event that completes the task.
 
+### Findings of the 0.3.0 short check
+
+A short check of the recheck's fixes found one finding.
+
+| Finding | Subject | Status | Resolution |
+| --- | --- | --- | --- |
+| R3-1 | `shared-lapse` showed the waiter's `task.ready` on `alpha` | fixed | The event is on `beta`, the waiter's own board, as R-NEEDS-3 says; its actor stays `dave`, the participant whose lapse completed the need (R-SHARE-11, R-LEASE-2, D-59). |
+
 ## 0.2.0
 
 0.2.0 is the first version a server implements. 0.1.0 is withdrawn: it was a draft with no implementation, and no server may list it in its range (DEFAULT D-50). So 0.2.0 may tighten 0.1.0's rules; from 0.2.0 on, a minor only adds (R-VER-10).
