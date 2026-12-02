@@ -1,6 +1,7 @@
 // router.ts — the page's routes live in the URL fragment, after the token is gone from it. A path route would reach the
 // API's own paths (/boards, /search) on a reload, so the app never uses one.
 import { useEffect, useState } from 'react';
+import { hasLaunchFragment, takeLaunch } from './token';
 
 export type Route =
   | { name: 'boards' }
@@ -55,7 +56,11 @@ export function refHref(ref: string, board: string): string | null {
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   useEffect(() => {
-    const on = () => setRoute(parseRoute(window.location.hash));
+    const on = () => {
+      // The printed URL opened again in this tab: take its token, which also replaces the fragment with a route.
+      if (hasLaunchFragment(window.location.hash)) takeLaunch(window);
+      setRoute(parseRoute(window.location.hash));
+    };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);

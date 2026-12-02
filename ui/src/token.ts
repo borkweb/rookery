@@ -5,6 +5,16 @@
 // no token, and the page asks the person to open the printed URL again.
 
 let token: string | null = null;
+const listeners = new Set<() => void>();
+
+// Called when takeLaunch takes a new token: the URL was opened again in a tab that already shows the page, which a browser
+// treats as a change of the fragment only, with no reload.
+export function onNewToken(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export const hasLaunchFragment = (hash: string): boolean => /^#?(.*&)?token=/.test(hash);
 
 export type Launch = { token: string | null; board: string | null };
 
@@ -13,7 +23,7 @@ const BOARD_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export function takeLaunch(win: Pick<Window, 'location' | 'history'> = window): Launch {
   const hash = win.location.hash.replace(/^#/, '');
-  if (!/(^|&)token=/.test(hash)) return { token: null, board: null };
+  if (!hasLaunchFragment(hash)) return { token: null, board: null };
   const params = new URLSearchParams(hash);
   const raw = params.get('token');
   const b = params.get('board');
@@ -21,6 +31,7 @@ export function takeLaunch(win: Pick<Window, 'location' | 'history'> = window): 
   // The route that replaces the fragment: the board the URL named, else the board list.
   win.history.replaceState(null, '', `${win.location.pathname}${win.location.search}#/${board ? `b/${board}` : ''}`);
   token = raw && TOKEN_RE.test(raw) ? raw : null;
+  for (const fn of listeners) fn();
   return { token, board };
 }
 

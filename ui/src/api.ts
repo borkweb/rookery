@@ -30,6 +30,11 @@ export function onUnauthorized(fn: Listener): () => void {
 }
 export const isLocked = (): boolean => locked || getToken() === null;
 
+// A new token from the URL: the page may try again.
+export function unlock(): void {
+  locked = false;
+}
+
 // A write refused with read_only means ROOKERY_READONLY is set: the page hides its write controls from then on (R-UI-C9).
 export function onReadOnly(fn: Listener): () => void {
   readOnly.add(fn);

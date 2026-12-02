@@ -87,32 +87,32 @@ export function ProofForm({ actor, onSubmit, onCancel }: { actor: string; onSubm
             ))}
           </div>
           {d.kind === 'url' ? (
-            <label>URL<input type="url" value={d.url} onChange={(e) => set(i, { url: e.target.value })} placeholder="https://…" /></label>
+            <label>URL<input type="url" name={`url-${i}`} value={d.url} onChange={(e) => set(i, { url: e.target.value })} placeholder="https://…" /></label>
           ) : null}
           {d.kind === 'command' ? (
             <div className="row2">
-              <label className="grow">Command<input className="mono" value={d.command} onChange={(e) => set(i, { command: e.target.value })} placeholder="npm test" /></label>
-              <label className="narrow">Exit code<input className="mono" inputMode="numeric" value={d.exitCode} onChange={(e) => set(i, { exitCode: e.target.value })} /></label>
+              <label className="grow">Command<input className="mono" name={`command-${i}`} value={d.command} onChange={(e) => set(i, { command: e.target.value })} placeholder="npm test" /></label>
+              <label className="narrow">Exit code<input className="mono" name={`exit-${i}`} inputMode="numeric" value={d.exitCode} onChange={(e) => set(i, { exitCode: e.target.value })} /></label>
             </div>
           ) : null}
           {d.kind === 'file' ? (
             <div className="row2">
-              <label className="grow">Stored file<input className="mono" value={d.fileId} onChange={(e) => set(i, { fileId: e.target.value })} placeholder="file_<sha-256>" /></label>
+              <label className="grow">Stored file<input className="mono" name={`file-${i}`} value={d.fileId} onChange={(e) => set(i, { fileId: e.target.value })} placeholder="file_<sha-256>" /></label>
               <label className="narrow">Kind
-                <select value={d.fileKind} onChange={(e) => set(i, { fileKind: e.target.value })}>
+                <select name={`file-kind-${i}`} value={d.fileKind} onChange={(e) => set(i, { fileKind: e.target.value })}>
                   <option value="">file</option><option value="diff">diff</option><option value="screenshot">screenshot</option><option value="log">log</option><option value="report">report</option>
                 </select>
               </label>
             </div>
           ) : null}
-          <label>Summary (optional)<input value={d.summary} onChange={(e) => set(i, { summary: e.target.value })} maxLength={500} /></label>
+          <label>Summary (optional)<input name={`summary-${i}`} value={d.summary} onChange={(e) => set(i, { summary: e.target.value })} maxLength={500} /></label>
           {drafts.length > 1 ? (
             <button type="button" className="link-btn" onClick={() => setDrafts((list) => list.filter((_, j) => j !== i))}><Trash2 size={13} aria-hidden="true" />Remove this item</button>
           ) : null}
         </fieldset>
       ))}
       <button type="button" className="link-btn" onClick={() => setDrafts((list) => [...list, blank()])}><Plus size={13} aria-hidden="true" />Add a proof item</button>
-      <label>Result (optional)<textarea value={result} onChange={(e) => setResult(e.target.value)} rows={3} placeholder="What was done" /></label>
+      <label>Result (optional)<textarea name="result" value={result} onChange={(e) => setResult(e.target.value)} rows={3} placeholder="What was done" /></label>
       {error ? <ProofError error={error} /> : null}
       <div className="form-actions">
         <button type="submit" className="btn primary" disabled={busy}>{busy ? <Spinner /> : null}Complete</button>

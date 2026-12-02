@@ -1,6 +1,7 @@
 // The web UI: the top bar, then the screen of the route, or the token page when the page has no valid token.
 import { useCallback, useEffect, useState } from 'react';
-import { isLocked, onUnauthorized } from './api';
+import { isLocked, onUnauthorized, unlock } from './api';
+import { onNewToken } from './token';
 import { Gate } from './components/Gate';
 import { TopBar } from './components/TopBar';
 import { RefreshContext } from './hooks';
@@ -20,6 +21,11 @@ export function App() {
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => onUnauthorized(() => setLocked(true)), []);
+  useEffect(() => onNewToken(() => {
+    unlock();
+    setLocked(isLocked());
+    setRefresh((n) => n + 1);
+  }), []);
   const doRefresh = useCallback(() => {
     setRefresh((n) => n + 1);
     setBusy(true);

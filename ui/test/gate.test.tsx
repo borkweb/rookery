@@ -36,3 +36,22 @@ it('switches to the token page when the server answers 401', async () => {
   expect(document.body.textContent).toContain('http://127.0.0.1:<port>/#token=…');
   expect(document.body.textContent).not.toContain(TOKEN);
 });
+
+it('takes a new token when the printed URL is opened again in the same tab, which changes only the fragment', async () => {
+  const seen: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    seen.push((init.headers as Record<string, string>)['Rookery-UI-Token']);
+    return new Response(JSON.stringify({ server: 'local', boards: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }));
+  history.replaceState(null, '', '/#/');
+  takeLaunch(window);
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Open the URL that rookery ui printed' })).toBeTruthy();
+  history.replaceState(null, '', `/#token=${TOKEN}`);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  expect(await screen.findByText(/No boards yet/)).toBeTruthy();
+  expect(location.href).not.toContain(TOKEN);
+  expect(location.hash).toBe('#/');
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every((t) => t === TOKEN)).toBe(true);
+});

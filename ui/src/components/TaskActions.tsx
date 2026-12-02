@@ -93,7 +93,7 @@ export function TaskActions({ board, id, task, onDone }: { board: string; id: st
       {mode === 'cancel' ? (
         <form className="action-form" onSubmit={cancel} aria-label="Cancel the task">
           <p className="form-note">Cancel as the owner&apos;s person, <span className="mono">user</span>. A canceled task stays canceled.</p>
-          <label>Reason<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} required maxLength={10000} /></label>
+          <label>Reason<textarea name="reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} required maxLength={10000} /></label>
           <div className="form-actions">
             <button type="submit" className="btn danger" disabled={busy || !reason.trim()}>{busy ? <Spinner /> : null}Cancel task</button>
             <button type="button" className="btn" onClick={() => setMode(null)} disabled={busy}>Back</button>
