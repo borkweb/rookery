@@ -847,7 +847,9 @@ paths:
       description: |-
         No reply is written (DEFAULT D-29).
 
-        Rules: R-INBOX-10, R-LINK-7
+        Only the person the notice is for, acting directly (DEFAULT D-68).
+
+        Rules: R-INBOX-10, R-INBOX-8, R-LINK-7
       tags:
       - Inbox
       parameters:

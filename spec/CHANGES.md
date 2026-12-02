@@ -54,9 +54,9 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-26 | R-SYNC-C3, R-SYNC-C4, R-VER-C1 | fixed | R-SYNC-C3 keeps a refused write in the outbox, marked with its reason and shown in `brief`. R-SYNC-C4 never sends a queued claim, claim-ready or renew that is older than its lease or the key retention. |
 | I-27 | R-FILE-3 | fixed | `created` is per person: `true` the first time this person uploads the bytes, `false` only when this person uploaded them before (D-53). |
 | I-28 | R-LINK-8 | fixed | Only the link's creator, the source message's author, their person acting directly or a manager may remove a link; anyone else gets `403 message_not_owned` (D-61). |
-| I-29 | R-INBOX-7, R-INBOX-8, R-INBOX-10, R-PERM-3 | open | |
+| I-29 | R-INBOX-10, R-INBOX-7, R-INBOX-8, R-PERM-3 | fixed | A link notice is closed only by the person it is for, acting directly: an agent gets `as_required`, and anyone else `forbidden`, even with `resolve` (D-68). The permission table and the precedence list have the case. |
 | I-30 | R-TEST-10, R-TEST-11, R-TEST-1, R-TEST-7 | fixed | A server writes a test marker into its store on its first test-mode start, refuses test mode on a store with data and no marker, and refuses production mode on a store with the marker. The control token is at least 32 characters and gets 401 outside `/test/`; the fixtures' control token is now 32 characters (D-37 changed). |
-| I-31 | R-PROOF-7 | open | |
+| I-31 | R-PROOF-7 | fixed | A task create with `requireVerified: true` gets `422 proof_unverified` when the server's policy cannot verify a command, and creates nothing. Locally the client runs the command, so the flag can always be met. |
 | I-32 | R-SOURCE-1, R-SOURCE-4 | superseded | The finding named a rule that made the caller labels `run` and `q` special on a bridged card. Source cards replaced bridged cards before this release, and no rule gives those labels a meaning any more: a source card's key is in the reserved labels `rookery.source` and `rookery.source-ref`, which only the source card path sets (R-SOURCE-1), and every caller label on a source card is guarded alike (R-SOURCE-4). Any message may carry any caller label. |
 | I-33 | R-MSG-4, R-MSG-5, R-PROOF-8, R-SCHEMA-1, R-SCHEMA-7 | open | |
 | I-34 | R-TEST-9, R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3 | fixed | A conformance server serves at least 16 requests at once. The suite runs a probe before each group of race tests (15 held long-polls, then one write that must wake them all within 1 s) and fails a server that fails it (D-54). |
@@ -68,12 +68,12 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | N-6 | R-VER-C10, R-VER-C4 | fixed | R-VER-C10: when a refusal says `clientVersion: null` but meta accepts the client, the client keeps the mark, reports the stripped header in `brief`, and checks on the back-off instead of looping. |
 | N-7 | R-EVT-4 | fixed | `more` is true exactly when a matching event existed after `cursor` at the read, and the test covers a page that ends on the last event. |
 | N-8 | R-MCP-12, R-MCP-8, R-PROOF-6 | fixed | The MCP endpoint ignores `Rookery-Machine`, so no MCP write stores a client-verified command item. |
-| N-9 | R-INBOX-8 | open | |
-| N-10 | R-MOVE-2 | open | |
-| N-11 | R-MOVE-1, R-MOVE-2 | open | |
-| N-12 | R-NEEDS-2 | open | |
-| N-13 | R-PERM-3, R-INBOX-7 | open | |
-| N-14 | R-INBOX-2 | open | |
+| N-9 | R-INBOX-8 | fixed | D-22's reason now says that the rule records the claim of a human answer and is not access control (D-22 changed). |
+| N-10 | R-MOVE-2 | fixed | R-MOVE-2 orders the checks for `to` after the source board's steps, then the reply check (`400 usage`), ownership, the claim and the revision; the precedence list has a Move row. |
+| N-11 | R-MOVE-1, R-MOVE-2 | declined | A move needs `write` on both boards and the author or a manager, who decide where a thread lives. Replies by others follow their thread, as they follow it when a board's own grants change. A check of every reply's author would make a move depend on people who are not part of it. Revisit with channel-level permissions. |
+| N-12 | R-NEEDS-2 | fixed | R-NEEDS-2 notes that the cycle check runs through unreadable boards and accepts the small leak, since message IDs cannot be guessed. |
+| N-13 | R-PERM-3, R-INBOX-7 | fixed | The permission table says that resolve needs `read` and no `write`: its reply is the answer the item asked the person for. The test covers a read-only person resolving their own card. |
+| N-14 | R-INBOX-2 | fixed | R-INBOX-2 states the choice: a task that another person's agent blocked goes to the owner's person, and the test covers it. |
 | N-15 | R-TIME-4, R-LEASE-4 | open | |
 | N-16 | R-EVT-2 | fixed | D-9 now notes the throughput limit of one ordered log and keeps a sequence for each board as the alternative for a later major. |
 | N-17 | R-SYNC-C5, R-MOVE-4 | fixed | R-SYNC-C5: a queued op that gets `message_moved` is retargeted once to `next[0]` with the same key. |

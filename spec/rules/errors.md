@@ -33,7 +33,7 @@ The order for each operation family, from the local code:
 | Family | Order after step 9 | Rule |
 | --- | --- | --- |
 | Task operations | `task_finished`; then for `claim`: `task_waiting`, `task_blocked`, `task_claimed`, then `task_assigned`; for holder operations: `claim_not_held`, then `claim_lost`; for the others: `task_state`, then `task_not_owned`. Then, for `complete`: the proof errors in the order `proof_missing_file`, `invalid_block`, `proof_required`, `proof_failed`, `proof_unverified`. | R-PREC-2, R-PROOF-10 |
-| Task create and needs | `invalid_needs` (a root that is a reply or deleted, or a need that is missing, the task itself or a cycle), `invalid_card` (a root that is a card), then for create with `claim: true`: `task_waiting` | R-TASK-3, R-TASK-4, R-NEEDS-2 |
+| Task create and needs | `proof_unverified` (`requireVerified` on a server whose policy cannot verify a command), `invalid_needs` (a root that is a reply or deleted, or a need that is missing, the task itself or a cycle), `invalid_card` (a root that is a card), then for create with `claim: true`: `task_waiting` | R-TASK-3, R-TASK-4, R-NEEDS-2 |
 | Claim-ready | `nothing_ready` when no ready task matches | R-CLAIM-7 |
 | Schema create | `schema_immutable` | R-SCHEMA-2 |
 | File upload | `proof_too_large` (the body is over the limit), then `file_hash_mismatch`. Inline MCP content over `maxInlineFileBytes` gets `proof_too_large` with the arguments (step 7). | R-FILE-2, R-MCP-8 |
@@ -43,6 +43,8 @@ The order for each operation family, from the local code:
 | Post, reply, card | `message_deleted` (reply target, or a source card update), `message_not_owned` (a source card update by another actor), `schema_not_found`, `invalid_block`, `proof_missing_file`, `proof_required`, `proof_failed`, `message_exists` | R-PREC-1, R-SOURCE-2 |
 | Card close | `message_not_found` (unknown key), `message_deleted`, `message_not_owned`, then a replay when the card is already closed | R-SOURCE-5 |
 | Link remove | `link_not_found`, then `message_not_owned` | R-LINK-8 |
+| Link notice resolve | `as_required` with the arguments; then `link_not_found`, then `forbidden` (the notice is not for you) | R-INBOX-10 |
+| Move | `board_not_found` and `forbidden` for `to`, `usage` (a reply), `message_deleted`, `message_not_owned`, `task_claimed`, `revision_conflict` | R-MOVE-2 |
 
 `internal` (500) and `unavailable` (503) can come at any step after step 1, when the server itself fails. Nothing is written (R-PREC-6).
 
@@ -70,7 +72,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
 | `board_not_found` | 404 | No board with this name on this server. A server never creates a board through the API (DEFAULT D-19). | R-PERM-1 |
-| `forbidden` | 403 | The person lacks the board permission that the operation needs, or tries to resolve an item that is not for them. | R-PERM-3, R-PERM-4, R-INBOX-7, R-MOVE-2, R-LEASE-7 |
+| `forbidden` | 403 | The person lacks the board permission that the operation needs, or tries to resolve an item or a link notice that is not for them. | R-PERM-3, R-PERM-4, R-INBOX-7, R-INBOX-10, R-MOVE-2, R-LEASE-7 |
 | `invalid_profile` | 400 | A `Rookery-Agent` value, an MCP `as` value, a `for` value or a `from` filter that breaks its grammar, a `Rookery-Agent` value `source:<name>` whose name breaks the source grammar, or an MCP `as` that names a source. Local: a `--as`, a profile or an MCP `as` that starts with `source:`. | R-AUTH-3, R-CLAIM-5, R-MCP-7, R-SOURCE-3 |
 | `as_required` | 403 | An agent tried to resolve an item. Only the person acting directly may resolve (DEFAULT D-22). Local: a non-`user` actor without an explicit `--as`. | R-INBOX-8 |
 | `cross_server_reference` | 400 | A reference names a different server. Links, needs, moves and replies never cross servers. | R-ID-5, R-LINK-9 |
@@ -134,7 +136,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | --- | --- | --- | --- |
 | `proof_required` | 422 | `complete` or a `done` card with no `command`, `file` or `url` item. | R-PROOF-1 |
 | `proof_failed` | 422 | `complete` or a `done` card with a `command` item whose exit code is not 0. | R-PROOF-2 |
-| `proof_unverified` | 422 | A `requireVerified` task completed without a verified `command` item that exited 0. | R-PROOF-7 |
+| `proof_unverified` | 422 | A `requireVerified` task completed without a verified `command` item that exited 0, or a `requireVerified` task created on a server whose proof policy cannot verify a command. | R-PROOF-7 |
 | `proof_missing_file` | 422 | A proof item or attachment names a file ID that the server does not hold, or one that the person may not read (the same answer, so it does not show whether the file exists). Local: a path that does not exist. | R-PROOF-3, R-PROOF-9, R-FILE-4 |
 | `proof_too_large` | 413 | A file over 25 MB (26,214,400 bytes), or inline MCP content over `maxInlineFileBytes`. | R-FILE-2, R-MCP-8 |
 | `file_hash_mismatch` | 422 | The uploaded bytes do not hash to the SHA-256 in the path. Nothing is stored. | R-FILE-2 |

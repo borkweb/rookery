@@ -178,12 +178,13 @@ Test: Reset `beta` with grants for `carol` only; bob's `GET /boards` omits `beta
 | Every read: threads, messages, tasks list, channels, schemas, links of a message | `read` |
 | post, reply, card, card close, edit, delete, react, label, link add or remove, schema create, task create (without `claim`), owner operations (unblock, reopen, cancel, assign, needs) | `write` |
 | claim, claim-ready, task create with `claim: true`, holder operations (renew, release, complete, fail, block) | `claim` |
-| resolve | `read`; then R-INBOX-7 decides |
+| resolve (a card, task or stuck item) | `read`, and no `write`: the reply that resolve writes is the answer the item asked this person for. Then R-INBOX-7 decides |
+| resolve a link notice | `read` on the link's source board; then R-INBOX-10 decides |
 | break a lease | `manage` |
 | move | `write` on both boards; R-MOVE-2 decides the rest |
 
 Source: new.
-Test: Table-driven: for each row, a person with every permission except the one named gets `403 forbidden` and nothing changes (head unchanged); with it, the request passes step 6.
+Test: Table-driven: for each row, a person with every permission except the one named gets `403 forbidden` and nothing changes (head unchanged); with it, the request passes step 6. A person with only `read` on a board resolves their own needs-decision card there: 200, and the answer reply is written.
 
 **R-PERM-4** A permission refusal MUST have no side effect. Source: new.
 Test: Covered by R-PERM-3 (head unchanged after each 403).
@@ -490,7 +491,7 @@ Test: Freeze the clock; `GET /events?wait=1000` with nothing to return comes bac
 **R-NEEDS-1** A task's `needs` MAY name tasks on any board of the same server. Output MUST list them as qualified IDs, without duplicates, in the order given. Source: overview "Dependencies can cross boards on the same server"; `tasks.mjs` `checkNeeds` (dedupe).
 Test: Set needs `[A, A, beta:B]`; stored needs are `[test:alpha:A, test:beta:B]`.
 
-**R-NEEDS-2** Each need MUST be an existing task, not the task itself, and MUST NOT close a cycle, across boards too; else `422 invalid_needs`. A need on another server is `400 cross_server_reference` (R-ID-5). Source: `test_tasks.mjs` ("self, a non-task, a cycle", "create with a non-task need").
+**R-NEEDS-2** Each need MUST be an existing task, not the task itself, and MUST NOT close a cycle, across boards too; else `422 invalid_needs`. A need on another server is `400 cross_server_reference` (R-ID-5). The cycle check runs through boards the person cannot read, so a `422` can show that a path of needs exists there. Message IDs cannot be guessed, so the contract accepts that small leak. Source: `test_tasks.mjs` ("self, a non-task, a cycle", "create with a non-task need").
 Test: Needs `[self]`, `[<a plain message>]`, `[msg_missing0000]`: 422 each. A needs B on `beta`; B needs A: 422 `invalid_needs`.
 
 **R-NEEDS-3** Completing a task MUST, in the same atomic step, move every `waiting` task on any board of the server whose needs are now all `completed` to `ready`, with `task.ready` on that task's board. Source: `tasks.mjs` `completeTask`; `test_tasks.mjs` ("completing a need readies its waiter").
@@ -527,8 +528,8 @@ Test: With policy `origins: [server]`, complete with a command item that says `v
 **R-PROOF-6** When the policy's `origins` contains `client`, a `command` item that says `verified: true`, sent with a `Rookery-Machine` header (or the op's `machine` in a batch), MUST be stored with `verified: true`, and the message that holds it MUST get the label `rookery.origin=<machine>`. Without the header, or when the policy lacks `client`, it MUST be stored `verified: false`. The person and agent come from `by`, so the record reads "verified on `<person>/<agent>` at `<machine>`". Source: overview "Proof", option 1 (DEFAULT D-24).
 Test: Reset with `origins: [server, client]`. Complete with a verified command item and `Rookery-Machine: laptop-1`: the reply's item has `verified: true`, and the reply has `rookery.origin=laptop-1`. Without the header: `verified: false` and no label.
 
-**R-PROOF-7** A task created with `requireVerified: true` MUST complete only with a `command` item that is stored `verified: true` and has exit code 0; else `422 proof_unverified`. Source: `test_proof.mjs`, "--require-verified needs a command that rookery ran".
-Test: With policy `[server]`, complete a `requireVerified` task with a file item: 422 `proof_unverified`. With policy `[server, client]` and a client-verified command item: 200.
+**R-PROOF-7** A task created with `requireVerified: true` MUST complete only with a `command` item that is stored `verified: true` and has exit code 0; else `422 proof_unverified`. A task create with `requireVerified: true` MUST get `422 proof_unverified` when `client` is not in the server's `proofPolicy.origins`, with a hint that this server cannot verify a command, and create nothing, because no completion could ever pass. Source: `test_proof.mjs`, "--require-verified needs a command that rookery ran"; the check at create is new. Locally the client runs the command itself, so the flag can always be met.
+Test: With policy `[server]`, create a task with `requireVerified: true`: 422 `proof_unverified`, and the channel has no new thread. With policy `[server, client]`, create one, then complete it with a file item: 422 `proof_unverified`; with a client-verified command item: 200.
 
 **R-PROOF-8** The server MUST keep only the last 4,000 characters of a command item's `output` and cut `summary` to 500 characters (the last character becomes `…`). An empty summary MUST default to `reported <command cut to 120>, exit <code>` for a command and `url: <url cut to 120>` for a url. Source: `proof.mjs` `callerItem`, `cut`.
 Test: A command item with an output of 5,000 characters is stored with the last 4,000.
@@ -570,8 +571,8 @@ Test: A card with `links: ["beta:<id>"]` returns 201 and the thread view lists o
 **R-INBOX-1** `GET /inbox` MUST list, across every board the person can read (or the boards in `boards`), the open items for that person, oldest first by insertion: `card` (a message with `rookery.inbox=open` that is not deleted), `task` (a task `blocked` with `blockKind: person`), `stuck` (a `waiting` task with a need that is `failed` or `canceled`), and `link` (an open link notice, R-LINK-7). Each item follows `inbox-item.schema.json`, with `source` set for a source card (R-SOURCE-7). The server sends no answer command and no age; the client composes both (DEFAULT D-41). Source: `inbox.mjs` `inboxOf`; `test_inbox.mjs`.
 Test: Make one item of each type for alice; `GET /inbox` as alice lists the four types once each; as bob, none.
 
-**R-INBOX-2** The person an item is for MUST be: for a card, `rookery.for` or else the person in `by`; for a task or stuck item, the owner's person; for a link notice, the person who made the link. Source: new (DEFAULT D-21).
-Test: Covered by R-INBOX-1 and R-CARD-6.
+**R-INBOX-2** The person an item is for MUST be: for a card, `rookery.for` or else the person in `by`; for a task or stuck item, the owner's person; for a link notice, the person who made the link. A task that another person's agent blocked with `kind: person` still goes to the owner's person, by design: the owner answers for their task, and the blocker's question is in the block reason. Source: new (DEFAULT D-21).
+Test: Covered by R-INBOX-1 and R-CARD-6. Also: alice owns a ready task; bob/claude:x claims it and blocks it with `kind: person`: the `task` item is in alice's inbox, not bob's.
 
 **R-INBOX-3** The `repo` filter MUST keep items whose message has `repo=<slug>`. Source: `inbox.mjs` (`repo` filter).
 Test: Two cards, `repo=a` and `repo=b`; `GET /inbox?repo=a` lists one.
@@ -594,8 +595,8 @@ Test: alice/claude:x resolves: 403 `as_required`. alice resolves: 200.
 **R-INBOX-9** Resolving an item that waits on nobody (not `rookery.inbox=open`, and not a person-blocked task) MUST get `422 invalid_card`. Source: `inbox.mjs`.
 Test: Resolve a plain message: 422 `invalid_card`. Resolve an already resolved card: 422.
 
-**R-INBOX-10** A link notice MUST be closed by `POST /boards/{b}/links/{linkId}/resolve` (answer or dismiss; no reply is written), by the person it is for. Source: new (DEFAULT D-29).
-Test: Covered by R-LINK-7.
+**R-INBOX-10** A link notice MUST be closed by `POST /boards/{b}/links/{linkId}/resolve` (answer or dismiss; no reply is written), only by the person it is for, acting directly. An agent MUST get `403 as_required` (R-INBOX-8). Any other person MUST get `403 forbidden`, even with `resolve` on the board: a notice is that person's own, not a team question, so R-INBOX-7's `resolve` grant does not apply (DEFAULT D-68). Source: new (DEFAULT D-29).
+Test: alice links A to B, and B is claimed. alice/claude:x resolves the notice: 403 `as_required`. dave (with `resolve` and `manage`) resolves it: 403 `forbidden`. alice resolves it: 200, and her inbox has no `link` item.
 
 ## Source cards
 
@@ -658,8 +659,8 @@ Test: Covered by R-ID-5.
 **R-MOVE-1** `POST /boards/{b}/messages/{id}/move` with `{to}` MUST move a thread root, its replies, its task (state, needs, owner, epoch) and its links to board `to`, in one atomic step, keeping every message ID and revision. Earlier events stay on the old board's stream. Source: overview "One card, one board"; new.
 Test: Move a task with two replies from `alpha` to `beta`; `GET /boards/beta/messages/<id>` returns the same message, two replies and the same task state.
 
-**R-MOVE-2** A move MUST need `write` on both boards, and MUST be made by the root's author, the author's person or a person with `manage` on the source board; else `403 forbidden` or `403 message_not_owned` (DEFAULT D-28). A move to the same board MUST get `400 usage`. Source: new.
-Test: bob moves alice's card: 403 `message_not_owned`. alice moves it to a board where she lacks `write`: 403 `forbidden`.
+**R-MOVE-2** A move MUST need `write` on both boards, and MUST be made by the root's author, the author's person or a person with `manage` on the source board; else `403 forbidden` or `403 message_not_owned` (DEFAULT D-28). A move to the same board MUST get `400 usage`, with the arguments. A move of a reply MUST get `400 usage`. After the source board's own steps (R-PREC-1 steps 1 to 9), the server MUST check, in order: `board_not_found` and `forbidden` for `to`, `usage` for a reply, `message_deleted`, `message_not_owned`, `task_claimed` (R-MOVE-3) and `revision_conflict` (R-REV-3). Source: new.
+Test: bob moves alice's card: 403 `message_not_owned`. alice moves it to a board where she lacks `write`: 403 `forbidden`. alice moves it to `nope`: 404 `board_not_found`. alice moves a reply: 400 `usage`. bob moves alice's card to `nope`: 404, not 403.
 
 **R-MOVE-3** A move of a task in state `claimed` MUST get `409 task_claimed`. Source: new (DEFAULT D-28).
 Test: Claim a task, move it: 409 `task_claimed`.

@@ -164,7 +164,7 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Question:** None in the design overview. Locally, an agent may resolve with any explicit `--as`.
 - **Default:** Resolve needs the person acting directly (no agent). An agent gets `as_required`, and over MCP it relays the person's words with `as: "user"`. A source card is not resolved at all: its source tool closes it (R-INBOX-8, R-SOURCE-6).
 - **Alternative:** Accept any explicit agent, as locally.
-- **Why:** On a server, an answer is a decision that other people see and act on. Requiring the person keeps every answer attributable to a human, and the local rule already pushes agents to `--as user`. The difference from the local code is recorded in the README.
+- **Why:** On a server, an answer is a decision that other people see and act on. Requiring the person records the claim that a human answered, as locally: it keeps an honest agent from answering by mistake, and the local rule already pushes agents to `--as user`. It is not access control: any process with the person's token can omit `Rookery-Agent`, or pass `as: "user"` over MCP. The difference from the local code is recorded in the README. Changed in 0.2.0: the reason no longer says that every answer is attributable to a human.
 
 ### D-23 Checkout leases and who breaks them
 
@@ -486,6 +486,13 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Default:** An idle session stays valid for at least `maxLeaseMs` (24 hours). The `rookery_tasks` description tells agents to keep `epoch` and `token` and pass them, and that a new session continues a claim only with those or with the same `as` (R-MCP-13).
 - **Alternative:** Sessions that last as long as the longest checkout lease, or a held-claim record per person instead of per actor.
 - **Why:** A session that ends mid-claim leaves the task reserved by an actor nobody can name, until the lease lapses. A day covers every plain lease, and a session row costs a server little. Checkouts last days, and their holders are expected to keep the token. A record per person would let any of a person's agents finish another's claim, which the actor separation exists to prevent (D-15).
+
+### D-68 A link notice is personal
+
+- **Question:** None in the design overview. Who may close a link notice: the person it is for, or also anyone with `resolve` on the board, and may an agent?
+- **Default:** Only the person it is for, acting directly. An agent gets `as_required`, and anyone else gets `forbidden`, even with `resolve` (R-INBOX-10).
+- **Alternative:** Apply R-INBOX-7 as for cards, so team leads with `resolve` close notices too.
+- **Why:** A notice tells one person that something they linked changed; it asks the team nothing. Letting a lead close it would hide it from the one person it is for. The agent rule matches every other resolve (D-22).
 
 ## Open questions outside the contract
 
