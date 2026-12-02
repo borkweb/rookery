@@ -130,7 +130,7 @@
       "name": "ssh-url-with-scp-colon",
       "url": "ssh://git@github.com:Org/Repo.git",
       "key": null,
-      "note": "Not a valid URL: the text after the host's colon is not a port. git refuses it too."
+      "note": "The text after the host's colon is not a port, so there is no key, although git itself may still try to connect."
     },
     {
       "name": "ipv6-ssh",

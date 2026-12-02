@@ -180,7 +180,7 @@ paths:
       x-rookery-profiles: [server, local]
       summary: Task and card counts of a board, with lazy expiry
       description: |-
-        Counts as reads show them: a lapsed claim counts as ready, and nothing is written (DEFAULT D-11).
+        Counts as reads show them: a lapsed claim counts as ready, and nothing is written (DEFAULT D-10).
 
         Rules: R-VIEW-1, R-VIEW-4, R-LEASE-1, R-SHARE-5, R-MSG-13
       tags:
