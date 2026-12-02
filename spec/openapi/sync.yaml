@@ -2378,7 +2378,7 @@ components:
     bearer:
       type: http
       scheme: bearer
-      description: A token that the server's own login issues. How a person or agent gets one is outside the contract (concept Q2).
+      description: A token that the server's own login issues. How a person or agent gets one is outside the contract (design overview Q2).
   parameters:
     Contract:
       in: header

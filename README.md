@@ -224,7 +224,7 @@ The full list, with defaults, file locations and modes, is in [Configuration](do
 
 **The server contract**
 
-- [The server contract](docs/central-server.md): status, versions and the handshake
+- [The server design](docs/central-server.md): the design overview of a central server, its status, versions and the handshake
 - [spec/README.md](spec/README.md): the contract itself
 
 **Working on rookery**

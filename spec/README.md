@@ -2,9 +2,9 @@
 
 Version: `0.1.0` (draft), in `VERSION`.
 
-This folder is the written contract for a central rookery server. A server in PHP, Node, Rust or any other language implements it. A language-neutral conformance suite tests it over HTTP. A server that passes the suite for a contract version is a valid rookery server for that version. No server's code defines rookery; this folder does (concept decision 13).
+This folder is the written contract for a central rookery server. A server in PHP, Node, Rust or any other language implements it. A language-neutral conformance suite tests it over HTTP. A server that passes the suite for a contract version is a valid rookery server for that version. No server's code defines rookery; this folder does (design overview, decision 13).
 
-The contract derives from the local rookery client in this repo (`client/`) and from the concept, a design document for a central rookery server that is not part of this repo. Where the local code and the local design spec differ, the contract follows the code. The differences are listed below.
+The contract derives from the local rookery client in this repo (`client/`) and from the design overview of a central rookery server, [docs/central-server.md](../docs/central-server.md). Where the local code and the local design spec differ, the contract follows the code. The differences are listed below.
 
 ## Layout
 
@@ -179,11 +179,11 @@ Points where the contract deliberately departs from the local code, each with it
 | MCP `lease`, `after` | `30m`, an integer | `leaseMs`, an opaque string (DEFAULT D-33) |
 | Brief | `watcherFailures` | no `watcherFailures`; adds `server` (R-MCP-9) |
 
-## Where the concept and the local code disagree
+## Where the design overview and the local code disagree
 
-| Point | Concept | Local code | Contract |
+| Point | Design overview | Local code | Contract |
 | --- | --- | --- | --- |
-| Who resolves | "Today only `user` resolves" | any actor with an explicit `--as` (`inbox.mjs` `resolveItem`) | only the person acting directly (DEFAULT D-22) |
+| Who resolves | "only `user` resolves an inbox item", by convention | any actor with an explicit `--as` (`inbox.mjs` `resolveItem`) | only the person acting directly (DEFAULT D-22) |
 | Event cursors | one cursor for each synced board | one integer cursor for each board file | one server-wide order; the client may keep a position for each board (DEFAULT D-9) |
 | Operations table | "carries over without change" | 11 operations | the same 11, unchanged (R-TASK-2), plus two new server operations: `break` (`manage` only) and `move` |
 | Claims "carry an epoch and a token" | holder operations present them | `local_claims` lets the same profile omit them | the server keeps a held-claim record for each actor (DEFAULT D-16) |

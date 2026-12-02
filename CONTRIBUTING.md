@@ -38,7 +38,7 @@ Every local process runs as the same user, so rookery cannot stop a determined p
 | `.claude-plugin/marketplace.json` | The Claude Code marketplace entry for this repo. |
 | `.mcp.json` | Registers the MCP server for both clients. |
 | `docs/` | User and contributor docs, one topic for each file, linked from the README. |
-| `spec/` | The server contract. See [The server contract](docs/central-server.md). |
+| `spec/` | The server contract. See [The server design](docs/central-server.md). |
 | `tools/check-spec.py` | The spec check. |
 | `.github/workflows/` | CI: `npm test` on Node 22 and 24 on Linux and macOS, and the spec check. |
 
