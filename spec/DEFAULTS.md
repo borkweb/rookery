@@ -385,7 +385,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-53 Upload results are per person
 
 - **Question:** None in the design overview. Files are stored once by hash. What does an upload of bytes the server already holds report?
-- **Default:** `created` is per person: `201 created: true` the first time this person uploads the bytes, `200 created: false` only when this person uploaded them before. The upload makes the person an uploader, which lets them read and attach the file (R-FILE-3, R-FILE-5).
+- **Default:** The whole answer is per person. `created` is `true` (201) the first time this person uploads the bytes and `false` (200) only when this person uploaded them before; `createdAt`, `name` and `type` are this person's first upload's. An attachment with no name or type takes this person's own, else `file` and `application/octet-stream`. The upload makes the person an uploader, which lets them read and attach the file (R-FILE-3, R-FILE-4, R-FILE-5). Changed after the 0.2.0 review: only `created` was per person.
 - **Alternative:** Report `created: false` whenever the server holds the bytes, as a single-user store does.
 - **Why:** A server-wide `created: false` tells anyone who can guess a document's bytes that another person uploaded it, the classic deduplication side channel. A per-person answer shows only what the person already knows.
 

@@ -25,13 +25,16 @@
       "maximum": 26214400
     },
     "type": {
-      "type": "string"
+      "type": "string",
+      "description": "The type this person sent with their first upload (R-FILE-3)."
     },
     "name": {
-      "type": "string"
+      "type": "string",
+      "description": "The name this person sent with their first upload (R-FILE-3)."
     },
     "createdAt": {
-      "$ref": "ids.schema.json#/$defs/timestamp"
+      "$ref": "ids.schema.json#/$defs/timestamp",
+      "description": "The time of this person's first upload of these bytes (R-FILE-3)."
     },
     "created": {
       "description": "Per person (R-FILE-3, DEFAULT D-53): true the first time this person uploads these bytes, false only when this person uploaded them before.",

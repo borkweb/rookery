@@ -2050,7 +2050,7 @@ paths:
       operationId: uploadFile
       summary: Upload a file by its SHA-256
       description: |-
-        The body is the raw bytes, at most 26,214,400. `created` is per person: 201 the first time this person uploads these bytes, 200 only when this person uploaded them before (DEFAULT D-53). The upload makes the person an uploader, who may read and attach the file.
+        The body is the raw bytes, at most 26,214,400. The answer is per person: `created` is true (201) the first time this person uploads these bytes and false (200) only when this person uploaded them before, and `createdAt`, `name` and `type` are this person's own (DEFAULT D-53). The upload makes the person an uploader, who may read and attach the file.
 
         It takes no `Idempotency-Key`: the hash makes an upload idempotent (R-IDEM-3).
 
