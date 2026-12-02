@@ -969,7 +969,8 @@
             "$ref": "ids.schema.json#/$defs/actor"
           },
           "epoch": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1
           },
           "outcome": {
             "enum": [
@@ -983,7 +984,62 @@
           "reason": {
             "type": "string"
           }
-        }
+        },
+        "oneOf": [
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "outcome"
+                  ]
+                },
+                {
+                  "required": [
+                    "result"
+                  ]
+                },
+                {
+                  "required": [
+                    "reason"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "outcome",
+              "result"
+            ],
+            "properties": {
+              "outcome": {
+                "const": "completed"
+              }
+            },
+            "not": {
+              "required": [
+                "reason"
+              ]
+            }
+          },
+          {
+            "required": [
+              "outcome",
+              "reason"
+            ],
+            "properties": {
+              "outcome": {
+                "const": "failed"
+              }
+            },
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
       },
       "task_stopped": {
         "description": "An active participation ended because the task finished (R-SHARE-9).",

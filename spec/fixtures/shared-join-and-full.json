@@ -105,42 +105,6 @@
       ]
     },
     {
-      "name": "max without participation: shared",
-      "request": {
-        "method": "POST",
-        "path": "/boards/alpha/tasks",
-        "headers": {
-          "Rookery-Contract": "0.3.0",
-          "Authorization": "Bearer alice-token-000000000001"
-        },
-        "body": {
-          "channel": "review",
-          "text": "not shared",
-          "max": 2
-        }
-      },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
-      "response": {
-        "status": 400,
-        "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
-        },
-        "body": {
-          "reason": "usage",
-          "message": "x",
-          "hint": null,
-          "next": []
-        }
-      },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
-      "variable": [
-        "/message",
-        "/hint",
-        "/next"
-      ],
-      "note": "max, completion and blind need participation: shared; the error comes with the arguments (R-PREC-1 step 7)."
-    },
-    {
       "name": "alice creates a shared task for two",
       "request": {
         "method": "POST",
@@ -604,7 +568,7 @@
                 "replyTo": null,
                 "by": "alice",
                 "labels": {
-                  "board.task": "claimed"
+                  "board.task": "ready"
                 },
                 "reactions": {},
                 "attachments": [],
@@ -656,7 +620,7 @@
         "/events/*/cursor",
         "/cursor"
       ],
-      "note": "The label change rides on labels.changed, a 0.2.0 type, so a 0.2.0 client keeps a correct copy (R-SHARE-10)."
+      "note": "The label change rides on labels.changed, a 0.2.0 type, so a 0.2.0 client keeps a correct copy; dave's task.joined shows the message as stored before it (R-SHARE-10, R-EVT-12)."
     },
     {
       "name": "claim-ready skips the shared task",
@@ -786,6 +750,74 @@
         "/hint",
         "/next"
       ]
+    },
+    {
+      "name": "max without participation: shared is ignored",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "plain",
+          "text": "not shared",
+          "max": 2,
+          "completion": "all",
+          "blind": true
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0302mmmmmmmmmm",
+          "message": {
+            "id": "msg_0mx5ab0302mmmmmmmmmm",
+            "channel": "plain",
+            "text": "not shared",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false
+          },
+          "cursor": "c0000003008"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "s2": "/message/id"
+      },
+      "note": "Without participation: shared the server ignores max, completion and blind, as a 0.2.0 server would, and makes a single task (R-SHARE-2, R-VER-10)."
     }
   ]
 }

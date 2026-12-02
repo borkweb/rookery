@@ -612,7 +612,7 @@
                 "replyTo": null,
                 "by": "alice",
                 "labels": {
-                  "board.task": "completed"
+                  "board.task": "claimed"
                 },
                 "reactions": {},
                 "attachments": [],
@@ -660,7 +660,8 @@
       "variable": [
         "/events/*/cursor",
         "/cursor"
-      ]
+      ],
+      "note": "dave's task.result shows the message as stored before task.completed (R-SHARE-10, R-EVT-12)."
     },
     {
       "name": "dave renews after the end",

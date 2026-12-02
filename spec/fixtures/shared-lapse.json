@@ -1,8 +1,9 @@
 {
   "id": "shared-lapse",
-  "title": "One participant's lease lapses: a read shows it ended without a write, the next write records the lapse once in its name, and the other participant goes on",
+  "title": "One participant's lease lapses: a read shows it ended without a write, the next write records the lapse once in its name, and the other participant goes on; under all, a read shows the completion that the last lapse gives",
   "rules": [
     "R-SHARE-3",
+    "R-SHARE-7",
     "R-SHARE-11",
     "R-SHARE-10",
     "R-LEASE-1",
@@ -691,6 +692,611 @@
         "/cursor"
       ],
       "note": "One participation's lapse never ends another (R-SHARE-11)."
+    },
+    {
+      "name": "alice creates a shared task with completion all",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "deploy",
+          "text": "check the deploy",
+          "participation": "shared",
+          "max": 2,
+          "completion": "all"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0322pppppppppp",
+          "message": {
+            "id": "msg_0mx5ab0322pppppppppp",
+            "channel": "deploy",
+            "text": "check the deploy",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:01:01.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": false,
+            "participants": [],
+            "results": []
+          },
+          "cursor": "c0000003210"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "t2": "/message/id"
+      }
+    },
+    {
+      "name": "bob joins it",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0322pppppppppp/join",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/join",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0322pppppppppp",
+          "message": {
+            "id": "msg_0mx5ab0322pppppppppp",
+            "channel": "deploy",
+            "text": "check the deploy",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:01:01.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": false,
+            "participants": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "until": "2030-01-01T00:31:01.000Z"
+              }
+            ],
+            "results": []
+          },
+          "epoch": 1,
+          "token": "00112233445566778899aabbccddeeff",
+          "until": "2030-01-01T00:31:01.000Z",
+          "leaseMs": 1800000,
+          "cursor": "c0000003211"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result",
+      "variable": [
+        "/token",
+        "/cursor"
+      ]
+    },
+    {
+      "name": "dave joins it for 60 s",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0322pppppppppp/join",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        },
+        "body": {
+          "leaseMs": 60000
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/join",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0322pppppppppp",
+          "message": {
+            "id": "msg_0mx5ab0322pppppppppp",
+            "channel": "deploy",
+            "text": "check the deploy",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "claimed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:01:01.000Z"
+          },
+          "task": {
+            "state": "claimed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 60000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": false,
+            "participants": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "until": "2030-01-01T00:31:01.000Z"
+              },
+              {
+                "by": "dave",
+                "epoch": 2,
+                "until": "2030-01-01T00:02:01.000Z"
+              }
+            ],
+            "results": []
+          },
+          "epoch": 2,
+          "token": "ffeeddccbbaa99887766554433221100",
+          "until": "2030-01-01T00:02:01.000Z",
+          "leaseMs": 60000,
+          "cursor": "c0000003213"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result",
+      "variable": [
+        "/token",
+        "/cursor"
+      ]
+    },
+    {
+      "name": "bob completes; joins are closed and dave is still active",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0322pppppppppp/complete",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        },
+        "body": {
+          "result": "deploy is fine",
+          "proof": [
+            {
+              "kind": "url",
+              "url": "https://ci.example.test/run/7",
+              "summary": "ci run"
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/complete",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0322pppppppppp",
+          "message": {
+            "id": "msg_0mx5ab0322pppppppppp",
+            "channel": "deploy",
+            "text": "check the deploy",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "claimed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:01:01.000Z"
+          },
+          "task": {
+            "state": "claimed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 60000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": false,
+            "participants": [
+              {
+                "by": "dave",
+                "epoch": 2,
+                "until": "2030-01-01T00:02:01.000Z"
+              }
+            ],
+            "results": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "at": "2030-01-01T00:01:01.000Z",
+                "outcome": "completed",
+                "result": "msg_0mx5ab0323qqqqqqqqqq",
+                "reason": null
+              }
+            ]
+          },
+          "result": "msg_0mx5ab0323qqqqqqqqqq",
+          "cursor": "c0000003215"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/result",
+        "/cursor"
+      ],
+      "capture": {
+        "r2": "/result",
+        "c15": "/cursor"
+      }
+    },
+    {
+      "name": "advance the clock 61 s again",
+      "request": {
+        "method": "POST",
+        "path": "/test/clock/advance",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "ms": 61000
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testClockAdvance",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "now": "2030-01-01T00:02:02.000Z",
+          "frozen": true
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testClockState"
+    },
+    {
+      "name": "a read shows the task completed by the lapse, and writes nothing",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/messages/msg_0mx5ab0322pppppppppp",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0322pppppppppp",
+          "message": {
+            "id": "msg_0mx5ab0322pppppppppp",
+            "channel": "deploy",
+            "text": "check the deploy",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "completed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:01:01.000Z"
+          },
+          "replies": [
+            {
+              "id": "msg_0mx5ab0323qqqqqqqqqq",
+              "channel": "deploy",
+              "text": "deploy is fine",
+              "re": "msg_0mx5ab0322pppppppppp",
+              "replyTo": null,
+              "by": "bob",
+              "labels": {},
+              "reactions": {},
+              "attachments": [],
+              "blocks": [
+                {
+                  "schema": "rookery-proof",
+                  "version": 1,
+                  "data": {
+                    "kind": "url",
+                    "summary": "ci run",
+                    "url": "https://ci.example.test/run/7",
+                    "verified": false
+                  }
+                }
+              ],
+              "from": null,
+              "noSync": true,
+              "revision": 1,
+              "createdAt": "2030-01-01T00:01:01.000Z"
+            }
+          ],
+          "task": {
+            "state": "completed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 60000,
+            "result": "msg_0mx5ab0323qqqqqqqqqq",
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": false,
+            "participants": [],
+            "results": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "at": "2030-01-01T00:01:01.000Z",
+                "outcome": "completed",
+                "result": "msg_0mx5ab0323qqqqqqqqqq",
+                "reason": null
+              }
+            ]
+          },
+          "links": [],
+          "cursor": "c0000003215"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/threadView",
+      "note": "dave's lease lapsed after the round's first result, so the read shows the state that recording the lapse gives (R-SHARE-3, R-SHARE-7); cursor equals bob's result cursor, so nothing was written."
+    },
+    {
+      "name": "alice posts in another channel",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "chat",
+          "text": "deploy checked?"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0324rrrrrrrrrr",
+          "message": {
+            "id": "msg_0mx5ab0324rrrrrrrrrr",
+            "channel": "chat",
+            "text": "deploy checked?",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:02:02.000Z"
+          },
+          "cursor": "c0000003218"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "p2": "/message/id"
+      }
+    },
+    {
+      "name": "the post recorded dave's lapse and the completion, in dave's name",
+      "request": {
+        "method": "GET",
+        "path": "/events?boards=alpha&after=c0000003215",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "events": [
+            {
+              "cursor": "c0000003216",
+              "type": "task.expired",
+              "createdAt": "2030-01-01T00:02:02.000Z",
+              "board": "alpha",
+              "actor": "dave",
+              "payload": {
+                "by": "dave",
+                "epoch": 2
+              },
+              "message": {
+                "id": "msg_0mx5ab0322pppppppppp",
+                "channel": "deploy",
+                "text": "check the deploy",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "completed"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:01:01.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003217",
+              "type": "task.completed",
+              "createdAt": "2030-01-01T00:02:02.000Z",
+              "board": "alpha",
+              "actor": "dave",
+              "payload": {
+                "result": "msg_0mx5ab0323qqqqqqqqqq"
+              },
+              "message": {
+                "id": "msg_0mx5ab0322pppppppppp",
+                "channel": "deploy",
+                "text": "check the deploy",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "completed"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:01:01.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003218",
+              "type": "message.posted",
+              "createdAt": "2030-01-01T00:02:02.000Z",
+              "board": "alpha",
+              "actor": "alice",
+              "payload": {},
+              "message": {
+                "id": "msg_0mx5ab0324rrrrrrrrrr",
+                "channel": "chat",
+                "text": "deploy checked?",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:02:02.000Z"
+              }
+            }
+          ],
+          "cursor": "c0000003218",
+          "more": false
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
+      "variable": [
+        "/events/*/cursor",
+        "/cursor"
+      ],
+      "note": "Events that record a lapse show the message as a read shows it (R-SHARE-10, R-SHARE-11)."
     }
   ]
 }

@@ -624,7 +624,45 @@
           "then": {
             "properties": {
               "body": {
-                "$ref": "requests.schema.json#/$defs/reason"
+                "$ref": "requests.schema.json#/$defs/break"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.join"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/join"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.finish"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/finish"
               }
             }
           }
@@ -655,7 +693,9 @@
                   "task.cancel",
                   "task.assign",
                   "task.needs",
-                  "task.break"
+                  "task.break",
+                  "task.join",
+                  "task.finish"
                 ]
               }
             },

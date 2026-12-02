@@ -366,6 +366,14 @@ else:
         ("a proof item with an origin field", "proof-item.schema.json", {"kind": "note", "summary": "s", "origin": "x"}, True),
         ("a fresh claim result with token null", "claim.schema.json#/$defs/result", {**fresh_claim, "token": None}, True),
         ("a replayed claim result with token null (accepted)", "claim.schema.json#/$defs/result", {**fresh_claim, "token": None, "replayed": True}, False),
+        ("a batch task.join without target", "outbox.schema.json#/$defs/op", {"op": "task.join", "board": "alpha", "idempotencyKey": "k", "body": {}}, True),
+        ("a batch task.finish without outcome", "outbox.schema.json#/$defs/op",
+         {"op": "task.finish", "board": "alpha", "idempotencyKey": "k", "target": "msg_aaaaaaaa", "body": {}}, True),
+        ("a batch task.break with an epoch (accepted)", "outbox.schema.json#/$defs/op",
+         {"op": "task.break", "board": "alpha", "idempotencyKey": "k", "target": "msg_aaaaaaaa", "body": {"reason": "r", "epoch": 2}}, False),
+        ("a task.result payload with completed and a reason", "event.schema.json#/$defs/payloads/task_result",
+         {"by": "bob", "epoch": 1, "outcome": "completed", "result": "msg_aaaaaaaa", "reason": "x"}, True),
+        ("a task.result payload with epoch 0", "event.schema.json#/$defs/payloads/task_result", {"by": "bob", "epoch": 0}, True),
     ]
     for name, sid, inst, refused in negative:
         n = len(list(validator_for(sid).iter_errors(inst)))

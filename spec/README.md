@@ -48,6 +48,7 @@ The repo around this folder holds `client/` (the local rookery client) and `tool
 - **IDs** that leave a board are qualified: `<server>:<board>:<id>` (R-ID-3).
 - **Writes** take `Idempotency-Key` (R-IDEM-1). Edits take `ifRevision` (R-REV-2).
 - **Errors** use the error body `{reason, message, hint, next}` (`rules/errors.md`).
+- **Patterns:** every `pattern` in the contract's own schemas is read as R-SCHEMA-7 reads a user schema's pattern: `^` matches only at the start of the value and `$` only at its very end, never before a final newline. PCRE needs `DOLLAR_ENDONLY` for this, and Python needs `\Z` or `fullmatch` in place of `$`; ECMA-262 and Rust `regex` read `$` this way already.
 - **Concurrency:** a rule that depends on concurrency names the guarantee, for example "the claim check and write are one serializable step", never the mechanism. The contract names no database (DEFAULT D-34). Nothing needs a long-running server process. Lease expiry is lazy, and event waits are bounded long-polls (DEFAULT D-11).
 
 ## Versioning and the handshake
@@ -124,7 +125,7 @@ Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `
 A server claims conformance with one contract version, for example "rookery contract 0.3.0":
 
 1. Its `GET /meta` reports that version as `contract.current`, its canonical `server.name`, and `testMode` truthfully.
-2. Started in test mode with a clean store, it passes every test in `conformance/` for that version. A server cannot skip a test. It serves at least 16 requests at once, and the suite's concurrency probe runs before each group of race tests (R-TEST-9). The race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3) run several times in each CI run.
+2. Started in test mode with a clean store, it passes every test in `conformance/` for that version. A server cannot skip a test. It serves at least 16 requests at once, and the suite's concurrency probe runs before each group of race tests (R-TEST-9). The race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3, R-SHARE-11, R-SHARE-12) run several times in each CI run.
 3. Started a second time without test mode, on its own store that has no test marker (R-TEST-10), with one probe person and that person's token in its configuration, it answers every `/test/*` path exactly as it answers an unknown path, whatever the `Authorization` header (R-TEST-2).
 4. Its README says how it meets the rules that are not testable over HTTP (R-TEST-7, R-TEST-10, the deprecation window of R-VER-14, the protection of a held token at rest in R-IDEM-9, and "SHOULD store only a hash of the token" in R-CLAIM-4), how many workers or connections it needs to meet R-TEST-9 (its long-poll and write paths share one pool in conformance runs, and `POST /test/hold` goes through the write path), and how to configure the probe person for item 3.
 

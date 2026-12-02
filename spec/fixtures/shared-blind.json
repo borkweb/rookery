@@ -1,10 +1,13 @@
 {
   "id": "shared-blind",
-  "title": "A blind result is shown only to the owner and its author: every other reader gets it hidden in the task view, thread reads, channel counts, a read of the reply, events, references, its file and search",
+  "title": "A blind result is shown only to the owner and its author: every other reader gets it hidden in the task view, task lists, thread reads, channel and reply counts, a read of or write to the reply, events, references, its file, search and task history, and a blind task that fails shows a fixed reason",
   "rules": [
     "R-SHARE-15",
+    "R-SHARE-7",
     "R-SHARE-10",
     "R-SEARCH-3",
+    "R-VIEW-2",
+    "R-FILE-4",
     "R-FILE-5",
     "R-LINK-4",
     "R-LINK-6"
@@ -807,6 +810,377 @@
       "note": "Surface (8) of R-SHARE-15 (R-SEARCH-3)."
     },
     {
+      "name": "dave lists the channels: the hidden reply is not counted",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/channels",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "channels": [
+            {
+              "channel": "review",
+              "count": 1
+            }
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/board.schema.json#/$defs/channels",
+      "note": "Surface (2) of R-SHARE-15: only the task root counts for dave."
+    },
+    {
+      "name": "dave reacts to the reply",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages/msg_0mx5ab0341kkkkkkkkkk/reactions",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        },
+        "body": {
+          "emoji": "eyes"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/react",
+      "response": {
+        "status": 404,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "reason": "message_not_found",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "note": "Surface (3) of R-SHARE-15: a write that names the reply."
+    },
+    {
+      "name": "dave completes with bob's file as his proof",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0340jjjjjjjjjj/complete",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        },
+        "body": {
+          "result": "mine too",
+          "proof": [
+            {
+              "kind": "file",
+              "fileId": "file_1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e"
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/complete",
+      "response": {
+        "status": 422,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "reason": "proof_missing_file",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "note": "Surface (7) of R-SHARE-15: only a hidden reply references the file (R-FILE-4)."
+    },
+    {
+      "name": "dave lists the tasks: the result is hidden",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/tasks?channel=review",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "tasks": [
+            {
+              "ref": "test:alpha:msg_0mx5ab0340jjjjjjjjjj",
+              "message": {
+                "id": "msg_0mx5ab0340jjjjjjjjjj",
+                "channel": "review",
+                "text": "review blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              },
+              "task": {
+                "state": "ready",
+                "owner": "alice",
+                "for": null,
+                "needs": [],
+                "claim": null,
+                "leaseMs": 1800000,
+                "result": null,
+                "reason": null,
+                "blockKind": null,
+                "requireVerified": false,
+                "participation": "shared",
+                "max": null,
+                "completion": "owner",
+                "blind": true,
+                "participants": [
+                  {
+                    "by": "dave",
+                    "epoch": 2,
+                    "until": "2030-01-01T00:30:00.000Z"
+                  }
+                ],
+                "results": [
+                  {
+                    "by": "bob",
+                    "epoch": 1,
+                    "at": "2030-01-01T00:00:00.000Z",
+                    "hidden": true
+                  }
+                ]
+              }
+            }
+          ],
+          "cursor": "c0000003405"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/taskList",
+      "variable": [
+        "/cursor"
+      ],
+      "note": "Surface (1) of R-SHARE-15."
+    },
+    {
+      "name": "dave reads the task history: the reply is a stub",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0340jjjjjjjjjj/history",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "events": [
+            {
+              "cursor": "c0000003400",
+              "type": "task.created",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "alice",
+              "payload": {
+                "state": "ready",
+                "needs": []
+              },
+              "message": {
+                "id": "msg_0mx5ab0340jjjjjjjjjj",
+                "channel": "review",
+                "text": "review blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003401",
+              "type": "task.ready",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "alice",
+              "payload": {},
+              "message": {
+                "id": "msg_0mx5ab0340jjjjjjjjjj",
+                "channel": "review",
+                "text": "review blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003402",
+              "type": "task.joined",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "bob",
+              "payload": {
+                "by": "bob",
+                "epoch": 1,
+                "until": "2030-01-01T00:30:00.000Z",
+                "leaseMs": 1800000
+              },
+              "message": {
+                "id": "msg_0mx5ab0340jjjjjjjjjj",
+                "channel": "review",
+                "text": "review blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003403",
+              "type": "task.joined",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "dave",
+              "payload": {
+                "by": "dave",
+                "epoch": 2,
+                "until": "2030-01-01T00:30:00.000Z",
+                "leaseMs": 1800000
+              },
+              "message": {
+                "id": "msg_0mx5ab0340jjjjjjjjjj",
+                "channel": "review",
+                "text": "review blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003404",
+              "type": "message.posted",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "bob",
+              "payload": {},
+              "stub": {
+                "ref": "test:alpha:msg_0mx5ab0341kkkkkkkkkk",
+                "board": "alpha",
+                "id": "msg_0mx5ab0341kkkkkkkkkk",
+                "status": "message",
+                "stub": true
+              }
+            },
+            {
+              "cursor": "c0000003405",
+              "type": "task.result",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "bob",
+              "payload": {
+                "by": "bob",
+                "epoch": 1
+              },
+              "message": {
+                "id": "msg_0mx5ab0340jjjjjjjjjj",
+                "channel": "review",
+                "text": "review blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "cursor": "c0000003405",
+          "more": false,
+          "truncated": false
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/historyPage",
+      "variable": [
+        "/events/*/cursor",
+        "/cursor"
+      ],
+      "note": "Surface (9) of R-SHARE-15 (R-VIEW-2)."
+    },
+    {
       "name": "alice searches it: one hit",
       "request": {
         "method": "GET",
@@ -1097,6 +1471,592 @@
         "/cursor"
       ],
       "note": "task.result has no outcome for anyone on a blind task; the owner reads it from the task view (R-SHARE-10)."
+    },
+    {
+      "name": "alice creates a blind shared task with completion all",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "triage",
+          "text": "triage blind",
+          "participation": "shared",
+          "max": 2,
+          "completion": "all",
+          "blind": true
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0342llllllllll",
+          "message": {
+            "id": "msg_0mx5ab0342llllllllll",
+            "channel": "triage",
+            "text": "triage blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": true,
+            "participants": [],
+            "results": []
+          },
+          "cursor": "c0000003407"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "t3": "/message/id"
+      }
+    },
+    {
+      "name": "bob joins it",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0342llllllllll/join",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/join",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0342llllllllll",
+          "message": {
+            "id": "msg_0mx5ab0342llllllllll",
+            "channel": "triage",
+            "text": "triage blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": true,
+            "participants": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "until": "2030-01-01T00:30:00.000Z"
+              }
+            ],
+            "results": []
+          },
+          "epoch": 1,
+          "token": "0123456789abcdef0123456789abcdef",
+          "until": "2030-01-01T00:30:00.000Z",
+          "leaseMs": 1800000,
+          "cursor": "c0000003408"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result",
+      "variable": [
+        "/token",
+        "/cursor"
+      ]
+    },
+    {
+      "name": "bob's agent joins it and fills it",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0342llllllllll/join",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001",
+          "Rookery-Agent": "claude:1a2b3c4d"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/join",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0342llllllllll",
+          "message": {
+            "id": "msg_0mx5ab0342llllllllll",
+            "channel": "triage",
+            "text": "triage blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "claimed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "claimed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": true,
+            "participants": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "until": "2030-01-01T00:30:00.000Z"
+              },
+              {
+                "by": "bob/claude:1a2b3c4d",
+                "epoch": 2,
+                "until": "2030-01-01T00:30:00.000Z"
+              }
+            ],
+            "results": []
+          },
+          "epoch": 2,
+          "token": "fedcba9876543210fedcba9876543210",
+          "until": "2030-01-01T00:30:00.000Z",
+          "leaseMs": 1800000,
+          "cursor": "c0000003410"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result",
+      "variable": [
+        "/token",
+        "/cursor"
+      ],
+      "capture": {
+        "c10": "/cursor"
+      }
+    },
+    {
+      "name": "bob fails",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0342llllllllll/fail",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        },
+        "body": {
+          "reason": "flaky in my run"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/fail",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0342llllllllll",
+          "message": {
+            "id": "msg_0mx5ab0342llllllllll",
+            "channel": "triage",
+            "text": "triage blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "claimed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "claimed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": true,
+            "participants": [
+              {
+                "by": "bob/claude:1a2b3c4d",
+                "epoch": 2,
+                "until": "2030-01-01T00:30:00.000Z"
+              }
+            ],
+            "results": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "at": "2030-01-01T00:00:00.000Z",
+                "outcome": "failed",
+                "result": null,
+                "reason": "flaky in my run"
+              }
+            ]
+          },
+          "cursor": "c0000003411"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "bob's agent fails, and the round fails",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0342llllllllll/fail",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001",
+          "Rookery-Agent": "claude:1a2b3c4d"
+        },
+        "body": {
+          "reason": "broken on my machine"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/fail",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0342llllllllll",
+          "message": {
+            "id": "msg_0mx5ab0342llllllllll",
+            "channel": "triage",
+            "text": "triage blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "failed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "failed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": "every result failed",
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": true,
+            "participants": [],
+            "results": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "at": "2030-01-01T00:00:00.000Z",
+                "outcome": "failed",
+                "result": null,
+                "reason": "flaky in my run"
+              },
+              {
+                "by": "bob/claude:1a2b3c4d",
+                "epoch": 2,
+                "at": "2030-01-01T00:00:00.000Z",
+                "outcome": "failed",
+                "result": null,
+                "reason": "broken on my machine"
+              }
+            ]
+          },
+          "cursor": "c0000003413"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/cursor"
+      ],
+      "capture": {
+        "c13": "/cursor"
+      },
+      "note": "bob sees both results, because he is the person of both authors; the task's reason is fixed on a blind task (R-SHARE-7)."
+    },
+    {
+      "name": "dave reads it: failed, with the fixed reason and hidden results",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/messages/msg_0mx5ab0342llllllllll",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0342llllllllll",
+          "message": {
+            "id": "msg_0mx5ab0342llllllllll",
+            "channel": "triage",
+            "text": "triage blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "failed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "replies": [],
+          "task": {
+            "state": "failed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": "every result failed",
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": 2,
+            "completion": "all",
+            "blind": true,
+            "participants": [],
+            "results": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "at": "2030-01-01T00:00:00.000Z",
+                "hidden": true
+              },
+              {
+                "by": "bob/claude:1a2b3c4d",
+                "epoch": 2,
+                "at": "2030-01-01T00:00:00.000Z",
+                "hidden": true
+              }
+            ]
+          },
+          "links": [],
+          "cursor": "c0000003413"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/threadView",
+      "note": "No reader learns a hidden failure's reason from the task (R-SHARE-7, R-SHARE-15)."
+    },
+    {
+      "name": "dave's events: task.failed carries the fixed reason",
+      "request": {
+        "method": "GET",
+        "path": "/events?boards=alpha&after=c0000003410",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "events": [
+            {
+              "cursor": "c0000003411",
+              "type": "task.result",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "bob",
+              "payload": {
+                "by": "bob",
+                "epoch": 1
+              },
+              "message": {
+                "id": "msg_0mx5ab0342llllllllll",
+                "channel": "triage",
+                "text": "triage blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "claimed"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003412",
+              "type": "task.result",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "bob/claude:1a2b3c4d",
+              "payload": {
+                "by": "bob/claude:1a2b3c4d",
+                "epoch": 2
+              },
+              "message": {
+                "id": "msg_0mx5ab0342llllllllll",
+                "channel": "triage",
+                "text": "triage blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "claimed"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "cursor": "c0000003413",
+              "type": "task.failed",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "bob/claude:1a2b3c4d",
+              "payload": {
+                "reason": "every result failed"
+              },
+              "message": {
+                "id": "msg_0mx5ab0342llllllllll",
+                "channel": "triage",
+                "text": "triage blind",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "failed"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "cursor": "c0000003413",
+          "more": false
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
+      "variable": [
+        "/events/*/cursor",
+        "/cursor"
+      ]
     }
   ]
 }

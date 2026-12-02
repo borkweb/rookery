@@ -248,7 +248,10 @@
       "variable": [
         "/token",
         "/cursor"
-      ]
+      ],
+      "capture": {
+        "tb": "/token"
+      }
     },
     {
       "name": "dave claims, which joins",
@@ -526,7 +529,7 @@
       "note": "Under owner a result never completes the task (R-SHARE-7)."
     },
     {
-      "name": "bob renews after his result",
+      "name": "bob renews with his credentials after his result",
       "request": {
         "method": "POST",
         "path": "/boards/alpha/tasks/msg_0mx5ab0330gggggggggg/renew",
@@ -534,7 +537,10 @@
           "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer bob-token-000000000001"
         },
-        "body": {}
+        "body": {
+          "epoch": 1,
+          "token": "0123456789abcdef0123456789abcdef"
+        }
       },
       "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/renew",
       "response": {
@@ -556,6 +562,38 @@
         "/next"
       ],
       "note": "A result ends the participation (R-SHARE-6)."
+    },
+    {
+      "name": "bob renews with no credentials after his result",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0330gggggggggg/renew",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/renew",
+      "response": {
+        "status": 409,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "reason": "claim_not_held",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "note": "The result also ended bob's held-claim record (R-SHARE-14), so there is nothing to act on (R-CLAIM-6)."
     },
     {
       "name": "alice finishes it as completed",
@@ -716,7 +754,7 @@
         "/events/*/cursor",
         "/cursor"
       ],
-      "note": "The failed renew wrote nothing (R-PREC-6), so the page starts at the finish."
+      "note": "The failed renews wrote nothing (R-PREC-6), so the page starts at the finish."
     },
     {
       "name": "dave completes after the stop",
