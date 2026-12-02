@@ -14,13 +14,14 @@ rookery is a local handoff ledger for coding agents: a CLI (`client/rookery.mjs`
 ```sh
 npm test              # every client/test_*.mjs
 npm run check:spec    # when spec/ or an error code changes; needs uv
+npm run ui:build && npm run ui:test   # when ui/ changes; needs npm ci --prefix ui
 ```
 
 Run the CLI from the checkout with `node client/rookery.mjs <verb>`, and set `ROOKERY_HOME` to a temporary folder so you never write to the user's own store.
 
 ## Rules
 
-- **No dependencies.** Node built-ins and relative imports only. Node 22.13 or later.
+- **No dependencies.** Node built-ins and relative imports only. Node 22.13 or later. The web app in `ui/` is the one exception, with its own `package.json`; its build output in `client/ui/` is committed, and `npm run ui:build` regenerates it and the bundle's notices.
 - **Keep the security rules** in [CONTRIBUTING.md](CONTRIBUTING.md#security-rules): the MCP server never acts as `user` by itself; writes are refused under `ROOKERY_READONLY`; only rookery sets `verified`; child environments come from allowlists; watcher templates never render free text; nothing a label says becomes a shell command.
 - **Errors:** throw with a string-literal code, and add a new code to `docs/errors.md` and `spec/rules/errors.md` in the same change.
 - **Integration surface:** a change to it updates `docs/integrations.md`, `client/test_integration.mjs` and the integration version in `client/lib/version.mjs` together.

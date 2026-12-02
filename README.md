@@ -189,13 +189,13 @@ Set `ROOKERY_READONLY=1` for an agent that must not write. Every write verb and 
 
 ## Web UI
 
-`rookery ui` serves a web page and its API on `127.0.0.1` and opens it in your browser. The page lists your boards for now; the full web app comes later. Every API request needs an access token that is new at each start, and the page is served with this Content Security Policy, which the web app must work within:
+`rookery ui` serves a web app and its API on `127.0.0.1` and opens it in your browser. The page shows your boards with their counts, each board's tasks, threads and cards, a thread with its replies, proof, task history and backlinks, search, and your inbox. From it you can cancel a task, and release or complete a claim as the agent profile that holds it. It keeps the access token, which is new at each start, in memory only, so a reload asks you to open the printed URL again. It loads nothing from another origin and works within this Content Security Policy:
 
 ```text
 default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 ```
 
-It also sends `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`. The threat model and the API are in [The web UI](docs/cli.md#the-web-ui).
+It also sends `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`. The threat model and the API are in [The web UI](docs/cli.md#the-web-ui). The app is built from `ui/` into `client/ui/`, which is committed, so there is nothing to build after a clone.
 
 ## Configuration
 
