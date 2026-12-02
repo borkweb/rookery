@@ -1,0 +1,79 @@
+# Changes
+
+Each contract version has a section here: what changed on the wire, which rules and defaults changed, and how each finding of the review before it was resolved. A minor or patch may only make the kinds of change that R-VER-10 allows; the release review checks each one against this list.
+
+## 0.2.0
+
+0.2.0 is the first version a server implements. 0.1.0 is withdrawn: it was a draft with no implementation, and no server may list it in its range (DEFAULT D-50). So 0.2.0 may tighten 0.1.0's rules; from 0.2.0 on, a minor only adds (R-VER-10).
+
+### Versioning
+
+- 0.1.0 is withdrawn, and R-VER-10 binds strictly from 0.2.0 (D-50).
+- Closed record shapes bind the server; a client drops unknown keys before it validates (R-VER-12, D-51).
+- A minor that adds a field a client depends on adds a meta capability, and a client sends the field only to a server that lists it (R-VER-13, R-VER-C8, D-52).
+- R-VER-10's `Test:` line now says what checks it: this file and the release review.
+- The spec cites the public design overview, `docs/central-server.md`, for its sources and open questions.
+
+### Review findings
+
+The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 NIT findings. It named rules as they were before the rookery repo stood alone; the "Rules now" column gives the current IDs. Status is one of:
+
+- **fixed**, with the change;
+- **declined**, with the reason;
+- **superseded**, with what replaced the finding's subject.
+
+| Finding | Rules now | Status | Resolution |
+| --- | --- | --- | --- |
+| B-1 | R-FILE-4, R-FILE-5, R-PROOF-3, R-PROOF-9 | open | |
+| B-2 | R-TEST-2, R-PREC-1 | open | |
+| I-1 | R-LEASE-2, R-LEASE-5 | open | |
+| I-2 | R-LEASE-2, R-CLAIM-8 | open | |
+| I-3 | R-LEASE-2, R-EVT-11 | open | |
+| I-4 | R-LEASE-4, R-LEASE-6 | open | |
+| I-5 | R-LEASE-5, R-EVT-7 | open | |
+| I-6 | R-AUTH-3, R-SOURCE-3, R-SOURCE-6, R-INBOX-8 | superseded | The finding named the bridge identity, which source cards replaced before this release. Any agent may write as `source:<name>` by design: the source identity is not access control (D-44). No source actor is exempt from `as_required` (R-INBOX-8), and resolve refuses a source card for every actor (R-SOURCE-6), so the identity grants nothing that the person's token does not already grant. Token scopes would need a way to issue tokens, which the contract keeps outside the API (D-19). |
+| I-7 | R-MCP-12 | open | |
+| I-8 | R-IDEM-2, R-IDEM-4, R-TASK-4 | open | |
+| I-9 | R-IDEM-3 | open | |
+| I-10 | R-IDEM-2, R-IDEM-3, R-MCP-12 | open | |
+| I-11 | R-IDEM-6 | open | |
+| I-12 | R-CLAIM-4, R-IDEM-4, R-IDEM-7 | open | |
+| I-13 | R-ID-2, R-BATCH-3 | open | |
+| I-14 | R-MCP-3, R-MCP-7, R-CLAIM-6 | open | |
+| I-15 | R-MCP-3, R-MCP-7 | open | |
+| I-16 | R-EVT-10 | open | |
+| I-17 | R-EVT-5 | open | |
+| I-18 | R-EVT-5, R-LABEL-6, R-MSG-10 | open | |
+| I-19 | R-CLAIM-7, R-TASK-7, R-MSG-10, R-INBOX-2 | open | |
+| I-20 | R-LINK-2, R-LINK-7 | open | |
+| I-21 | R-LINK-1, R-LINK-7 | open | |
+| I-22 | R-VER-1, R-VER-8 | open | |
+| I-23 | R-VER-3, R-VER-6 | open | |
+| I-24 | R-VER-13, R-VER-C8 | fixed | A minor that adds a field, parameter or endpoint whose effect a client depends on adds a capability name; a server that implements it lists the name, and a client sends the addition only to a server that lists it (D-52). |
+| I-25 | R-VER-C1, R-VER-C5 | open | |
+| I-26 | R-VER-C1 | open | |
+| I-27 | R-FILE-3 | open | |
+| I-28 | R-LINK-8 | open | |
+| I-29 | R-INBOX-7, R-INBOX-8, R-INBOX-10, R-PERM-3 | open | |
+| I-30 | R-TEST-1, R-TEST-7 | open | |
+| I-31 | R-PROOF-7 | open | |
+| I-32 | R-SOURCE-1, R-SOURCE-4 | superseded | The finding named a rule that made the caller labels `run` and `q` special on a bridged card. Source cards replaced bridged cards before this release, and no rule gives those labels a meaning any more: a source card's key is in the reserved labels `rookery.source` and `rookery.source-ref`, which only the source card path sets (R-SOURCE-1), and every caller label on a source card is guarded alike (R-SOURCE-4). Any message may carry any caller label. |
+| I-33 | R-MSG-4, R-MSG-5, R-PROOF-8, R-SCHEMA-1, R-SCHEMA-7 | open | |
+| I-34 | R-CLAIM-2, R-IDEM-6, R-EVT-3 | open | |
+| N-1 | R-IDEM-2, R-LEASE-2 | open | |
+| N-2 | R-VER-1 | open | |
+| N-3 | R-VER-5 | open | |
+| N-4 | R-VER-3, R-VER-10 | open | |
+| N-5 | R-VER-8, R-TEST-4 | open | |
+| N-6 | R-VER-C5 | open | |
+| N-7 | R-EVT-4 | open | |
+| N-8 | R-MCP-8, R-MCP-12, R-PROOF-6 | open | |
+| N-9 | R-INBOX-8 | open | |
+| N-10 | R-MOVE-2 | open | |
+| N-11 | R-MOVE-1, R-MOVE-2 | open | |
+| N-12 | R-NEEDS-2 | open | |
+| N-13 | R-PERM-3, R-INBOX-7 | open | |
+| N-14 | R-INBOX-2 | open | |
+| N-15 | R-TIME-4, R-LEASE-4 | open | |
+| N-16 | R-EVT-2 | open | |
+| N-17 | R-MOVE-4, R-VER-C5 | open | |
