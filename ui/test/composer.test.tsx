@@ -13,7 +13,7 @@ it('previews the Markdown as a message shows it, with no unsafe link', () => {
   fakeServer({});
   render(<ReplyComposer board="general" id="msg_root0001" onDone={() => {}} />);
   fireEvent.change(screen.getByLabelText('Reply text'), { target: { value: '**bold** [x](javascript:alert(1)) ![i](https://example.test/a.png) <b>raw</b>' } });
-  fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
   const preview = screen.getByLabelText('Preview');
   expect(preview.querySelector('strong')?.textContent).toBe('bold');
   expect(preview.querySelector('.md-nolink')?.textContent).toBe('x');

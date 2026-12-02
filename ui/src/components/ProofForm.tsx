@@ -81,9 +81,9 @@ export function ProofForm({ actor, onSubmit, onCancel }: { actor: string; onSubm
       {drafts.map((d, i) => (
         <fieldset key={i} className="proof-item">
           <legend className="sr-only">Proof item {i + 1}</legend>
-          <div className="seg small" role="radiogroup" aria-label={`Kind of proof item ${i + 1}`}>
+          <div className="seg small" role="group" aria-label={`Kind of proof item ${i + 1}`}>
             {(['url', 'command', 'file'] as const).map((k) => (
-              <button type="button" key={k} role="radio" aria-checked={d.kind === k} onClick={() => set(i, { kind: k })}>{k === 'url' ? 'URL' : k}</button>
+              <button type="button" key={k} aria-pressed={d.kind === k} onClick={() => set(i, { kind: k })}>{k === 'url' ? 'URL' : k}</button>
             ))}
           </div>
           {d.kind === 'url' ? (

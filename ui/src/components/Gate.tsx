@@ -7,7 +7,7 @@ export function Gate() {
     <div className="gate" role="main">
       <div className="gate-card">
         <KeyRound size={40} aria-hidden="true" />
-        <h2>Open the URL that rookery ui printed</h2>
+        <h1>Open the URL that rookery ui printed</h1>
         <p>
           This page needs the access token from that URL. It keeps the token in memory only, so a reload, a bookmark or a
           new tab cannot reuse it, and the token changes each time <code>rookery ui</code> starts.

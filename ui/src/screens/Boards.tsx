@@ -43,23 +43,23 @@ export function BoardsScreen() {
         <div className="tile ok"><span className="t-label"><i><CircleCheck size={12} aria-hidden="true" /></i>Done</span><span className="t-value">{counts.data ? total('completed') : '–'}</span></div>
       </section>
       {counts.error ? <ErrorBanner error={counts.error} /> : null}
-      <div className="grid boards-grid" role="table" aria-label="Boards">
-        <div className="grid-head" role="row">
-          <div role="columnheader">Board</div>
-          <div role="columnheader" className="right">Open cards</div>
-          {COLS.map((c) => <div role="columnheader" className="right" key={c.key}>{c.label}</div>)}
+      <div className="grid boards-grid" role="region" aria-label="Boards">
+        <div className="grid-head" aria-hidden="true">
+          <div>Board</div>
+          <div className="right">Open cards</div>
+          {COLS.map((c) => <div className="right" key={c.key}>{c.label}</div>)}
         </div>
         <div className="group">
           {boards.data.boards.map((b) => {
             const c = byName.get(b.name);
             return (
-              <a className="row" role="row" key={b.name} href={href.board(b.name)}>
-                <div role="cell" className="title-cell">
+              <a className="row" key={b.name} href={href.board(b.name)}>
+                <div className="title-cell">
                   <span className="row-title">{b.title}</span>
                   <span className="row-meta mono">{b.ref}</span>
                 </div>
-                <div role="cell" className={`right num${c?.cards.open ? ' you-num' : ''}`}>{c ? c.cards.open : '·'}</div>
-                {COLS.map((col) => <div role="cell" key={col.key} className={`right num${c?.tasks[col.key] ? ` n-${col.key}` : ' zero'}`}>{c ? c.tasks[col.key] : '·'}</div>)}
+                <div className={`right num${c?.cards.open ? ' you-num' : ''}`}>{c ? c.cards.open : '·'}</div>
+                {COLS.map((col) => <div key={col.key} className={`right num${c?.tasks[col.key] ? ` n-${col.key}` : ' zero'}`}>{c ? c.tasks[col.key] : '·'}</div>)}
               </a>
             );
           })}

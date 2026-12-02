@@ -39,6 +39,10 @@ it('shows the newest 30 of a busy channel, holds back an older thread of another
   render(<BoardScreen route={route({ view: 'threads' })} />);
   expect(await screen.findByText('busy 44')).toBeTruthy();
   expect(shown()).toEqual(Array.from({ length: 30 }, (_, i) => `busy ${44 - i}`));
+  // Each row is a link, not a table row that hides it, and the current view says so.
+  expect(screen.queryAllByRole('row')).toEqual([]);
+  expect(screen.getByText('busy 44').closest('a')?.getAttribute('href')).toBe(`#/b/general/m/${id('busy', 44)}`);
+  expect(screen.getByRole('link', { name: 'threads' }).getAttribute('aria-current')).toBe('page');
   fireEvent.click(screen.getByRole('button', { name: 'Older threads' }));
   expect(await screen.findByText('quiet 0')).toBeTruthy();
   expect(shown()).toEqual([...Array.from({ length: 45 }, (_, i) => `busy ${44 - i}`), 'quiet 0']);
@@ -57,7 +61,7 @@ it('asks the server for cards by label, and lists the open cards that the tile c
   rerender(<BoardScreen route={route({ view: 'cards', state: 'open' })} />);
   expect(await screen.findByText('busy 3')).toBeTruthy();
   expect(sent.filter((r) => r.path === '/boards/general/threads').at(-1)!.query.getAll('label')).toEqual(['rookery.inbox=open']);
-  expect(screen.getByRole('link', { name: /Open cards/ }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('link', { name: /Open cards/ }).getAttribute('aria-current')).toBe('true');
 });
 
 it('merges channels down to the newest cutoff of the channels that have more', () => {

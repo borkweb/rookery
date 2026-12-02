@@ -58,13 +58,13 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
         {TILES.map((t) => {
           const on = route.view === 'tasks' && route.state === t.key;
           return (
-            <a key={t.key} className={`tile ${t.tone}`} aria-pressed={on} href={link({ view: 'tasks', state: on ? null : t.key })} title={on ? 'Show every task' : `Show the ${t.label.toLowerCase()} tasks`}>
+            <a key={t.key} className={`tile ${t.tone}`} aria-current={on ? 'true' : undefined} href={link({ view: 'tasks', state: on ? null : t.key })} title={on ? 'Show every task' : `Show the ${t.label.toLowerCase()} tasks`}>
               <span className="t-label"><i>{t.icon}</i>{t.label}</span>
               <span className="t-value">{counts.data ? counts.data.tasks[t.key] : '–'}</span>
             </a>
           );
         })}
-        <a className="tile you" href={link({ view: 'cards', state: openCards ? null : 'open' })} aria-pressed={openCards} title={openCards ? 'Show every card' : 'Show what waits on you: the open cards'}>
+        <a className="tile you" href={link({ view: 'cards', state: openCards ? null : 'open' })} aria-current={openCards ? 'true' : undefined} title={openCards ? 'Show every card' : 'Show what waits on you: the open cards'}>
           <span className="t-label"><i><StickyNote size={12} aria-hidden="true" /></i>Open cards</span>
           <span className="t-value">{counts.data ? counts.data.cards.open : '–'}</span>
         </a>
@@ -79,18 +79,18 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
       {inbox.error ? <ErrorBanner error={inbox.error} /> : null}
 
       <section className="filters" aria-label="Filters">
-        <div className="seg" role="radiogroup" aria-label="Show">
+        <nav className="seg" aria-label="Show">
           {(['tasks', 'threads', 'cards'] as const).map((v) => (
-            <a key={v} role="radio" aria-checked={route.view === v} href={link({ view: v, state: v === 'tasks' ? route.state : null })}>
+            <a key={v} aria-current={route.view === v ? 'page' : undefined} href={link({ view: v, state: v === 'tasks' ? route.state : null })}>
               {v === 'tasks' ? <ListTodo size={13} aria-hidden="true" /> : v === 'threads' ? <MessagesSquare size={13} aria-hidden="true" /> : <FileText size={13} aria-hidden="true" />}
               {v}
             </a>
           ))}
-        </div>
-        <div className="chips" aria-label="Channels">
-          <a className={`chip-btn${route.channel === null ? ' on' : ''}`} href={link({ channel: null })}>All channels</a>
+        </nav>
+        <div className="chips" role="group" aria-label="Channels">
+          <a className={`chip-btn${route.channel === null ? ' on' : ''}`} aria-current={route.channel === null ? 'true' : undefined} href={link({ channel: null })}>All channels</a>
           {(channels.data?.channels ?? []).map((c) => (
-            <a key={c.channel} className={`chip-btn mono${route.channel === c.channel ? ' on' : ''}`} href={link({ channel: route.channel === c.channel ? null : c.channel })}>
+            <a key={c.channel} className={`chip-btn mono${route.channel === c.channel ? ' on' : ''}`} aria-current={route.channel === c.channel ? 'true' : undefined} href={link({ channel: route.channel === c.channel ? null : c.channel })}>
               {c.channel}<span className="count">{c.count}</span>
             </a>
           ))}
@@ -123,25 +123,25 @@ function TaskList({ board, channel, state }: { board: string; channel: string | 
     return <Empty icon={<ListTodo size={22} aria-hidden="true" />}>No {state ? `${state === 'completed' ? 'done' : state} ` : ''}tasks{channel ? <> in <span className="mono">{channel}</span></> : ''}.</Empty>;
   }
   return (
-    <div className="grid tasks-grid" role="table" aria-label="Tasks">
-      <div className="grid-head" role="row">
-        <div role="columnheader">Task</div>
-        <div role="columnheader">State</div>
-        <div role="columnheader">Claim</div>
-        <div role="columnheader">For</div>
-        <div role="columnheader" className="right">Created</div>
+    <div className="grid tasks-grid" role="region" aria-label="Tasks">
+      <div className="grid-head" aria-hidden="true">
+        <div>Task</div>
+        <div>State</div>
+        <div>Claim</div>
+        <div>For</div>
+        <div className="right">Created</div>
       </div>
       <div className="group">
         {tasks.data.tasks.map(({ message: m, task: t }) => (
-          <a key={m.id} role="row" className={`row st-row-${t.state}`} href={href.thread(board, m.id)}>
-            <div role="cell" className="title-cell">
+          <a key={m.id} className={`row st-row-${t.state}`} href={href.thread(board, m.id)}>
+            <div className="title-cell">
               <span className="row-title">{firstLine(m.text) || <span className="muted">(no text)</span>}</span>
               <span className="row-meta"><span className="repo-pill">{m.channel}</span><span className="mono">{m.id}</span>{t.needs.length ? <span>needs {t.needs.length}</span> : null}</span>
             </div>
-            <div role="cell"><StatePill state={t.state} /></div>
-            <div role="cell" className="claim-cell">{t.claim ? <><Actor actor={t.claim.by} /><span className="muted small">until {ago(t.claim.until)}</span></> : <span className="muted">·</span>}</div>
-            <div role="cell">{t.for ? <Actor actor={t.for} /> : <span className="muted">anyone</span>}</div>
-            <div role="cell" className="right muted small" title={fullTime(m.createdAt)}>{ago(m.createdAt)}</div>
+            <div><StatePill state={t.state} /></div>
+            <div className="claim-cell">{t.claim ? <><Actor actor={t.claim.by} /><span className="muted small">until {ago(t.claim.until)}</span></> : <span className="muted">·</span>}</div>
+            <div>{t.for ? <Actor actor={t.for} /> : <span className="muted">anyone</span>}</div>
+            <div className="right muted small" title={fullTime(m.createdAt)}>{ago(m.createdAt)}</div>
           </a>
         ))}
       </div>
@@ -165,13 +165,13 @@ function ThreadList({ board, channel, cards, open, channels }: { board: string; 
     return <Empty icon={cards ? <FileText size={22} aria-hidden="true" /> : <MessagesSquare size={22} aria-hidden="true" />}>No {noun}{channel ? <> in <span className="mono">{channel}</span></> : ' on this board'}.</Empty>;
   }
   return (
-    <div className="grid threads-grid" role="table" aria-label={cards ? 'Cards' : 'Threads'}>
-      <div className="grid-head" role="row">
-        <div role="columnheader">{cards ? 'Card' : 'Thread'}</div>
-        <div role="columnheader">Kind</div>
-        <div role="columnheader">By</div>
-        <div role="columnheader" className="right">Replies</div>
-        <div role="columnheader" className="right">Active</div>
+    <div className="grid threads-grid" role="region" aria-label={cards ? 'Cards' : 'Threads'}>
+      <div className="grid-head" aria-hidden="true">
+        <div>{cards ? 'Card' : 'Thread'}</div>
+        <div>Kind</div>
+        <div>By</div>
+        <div className="right">Replies</div>
+        <div className="right">Active</div>
       </div>
       <div className="group">
         {threads.map((t) => {
@@ -179,15 +179,15 @@ function ThreadList({ board, channel, cards, open, channels }: { board: string; 
           const card = m.labels['rookery.card'];
           const open = m.labels['rookery.inbox'] === 'open';
           return (
-            <a key={m.id} role="row" className={`row${open ? ' needs-you' : ''}`} href={href.thread(board, m.id)}>
-              <div role="cell" className="title-cell">
+            <a key={m.id} className={`row${open ? ' needs-you' : ''}`} href={href.thread(board, m.id)}>
+              <div className="title-cell">
                 <span className="row-title">{firstLine(m.text) || <span className="muted">(no text)</span>}</span>
                 <span className="row-meta"><span className="repo-pill">{m.channel}</span><span className="mono">{m.id}</span>{open ? <span className="you-tag">needs you</span> : null}</span>
               </div>
-              <div role="cell">{t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['rookery.status']} /> : <span className="pill plain">message</span>}</div>
-              <div role="cell"><Actor actor={m.by} /></div>
-              <div role="cell" className="right num">{t.replyCount}</div>
-              <div role="cell" className="right muted small" title={fullTime(when(t))}>{ago(when(t))}</div>
+              <div>{t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['rookery.status']} /> : <span className="pill plain">message</span>}</div>
+              <div><Actor actor={m.by} /></div>
+              <div className="right num">{t.replyCount}</div>
+              <div className="right muted small" title={fullTime(when(t))}>{ago(when(t))}</div>
             </a>
           );
         })}

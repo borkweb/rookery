@@ -33,9 +33,9 @@ export function ReplyComposer({ board, id, onDone }: { board: string; id: string
   return (
     <form className="action-form composer" onSubmit={submit} aria-label="Reply">
       <div className="composer-head">
-        <div className="seg small" role="tablist" aria-label="Reply view">
-          <button type="button" role="tab" aria-selected={!preview} aria-current={!preview ? 'page' : undefined} onClick={() => setPreview(false)}><PenLine size={12} aria-hidden="true" />Write</button>
-          <button type="button" role="tab" aria-selected={preview} aria-current={preview ? 'page' : undefined} onClick={() => setPreview(true)}><Eye size={12} aria-hidden="true" />Preview</button>
+        <div className="seg small" role="group" aria-label="Reply view">
+          <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}><PenLine size={12} aria-hidden="true" />Write</button>
+          <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}><Eye size={12} aria-hidden="true" />Preview</button>
         </div>
         <span className="muted small">Markdown. You reply as <span className="mono">user</span>.</span>
       </div>

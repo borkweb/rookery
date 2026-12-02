@@ -142,7 +142,7 @@ code, pre, .mono { font-family: var(--mono); }
   font-family: var(--mono); font-size: 12px; color: var(--text-2);
 }
 .seg > a:hover, .seg > button:hover { color: var(--text); }
-.seg > [aria-checked="true"], .seg > [aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-weight: 500; }
+.seg > [aria-pressed="true"], .seg > [aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-weight: 500; }
 .seg.small > button { padding: 3px 9px; }
 
 .icon-btn {
@@ -189,7 +189,7 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .tile .t-label { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .tile .t-label i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; font-style: normal; background: var(--surface-3); color: var(--text-2); }
 .tile .t-value { display: block; font-size: 28px; font-weight: 650; letter-spacing: -.02em; margin-top: 6px; font-variant-numeric: tabular-nums; }
-.tile[aria-pressed="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text), var(--shadow); }
+.tile[aria-current="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text), var(--shadow); }
 .tile.you i { background: var(--you-soft); color: var(--you); }
 .tile.you .t-value { color: var(--you); }
 .tile.ok i { background: var(--ok-soft); color: var(--ok); }
@@ -406,7 +406,7 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .action-form input, .action-form textarea, .action-form select, .act-as select {
   padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400;
 }
-.action-form input:focus, .action-form textarea:focus, .action-form select:focus { outline: 0; border-color: var(--accent); }
+.action-form input:focus, .action-form textarea:focus, .action-form select:focus { border-color: var(--accent); }
 .action-form textarea { resize: vertical; }
 .form-note { margin: 0; font-size: 12.5px; color: var(--text-2); }
 .proof-item { margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
@@ -426,7 +426,7 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .gate { display: grid; place-items: center; padding: 72px 24px 96px; }
 .gate-card { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 480px; text-align: center; }
 .gate-card > svg { color: var(--text); margin-bottom: 4px; }
-.gate-card h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.gate-card h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
 .gate-card p { margin: 0; color: var(--text-2); font-size: 13px; }
 .gate-card code { font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--line); }
 

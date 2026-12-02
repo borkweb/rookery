@@ -25,11 +25,11 @@ it('sends a URL, a command with its exit code, and a stored file, with the resul
   render(<ProofForm actor="user/claude:1a2b3c4d" onSubmit={async (b) => { sent.push(b); }} onCancel={() => {}} />);
   fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'https://example.test/pull/1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add a proof item' }));
-  fireEvent.click(screen.getAllByRole('radio', { name: 'command' })[1]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'command' })[1]);
   fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'npm test' } });
   fireEvent.change(screen.getByLabelText('Exit code'), { target: { value: '0' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add a proof item' }));
-  fireEvent.click(screen.getAllByRole('radio', { name: 'file' })[2]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'file' })[2]);
   fireEvent.change(screen.getByLabelText('Stored file'), { target: { value: `file_${'a'.repeat(64)}` } });
   fireEvent.change(screen.getByLabelText('Result (optional)'), { target: { value: 'Paging works.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Complete' }));

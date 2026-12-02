@@ -35,7 +35,7 @@ it('shows no write control on a read-only board, from the first render, and says
   render(<ThreadScreen board="general" id="msg_aaaaaaaa" onChanged={() => {}} />);
   expect(await screen.findByRole('note')).toBeTruthy();
   expect(screen.getByRole('note').textContent).toContain('ROOKERY_READONLY');
-  expect(screen.getByText('text of msg_aaaaaaaa')).toBeTruthy();
+  expect(screen.getByText('text of msg_aaaaaaaa', { selector: 'p' })).toBeTruthy();
   expect(writeButtons()).toEqual([]);
 });
 
@@ -44,7 +44,7 @@ it('shows no write control while the board is loading, and shows them once it pe
   const gate = new Promise<void>((r) => { open = r; });
   fakeServer({ ...routes, 'GET /boards/general': async () => { await gate; return { body: board('general', true) }; } });
   render(<ThreadScreen board="general" id="msg_aaaaaaaa" onChanged={() => {}} />);
-  expect(await screen.findByText('text of msg_aaaaaaaa')).toBeTruthy();
+  expect(await screen.findByText('text of msg_aaaaaaaa', { selector: 'p' })).toBeTruthy();
   expect(writeButtons()).toEqual([]);
   open();
   expect(await screen.findByRole('button', { name: 'Complete' })).toBeTruthy();

@@ -11,7 +11,7 @@ import { Reactions } from '../components/Reactions';
 import { askOf, ResolveForm, resolvableRoot } from '../components/Resolve';
 import { TaskActions } from '../components/TaskActions';
 import { Actor, CardPill, Empty, ErrorBanner, Labels, Loading, Section, StatePill } from '../components/ui';
-import { ago, fullTime, shortRef } from '../format';
+import { ago, firstLine, fullTime, shortRef } from '../format';
 import { RefreshContext, useApi } from '../hooks';
 import { permsOf, useRefusedWrites } from '../perm';
 import { href, refHref } from '../router';
@@ -182,6 +182,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
     <>
       <a className="back" href={href.board(board, { channel: null })}><ArrowLeft size={14} aria-hidden="true" />{board}</a>
       <div className="page-head thread-head">
+        <h1 className="sr-only">{firstLine(m.text) || (t.task ? 'Task' : card ? 'Card' : 'Thread')}</h1>
         <div className="thread-kind">
           {t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['rookery.status']} /> : <span className="pill plain">message</span>}
           <a className="repo-pill" href={href.board(board, { channel: m.channel, view: t.task ? 'tasks' : 'threads' })}>{m.channel}</a>

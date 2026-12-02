@@ -19,7 +19,7 @@ it('shows the token page and sends nothing when the page has no token, as after 
   history.replaceState(null, '', '/#/b/general');
   takeLaunch(window);
   render(<App />);
-  expect(await screen.findByRole('heading', { name: 'Open the URL that rookery ui printed' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Open the URL that rookery ui printed' })).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
   expect(screen.queryByRole('searchbox')).toBeNull();
 });

@@ -104,7 +104,7 @@ export function DownloadButton({ id, name }: { id: string; name: string }) {
   };
   return (
     <>
-      <button type="button" className="link-btn dl" onClick={() => void save()} disabled={busy} title={`Save ${name}`}><Download size={12} aria-hidden="true" />Save</button>
+      <button type="button" className="link-btn dl" onClick={() => void save()} disabled={busy} title={`Save ${name}`} aria-label={`Save ${name}`}><Download size={12} aria-hidden="true" />Save</button>
       {error ? <span className="dl-error" role="alert">{error}</span> : null}
     </>
   );

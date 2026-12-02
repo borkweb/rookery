@@ -60,21 +60,21 @@ export function SearchScreen({ q, board }: { q: string; board: string | null }) 
         : !res.data.hits.length ? <Empty icon={<Search size={22} aria-hidden="true" />}>{pages.length > 1 ? 'No more matches.' : <>No message holds <span className="mono">{text}</span>.</>}</Empty>
         : (
           <>
-            <div className="grid search-grid" role="table" aria-label="Search results">
-              <div className="grid-head" role="row">
-                <div role="columnheader">Message</div>
-                <div role="columnheader">By</div>
-                <div role="columnheader" className="right">Posted</div>
+            <div className="grid search-grid" role="region" aria-label="Search results">
+              <div className="grid-head" aria-hidden="true">
+                <div>Message</div>
+                <div>By</div>
+                <div className="right">Posted</div>
               </div>
               <div className="group">
                 {res.data.hits.map((h) => (
-                  <a key={h.ref} role="row" className="row" href={href.thread(h.board, h.message.re ?? h.message.id)}>
-                    <div role="cell" className="title-cell">
+                  <a key={h.ref} className="row" href={href.thread(h.board, h.message.re ?? h.message.id)}>
+                    <div className="title-cell">
                       <span className="row-title wrap"><Snippet text={h.message.text} q={text} /></span>
                       <span className="row-meta"><span className="repo-pill">{h.board}</span><span className="mono">{h.message.channel}</span><span className="mono">{h.message.id}</span>{h.message.re ? <span>reply</span> : null}</span>
                     </div>
-                    <div role="cell"><Actor actor={h.message.by} /></div>
-                    <div role="cell" className="right muted small" title={fullTime(h.message.createdAt)}>{ago(h.message.createdAt)}</div>
+                    <div><Actor actor={h.message.by} /></div>
+                    <div className="right muted small" title={fullTime(h.message.createdAt)}>{ago(h.message.createdAt)}</div>
                   </a>
                 ))}
               </div>
