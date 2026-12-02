@@ -16,9 +16,9 @@ export function permsOf(board: Pick<Board, 'permissions'> | null | undefined, re
   };
 }
 
-// True once any write was refused with read_only.
+// True once any write was refused with read_only, until a new token arrives (api.ts unlock).
 export function useRefusedWrites(): boolean {
-  const [refused, setRefused] = useState(isReadOnly);
-  useEffect(() => onReadOnly(() => setRefused(true)), []);
-  return refused;
+  const [, seen] = useState(0);
+  useEffect(() => onReadOnly(() => seen((n) => n + 1)), []);
+  return isReadOnly();
 }

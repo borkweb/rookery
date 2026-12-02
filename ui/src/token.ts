@@ -14,7 +14,9 @@ export function onNewToken(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-export const hasLaunchFragment = (hash: string): boolean => /^#?(.*&)?token=/.test(hash);
+// Only the printed URL's own shape is a launch: the fragment starts with token=. A route that holds `&token=` later on is
+// not one, so it cannot replace the page's token.
+export const hasLaunchFragment = (hash: string): boolean => /^#?token=/.test(hash);
 
 export type Launch = { token: string | null; board: string | null };
 
@@ -30,9 +32,12 @@ export function takeLaunch(win: Pick<Window, 'location' | 'history'> = window): 
   const board = b && BOARD_RE.test(b) ? b : null;
   // The route that replaces the fragment: the board the URL named, else the board list.
   win.history.replaceState(null, '', `${win.location.pathname}${win.location.search}#/${board ? `b/${board}` : ''}`);
-  token = raw && TOKEN_RE.test(raw) ? raw : null;
-  for (const fn of listeners) fn();
-  return { token, board };
+  // A malformed token leaves the page's token as it was: a page that had none still has none and shows the token page.
+  if (raw && TOKEN_RE.test(raw)) {
+    token = raw;
+    for (const fn of listeners) fn();
+  }
+  return { token: raw && TOKEN_RE.test(raw) ? raw : null, board };
 }
 
 export const getToken = (): string | null => token;

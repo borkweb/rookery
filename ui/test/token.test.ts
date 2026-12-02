@@ -82,3 +82,36 @@ describe('api', () => {
     expect(calls[1].init.credentials).toBe('omit');
   });
 });
+
+describe('a later fragment', () => {
+  it('is a launch only when it starts with token=, so a route with &token= keeps the page token', () => {
+    history.replaceState(null, '', `/#token=${TOKEN}`);
+    takeLaunch(window);
+    history.replaceState(null, '', '/#/search?q=a&token=0123');
+    expect(takeLaunch(window)).toEqual({ token: null, board: null });
+    expect(location.hash).toBe('#/search?q=a&token=0123');
+    expect(getToken()).toBe(TOKEN);
+  });
+
+  it('keeps the page token when the new one is malformed', () => {
+    history.replaceState(null, '', `/#token=${TOKEN}`);
+    takeLaunch(window);
+    history.replaceState(null, '', '/#token=nothex');
+    takeLaunch(window);
+    expect(location.hash).toBe('#/');
+    expect(getToken()).toBe(TOKEN);
+  });
+});
+
+describe('unlock', () => {
+  it('forgets a read_only refusal, since the server may have started again without ROOKERY_READONLY', async () => {
+    const { isReadOnly, unlock } = await import('../src/api');
+    history.replaceState(null, '', `/#token=${TOKEN}`);
+    takeLaunch(window);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ reason: 'read_only', message: 'refused', hint: null, next: [] }), { status: 403 })));
+    await api('/x', { method: 'POST', body: {} }).catch(() => {});
+    expect(isReadOnly()).toBe(true);
+    unlock();
+    expect(isReadOnly()).toBe(false);
+  });
+});
