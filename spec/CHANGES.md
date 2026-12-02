@@ -27,6 +27,35 @@ New in 0.2.0: D-50 to D-69. Changed in 0.2.0, each with a "Changed in 0.2.0" not
 - `GET /meta` no longer lists deprecation headers.
 - Tightened rules, which 0.1.0's withdrawal allows: the read check at attach, the actor scope of keys, the range rules, link removal, link notice resolve, `requireVerified` at create, the pattern subset and code-point limits.
 
+### Fixtures
+
+New golden fixtures for the 0.2.0 rules and the changed ones:
+
+| Fixture | Shows |
+| --- | --- |
+| `cursor-expired` | A pull from a cursor older than `eventRetentionMs` gets 410 `cursor_expired`; the head does not expire (R-EVT-13). |
+| `batch-depends-on` | An op whose `dependsOn` names a failed op is skipped with 424, and an independent op still runs (R-BATCH-9). |
+| `claim-replay-after-end` | A claim's key replayed after the claim completed returns the stored result with `token: null` (R-IDEM-9). |
+| `same-key-claims` | Sixteen concurrent claims with one key take effect once, with one epoch and token (R-IDEM-6). |
+| `file-attach-needs-read` | `created` per person on upload, and a person who cannot read a file can neither attach, see nor fetch it (R-FILE-3 to R-FILE-6). |
+| `mcp-idempotency-key` | `rookery_tasks` with `idempotencyKey`, sent twice, replays the same claim (R-MCP-12). |
+| `mcp-session-lifetime` | An idle MCP session still renews its claim after 23 hours, and a new session is a new actor (R-MCP-13). |
+| `test-mode-fence` | On the start without test mode, each `/test/` response equals the unknown-path response, with no token, the control token and the probe token (R-TEST-2). |
+| `control-token-scope` | The control token gets 401 outside `/test/`, but `GET /meta` answers it (R-TEST-11). |
+| `range-rules` | A reset whose range breaks R-VER-14 gets 400 `usage`; a consistent range is accepted. |
+| `person-matches-actors` | `from=alice` matches a task owned by an agent of alice, and another agent's value does not (R-AUTH-7). |
+
+The fixture format gains `start: production`, for a fixture that runs against the start without test mode, and `$defs/rawBody`, for raw upload bytes.
+
+These 0.2.0 rules cannot be shown as a recorded request and response, so their `Test:` lines stand alone:
+
+- R-TEST-9, the concurrency probe: it holds 15 long-polls open while a different request runs. A fixture step's `parallel` sends one request several times; it cannot hold one request open while another one runs.
+- R-TEST-10: the store marker and the control-token length are checked when the server starts, before any request.
+- The concurrent parts of R-LEASE-2 (16 different actors find one lapse, and it is recorded once) and R-EVT-10 (a read interleaved with concurrent writers). Both need several different requests in flight at once, which `parallel` cannot express. `same-key-claims` covers the one race that a single repeated request can show.
+- The deprecation window of R-VER-14, and the contract-review part of R-VER-10 and R-VER-13: they bind operators and releases, not a request. `range-rules` shows R-VER-14's shape rules, and `meta` lists the capabilities of R-VER-13.
+- R-VER-12: every fixture shows its server part, because each closed record validates with no extra key. Its client part is a client rule.
+- The client rules R-VER-C8 to R-VER-C10 and R-SYNC-C1 to R-SYNC-C6: fixtures record a server's side of an exchange. Once the client syncs, its tests will replay the fixtures above as fake server responses (`cursor-expired`, `batch-depends-on`, `upgrade-required`) to check them.
+
 ### Review findings
 
 The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 NIT findings. It named rules as they were before the rookery repo stood alone; the "Rules now" column gives the current IDs. Status is one of:

@@ -1,0 +1,412 @@
+{
+  "id": "file-attach-needs-read",
+  "title": "Uploads report created per person; a person who cannot read a file can neither attach nor fetch it",
+  "rules": [
+    "R-FILE-3",
+    "R-FILE-4",
+    "R-FILE-5",
+    "R-FILE-6",
+    "R-FILE-1"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "alice uploads",
+      "request": {
+        "method": "PUT",
+        "path": "/files/fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001",
+          "Content-Type": "text/plain",
+          "Rookery-File-Name": "report.txt"
+        },
+        "body": "report body"
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "id": "file_fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+          "sha256": "fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+          "size": 11,
+          "type": "text/plain",
+          "name": "report.txt",
+          "createdAt": "2030-01-01T00:00:00.000Z",
+          "created": true
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/file.schema.json"
+    },
+    {
+      "name": "alice uploads the same bytes again",
+      "request": {
+        "method": "PUT",
+        "path": "/files/fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001",
+          "Content-Type": "text/plain",
+          "Rookery-File-Name": "report.txt"
+        },
+        "body": "report body"
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "id": "file_fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+          "sha256": "fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+          "size": 11,
+          "type": "text/plain",
+          "name": "report.txt",
+          "createdAt": "2030-01-01T00:00:00.000Z",
+          "created": false
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/file.schema.json"
+    },
+    {
+      "name": "bob uploads the same bytes",
+      "request": {
+        "method": "PUT",
+        "path": "/files/fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001",
+          "Content-Type": "text/plain",
+          "Rookery-File-Name": "report.txt"
+        },
+        "body": "report body"
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "id": "file_fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+          "sha256": "fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+          "size": 11,
+          "type": "text/plain",
+          "name": "report.txt",
+          "createdAt": "2030-01-01T00:00:00.000Z",
+          "created": true
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/file.schema.json",
+      "note": "created is per person: bob never uploaded these bytes, so the answer does not show that alice did (R-FILE-3)."
+    },
+    {
+      "name": "alice attaches it on alpha",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "reports",
+          "text": "the report",
+          "attachments": [
+            {
+              "id": "file_fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1"
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0060b0b0b0b0b0",
+          "message": {
+            "id": "msg_0mx5ab0060b0b0b0b0b0",
+            "channel": "reports",
+            "text": "the report",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [
+              {
+                "id": "file_fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+                "name": "report.txt",
+                "type": "text/plain",
+                "size": 11,
+                "sha256": "fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1"
+              }
+            ],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000001301"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m": "/message/id"
+      }
+    },
+    {
+      "name": "carol attaches it on beta",
+      "request": {
+        "method": "POST",
+        "path": "/boards/beta/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        },
+        "body": {
+          "channel": "reports",
+          "text": "borrowed",
+          "attachments": [
+            {
+              "id": "file_fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1"
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 422,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "proof_missing_file",
+          "message": "no file you can read has this ID",
+          "hint": "upload the file first with PUT /files/{sha256}",
+          "next": [
+            "upload the file first with PUT /files/{sha256}"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "note": "carol cannot read alpha and never uploaded the file, so the answer is the one an unknown ID gets (R-FILE-4)."
+    },
+    {
+      "name": "carol attaches an ID nobody uploaded",
+      "request": {
+        "method": "POST",
+        "path": "/boards/beta/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        },
+        "body": {
+          "channel": "reports",
+          "text": "made up",
+          "attachments": [
+            {
+              "id": "file_6c12e0672dc85c33136cb2d0eb0b8f531503fb7a050575f42507f0529e215497"
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 422,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "proof_missing_file",
+          "message": "no file you can read has this ID",
+          "hint": "upload the file first with PUT /files/{sha256}",
+          "next": [
+            "upload the file first with PUT /files/{sha256}"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "carol cannot see that the file exists",
+      "request": {
+        "method": "HEAD",
+        "path": "/files/fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        }
+      }
+    },
+    {
+      "name": "carol cannot fetch it",
+      "request": {
+        "method": "GET",
+        "path": "/files/fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "route_not_found",
+          "message": "no route GET for this path",
+          "hint": "check the path",
+          "next": [
+            "check the path"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "bob, an uploader who reads alpha, can",
+      "request": {
+        "method": "HEAD",
+        "path": "/files/fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+{
+  "id": "control-token-scope",
+  "title": "The test control token gets 401 outside /test/, except GET /meta, which ignores tokens",
+  "rules": [
+    "R-TEST-11",
+    "R-TEST-3",
+    "R-VER-5",
+    "R-MCP-11"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "GET /boards with the control token",
+      "request": {
+        "method": "GET",
+        "path": "/boards",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "WWW-Authenticate": "Bearer"
+        },
+        "body": {
+          "reason": "unauthenticated",
+          "message": "this token is not accepted here",
+          "hint": "the test control token works only under /test/",
+          "next": [
+            "the test control token works only under /test/"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "a post with the control token",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "channel": "x",
+          "text": "no"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 401,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "WWW-Authenticate": "Bearer"
+        },
+        "body": {
+          "reason": "unauthenticated",
+          "message": "this token is not accepted here",
+          "hint": "the test control token works only under /test/",
+          "next": [
+            "the test control token works only under /test/"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "MCP initialize with the control token",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "headers": {
+          "Authorization": "Bearer test-control-token-0000000000001",
+          "Content-Type": "application/json",
+          "Accept": "application/json, text/event-stream"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "Fancy Client 2",
+              "version": "1.0"
+            }
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/initialize",
+      "response": {
+        "status": 401,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "WWW-Authenticate": "Bearer"
+        }
+      }
+    },
+    {
+      "name": "GET /meta with the control token",
+      "request": {
+        "method": "GET",
+        "path": "/meta",
+        "headers": {
+          "Authorization": "Bearer test-control-token-0000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "contract": {
+            "minimum": "0.2.0",
+            "current": "0.2.0"
+          },
+          "server": {
+            "name": "test",
+            "software": "server-x",
+            "softwareVersion": "0.0.0"
+          },
+          "capabilities": [
+            "batch",
+            "checkout",
+            "events.wait",
+            "files",
+            "links",
+            "mcp",
+            "move",
+            "test-mode"
+          ],
+          "limits": {
+            "maxTextChars": 10000,
+            "maxAttachments": 10,
+            "maxFileBytes": 26214400,
+            "maxInlineFileBytes": 1048576,
+            "maxLabelValueBytes": 256,
+            "defaultLeaseMs": 1800000,
+            "minLeaseMs": 1000,
+            "maxLeaseMs": 86400000,
+            "maxCheckoutLeaseMs": 259200000,
+            "maxWaitMs": 20000,
+            "maxBatchOps": 100,
+            "maxPageSize": 500,
+            "idempotencyRetentionMs": 604800000,
+            "eventRetentionMs": 2592000000
+          },
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "auth": {
+            "scheme": "bearer"
+          },
+          "mcp": {
+            "path": "/mcp",
+            "protocolVersions": [
+              "2025-11-25",
+              "2025-06-18",
+              "2025-03-26"
+            ]
+          },
+          "testMode": true,
+          "now": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/meta.schema.json",
+      "variable": [
+        "/server/software",
+        "/server/softwareVersion",
+        "/limits/maxInlineFileBytes",
+        "/limits/maxCheckoutLeaseMs",
+        "/limits/maxWaitMs",
+        "/limits/maxBatchOps",
+        "/limits/maxPageSize",
+        "/limits/idempotencyRetentionMs",
+        "/limits/eventRetentionMs",
+        "/mcp/path"
+      ]
+    }
+  ]
+}

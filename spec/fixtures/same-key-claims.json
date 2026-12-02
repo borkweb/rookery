@@ -1,0 +1,252 @@
+{
+  "id": "same-key-claims",
+  "title": "Concurrent claims with one idempotency key take effect once, and every one gets the same claim",
+  "rules": [
+    "R-IDEM-6",
+    "R-IDEM-4",
+    "R-CLAIM-2"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "create a task",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "race",
+          "text": "one key"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0100f0f0f0f0f0",
+          "message": {
+            "id": "msg_0mx5ab0100f0f0f0f0f0",
+            "channel": "race",
+            "text": "one key",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false
+          },
+          "cursor": "c0000001701"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "t": "/message/id"
+      }
+    },
+    {
+      "name": "sixteen claims with one key at once",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0100f0f0f0f0f0/claim",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001",
+          "Rookery-Agent": "claude:5a5a5a5a",
+          "Idempotency-Key": "race:c"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/claim",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0100f0f0f0f0f0",
+          "message": {
+            "id": "msg_0mx5ab0100f0f0f0f0f0",
+            "channel": "race",
+            "text": "one key",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "claimed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "claimed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": {
+              "by": "bob/claude:5a5a5a5a",
+              "epoch": 1,
+              "until": "2030-01-01T00:30:00.000Z"
+            },
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false
+          },
+          "epoch": 1,
+          "token": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "until": "2030-01-01T00:30:00.000Z",
+          "leaseMs": 1800000,
+          "cursor": "c0000001702",
+          "replayed": true
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result",
+      "variable": [
+        "/token",
+        "/cursor"
+      ],
+      "parallel": 16,
+      "outcomes": [
+        {
+          "count": 1,
+          "status": 200,
+          "replayed": false
+        },
+        {
+          "count": 15,
+          "status": 200,
+          "replayed": true
+        }
+      ],
+      "note": "Requests with one key are serialized: every response carries the same epoch and token, 15 with replayed: true, and there is one task.claimed (R-IDEM-6). The suite runs the concurrency probe first (R-TEST-9) and repeats this step 5 times on fresh tasks."
+    }
+  ]
+}

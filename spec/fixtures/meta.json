@@ -5,7 +5,8 @@
     "R-VER-1",
     "R-VER-5",
     "R-ID-3",
-    "R-TEST-1"
+    "R-TEST-1",
+    "R-VER-13"
   ],
   "transport": "sync",
   "steps": [

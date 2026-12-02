@@ -1,0 +1,213 @@
+{
+  "id": "test-mode-fence",
+  "title": "On a server not in test mode, a /test/ path answers exactly as an unknown path, whatever the token",
+  "rules": [
+    "R-TEST-2",
+    "R-PREC-1",
+    "R-AUTH-1"
+  ],
+  "transport": "sync",
+  "start": "production",
+  "steps": [
+    {
+      "name": "/test/reset with no token",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "response": {
+        "status": 401,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "WWW-Authenticate": "Bearer"
+        },
+        "body": {
+          "reason": "unauthenticated",
+          "message": "a bearer token is required",
+          "hint": "sign in to get a token",
+          "next": [
+            "sign in to get a token"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "capture": {
+        "m1": "/message",
+        "h1": "/hint"
+      }
+    },
+    {
+      "name": "an unknown path with no token",
+      "request": {
+        "method": "POST",
+        "path": "/no/such/path",
+        "headers": {
+          "Rookery-Contract": "0.2.0"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "response": {
+        "status": 401,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "WWW-Authenticate": "Bearer"
+        },
+        "body": {
+          "reason": "unauthenticated",
+          "message": "a bearer token is required",
+          "hint": "sign in to get a token",
+          "next": [
+            "sign in to get a token"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "note": "Byte-equal to the /test/ response before it: the captured message and hint must match (R-TEST-2)."
+    },
+    {
+      "name": "/test/reset with the control token",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "response": {
+        "status": 401,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "WWW-Authenticate": "Bearer"
+        },
+        "body": {
+          "reason": "unauthenticated",
+          "message": "this token is not accepted",
+          "hint": "get a new token",
+          "next": [
+            "get a new token"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "capture": {
+        "m2": "/message",
+        "h2": "/hint"
+      }
+    },
+    {
+      "name": "an unknown path with the control token",
+      "request": {
+        "method": "POST",
+        "path": "/no/such/path",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "response": {
+        "status": 401,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "WWW-Authenticate": "Bearer"
+        },
+        "body": {
+          "reason": "unauthenticated",
+          "message": "this token is not accepted",
+          "hint": "get a new token",
+          "next": [
+            "get a new token"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "note": "Byte-equal to the /test/ response before it: the captured message and hint must match (R-TEST-2)."
+    },
+    {
+      "name": "/test/reset with the probe token",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer probe-token-000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "response": {
+        "status": 404,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "route_not_found",
+          "message": "no such route",
+          "hint": "check the path",
+          "next": [
+            "check the path"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "capture": {
+        "m3": "/message",
+        "h3": "/hint"
+      }
+    },
+    {
+      "name": "an unknown path with the probe token",
+      "request": {
+        "method": "POST",
+        "path": "/no/such/path",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer probe-token-000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "response": {
+        "status": 404,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "route_not_found",
+          "message": "no such route",
+          "hint": "check the path",
+          "next": [
+            "check the path"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "note": "Byte-equal to the /test/ response before it: the captured message and hint must match (R-TEST-2)."
+    }
+  ]
+}

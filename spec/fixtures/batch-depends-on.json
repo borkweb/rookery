@@ -1,0 +1,320 @@
+{
+  "id": "batch-depends-on",
+  "title": "A batch op whose dependsOn names a failed op is skipped with 424; an independent op still runs",
+  "rules": [
+    "R-BATCH-9",
+    "R-BATCH-3",
+    "R-BATCH-5",
+    "R-ID-2"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "bob takes the ID first",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        },
+        "body": {
+          "id": "msg_0mx5ab0040dddddddddd",
+          "channel": "taken",
+          "text": "bob was first"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0040dddddddddd",
+          "message": {
+            "id": "msg_0mx5ab0040dddddddddd",
+            "channel": "taken",
+            "text": "bob was first",
+            "re": null,
+            "replyTo": null,
+            "by": "bob",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000001101"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "alice replays an outbox",
+      "request": {
+        "method": "POST",
+        "path": "/batch",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "ops": [
+            {
+              "op": "message.post",
+              "board": "alpha",
+              "idempotencyKey": "dd:1",
+              "body": {
+                "id": "msg_0mx5ab0040dddddddddd",
+                "channel": "offline",
+                "text": "my card"
+              }
+            },
+            {
+              "op": "message.reply",
+              "board": "alpha",
+              "target": "msg_0mx5ab0040dddddddddd",
+              "idempotencyKey": "dd:2",
+              "dependsOn": [
+                0
+              ],
+              "body": {
+                "text": "a reply to my card"
+              }
+            },
+            {
+              "op": "message.post",
+              "board": "alpha",
+              "idempotencyKey": "dd:3",
+              "body": {
+                "channel": "offline",
+                "text": "independent"
+              }
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/outbox.schema.json#/$defs/request",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "results": [
+            {
+              "index": 0,
+              "op": "message.post",
+              "status": 409,
+              "error": {
+                "reason": "message_exists",
+                "message": "msg_0mx5ab0040dddddddddd is already in use",
+                "hint": "propose another ID",
+                "next": [
+                  "propose another ID"
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "op": "message.reply",
+              "status": 424,
+              "skipped": true,
+              "error": {
+                "reason": "usage",
+                "message": "op 1 depends on op 0, which failed",
+                "hint": "fix op 0 and send the batch again",
+                "next": [
+                  "fix op 0 and send the batch again"
+                ]
+              }
+            },
+            {
+              "index": 2,
+              "op": "message.post",
+              "status": 201,
+              "result": {
+                "ref": "test:alpha:msg_0mx5ab0041eeeeeeeeee",
+                "message": {
+                  "id": "msg_0mx5ab0041eeeeeeeeee",
+                  "channel": "offline",
+                  "text": "independent",
+                  "re": null,
+                  "replyTo": null,
+                  "by": "alice",
+                  "labels": {},
+                  "reactions": {},
+                  "attachments": [],
+                  "blocks": [],
+                  "from": null,
+                  "noSync": true,
+                  "revision": 1,
+                  "createdAt": "2030-01-01T00:00:00.000Z"
+                },
+                "cursor": "c0000001102"
+              }
+            }
+          ],
+          "cursor": "c0000001102"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/outbox.schema.json#/$defs/result",
+      "variable": [
+        "/results/0/error/message",
+        "/results/0/error/hint",
+        "/results/0/error/next",
+        "/results/1/error/message",
+        "/results/1/error/hint",
+        "/results/1/error/next",
+        "/results/2/result/message/id",
+        "/results/2/result/ref",
+        "/results/2/result/cursor",
+        "/cursor"
+      ],
+      "note": "Op 0's proposed ID is taken, so op 1, which depends on it, must not reply to bob's message (R-SYNC-C6, DEFAULT D-66)."
+    },
+    {
+      "name": "bob's message has no reply",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/messages/msg_0mx5ab0040dddddddddd",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0040dddddddddd",
+          "message": {
+            "id": "msg_0mx5ab0040dddddddddd",
+            "channel": "taken",
+            "text": "bob was first",
+            "re": null,
+            "replyTo": null,
+            "by": "bob",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "replies": [],
+          "links": [],
+          "cursor": "c0000001102"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/threadView",
+      "variable": [
+        "/cursor"
+      ]
+    }
+  ]
+}

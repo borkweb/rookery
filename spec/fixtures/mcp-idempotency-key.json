@@ -1,0 +1,380 @@
+{
+  "id": "mcp-idempotency-key",
+  "title": "rookery_tasks takes idempotencyKey on a claim; the same call again replays the same claim",
+  "rules": [
+    "R-MCP-12",
+    "R-IDEM-3",
+    "R-IDEM-4",
+    "R-MCP-5"
+  ],
+  "transport": "mcp",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "create a task",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "mcp",
+          "text": "keyed claim"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0070c0c0c0c0c0",
+          "message": {
+            "id": "msg_0mx5ab0070c0c0c0c0c0",
+            "channel": "mcp",
+            "text": "keyed claim",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false
+          },
+          "cursor": "c0000001401"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "t": "/message/id"
+      }
+    },
+    {
+      "name": "initialize",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "headers": {
+          "Authorization": "Bearer alice-token-000000000001",
+          "Content-Type": "application/json",
+          "Accept": "application/json, text/event-stream"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "Fancy Client 2",
+              "version": "1.0"
+            }
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/initialize",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
+          "Mcp-Session-Id": "5e5510a1b2c3d4e5f60718293a4b5c6d"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {
+              "tools": {
+                "listChanged": false
+              }
+            },
+            "serverInfo": {
+              "name": "rookery",
+              "version": "0.0.0"
+            },
+            "instructions": "rookery contract 0.2.0 (minimum 0.2.0). Call rookery_brief at the start of a session.",
+            "_meta": {
+              "rookery/contract": {
+                "minimum": "0.2.0",
+                "current": "0.2.0"
+              },
+              "rookery/server": "test"
+            }
+          }
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/initializeResult",
+      "variable": [
+        "/result/serverInfo/version",
+        "/result/instructions"
+      ],
+      "variableHeaders": [
+        "Mcp-Session-Id"
+      ],
+      "captureHeaders": {
+        "session": "Mcp-Session-Id"
+      },
+      "note": "The live Mcp-Session-Id replaces the recorded one in later steps, including inside the actor name."
+    },
+    {
+      "name": "initialized",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "headers": {
+          "Authorization": "Bearer alice-token-000000000001",
+          "Mcp-Session-Id": "5e5510a1b2c3d4e5f60718293a4b5c6d",
+          "MCP-Protocol-Version": "2025-06-18"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "method": "notifications/initialized"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/request",
+      "response": {
+        "status": 202,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        }
+      }
+    },
+    {
+      "name": "claim with an idempotency key",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "headers": {
+          "Authorization": "Bearer alice-token-000000000001",
+          "Mcp-Session-Id": "5e5510a1b2c3d4e5f60718293a4b5c6d",
+          "MCP-Protocol-Version": "2025-06-18"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "rookery_tasks",
+            "arguments": {
+              "op": "claim",
+              "board": "alpha",
+              "id": "msg_0mx5ab0070c0c0c0c0c0",
+              "idempotencyKey": "mk-1",
+              "as": "claude:feedf00d"
+            }
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolCall",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"ref\":\"test:alpha:msg_0mx5ab0070c0c0c0c0c0\",\"message\":{\"id\":\"msg_0mx5ab0070c0c0c0c0c0\",\"channel\":\"mcp\",\"text\":\"keyed claim\",\"re\":null,\"replyTo\":null,\"by\":\"alice\",\"labels\":{\"board.task\":\"claimed\"},\"reactions\":{},\"attachments\":[],\"blocks\":[],\"from\":null,\"noSync\":true,\"revision\":1,\"createdAt\":\"2030-01-01T00:00:00.000Z\"},\"task\":{\"state\":\"claimed\",\"owner\":\"alice\",\"for\":null,\"needs\":[],\"claim\":{\"by\":\"alice/claude:feedf00d\",\"epoch\":1,\"until\":\"2030-01-01T00:30:00.000Z\"},\"leaseMs\":1800000,\"result\":null,\"reason\":null,\"blockKind\":null,\"requireVerified\":false},\"epoch\":1,\"token\":\"00112233445566778899aabbccddeeff\",\"until\":\"2030-01-01T00:30:00.000Z\",\"leaseMs\":1800000,\"cursor\":\"c0000001402\"}"
+              }
+            ],
+            "isError": false
+          }
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolResult",
+      "embeddedJson": [
+        "/result/content/0/text"
+      ],
+      "embeddedSchemas": {
+        "/result/content/0/text": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result"
+      },
+      "variable": [
+        "/result/content/0/text/token",
+        "/result/content/0/text/cursor"
+      ],
+      "capture": {
+        "tok": "/result/content/0/text/token",
+        "cur": "/result/content/0/text/cursor"
+      },
+      "note": "On op claim, id is the task ID and never a key; idempotencyKey is the key (R-MCP-12)."
+    },
+    {
+      "name": "the same call again",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "headers": {
+          "Authorization": "Bearer alice-token-000000000001",
+          "Mcp-Session-Id": "5e5510a1b2c3d4e5f60718293a4b5c6d",
+          "MCP-Protocol-Version": "2025-06-18"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "rookery_tasks",
+            "arguments": {
+              "op": "claim",
+              "board": "alpha",
+              "id": "msg_0mx5ab0070c0c0c0c0c0",
+              "idempotencyKey": "mk-1",
+              "as": "claude:feedf00d"
+            }
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolCall",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"ref\":\"test:alpha:msg_0mx5ab0070c0c0c0c0c0\",\"message\":{\"id\":\"msg_0mx5ab0070c0c0c0c0c0\",\"channel\":\"mcp\",\"text\":\"keyed claim\",\"re\":null,\"replyTo\":null,\"by\":\"alice\",\"labels\":{\"board.task\":\"claimed\"},\"reactions\":{},\"attachments\":[],\"blocks\":[],\"from\":null,\"noSync\":true,\"revision\":1,\"createdAt\":\"2030-01-01T00:00:00.000Z\"},\"task\":{\"state\":\"claimed\",\"owner\":\"alice\",\"for\":null,\"needs\":[],\"claim\":{\"by\":\"alice/claude:feedf00d\",\"epoch\":1,\"until\":\"2030-01-01T00:30:00.000Z\"},\"leaseMs\":1800000,\"result\":null,\"reason\":null,\"blockKind\":null,\"requireVerified\":false},\"epoch\":1,\"token\":\"00112233445566778899aabbccddeeff\",\"until\":\"2030-01-01T00:30:00.000Z\",\"leaseMs\":1800000,\"cursor\":\"c0000001402\",\"replayed\":true}"
+              }
+            ],
+            "isError": false
+          }
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolResult",
+      "embeddedJson": [
+        "/result/content/0/text"
+      ],
+      "embeddedSchemas": {
+        "/result/content/0/text": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result"
+      },
+      "note": "The same epoch, token and cursor as the first call, with replayed: true; no second task.claimed (R-IDEM-4)."
+    }
+  ]
+}
