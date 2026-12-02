@@ -93,7 +93,7 @@ npm run ui:build      # writes client/ui/ and the bundle's notices in THIRD_PART
 npm run ui:test       # type-checks ui/ and runs its tests
 ```
 
-To try the app, fill a scratch home and serve it: `node ui/scripts/seed.mjs /tmp/rk-ui && ROOKERY_HOME=/tmp/rk-ui node client/rookery.mjs ui`.
+To try the app, fill a scratch home and serve it: `node ui/scripts/seed.mjs /tmp/rk-ui && ROOKERY_HOME=/tmp/rk-ui node client/rookery.mjs ui`. The seed writes tasks in every state, cards (one waits on you), attachments, a file proof, a channel of 45 threads for paging and an empty board. Add `ROOKERY_READONLY=1` to see the page with no writes.
 
 | Check | What it covers | When to run it |
 | --- | --- | --- |
