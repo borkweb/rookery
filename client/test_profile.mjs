@@ -346,7 +346,12 @@ test('with ROOKERY_READONLY set, every write is refused with read_only and nothi
     assert.equal(r.status, 403);
     assert.equal(r.json.reason, 'read_only');
     assert.equal(await eventCount(), before);
-    assert.equal((await uiRequest(ro, { path: '/boards' })).status, 200, 'reads work');
+    const boards = await uiRequest(ro, { path: '/boards' });
+    assert.equal(boards.status, 200, 'reads work');
+    const none = { read: true, write: false, claim: false, resolve: false, manage: false };
+    assert.ok(boards.json.boards.length >= 1);
+    for (const board of boards.json.boards) assert.deepEqual(board.permissions, none, `${board.name} says it is read-only`);
+    assert.deepEqual((await uiRequest(ro, { path: '/boards/general' })).json.permissions, none);
   } finally { await ro.close(); }
 });
 

@@ -303,7 +303,12 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     return list;
   }
 
-  const boardView = (name) => ({ name, ref: `${SERVER_NAME}:${name}`, title: name, team: SERVER_NAME, permissions: { read: true, write: true, claim: true, resolve: true, manage: false } });
+  // The person's permissions on a board (R-PERM-2). In read-only mode (R-LOCAL-C1) every write is refused, so the board says
+  // so, and the web UI can hide its write controls before it tries one (R-UI-C9).
+  const boardView = (name) => {
+    const can = !readOnly(env);
+    return { name, ref: `${SERVER_NAME}:${name}`, title: name, team: SERVER_NAME, permissions: { read: true, write: can, claim: can, resolve: can, manage: false } };
+  };
 
   function needTarget(ctx, board, raw) {
     const ref = parseRef(raw, board);
