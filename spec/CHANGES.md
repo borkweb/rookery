@@ -13,6 +13,7 @@ These change no behavior; each says what the 0.2.0 rule already required.
 - R-MSG-14 says what a large integer is read as: the nearest double, 12345678901234567168, written back as `12345678901234567000`.
 - R-MCP-2 says that an `initialize` that carries an unknown `Mcp-Session-Id` gets `404`, as R-MCP-6 orders the checks, so a client drops the header when it starts a new session.
 - R-TEST-4 says that a reset leaves the event log empty, which the `cursor-pruned` fixture already relies on.
+- The README says how every `pattern` in the contract's own schemas reads: as R-SCHEMA-7 reads a user schema's pattern, with `$` only at the very end of the value. This was already the JSON Schema meaning, which ECMA-262 gives; PCRE needs `DOLLAR_ENDONLY` and Python `\Z` to match it. No conforming 0.2.0 server or client changes (0.3.0 review, F3-13).
 
 ### Shared tasks
 
@@ -28,7 +29,9 @@ Wire changes:
 - New error codes `task_full` and `task_not_shared`, returned only by the new endpoints. On the 0.2.0 endpoints a shared task gets 0.2.0 codes (D-73).
 - New capability `shared-tasks`.
 
-New rules R-SHARE-1 to R-SHARE-16. R-TASK-2, R-TASK-8, R-CLAIM-6, R-CLAIM-7, R-LEASE-7, R-MOVE-3, R-PREC-2 and R-TEST-9 each gain a sentence that points to them; none changes for a single task. R-VER-C8 names the shared-task fields. New defaults D-72 to D-83.
+New rules R-SHARE-1 to R-SHARE-16. R-TASK-2, R-TASK-8, R-CLAIM-6, R-CLAIM-7, R-LEASE-7, R-MOVE-3, R-PREC-2 and R-TEST-9 each gain a sentence that points to them, and R-PERM-3 and R-OWN-2 name join and finish; none changes for a single task. R-VER-C8 names the shared-task fields. New defaults D-72 to D-83.
+
+What a 0.2.0 client sees on a board where a 0.3.0 client uses shared tasks: tasks in `claimed` with `claim: null`, a `complete` that leaves a task `ready` or `claimed`, `task.expired` for each participant, and, for a blind result's reply, a `message.posted` event with `stub` and no `message` in a `boards=` pull. R-VER-7 and R-VER-12 already let a 0.2.0 client meet these, and only shared tasks cause them. A create that a 0.2.0 server accepted is still accepted: without `participation: shared`, `max`, `completion` and `blind` are ignored (R-SHARE-2, 0.3.0 review L1).
 
 Fixtures: `shared-join-and-full`, `shared-completion-all`, `shared-lapse`, `shared-finish` and `shared-blind`. The two race rules (R-SHARE-12, and the once-only lapse of R-SHARE-11) need many distinct actors at once, which a fixture's `parallel` step cannot send, so their `Test:` lines run them after the concurrency probe.
 
@@ -36,20 +39,20 @@ The deep review's shared-task checklist, item by item:
 
 | Item | Resolved by |
 | --- | --- |
-| Q22: is `blind` in the first version? | Yes; shown only to the owner and the author, hidden on every read surface, never lifted in 0.3.0 (R-SHARE-15, D-83). |
+| Q22: is `blind` in the first version? | Yes; shown only to the owner and the author, hidden on every read surface, never lifted in 0.3.0 (R-SHARE-15, D-83). After the 0.3.0 review, a blind task that fails under `all` gets the fixed reason `every result failed` (F3-3), and a result's reply stays hidden after a reopen, a move or a finish (F3-4). |
 | Q23: may the owner change `max`? | No: `max`, `completion`, `participation` and `blind` are fixed at create (R-SHARE-2, D-74). |
 | Q24: under `all`, does a participant who left count? | No: only results count (R-SHARE-7, D-75). |
-| `quorum:n` edge cases and error code | `n` from 1 to 100, no leading zeros, `n` above `max` accepted; `400 usage`, no new code (R-SHARE-2, D-74). |
+| `quorum:n` edge cases and error code | `n` from 1 to 100, no leading zeros, `n` above `max` accepted; `400 usage`, no new code (R-SHARE-2, D-74). After the 0.3.0 review, the three fields are ignored without `participation: shared` (L1), and a quorum that cannot be reached waits for the owner (F3-16). |
 | The operations table, each operation against each state | R-SHARE-13 (D-77). |
 | `claim` on a shared task; `join` on a single task | A claim joins; a join gets `409 task_not_shared` (R-SHARE-4, D-73). |
 | Does `claim-ready` join shared tasks? | No (R-SHARE-5, R-CLAIM-7, D-76). |
 | Does `state=ready` include a shared task with participants? | Yes, while it takes joins (R-SHARE-5, D-76). |
 | The lapse event for each participant, once, with the expiry actor | `task.expired` per participation, recorded once, with the participant as actor (R-SHARE-11, D-81). |
-| How a lapse counts under `all` and `quorum` | It counts toward nothing (R-SHARE-7, D-75). |
-| The idempotency targets of join, leave and each result | The task ID, in the actor's scope (R-SHARE-14, D-82). |
-| The held-claim record for each participant | Per actor and task, naming the latest participation (R-SHARE-14, D-82). |
+| How a lapse counts under `all` and `quorum` | It counts toward nothing (R-SHARE-7, D-75). After the 0.3.0 review, a read shows the completion or failure that the last lapse under `all` gives, without a write (R-SHARE-3, D-76, F3-6), and the recording step includes the stops, the readying of waiters and the link notices (R-SHARE-11, L2). |
+| The idempotency targets of join, leave and each result | The task ID, in the actor's scope (R-SHARE-14, D-82). The batch schema binds `task.join` and `task.finish` to their bodies and requires `target` (0.3.0 review, F3-8). |
+| The held-claim record for each participant | Per actor and task, naming the latest participation (R-SHARE-14, D-82). A result ends the record, so a renew with no credentials after it gets `claim_not_held` (0.3.0 review, F3-1). |
 | Stop notices | `task.stopped` events and `task_finished`; no inbox item, because the item type is a closed enum (R-SHARE-9, D-79). Deferred: an inbox item for a stop, to a major. |
-| `blind` on every read surface, with a fixture step for each | R-SHARE-15 names the task view, thread reads and channel counts, a read of the reply, events, references, the `task.result` payload and files; `shared-blind` has a step for each. |
+| `blind` on every read surface, with a fixture step for each | R-SHARE-15 names the task view, thread reads and channel counts, a read of the reply, events, references, the `task.result` payload and files. After the 0.3.0 review (F3-5), `shared-blind` has a step for each: the task view, the task list, the thread, the channel page and the channel counts, a read of and a reaction to the reply, a proof that names its file, events, references, the file, search and task history. |
 | Races: joins never exceed `max`; exactly one result completes | R-SHARE-12, tested after the concurrency probe. |
 
 ### Search, the UI views and the local profile
@@ -74,11 +77,11 @@ Deep-review change 7 and open decision 3, item by item:
 | --- | --- |
 | Search: a match guarantee testable across databases | The `text` filter's comparison (R-MSG-10), exact without `wide`; a server MAY widen it only with `wide=true` (R-SEARCH-1, D-90). |
 | Search: the fields searched | `text` only, of roots and replies (R-SEARCH-1). |
-| Search: order and opaque-cursor pages | Newest first by insertion order; an opaque `next` token that a later write does not shift (R-SEARCH-2). |
+| Search: order and opaque-cursor pages | Newest first by insertion order; an opaque `next` token that a later write does not shift (R-SEARCH-2). After the 0.3.0 review, the token is bound to `q`, `boards`, `channel` and `wide`, an unknown board gets 403, and the check order is stated (F3-15). |
 | Search: exclusions | Deleted messages, unreadable boards with no stub, and hidden blind results (R-SEARCH-3, R-SHARE-15). |
 | Board counts with lazy expiry and no write | R-VIEW-1; the `board-counts` fixture checks that the cursor does not move. |
-| Task history: source and retention bound | The event log, bounded by `eventRetentionMs`, with `truncated` instead of `410` (R-VIEW-2, D-91). |
-| Backreferences from an unreadable board | `link: null` and the R-LINK-4 stub as the source (R-VIEW-3). |
+| Task history: source and retention bound | The event log, bounded by `eventRetentionMs`, with `truncated` instead of `410` (R-VIEW-2, D-91), counted from the creation of the thread root (0.3.0 review, L3). |
+| Backreferences from an unreadable board | `link: null` and the R-LINK-4 stub as the source (R-VIEW-3), in pages with a `next` token (0.3.0 review, L4). |
 | Markdown: CommonMark, raw HTML off | CommonMark 0.31.2, raw HTML shown as text (R-UI-C8, D-96). |
 | Markdown: a URL-scheme allowlist for links and images | `http`, `https` and `mailto` for links; `http` and `https` for images; read after decoding (R-UI-C8, D-96). |
 | Markdown: no remote image loaded on its own | An image shows as a link (R-UI-C8, D-96); 30 cases in `vectors/markdown.json`, each checked with a CommonMark renderer. |
@@ -108,15 +111,15 @@ Deep-review change 6, item by item:
 | Q6: the form of the checkout's board setting | The uncommitted git config value `rookery.board`, worktree config first, never global (R-ROUTE-C6, D-108). |
 | Q8: a repo suggestion file in the first version? | No; deferred to a later client feature (R-ROUTE-C5, D-109). |
 | The URL source: raw config or after `insteadOf` | After `insteadOf`, as `git remote get-url origin` prints it; push rewrites never (R-ROUTE-C2, D-107). |
-| Remote-key normalization | R-ROUTE-C1, step by step. |
+| Remote-key normalization | R-ROUTE-C1, step by step, ending in a stated grammar that configured keys must also match (R-ROUTE-C3). After the 0.3.0 review, a bracketed host must be an IPv6 literal, and whitespace, case and ports follow the reference normalizer (F3-9, F3-10, F3-18). |
 | Pins | Matched on the real path of the checkout's top level, before git is read (R-ROUTE-C4, D-110). |
 | One project to one server | A key in two projects makes the whole config not valid, and everything stays local (R-ROUTE-C3). |
 | The board choice, failing closed | Card label, then checkout setting, then project default; a wrong or missing value keeps the write local and `brief` says why (R-ROUTE-C6). |
-| Qualified IDs on every source | R-ROUTE-C8. |
+| Qualified IDs on every source | R-ROUTE-C8; a configured server name must equal the name its meta reports (R-ROUTE-C10, 0.3.0 review F3-11). |
 | An outbox and a cursor per server | R-ROUTE-C9. |
 | Vectors: credentials | `credentials-user-password`, `credentials-token`, `credentials-encoded-at`, `token-in-query`. |
 | Vectors: default ports | `default-port-https`, `default-port-http`, `default-port-ssh`, `default-port-git`, `https-port-on-http`, `other-port-https`, `other-port-ssh`. |
-| Vectors: IPv6 | `ipv6-ssh`, `ipv6-https-default-port`, `ipv6-scp-like`. |
+| Vectors: IPv6 | `ipv6-ssh`, `ipv6-https-default-port`, `ipv6-scp-like`; after the 0.3.0 review, `scp-like-bracket-port`, `scp-like-bracket-user-port`, `scp-like-bracket-token`, `https-bracket-not-ipv6` and `ipv6-zone-id`, each with no key. |
 | Vectors: the scp-like form | `scp-like`, `scp-like-leading-slash`, `scp-like-no-user`, `scp-like-empty-path`. |
 | Vectors: `file` URLs and local paths, no key | `file-url`, `file-url-upper-case`, `absolute-path`, `relative-path`, `relative-path-with-colon`, `home-path`, `windows-drive-slash`, `windows-drive-backslash`. |
 | Vectors: mixed case | `mixed-case-host-and-scheme`, `path-case-kept`, `upper-case-dot-git-kept`. |
@@ -139,6 +142,46 @@ Every item of the deep review that this release had to close, and where it is cl
 | Open decision 2: specify shared tasks now, behind a capability | Done: specified after the 0.2.0 fixes, behind `shared-tasks`, which every 0.3.0 server lists (R-SHARE-1, D-72); clients are bound by R-VER-C8; the README says they are ahead of the client and every server, with hand-written fixtures. |
 | Open decision 3: the local profile inside the contract | `profiles/local.md`, `x-rookery-profiles`, and R-UI-C (see "Search, the UI views and the local profile"). |
 | Open decision 4: one writer or several | One writer, workstream by workstream, one commit each, with the DEFAULT ranges reserved up front (D-72 to D-89, D-90 to D-104, D-105 to D-119) and `R-ROUTE-C` used only by the routing workstream. |
+
+### Findings of the 0.3.0 review
+
+An independent review of 0.3.0 before its tag found 1 BLOCKER, 12 IMPORTANT and 14 NIT findings, and 6 investigation leads. Each finding is fixed. Each lead was investigated, confirmed, and fixed as a finding. Where a finding offered two fixes, the row names the one taken: in each case the one that keeps the contract smaller and every conforming server in agreement.
+
+| Finding | Subject | Status | Resolution |
+| --- | --- | --- | --- |
+| F3-1 | A renew after a result expected `claim_lost` where the rules give `claim_not_held` | fixed | `shared-finish` renews with bob's epoch and token (`claim_lost`) and with none (`claim_not_held`); the R-SHARE-6 test says both. |
+| F3-2 | Event snapshots inside one shared operation contradicted R-EVT-12 | fixed | Per-event snapshots, as R-EVT-12 already says, rather than one snapshot for the operation: R-SHARE-10 says each event shows the message after its own change, and `shared-join-and-full` and `shared-completion-all` now do. |
+| F3-3 | A blind failure reason leaked through the task's `reason` under `all` | fixed | A blind task that fails this way gets the fixed reason `every result failed` (R-SHARE-7, D-75); `shared-blind` has the case. |
+| F3-4 | Earlier blind replies after a reopen | fixed | R-SHARE-15: a result's reply stays hidden for as long as it exists, through a reopen, a move or a finish; the test and `shared-blind` cover a finish and a reopen. |
+| F3-5 | `shared-blind` lacked steps that CHANGES named | fixed | Steps for channel counts, a reaction, a proof that names the hidden file, the task list and task history; this file's checklist row lists each surface. |
+| F3-6 | The lazy read of an `all` task after the last lapse | fixed | The simpler of the two fixes: a read shows the state that recording every lapse gives, completion or failure included, and waiters move only when a write records it (R-SHARE-3, D-76); `shared-lapse` has the case. |
+| F3-7 | R-PERM-3 had no row for join, finish or the new reads | fixed | `claim` covers join, `write` covers finish, and `read` covers search, counts, history and backlinks; R-OWN-2 names finish. |
+| F3-8 | The batch schema did not bind `task.join`, `task.finish` or the new `break` body | fixed | `outbox.schema.json` binds all three and requires `target` for join and finish; check-spec has negative cases. |
+| F3-9 | Bracketed scp-like hosts: the rule, the normalizer and git disagreed | fixed | The smaller fix: a bracketed host must be an IPv6 literal, else no key, so a user name or token never reaches a key; the normalizer follows, every key is checked against the grammar, and five vectors cover it. |
+| F3-10 | "The form that R-ROUTE-C1 gives" could not be computed | fixed | R-ROUTE-C1 step 7 states the remote-key grammar, `remoteKey` in the vectors schema; R-ROUTE-C3 checks configured keys against it, and a pin path is not tilde-expanded. |
+| F3-11 | The config's server name was not tied to the canonical name | fixed | R-ROUTE-C10: the config name must equal meta's `server.name`, checked at first contact; on a mismatch, or `local`, writes stay queued and `brief` shows both. The config name grammar is `serverName`. |
+| F3-12 | BLOCKER: the local profile served every local process and OS user | fixed | D-92 states the threat model; an access token guards every API request, reads included, and is delivered once in a URL fragment, never in a page; the Host check covers every path; own origin is `http://` plus the checked Host; 25 cases in `vectors/local-access.json`. |
+| F3-13 | D-74 said every regex engine reads the `completion` pattern the same | fixed | A README convention reads every contract `pattern` as R-SCHEMA-7 does, D-74 is corrected, and "Wording fixes" above records the clarification. |
+| F3-14 | R-VER-13's baseline sentence was false | fixed | A 0.2.0 server lists every capability except those a later minor added (`shared-tasks`). |
+| F3-15 | Search page-token binding, unknown boards and error order | fixed | R-SEARCH-1 and R-SEARCH-2: the token binds `q`, `boards`, `channel` and `wide`; only the current revision is searched; `wide` is a boolean; an unknown board gets 403; the order is stated. |
+| F3-16 | An unreachable quorum keeps the task `ready` | fixed | The smaller fix: D-75's reason is corrected and R-SHARE-7 says the owner finishes or cancels such a task; no new state. |
+| F3-17 | Markdown vector gaps, never rendered | fixed | Five new vectors, an image inside a link shows only its alt text (R-UI-C8), and check-spec renders every case with markdown-it-py. |
+| F3-18 | Normalizer whitespace, case and ports differed from the rule | fixed | ASCII whitespace only, ASCII letters of the host lower-cased, ports 1 to 65535, and the first `remote.origin.url`; the rule and the normalizer agree, with vectors. |
+| F3-19 | Section 12 skipped `spec/vectors/` | fixed | Section 12 checks each vectors file, skipping only its `url` and `markdown` inputs. |
+| F3-20 | Section 13 read any back-ticked first column | fixed | Section 13 reads only the "Operations" table of `profiles/local.md`. |
+| F3-21 | A single task's `epoch` on break was only in a schema | fixed | R-LEASE-7 says a single task ignores it. |
+| F3-22 | The README's race tests lacked the shared-task races | fixed | R-SHARE-11 and R-SHARE-12 are listed. |
+| F3-23 | Exact search never matches another normalization form | fixed | D-90 and R-SEARCH-1 say so; a UI normalizes the query or asks for `wide=true`. |
+| F3-24 | An scp-like home-relative path and an absolute SSH path share a key | fixed | D-110 documents it, with the remedy of a pin. |
+| F3-25 | The `task.result` payload allowed inconsistent combinations | fixed | The payload schema allows only a hidden result, a completion with `result` or a failure with `reason`, with `epoch` at least 1; check-spec has negative cases. |
+| F3-26 | R-SHARE-13's join and claim cells did not show `task_claimed` | fixed | A footnote says an actor already in the round gets `task_claimed` first. |
+| F3-27 | R-SHARE-2 omitted the leading-zero rule | fixed | `n` is decimal with no leading zero; the test adds `quorum:01` and `all\n`. |
+| L1 | What a 0.2.0 client sees, and `400 usage` for the new fields without `participation` | fixed | Confirmed: the 400 refused a request that a 0.2.0 server accepted. The three fields are now ignored without `participation: shared` (R-SHARE-2, D-74), `shared-join-and-full` expects a single task, and "Shared tasks" above says what a 0.2.0 client sees. |
+| L2 | A lapse under `all` completes the task inside a read | fixed | Confirmed as intended; R-SHARE-11 now says the step includes the stops, waiters on any board and the link notices, and the reader sees only what it may. |
+| L3 | History truncation ignored events before `task.created` | fixed | Confirmed: `truncated` counts from the event that created the thread root (R-VIEW-2). |
+| L4 | Backlinks had no paging | fixed | Confirmed: `limit` and a `next` token, as search pages (R-VIEW-3, `link.schema.json`, `sync.yaml`). |
+| L5 | Host header case, trailing dot and port 80 | fixed | Confirmed: R-UI-C2 compares the host name ASCII case-insensitively, refuses a trailing dot, and R-UI-C1 refuses port 80; fixed with F3-12. |
+| L6 | A shared create from an existing single task replays it | fixed | Confirmed: R-SHARE-2 says the create returns the task as R-IDEM-8 says, so the client checks `participation`. |
 
 ## 0.2.0
 

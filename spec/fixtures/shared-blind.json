@@ -2057,6 +2057,240 @@
         "/events/*/cursor",
         "/cursor"
       ]
+    },
+    {
+      "name": "alice finishes the first blind task as failed",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0340jjjjjjjjjj/finish",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "outcome": "failed",
+          "reason": "no longer needed"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/finish",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0340jjjjjjjjjj",
+          "message": {
+            "id": "msg_0mx5ab0340jjjjjjjjjj",
+            "channel": "review",
+            "text": "review blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "failed"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "failed",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": "no longer needed",
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": null,
+            "completion": "owner",
+            "blind": true,
+            "participants": [],
+            "results": [
+              {
+                "by": "bob",
+                "epoch": 1,
+                "at": "2030-01-01T00:00:00.000Z",
+                "outcome": "completed",
+                "result": "msg_0mx5ab0341kkkkkkkkkk",
+                "reason": null
+              }
+            ]
+          },
+          "cursor": "c0000003415"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "alice reopens it: a new round",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks/msg_0mx5ab0340jjjjjjjjjj/reopen",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {}
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0340jjjjjjjjjj",
+          "message": {
+            "id": "msg_0mx5ab0340jjjjjjjjjj",
+            "channel": "review",
+            "text": "review blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": null,
+            "completion": "owner",
+            "blind": true,
+            "participants": [],
+            "results": []
+          },
+          "cursor": "c0000003417"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/cursor",
+        "/task/reason"
+      ],
+      "note": "R-SHARE-13: reopen starts a new round with no participants and no results."
+    },
+    {
+      "name": "dave still cannot read bob's reply",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/messages/msg_0mx5ab0341kkkkkkkkkk",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "reason": "message_not_found",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "note": "The reply stays hidden after a reopen, because it was a result of a blind task (R-SHARE-15)."
+    },
+    {
+      "name": "dave reads the thread: still no reply",
+      "request": {
+        "method": "GET",
+        "path": "/boards/alpha/messages/msg_0mx5ab0340jjjjjjjjjj",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0340jjjjjjjjjj",
+          "message": {
+            "id": "msg_0mx5ab0340jjjjjjjjjj",
+            "channel": "review",
+            "text": "review blind",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "replies": [],
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false,
+            "participation": "shared",
+            "max": null,
+            "completion": "owner",
+            "blind": true,
+            "participants": [],
+            "results": []
+          },
+          "links": [],
+          "cursor": "c0000003417"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/threadView",
+      "variable": [
+        "/cursor",
+        "/task/reason"
+      ]
     }
   ]
 }
