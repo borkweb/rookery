@@ -375,6 +375,10 @@ else:
         ("a task.result payload with completed and a reason", "event.schema.json#/$defs/payloads/task_result",
          {"by": "bob", "epoch": 1, "outcome": "completed", "result": "msg_aaaaaaaa", "reason": "x"}, True),
         ("a task.result payload with epoch 0", "event.schema.json#/$defs/payloads/task_result", {"by": "bob", "epoch": 0}, True),
+        ("a single task create with shared fields out of range (accepted, ignored)", "requests.schema.json#/$defs/taskCreate",
+         {"channel": "c", "text": "t", "max": 500, "completion": "some", "blind": "yes"}, False),
+        ("a shared task create with the same fields", "requests.schema.json#/$defs/taskCreate",
+         {"channel": "c", "text": "t", "participation": "shared", "max": 500, "completion": "some", "blind": "yes"}, True),
     ]
     for name, sid, inst, refused in negative:
         n = len(list(validator_for(sid).iter_errors(inst)))

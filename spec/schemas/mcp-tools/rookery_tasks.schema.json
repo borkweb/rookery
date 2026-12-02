@@ -73,18 +73,13 @@
       ]
     },
     "max": {
-      "description": "create, shared only: the most active participations at once.",
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 100
+      "description": "create, shared only: the most active participations at once. Checked only with participation: shared; otherwise ignored, whatever its value (R-SHARE-2)."
     },
     "completion": {
-      "description": "create, shared only: any, all, owner or quorum:<n> (R-SHARE-7).",
-      "$ref": "../task.schema.json#/$defs/completion"
+      "description": "create, shared only: any, all, owner or quorum:<n> (R-SHARE-7). Checked only with participation: shared; otherwise ignored, whatever its value (R-SHARE-2)."
     },
     "blind": {
-      "description": "create, shared only: hide results from everyone but the owner and each author (R-SHARE-15).",
-      "type": "boolean"
+      "description": "create, shared only: hide results from everyone but the owner and each author (R-SHARE-15). Checked only with participation: shared; otherwise ignored, whatever its value (R-SHARE-2)."
     },
     "leaseMs": {
       "description": "Lease in milliseconds.",
@@ -209,5 +204,34 @@
     "op"
   ],
   "additionalProperties": false,
-  "x-rookery-changed": "From the local tool: lease (a duration string) becomes leaseMs (DEFAULT D-33); adds board, checkout; needs accept qualified ids; the actor is per session (DEFAULT D-25). The local as could name any profile; here it names an agent under your person or \"user\". Undeclared arguments are ignored, not refused (R-MCP-8). Adds the ops join and finish and the create arguments participation, max, completion and blind for shared tasks (R-SHARE-16)."
+  "x-rookery-changed": "From the local tool: lease (a duration string) becomes leaseMs (DEFAULT D-33); adds board, checkout; needs accept qualified ids; the actor is per session (DEFAULT D-25). The local as could name any profile; here it names an agent under your person or \"user\". Undeclared arguments are ignored, not refused (R-MCP-8). Adds the ops join and finish and the create arguments participation, max, completion and blind for shared tasks (R-SHARE-16).",
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "participation"
+        ],
+        "properties": {
+          "participation": {
+            "const": "shared"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "completion": {
+            "$ref": "../task.schema.json#/$defs/completion"
+          },
+          "blind": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  ]
 }

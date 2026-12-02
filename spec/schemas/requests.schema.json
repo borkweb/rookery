@@ -347,19 +347,44 @@
           ]
         },
         "max": {
-          "description": "Shared only: the most active participations at once (R-SHARE-2).",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100
+          "description": "Shared only: the most active participations at once (R-SHARE-2). Checked only with participation: shared; otherwise ignored, whatever its value (R-SHARE-2)."
         },
         "completion": {
-          "$ref": "task.schema.json#/$defs/completion"
+          "description": "Shared only: any, all, owner or quorum:<n> (R-SHARE-7). Checked only with participation: shared; otherwise ignored, whatever its value (R-SHARE-2)."
         },
         "blind": {
-          "description": "Shared only: hide results from everyone but the owner and each author (R-SHARE-15).",
-          "type": "boolean"
+          "description": "Shared only: hide results from everyone but the owner and each author (R-SHARE-15). Checked only with participation: shared; otherwise ignored, whatever its value (R-SHARE-2)."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "participation"
+            ],
+            "properties": {
+              "participation": {
+                "const": "shared"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "max": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "completion": {
+                "$ref": "task.schema.json#/$defs/completion"
+              },
+              "blind": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      ]
     },
     "claim": {
       "type": "object",

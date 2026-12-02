@@ -763,8 +763,8 @@
         "body": {
           "channel": "plain",
           "text": "not shared",
-          "max": 2,
-          "completion": "all",
+          "max": 500,
+          "completion": "some",
           "blind": true
         }
       },
@@ -817,7 +817,7 @@
       "capture": {
         "s2": "/message/id"
       },
-      "note": "Without participation: shared the server ignores max, completion and blind, as a 0.2.0 server would, and makes a single task (R-SHARE-2, R-VER-10)."
+      "note": "Without participation: shared the server ignores max, completion and blind, even out of range, as a 0.2.0 server would, and makes a single task (R-SHARE-2, R-VER-10)."
     }
   ]
 }
