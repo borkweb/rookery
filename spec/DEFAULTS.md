@@ -629,7 +629,7 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 
 - **Question:** The 0.2.0 deep review: how do the local store's plain IDs and profile names map onto qualified IDs (R-ID-3) and actors (R-AUTH-4)?
 - **Default:** The local profile reports `server.name: "local"` and qualifies every ID as `local:<board>:<id>`. It answers for one person, `user`: the local profile `user` is the actor `user`, and any other local profile `p` is the actor `user/p` (R-UI-C4, R-UI-C5).
-  The UI acts as `user` or `user/<profile>`, and gets no power that the CLI lacks for that actor: release and complete use that actor's held-claim record, as `rookery tasks release` and `rookery tasks complete` do (`client/lib/tasks.mjs` `guard`, the `HOLDER` branch), so `user` cannot release or complete a claim that another actor holds.
+  The UI acts as `user` or `user/<profile>`, and gets no power that the CLI lacks for that actor: release and complete use that actor's held-claim record, as `rookery tasks release` and `rookery tasks complete` do (`client/lib/tasks.mjs` `guard`, the `HOLDER` branch), so `user` cannot release or complete a claim that another actor holds. For the same reason a `Rookery-Agent` of `source:<name>` gets `invalid_profile`: locally only `--source` acts as a source (R-SOURCE-3).
 - **Alternative:** Plain IDs and the bare profile names, as the local store writes them.
 - **Why:** The UI then reads the local profile with the same code as a server, and the record schemas still validate: a bare profile such as `claude:1a2b3c4d` is not a valid actor, because the person part has no `:`.
 

@@ -151,6 +151,18 @@ test('me maps the actor: no Rookery-Agent is user, a profile p is user/p (R-UI-C
   assert.equal(bad.json.reason, 'invalid_profile');
 });
 
+test('Rookery-Agent cannot name a source: the UI has no power the CLI lacks (R-UI-C4, R-SOURCE-3, DEFAULT D-93)', async () => {
+  const me = await uiRequest(ui, { path: '/me', agent: 'source:jira' });
+  assert.equal(me.status, 400);
+  assert.equal(me.json.reason, 'invalid_profile');
+  const write = await uiRequest(ui, { method: 'POST', path: `/boards/general/messages/${MSG}/labels`, agent: 'source:jira', body: { set: { mirrored: 'yes' } } });
+  assert.equal(write.status, 400, write.text);
+  assert.equal(write.json.reason, 'invalid_profile');
+  const thread = (await uiRequest(ui, { path: `/boards/general/messages/${MSG}` })).json;
+  assert.equal(thread.message.id, MSG);
+  assert.equal(thread.message.labels?.mirrored, undefined, 'the label is not set');
+});
+
 test('rookery ui refuses another bind address and port 80 with usage (R-UI-C1)', () => {
   for (const args of [['ui', '--host', '0.0.0.0'], ['ui', '--port', '80'], ['ui', '--port', '70000'], ['ui', '--port', 'x']]) {
     const r = rk(b, [...args, '--no-open']);

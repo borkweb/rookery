@@ -29,7 +29,6 @@ const STATES = ['waiting', 'ready', 'claimed', 'blocked', 'completed', 'failed',
 // Event types of the contract (event.schema.json). The local-only `watcher.failed` never leaves the client (R-EVT-11).
 const EVENT_TYPES = new Set(['message.posted', 'message.edited', 'message.deleted', 'message.moved', 'labels.changed', 'reactions.changed', 'schema.created', 'task.created', 'task.ready', 'task.claimed', 'task.renewed', 'task.released', 'task.expired', 'task.broken', 'task.completed', 'task.failed', 'task.blocked', 'task.unblocked', 'task.reopened', 'task.canceled', 'task.assigned', 'task.needs', 'task.joined', 'task.left', 'task.result', 'task.stopped', 'link.added', 'link.removed']);
 const ACTOR_RE = /^[a-z][a-z0-9._-]{0,63}(\/[a-z][a-z0-9:._-]{0,63})?$/;
-const SOURCE_NAME_RE = /^[a-z][a-z0-9._-]{0,47}$/;
 const MSG_RE = /^msg_[0-9a-z]{8,64}$/;
 const REF_RE = /^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,63}):)?(msg_[0-9a-z]{8,64})$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
@@ -128,7 +127,9 @@ export function agentOf(headers) {
   const h = headers['rookery-agent'];
   if (h === undefined || h === '' || h === 'user') return { profile: 'user', agent: null };
   if (typeof h !== 'string' || !PROFILE_RE.test(h)) checkProfile(String(h));
-  if (h.startsWith('source:') && !SOURCE_NAME_RE.test(h.slice(7))) fail('invalid_profile', `${JSON.stringify(h.slice(0, 60))} names no valid source`, 'a source name matches ^[a-z][a-z0-9._-]{0,47}$');
+  // A source identity comes only from --source on the CLI, never from --as or a profile (R-SOURCE-3), and the UI has no
+  // power the CLI lacks (R-UI-C4, DEFAULT D-93).
+  if (h.startsWith('source:')) fail('invalid_profile', `${JSON.stringify(h.slice(0, 60))} is the identity of a source`, 'a source writes with rookery --source <name>; rookery ui acts as user or user/<profile>');
   return { profile: h, agent: h };
 }
 

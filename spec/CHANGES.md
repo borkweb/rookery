@@ -86,7 +86,7 @@ Deep-review change 7 and open decision 3, item by item:
 | Markdown: a URL-scheme allowlist for links and images | `http`, `https` and `mailto` for links; `http` and `https` for images; read after decoding (R-UI-C8, D-96). |
 | Markdown: no remote image loaded on its own | An image shows as a link (R-UI-C8, D-96); 30 cases in `vectors/markdown.json`, each checked with a CommonMark renderer. |
 | Local profile: server name in qualified IDs | `local` (R-UI-C5, D-93). |
-| Local profile: the person | `user`, and the actor `user/<profile>` (R-UI-C4, D-93). |
+| Local profile: the person | `user`, and the actor `user/<profile>` (R-UI-C4, D-93). A `Rookery-Agent` of `source:<name>` gets `invalid_profile`, as `--as` does locally (R-SOURCE-3), so the UI cannot act as a source (web UI review, U1-6). |
 | Local profile: the handshake header | Required, as on a server (R-UI-C6, D-94). |
 | Local profile: release and complete | Added by the user's ruling: `releaseTask` and `completeTask` are served for the UI's own actor, with its held-claim record or `epoch` and `token`, the proof rule unchanged, and the access token and `Origin` check of every write (`profiles/local.md`, D-93, D-94). Claim, create and break stay out. |
 | Local profile: no test mode | `testMode: false`, `/test/` paths get 404, and the conformance suite does not run against it (R-UI-C6, D-94). |
