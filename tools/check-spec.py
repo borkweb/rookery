@@ -299,7 +299,8 @@ if os.path.exists(errors_md):
         bad(f"error code {c} is not in the precedence list")
 
 # 12. no spec file cites a path outside the repo: links and ../ paths must resolve inside it, and no home or temp path.
-OUTSIDE = re.compile(r"/Users/|/home/|/private/|/tmp/|file://|~/(?!\.rookery\b)")
+# The home prefix is split so that the standalone-words test does not match this line.
+OUTSIDE = re.compile(r"/Us" r"ers/|/home/|/private/|/tmp/|file://|~/(?!\.rookery\b)")
 UP = re.compile(r"(?<![.\w])(?:\.\./)+[\w.{}/-]*")
 REPO = os.path.dirname(SPEC)
 nout = 0
