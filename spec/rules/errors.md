@@ -32,12 +32,18 @@ The order for each operation family, from the local code:
 
 | Family | Order after step 9 | Rule |
 | --- | --- | --- |
-| Task operations | `task_finished`; then for `claim`: `task_waiting`, `task_blocked`, `task_claimed`, then `task_assigned`; for holder operations: `claim_not_held`, then `claim_lost`; for the others: `task_state`, then `task_not_owned`. Then, for `complete`: the proof errors. | R-PREC-2 |
+| Task operations | `task_finished`; then for `claim`: `task_waiting`, `task_blocked`, `task_claimed`, then `task_assigned`; for holder operations: `claim_not_held`, then `claim_lost`; for the others: `task_state`, then `task_not_owned`. Then, for `complete`: the proof errors in the order `proof_missing_file`, `invalid_block`, `proof_required`, `proof_failed`, `proof_unverified`. | R-PREC-2, R-PROOF-10 |
+| Task create and needs | `invalid_needs` (a root that is a reply or deleted, or a need that is missing, the task itself or a cycle), `invalid_card` (a root that is a card), then for create with `claim: true`: `task_waiting` | R-TASK-3, R-TASK-4, R-NEEDS-2 |
+| Claim-ready | `nothing_ready` when no ready task matches | R-CLAIM-7 |
+| Schema create | `schema_immutable` | R-SCHEMA-2 |
+| File upload | `proof_too_large` (the body is over the limit), then `file_hash_mismatch`. Inline MCP content over `maxInlineFileBytes` gets `proof_too_large` with the arguments (step 7). | R-FILE-2, R-MCP-8 |
 | Edit and delete | `message_deleted`, `message_not_owned`, `revision_conflict` | R-PREC-3 |
 | Label | `message_deleted`, `label_conflict`, then the source card guard (`message_not_owned`) | R-PREC-4 |
 | Resolve | `message_deleted`, `source_card`, `invalid_card` (not waiting), `forbidden` (not for you), then the task order for a task item | R-PREC-5 |
 | Post, reply, card | `message_deleted` (reply target, or a source card update), `message_not_owned` (a source card update by another actor), `schema_not_found`, `invalid_block`, `proof_missing_file`, `proof_required`, `proof_failed`, `message_exists` | R-PREC-1, R-SOURCE-2 |
 | Card close | `message_not_found` (unknown key), `message_deleted`, `message_not_owned`, then a replay when the card is already closed | R-SOURCE-5 |
+
+`internal` (500) and `unavailable` (503) can come at any step after step 1, when the server itself fails. Nothing is written (R-PREC-6).
 
 The local design spec lists the task order as "argument errors, `message_not_found`, `task_finished`, `task_waiting`/`task_blocked`/`task_claimed`, `task_assigned`, `claim_lost`, `task_not_owned`". The code adds `task_state` and `claim_not_held`, and puts the holder check before the state check. A holder operation on a `waiting`, `ready` or `blocked` task therefore gets `claim_lost`, not `task_state`. The contract follows the code.
 

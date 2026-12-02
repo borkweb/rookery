@@ -1,6 +1,7 @@
 """Check the server contract in spec/: JSON parses, schemas compile and their $refs resolve, fixtures validate against the
 schemas they name, the OpenAPI documents validate, every error code the client emits is in rules/errors.md, every cited rule
-ID and DEFAULT marker is defined, fixtures are replayable, and a set of invalid documents is still refused.
+ID and DEFAULT marker is defined, fixtures are replayable, a set of invalid documents is still refused, every rule has a
+Test line, every server error code is in the precedence list, and no spec file cites a path outside the repo.
 
 Usage: uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py [spec-dir]
 The spec directory defaults to spec/ beside the repo root. Exit 0 when every check passes, 1 otherwise.
@@ -278,6 +279,46 @@ else:
         if not refused and n:
             bad(f"case refused: {name} ({sid}): {n} errors")
     print(f"[negative] {len(negative)} cases")
+
+# 10. every rule has a Test line: the block from one **R-...** to the next must hold a line that starts with "Test:".
+if os.path.exists(beh):
+    blocks = re.split(r"^(?=\*\*R-[A-Z]+-C?\d+\*\*)", btxt, flags=re.M)[1:]
+    no_test = [re.match(r"\*\*(R-[A-Z]+-C?\d+)\*\*", b).group(1) for b in blocks if not re.search(r"^Test: \S", b, re.M)]
+    print(f"[tests] {len(blocks)} rules; without a Test line: {no_test or 'none'}")
+    for r in no_test:
+        bad(f"rule {r} has no Test line")
+
+# 11. every server error code in the registry appears in the precedence section.
+if os.path.exists(errors_md):
+    prec = em.split("## Precedence", 1)[1].split("## Server codes", 1)[0]
+    server = em.split("## Server codes", 1)[1].split("## Client-only codes", 1)[0]
+    registry = [m for m in re.findall(r"^\| `([a-z_]+)` \|", server, re.M)]
+    unplaced = [c for c in registry if f"`{c}`" not in prec]
+    print(f"[precedence] {len(registry)} server codes; not in the precedence list: {unplaced or 'none'}")
+    for c in unplaced:
+        bad(f"error code {c} is not in the precedence list")
+
+# 12. no spec file cites a path outside the repo: links and ../ paths must resolve inside it, and no home or temp path.
+OUTSIDE = re.compile(r"/Users/|/home/|/private/|/tmp/|file://|~/(?!\.rookery\b)")
+UP = re.compile(r"(?<![.\w])(?:\.\./)+[\w.{}/-]*")
+REPO = os.path.dirname(SPEC)
+nout = 0
+for p in sorted(glob.glob(f"{SPEC}/**/*", recursive=True)):
+    if not os.path.isfile(p):
+        continue
+    text = open(p).read()
+    rel = os.path.relpath(p, REPO)
+    for m in OUTSIDE.finditer(text):
+        bad(f"{rel}: cites a path outside the repo: {text[m.start():m.start() + 60].splitlines()[0]}")
+    targets = [t for t in re.findall(r"\]\(([^)\s]+)\)", text) if not re.match(r"[a-z]+:|#", t)] + UP.findall(text)
+    for t in targets:
+        nout += 1
+        dest = os.path.normpath(os.path.join(os.path.dirname(p), t.split("#")[0]))
+        if os.path.commonpath([dest, REPO]) != REPO:
+            bad(f"{rel}: {t} resolves outside the repo")
+        elif "](" + t + ")" in text and not os.path.exists(dest):
+            bad(f"{rel}: link {t} does not resolve")
+print(f"[paths] {nout} relative paths checked; no home, temp or outside-repo path allowed")
 
 print("RESULT", "FAIL" if fails else "PASS", len(fails))
 sys.exit(1 if fails else 0)

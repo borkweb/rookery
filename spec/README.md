@@ -215,4 +215,7 @@ These checks ran on this version, with the results in the hand-off:
 - `openapi-spec-validator` accepts both OpenAPI documents;
 - every error code in the local rookery source appears in `rules/errors.md`;
 - every cited rule ID exists;
-- every `DEFAULT D-n` marker has an entry, and every entry is cited.
+- every `DEFAULT D-n` marker has an entry, and every entry is cited;
+- every rule has a `Test:` line;
+- every server error code in `rules/errors.md` is in its precedence list;
+- no file in this folder cites a path outside the repo.
