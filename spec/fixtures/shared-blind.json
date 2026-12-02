@@ -2193,10 +2193,9 @@
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
       "variable": [
-        "/cursor",
-        "/task/reason"
+        "/cursor"
       ],
-      "note": "R-SHARE-13: reopen starts a new round with no participants and no results."
+      "note": "R-SHARE-13: reopen starts a new round with no participants and no results; R-NEEDS-5: it clears the reason."
     },
     {
       "name": "dave still cannot read bob's reply",
@@ -2288,8 +2287,7 @@
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/threadView",
       "variable": [
-        "/cursor",
-        "/task/reason"
+        "/cursor"
       ]
     }
   ]

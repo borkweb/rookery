@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError, validators
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
@@ -91,10 +91,28 @@ by_id = {d["$id"]: d for d in schemas.values() if "$id" in d}
 BASE = "https://rookery.invalid/contract/schemas/"
 
 
+def end_only(pattern):
+    """README "Patterns": a contract pattern's trailing `$` matches only at the very end, never before a final newline,
+    which Python's `$` also allows. A trailing `$` that is not escaped becomes `\\Z`."""
+    if pattern.endswith("$"):
+        slashes = len(pattern[:-1]) - len(pattern[:-1].rstrip("\\"))
+        if slashes % 2 == 0:
+            return pattern[:-1] + "\\Z"
+    return pattern
+
+
+def pattern_end_only(validator, patrn, instance, schema):
+    if validator.is_type(instance, "string") and not re.search(end_only(patrn), instance):
+        yield ValidationError(f"{instance!r} does not match {patrn!r}")
+
+
+ContractValidator = validators.extend(Draft202012Validator, {"pattern": pattern_end_only})
+
+
 def validator_for(name):
     uri = name if name.startswith("http") else BASE + name
     resolved = registry.resolver().lookup(uri)
-    return Draft202012Validator(resolved.contents, registry=registry, format_checker=FormatChecker(), _resolver=resolved.resolver)
+    return ContractValidator(resolved.contents, registry=registry, format_checker=FormatChecker(), _resolver=resolved.resolver)
 
 
 # 3. fixtures validate
@@ -379,6 +397,8 @@ else:
          {"channel": "c", "text": "t", "max": 500, "completion": "some", "blind": "yes"}, False),
         ("a shared task create with the same fields", "requests.schema.json#/$defs/taskCreate",
          {"channel": "c", "text": "t", "participation": "shared", "max": 500, "completion": "some", "blind": "yes"}, True),
+        ("a shared task create with completion all and a final newline", "requests.schema.json#/$defs/taskCreate",
+         {"channel": "c", "text": "t", "participation": "shared", "completion": "all\n"}, True),
     ]
     for name, sid, inst, refused in negative:
         n = len(list(validator_for(sid).iter_errors(inst)))

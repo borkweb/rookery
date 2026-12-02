@@ -509,8 +509,8 @@ Test: Waiter W on `beta` needs A on `alpha`. Complete A: W is ready, and `GET /e
 **R-NEEDS-4** A need that fails or is canceled MUST ready nothing. The waiter MUST stay `waiting`, and the inbox MUST list it as `stuck` for its owner's person (R-INBOX-1). Reopening and completing the need later MUST ready it. Source: `test_tasks.mjs` (R10 loop); `tasks.mjs` `stuckTasks`.
 Test: W needs A. Fail A: W stays waiting, and W's owner sees a `stuck` item whose `needs` lists A. Cancel instead: the same. Reopen A, claim it, complete it: W is ready and the stuck item is gone.
 
-**R-NEEDS-5** `needs` MUST be allowed only from `waiting` or `ready`. It MUST set the state to `ready` when every need is completed, else `waiting`, and emit `task.ready` when it becomes ready. Unblock and reopen MUST compute the state the same way. Source: `tasks.mjs` `setNeeds`, `unblockTask`, `reopenTask`.
-Test: A ready task gets needs `[open task]`: it becomes waiting. Needs `[]`: ready, with `task.ready`.
+**R-NEEDS-5** `needs` MUST be allowed only from `waiting` or `ready`. It MUST set the state to `ready` when every need is completed, else `waiting`, and emit `task.ready` when it becomes ready. Unblock and reopen MUST compute the state the same way, and each MUST set the task's `reason` (and `blockKind`) to `null`. Source: `tasks.mjs` `setNeeds`, `unblockTask`, `reopenTask` (`setState(ctx, id, state, { reason: null, block_kind: null })`).
+Test: A ready task gets needs `[open task]`: it becomes waiting. Needs `[]`: ready, with `task.ready`. A failed task with a reason is reopened: `reason: null`. Fixture `shared-blind`.
 
 **R-NEEDS-6** A need MAY name a task on a board that the person cannot read. Its status is then visible only as a stub (R-LINK-4). Source: new.
 Test: carol (no read on `alpha`) sets a need on her `beta` task to an `alpha` task: 200. `GET /refs?ids=<that need>` returns a stub.
