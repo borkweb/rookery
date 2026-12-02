@@ -16,7 +16,7 @@ Each contract version has a section here: what changed on the wire, which rules 
 
 ### Defaults
 
-New in 0.2.0: D-50 to D-70. Changed in 0.2.0, each with a "Changed" note in its entry or its row below: D-10 (the title and the wake rule), D-12 (the scope is the actor), D-16 (claims across MCP sessions), D-22 (the reason), D-26 (source card edit and delete), D-28 (moves of threads with other people's messages), D-30 (dependent ops), D-37 (the store marker and the control token) and D-42 (the read check at attach). D-9 gains a note on its throughput cost. After the 0.2.0 review, these new defaults changed again before release: D-25, D-53, D-54, D-56, D-58, D-61, D-63, D-66 and D-67.
+New in 0.2.0: D-50 to D-70. Changed in 0.2.0, each with a "Changed" note in its entry or its row below: D-10 (the title and the wake rule), D-12 (the scope is the actor), D-16 (claims across MCP sessions), D-22 (the reason), D-26 (source card edit and delete), D-28 (moves of threads with other people's messages), D-30 (dependent ops), D-37 (the store marker and the control token) and D-42 (the read check at attach). D-9 gains a note on its throughput cost. After the 0.2.0 review and its delta review, these new defaults changed again before release: D-25, D-53, D-54, D-56, D-58, D-61, D-63, D-66, D-67 and D-70.
 
 ### Wire changes from the 0.1.0 draft
 
