@@ -709,6 +709,33 @@
           "type": "boolean"
         }
       }
+    },
+    "testHold": {
+      "description": "POST /test/hold: hold the request this many milliseconds of real time (R-TEST-9).",
+      "type": "object",
+      "required": [
+        "ms"
+      ],
+      "properties": {
+        "ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      }
+    },
+    "testHoldResult": {
+      "type": "object",
+      "required": [
+        "held"
+      ],
+      "properties": {
+        "held": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      }
     }
   }
 }

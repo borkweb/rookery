@@ -1,0 +1,165 @@
+{
+  "id": "test-hold",
+  "title": "POST /test/hold holds a request on the write path; 16 at once all answer",
+  "rules": [
+    "R-TEST-9",
+    "R-TEST-3"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "one hold",
+      "request": {
+        "method": "POST",
+        "path": "/test/hold",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "ms": 100
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testHold",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "held": 100
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testHoldResult"
+    },
+    {
+      "name": "sixteen holds at once",
+      "request": {
+        "method": "POST",
+        "path": "/test/hold",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "ms": 2000
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testHold",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "held": 2000
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testHoldResult",
+      "parallel": 16,
+      "outcomes": [
+        {
+          "count": 16,
+          "status": 200
+        }
+      ],
+      "equalAcross": [
+        "/held"
+      ],
+      "note": "The write probe also checks that the last answer arrives within 3 s of the first request; timing is not part of a fixture (R-TEST-9)."
+    }
+  ]
+}

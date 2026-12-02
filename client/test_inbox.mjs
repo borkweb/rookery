@@ -215,3 +215,14 @@ test('no write path lets another actor change a source card\'s labels', async ()
     assert.equal(bad.answer, null);
   } finally { close(); }
 });
+
+test('only the source actor edits or deletes a source card; user gets message_not_owned', () => {
+  const b = newRook();
+  const id = rk(b, ask('T-ED')).json().message.id;
+  for (const args of [['edit', id, 'rewritten'], ['delete', id]]) {
+    const r = rk(b, [...args, '--json']);
+    assert.equal(r.code, 1, args[0]);
+    assert.equal(r.errJson().reason, 'message_not_owned', args[0]);
+  }
+  assert.equal(rk(b, ['read', id, '--json']).json().message.revision, 1);
+});

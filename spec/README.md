@@ -117,7 +117,7 @@ A server claims conformance with one contract version, for example "rookery cont
 1. Its `GET /meta` reports that version as `contract.current`, its canonical `server.name`, and `testMode` truthfully.
 2. Started in test mode with a clean store, it passes every test in `conformance/` for that version. A server cannot skip a test. It serves at least 16 requests at once, and the suite's concurrency probe runs before each group of race tests (R-TEST-9). The race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3) run several times in each CI run.
 3. Started a second time without test mode, on its own store that has no test marker (R-TEST-10), with one probe person and that person's token in its configuration, it answers every `/test/*` path exactly as it answers an unknown path, whatever the `Authorization` header (R-TEST-2).
-4. Its README says how it meets the rules that are not testable over HTTP (R-TEST-7, R-TEST-10, the deprecation window of R-VER-14, and "SHOULD store only a hash of the token" in R-CLAIM-4), how many workers or connections it needs to meet R-TEST-9, and how to configure the probe person for item 3.
+4. Its README says how it meets the rules that are not testable over HTTP (R-TEST-7, R-TEST-10, the deprecation window of R-VER-14, and "SHOULD store only a hash of the token" in R-CLAIM-4), how many workers or connections it needs to meet R-TEST-9 (its long-poll and write paths share one pool in conformance runs, and `POST /test/hold` goes through the write path), and how to configure the probe person for item 3.
 
 The suite is data-driven: it replays `fixtures/` and runs the `Test:` lines of `rules/behavior.md`, written in a language no server uses (DEFAULT D-35). A new rule comes with its test and fixture in the same change.
 
@@ -138,7 +138,7 @@ Sync API (`openapi/sync.yaml`):
 | Events | `GET /events`, `GET /events/head` |
 | Files | `PUT`, `GET` and `HEAD /files/{sha256}` |
 | Outbox | `POST /batch` |
-| Test mode | `POST /test/reset`, `GET` and `PUT /test/clock`, `POST /test/clock/advance` |
+| Test mode | `POST /test/reset`, `GET` and `PUT /test/clock`, `POST /test/clock/advance`, `POST /test/hold` |
 
 MCP (`openapi/mcp.yaml`): `POST /mcp` (JSON-RPC 2.0), `GET /mcp` (405), `DELETE /mcp` (end the session). Tools: `rookery_brief`, `rookery_inbox`, `rookery_resolve`, `rookery_card`, `rookery_post`, `rookery_read`, `rookery_tasks`, `rookery_events`.
 

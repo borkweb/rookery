@@ -5,6 +5,12 @@ import { checkBlockData, isReservedName, needSchema } from './schemas.mjs';
 import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
 
 const isUser = (ctx) => ctx.actor === 'user';
+// Edit and delete: the author or user; a source card only by its own source actor (contract R-SOURCE-4).
+function assertMayChange(ctx, row, id) {
+  const source = jparse(row.labels, {})['rookery.source'];
+  if (source && row.by !== ctx.actor) fail('message_not_owned', `${id} is mirrored by the source ${source}; only ${row.by} edits or deletes it`, `change it in ${source}, which updates this card`);
+  if (row.by !== ctx.actor && !isUser(ctx)) fail('message_not_owned', `${id} was written by ${row.by}`, 'only the author or user can edit or delete a message');
+}
 const notDeleted = (row) => { if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes'); return row; };
 
 export const blockSummary = (b) => `${b.schema}@${b.version}: ${headChars(JSON.stringify(b.data), 160)}`;
@@ -71,7 +77,7 @@ export function editMessage(ctx, id, text, { ifRevision } = {}) {
   const t = checkText(text, { required: true });
   return write(ctx, () => {
     const row = notDeleted(needMessage(ctx, id));
-    if (row.by !== ctx.actor && !isUser(ctx)) fail('message_not_owned', `${id} was written by ${row.by}`, 'only the author or user can edit or delete a message');
+    assertMayChange(ctx, row, id);
     if (ifRevision !== undefined && Number(ifRevision) !== row.revision) fail('revision_conflict', `${id} is at revision ${row.revision}, not ${ifRevision}`, 'read it again and retry');
     ctx.store.run('UPDATE messages SET text = ?, revision = revision + 1 WHERE id = ?', t, id);
     emit(ctx, 'message.edited', { row: messageRow(ctx.store, id) });
@@ -82,7 +88,7 @@ export function editMessage(ctx, id, text, { ifRevision } = {}) {
 export function deleteMessage(ctx, id, { ifRevision } = {}) {
   return write(ctx, () => {
     const row = notDeleted(needMessage(ctx, id));
-    if (row.by !== ctx.actor && !isUser(ctx)) fail('message_not_owned', `${id} was written by ${row.by}`, 'only the author or user can edit or delete a message');
+    assertMayChange(ctx, row, id);
     if (ifRevision !== undefined && Number(ifRevision) !== row.revision) fail('revision_conflict', `${id} is at revision ${row.revision}, not ${ifRevision}`, 'read it again and retry');
     ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', revision = revision + 1, deleted = 1 WHERE id = ?", id);
     applyLabels(ctx, id, { 'rookery.deleted': 'true', 'rookery.inbox': 'done' });

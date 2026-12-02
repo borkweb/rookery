@@ -190,7 +190,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-26 The source card guard applies on servers
 
 - **Question:** None in the design overview. Does the guard on source cards apply on a server, where no client runs the source tool?
-- **Default:** Yes. On a server the source is the agent `source:<name>` under the authenticated person. Only the card's exact `by` actor updates it, changes its caller labels or closes it. Resolve on a source card is refused with `source_card` for everyone (R-SOURCE-3 to R-SOURCE-6).
+- **Default:** Yes. On a server the source is the agent `source:<name>` under the authenticated person. Only the card's exact `by` actor updates it, edits or deletes it, changes its caller labels or closes it; neither its person nor a manager may (R-OWN-1, R-SOURCE-4). Resolve on a source card is refused with `source_card` for everyone (R-SOURCE-3 to R-SOURCE-6).
 - **Alternative:** Drop the guard on servers, or let the person acting directly change a source card.
 - **Why:** A source card mirrors state that lives in the tool. A change made in rookery would be lost or contradicted at the tool's next update, so every change goes through the tool. The token still names the person, so on a server the source identity is tied to an authenticated agent, not only to a name.
 
@@ -204,7 +204,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-28 Moves: who, and not while claimed
 
 - **Question:** None in the design overview. The overview asks for an explicit move that keeps history and leaves a link.
-- **Default:** A move needs `write` on both boards and the author, the author's person or `manage`. A claimed task cannot move (`task_claimed`). The old path answers `409 message_moved` with the new qualified ID in `next` (R-MOVE-2 to R-MOVE-4).
+- **Default:** A move needs `write` on both boards and the author, the author's person or `manage`. A thread that holds another person's message also needs `manage` on the source board, because the move makes that message and its files readable on the target board. A claimed task cannot move (`task_claimed`). The old path answers `409 message_moved` with the new qualified ID in `next` (R-MOVE-2 to R-MOVE-4). Changed after the 0.2.0 review: the `manage` rule for other people's messages was added. An author's own attachments move with the thread, which grants nothing that attaching them on the target board would not (D-42).
 - **Alternative:** Allow moves of claimed tasks, or redirect with HTTP 308.
 - **Why:** A move under a live claim would change where the holder's operations go. A 409 with the new ID works with every HTTP client, while a cross-path redirect can drop the `Authorization` header.
 
@@ -392,7 +392,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-54 The suite fences test mode by comparison, and proves its own concurrency
 
 - **Question:** Q20, in part. How does the suite check the production fence on test mode and the race rules without a production token or a view inside the server?
-- **Default:** A second start without test mode, on its own store with no test marker (R-TEST-10), takes one configured probe person. The suite compares each `/test/*` request with the same request to an unknown path, with no token, the control token and the probe token: the status, the error `reason`, the range header and the presence of a `Bearer` challenge must be equal, while messages and per-request headers may differ (R-TEST-2). Before each group of race tests, a probe holds 15 long-polls and sends one write; the write must finish within 1 s and wake all 15. A server must serve 16 requests at once in conformance runs (R-TEST-9).
+- **Default:** A second start without test mode, on its own store with no test marker (R-TEST-10), takes one configured probe person. The suite compares each `/test/*` request with the same request to an unknown path, with no token, the control token and the probe token: the status, the error `reason`, the range header and the presence of a `Bearer` challenge must be equal, while messages and per-request headers may differ (R-TEST-2). Before each group of race tests, two probes run: 16 `POST /test/hold` requests, which go through the write path, must all finish within 3 s of a 2-second hold; and 15 long-polls must all wake within 1 s of one write. A server must serve 16 write requests at once in conformance runs (R-TEST-9). Changed after the 0.2.0 review: only the long-poll probe existed, which a server with a separate long-poll pool passes with two write workers.
 - **Alternative:** Check `/test/*` routes before authentication so that every answer is 404; trust each server's own report of its worker count.
 - **Why:** The comparison works under the error precedence as written, so no server needs a special route order. It compares what a client acts on, not wording or per-request headers, so a correct server that names the path in a message or adds a request ID still passes. Changed after the 0.2.0 review: the comparison was byte-equal. Sixteen concurrent requests is the size of the race tests; with fewer workers, the races would overlap by chance only, and a racy server could pass. A server that serializes writes behind one lock still passes, as long as it accepts and holds the requests.
 
@@ -406,7 +406,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-56 Requests with one key wait for each other
 
 - **Question:** None in the design overview. What do concurrent requests with one key get when the operation can fail, such as a claim that loses a race?
-- **Default:** They are serialized. A later request waits for the first, then replays its success, or runs again after its failure (R-IDEM-6).
+- **Default:** They are serialized. A later request waits for the first, at most 10 seconds, then replays its success, or runs again after its failure; after 10 seconds it gets `503 unavailable` with `Retry-After`. A pending key whose request died counts as failed (R-IDEM-6). Changed after the 0.2.0 review: the wait had no bound.
 - **Alternative:** A later request that arrives while the first runs gets a `409` that says the key is in use.
 - **Why:** A client that retries after a timeout must get the first request's result, not an error that it has to retry again. A failed first request recorded nothing (R-IDEM-5), so running the next one again is what a retry means.
 

@@ -51,7 +51,7 @@ An error that rookery does not name (a bug) is `internal`. On the CLI, set `ROOK
 | `invalid_channel`, `invalid_label`, `invalid_duration`, `invalid_path`, `invalid_profile`, `text_too_long` | An input breaks its rule: a channel, a label key or value, a source name or source ref (`invalid_label`), a duration, a file path that does not exist or is not absolute over MCP, a profile name (including any `source:` name given as a profile), or text over 10,000 characters. | The message names the rule. See [Concepts](concepts.md#names-and-limits). |
 | `message_not_found` | No message with that id, an id that is not a task, a stored file that does not exist, or `card close` for a source and ref that has no card. | Check the id. For `card close`, write the card first with `rookery card --source <name> --source-ref <ref>`. |
 | `message_deleted` | The message is deleted and takes no more writes. | None. |
-| `message_not_owned` | Only the author or `user` may edit or delete a message. Only the source's own actor may change the labels of a source card. | Act as the author, or answer the source card in its tool. |
+| `message_not_owned` | Only the author or `user` may edit or delete a message. Only the source's own actor may change the labels of a source card, edit it or delete it. | Act as the author, or answer the source card in its tool. |
 | `revision_conflict` | `--if-revision` does not match the message's current revision. | Read the message again and retry. |
 | `label_conflict` | A `label --if k=v` or `--if-unset k` condition does not hold. | Read the message again and retry. |
 | `reserved_label` | A caller tried to set a `rookery.` or `board.` label. | Pick another key. Only rookery writes those prefixes. |
