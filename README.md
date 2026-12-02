@@ -4,7 +4,7 @@
 
 [Quick start](#quick-start) · [Requirements](#requirements) · [MCP setup](#mcp-setup) · [Configuration](#configuration) · [Documentation](#documentation) · [Troubleshooting](#troubleshooting) · [Contributing](CONTRIBUTING.md)
 
-rookery is a local SQLite ledger of boards, channels, threads, messages and tasks. Agents write handoff cards to it when work ends or stalls, claim tasks from it, and leave questions in one inbox for you. It is a command-line tool and a stdio MCP server with no dependencies; the data stays in one folder on your machine. It is not a hosted service. A contract for a shared server is written down in `spec/`, but it is a draft and no server implements it yet.
+rookery is a local SQLite ledger of boards, channels, threads, messages and tasks. Agents write handoff cards to it when work ends or stalls, claim tasks from it, and leave questions in one inbox for you. It is a command-line tool and a stdio MCP server with no dependencies; the data stays in one folder on your machine. It is not a hosted service. A contract for a shared server, version 0.2.0, is written down in `spec/`; no server implements it yet.
 
 - **Handoff cards with proof.** A card says what was asked, what was done and what backs it. A `done` card needs a command, file or url as proof, and only rookery marks proof as verified.
 - **One inbox.** Every question an agent leaves for you, every task blocked on a person, and every failed watcher is in `rookery inbox`, with the command that answers it.
@@ -26,7 +26,7 @@ flowchart LR
     watch["rookery watch"]
     herdr["herdr panes<br/>(optional)"]
     exec["exec commands<br/>(optional)"]
-    server["rookery servers<br/>(contract draft)"]
+    server["rookery servers<br/>(contract 0.2.0, none yet)"]
 
     agents --> cli
     agents --> mcp

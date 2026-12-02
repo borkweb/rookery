@@ -1,12 +1,12 @@
 # Behavior rules
 
-Contract version 0.1.0. These are the rules that a schema cannot express. Each rule has a stable ID, one normative statement, and a `Test:` line that describes the black-box HTTP check the conformance suite runs. A rule ID never changes meaning. A removed rule keeps its ID, marked "withdrawn".
+Contract version 0.2.0. These are the rules that a schema cannot express. Each rule has a stable ID, one normative statement, and a `Test:` line that describes the black-box HTTP check the conformance suite runs. A rule ID never changes meaning. A removed rule keeps its ID, marked "withdrawn".
 
 Words: "the server" is any implementation of this contract. "Person" is the account that a token authenticates. "Agent" is the optional name under a person. "Actor" is `<person>` or `<person>/<agent>`. "Write" is any request that can change stored state. "Atomic step" means that the step's checks and writes take effect together or not at all, and that no other request sees a state between them. The contract names the guarantee and never the mechanism. A "character" is one Unicode code point: every length limit counts code points, never UTF-16 units or bytes (unless it says bytes), and every cut keeps whole code points (DEFAULT D-69).
 
 Each rule cites its source in the local rookery client in this repo: a test in `client/test_*.mjs`, a module in `client/lib/`, or the design overview in `docs/central-server.md`, cited as `overview` with a section name, a decision number or a question number. A bare `test_<name>.mjs` means `client/test_<name>.mjs`, and a bare `<name>.mjs` means `client/lib/<name>.mjs`. A rule with no local source says "new".
 
-Tests run against a server in test mode (R-TEST-1). The suite starts each test with `POST /test/reset`. The reset creates the persons `alice`, `bob`, `carol` and `dave` and the boards `alpha` (team `a`) and `beta` (team `b`), and sets the grants that the test needs. Every request in a test sends `Rookery-Contract: 0.1.0` unless the test says otherwise.
+Tests run against a server in test mode (R-TEST-1). The suite starts each test with `POST /test/reset`. The reset creates the persons `alice`, `bob`, `carol` and `dave` and the boards `alpha` (team `a`) and `beta` (team `b`), and sets the grants that the test needs. Every request in a test sends `Rookery-Contract: 0.2.0` unless the test says otherwise, and the reset's contract range is `minimum: 0.2.0`, `current: 0.2.0` unless the test sets another.
 
 ## Contents
 
@@ -55,7 +55,7 @@ Test: Covered by R-VER-3: a request without the header is refused.
 Test: With no `Authorization` header and the versions `0.0.1`, `abc` and none at all, `POST /boards/alpha/messages` returns 426 with `reason: upgrade_required`, `upgrade: client`, the range and an `Upgrade` header. Not 401. With `1.0.0` it returns 400 `server_upgrade_required` with `upgrade: server`. The same holds for `GET /boards`, `POST /batch`, `GET /events` and an unknown path. With `minimum: 0.2.0`, a request with `0.10.0` is accepted (a newer minor) and one with `0.1.9` gets 426.
 
 **R-VER-4** A version refusal MUST have no side effect: no message, no event, no idempotency record, no lease change. Source: new.
-Test: Read `GET /events/head`. Send a post with `Idempotency-Key: k-ver` and version `0.0.1`, then a claim with `0.0.1`. Head is unchanged and the task is still ready. Then send the same post with `0.1.0`: it returns `201` with `replayed` absent, not a replay.
+Test: Read `GET /events/head`. Send a post with `Idempotency-Key: k-ver` and version `0.0.1`, then a claim with `0.0.1`. Head is unchanged and the task is still ready. Then send the same post with `0.2.0`: it returns `201` with `replayed` absent, not a replay. A post with the withdrawn `0.1.0` also gets 426 (DEFAULT D-50).
 
 **R-VER-5** `GET /meta` MUST answer with 200 whatever the `Rookery-Contract` header says, and with or without a token. Source: new.
 Test: `GET /meta` with no headers, with `Rookery-Contract: 0.0.1` and with `Rookery-Contract: 9.0.0` returns 200 and a body that validates against `meta.schema.json`.
@@ -67,7 +67,7 @@ Test: With `Rookery-Contract: 0.9.0`, post a message whose body adds `"futureFie
 Test: Client rule; the client's own tests check it against a fixture that has extra fields. For the server: every message in every fixture has exactly the 14 keys.
 
 **R-VER-8** When the client's version is at or above `minimum` and below `deprecatedBelow`, the server MUST answer normally and add `Deprecation: @<deprecatedSince as epoch seconds>` (RFC 9745) and `Link: <base>/meta; rel="deprecation"`, plus `Sunset: <minimumRisesAt as HTTP-date>` (RFC 8594) when `minimumRisesAt` is set (DEFAULT D-6). Outside that window the server MUST NOT send `Deprecation` or `Sunset`. Source: new.
-Test: Reset with `contract: { minimum: "0.1.0", deprecatedBelow: "0.2.0", deprecatedSince: "2026-12-01T00:00:00Z", minimumRisesAt: "2027-03-01T00:00:00Z" }`. A post with `0.1.0` returns 201 with `Deprecation: @1796083200` and `Sunset: Mon, 01 Mar 2027 00:00:00 GMT`. A post with `0.2.0` returns 201 with neither header. Reset with no `deprecatedBelow`: no `Deprecation` on any response.
+Test: Reset with `contract: { minimum: "0.2.0", deprecatedBelow: "0.3.0", deprecatedSince: "2026-12-01T00:00:00Z", nextMinimum: "0.3.0", minimumRisesAt: "2027-03-01T00:00:00Z" }`. A post with `0.2.0` returns 201 with `Deprecation: @1796083200` and `Sunset: Mon, 01 Mar 2027 00:00:00 GMT`. A post with `0.3.0` returns 201 with neither header. Reset with no `deprecatedBelow`: no `Deprecation` on any response.
 
 **R-VER-9** The server MUST refuse a `POST /batch` with an incompatible version as a whole, and apply no op. Source: new.
 Test: Send a batch of two posts with `0.0.1`: 426. Then `GET /boards/alpha/threads?channel=v` lists no thread, and head is unchanged.

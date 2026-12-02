@@ -1,7 +1,8 @@
 """Check the server contract in spec/: JSON parses, schemas compile and their $refs resolve, fixtures validate against the
 schemas they name, the OpenAPI documents validate, every error code the client emits is in rules/errors.md, every cited rule
 ID and DEFAULT marker is defined, fixtures are replayable, a set of invalid documents is still refused, every rule has a
-Test line, every server error code is in the precedence list, and no spec file cites a path outside the repo.
+Test line, every server error code is in the precedence list, no spec file cites a path outside the repo, and CHANGES.md has a
+section for the version in VERSION.
 
 Usage: uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py [spec-dir]
 The spec directory defaults to spec/ beside the repo root. Exit 0 when every check passes, 1 otherwise.
@@ -279,6 +280,15 @@ else:
         if not refused and n:
             bad(f"case refused: {name} ({sid}): {n} errors")
     print(f"[negative] {len(negative)} cases")
+
+# 9b. CHANGES.md has a section for the version in VERSION (R-VER-10's release review reads it).
+vfile, cfile = f"{SPEC}/VERSION", f"{SPEC}/CHANGES.md"
+if os.path.exists(vfile):
+    version = open(vfile).read().strip()
+    has = os.path.exists(cfile) and re.search(rf"^## {re.escape(version)}$", open(cfile).read(), re.M)
+    print(f"[changes] CHANGES.md has a section for {version}: {'yes' if has else 'no'}")
+    if not has:
+        bad(f"CHANGES.md has no section for {version}")
 
 # 10. every rule has a Test line: the block from one **R-...** to the next must hold a line that starts with "Test:".
 if os.path.exists(beh):

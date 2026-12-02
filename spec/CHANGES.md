@@ -14,6 +14,19 @@ Each contract version has a section here: what changed on the wire, which rules 
 - R-VER-10's `Test:` line now says what checks it: this file and the release review.
 - The spec cites the public design overview, `docs/central-server.md`, for its sources and open questions.
 
+### Defaults
+
+New in 0.2.0: D-50 to D-69. Changed in 0.2.0, each with a "Changed in 0.2.0" note in its entry or its row below: D-10 (the title and the wake rule), D-12 (the scope is the actor), D-16 (claims across MCP sessions), D-22 (the reason), D-30 (dependent ops), D-37 (the store marker and the control token) and D-42 (the read check at attach). D-9 gains a note on its throughput cost.
+
+### Wire changes from the 0.1.0 draft
+
+- New error code `cursor_expired` (410), and `limits.eventRetentionMs` in meta.
+- New optional fields: `dependsOn` on a batch op, and `idempotencyKey` on the MCP tools `rookery_tasks` and `rookery_resolve`.
+- A claim result's `token` may be `null` in a replay after the claim ended.
+- `PUT /files` no longer takes `Idempotency-Key`, and its `created` is per person.
+- `GET /meta` no longer lists deprecation headers.
+- Tightened rules, which 0.1.0's withdrawal allows: the read check at attach, the actor scope of keys, the range rules, link removal, link notice resolve, `requireVerified` at create, the pattern subset and code-point limits.
+
 ### Review findings
 
 The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 NIT findings. It named rules as they were before the rookery repo stood alone; the "Rules now" column gives the current IDs. Status is one of:

@@ -1,6 +1,6 @@
 # The central rookery contract
 
-Version: `0.1.0` (draft), in `VERSION`.
+Version: `0.2.0`, in `VERSION`: the first version a server implements. The 0.1.0 draft is withdrawn (DEFAULT D-50). `CHANGES.md` lists what changed.
 
 This folder is the written contract for a central rookery server. A server in PHP, Node, Rust or any other language implements it. A language-neutral conformance suite tests it over HTTP. A server that passes the suite for a contract version is a valid rookery server for that version. No server's code defines rookery; this folder does (design overview, decision 13).
 
@@ -106,7 +106,7 @@ Starter fixtures: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `cla
 
 ## How a server claims conformance
 
-A server claims conformance with one contract version, for example "rookery contract 0.1.0":
+A server claims conformance with one contract version, for example "rookery contract 0.2.0":
 
 1. Its `GET /meta` reports that version as `contract.current`, its canonical `server.name`, and `testMode` truthfully.
 2. Started in test mode with a clean store, it passes every test in `conformance/` for that version. A server cannot skip a test. It serves at least 16 requests at once, and the suite's concurrency probe runs before each group of race tests (R-TEST-9). The race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3) run several times in each CI run.
@@ -222,4 +222,5 @@ These checks ran on this version, with the results in the hand-off:
 - every `DEFAULT D-n` marker has an entry, and every entry is cited;
 - every rule has a `Test:` line;
 - every server error code in `rules/errors.md` is in its precedence list;
-- no file in this folder cites a path outside the repo.
+- no file in this folder cites a path outside the repo;
+- `CHANGES.md` has a section for the version in `VERSION`.

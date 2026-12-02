@@ -2,13 +2,13 @@
 
 rookery today is a local client: one user, one machine, SQLite files in a home folder. This page is the public design overview of a central rookery server, which an organization could run so that several people and machines share boards. It states the decisions that the server contract in `spec/` builds on, how work reaches a server, and the questions the contract had to answer. [spec/README.md](../spec/README.md) is the contract itself. The contract cites this page as "design overview", by section name, by decision number or by question number (Q1, Q2, ...).
 
-The contract is version **0.1.0, a draft**. No server implements it yet, and the local client does not sync with one.
+The contract is version **0.2.0**, the first version a server can implement. The 0.1.0 draft that came before it is withdrawn, and no server may list it. No server implements the contract yet, and the local client does not sync with one. [spec/CHANGES.md](../spec/CHANGES.md) lists what changed.
 
 ## Status
 
 | Item | Status |
 | --- | --- |
-| Contract version | `0.1.0` (draft), in `spec/VERSION`. `rookery version --json` reports it as `contract`. |
+| Contract version | `0.2.0`, in `spec/VERSION`. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
 | Servers | None yet. A server in any language may implement the contract. |
 | Conformance suite | Planned. It will replay the fixtures and the `Test:` lines of the rules over HTTP. |
 | Local client | Works on its own. The contract describes how a client queues writes and syncs; the local client does not do that yet. |
@@ -348,7 +348,8 @@ The contract uses MAJOR.MINOR.PATCH:
 - A **minor** version only adds things: optional fields, endpoints, event types, capabilities and error codes. Old and new clients and servers keep working together both ways.
 - A **patch** changes no wire shape.
 - Only a **major** version changes a wire shape incompatibly. A server may still raise its minimum within a major, but only after a deprecation window (rule R-VER-14).
-- While the contract is 0.x, 0.x minors also stay compatible both ways (rule R-VER-10).
+- While the contract is 0.x, 0.x minors also stay compatible both ways (rule R-VER-10). This binds from 0.2.0 on.
+- A minor that adds a field a client depends on also adds a capability name in meta, and a client sends the field only to a server that lists it (R-VER-13, R-VER-C8).
 
 A server ignores request fields it does not know (R-VER-6). A client ignores response fields, event types and error codes it does not know (R-VER-7). The message object is closed at exactly 14 keys, so a new key needs a major version.
 
@@ -360,9 +361,9 @@ The handshake:
 2. The server publishes its range at `GET /meta` and in a `Rookery-Contract-Supported` header on every response (R-VER-1).
 3. Before it does anything else, the server refuses a missing or malformed version, one below its minimum, or an older major with HTTP 426 (the client must upgrade), and a newer major with HTTP 400 (the server must upgrade). A refusal has no side effects (R-VER-3, R-VER-4).
 4. A version below `deprecatedBelow` is served, with `Deprecation`, `Sunset` and `Link` headers (R-VER-8).
-5. A refused client keeps its queued writes, shows "upgrade required" in `brief` and `inbox`, checks `GET /meta` with a back-off, and replays in order once it is compatible (R-VER-C1 to R-VER-C7).
+5. A refused client keeps its queued writes, shows "upgrade required" in `brief` and `inbox`, checks `GET /meta` with a back-off, and replays in order once it is compatible (R-VER-C1 to R-VER-C10).
 
-Raise the minimum only after a deprecation window, and announce the date in the meta endpoint. The outbox keeps refused writes, so a stranded client loses no work, but its claims cannot renew while it is refused.
+Raise the minimum only after a deprecation window of at least 30 days, and announce the next minimum and its date in the meta endpoint (R-VER-14). The outbox keeps refused writes, so a stranded client loses no work, but its claims cannot renew while it is refused.
 
 Those server error codes are in the contract's own registry, `spec/rules/errors.md`. The local client does not emit them; its codes are in [Errors](errors.md).
 
@@ -412,6 +413,7 @@ The contract answers or sets aside each of these in [spec/DEFAULTS.md](../spec/D
 | `spec/README.md` | Conventions, versioning, the handshake, how the documents cite each other, and how a server claims conformance. |
 | `spec/VERSION` | The contract version. |
 | `spec/DEFAULTS.md` | Each open question the contract answered, as `D-1`, `D-2`, and so on, with the main alternative and the reason. |
+| `spec/CHANGES.md` | What changed in each version, and how each finding of the review before it was resolved. |
 | `spec/openapi/sync.yaml` | The sync API (OpenAPI 3.1) for local clients and other tools. |
 | `spec/openapi/mcp.yaml` | The HTTP MCP endpoint and its eight tools. |
 | `spec/schemas/` | Every record shape as JSON Schema 2020-12, and the input schema of each MCP tool. |
