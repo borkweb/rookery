@@ -11,10 +11,12 @@ export function TopBar({ route, theme, onToggleTheme, onRefresh, busy, locked }:
   const [q, setQ] = useState(routeQ);
   useEffect(() => setQ(routeQ), [routeQ]);
   const board = route.name === 'board' || route.name === 'thread' ? route.board : null;
+  // A search from a board or a thread searches that board; the search page's "All boards" widens it.
+  const scope = route.name === 'search' ? route.board : board;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const text = q.trim();
-    if (text) window.location.hash = href.search(text, route.name === 'search' ? route.board : null);
+    if (text) window.location.hash = href.search(text, scope);
   };
   return (
     <header className="topbar">
@@ -29,7 +31,7 @@ export function TopBar({ route, theme, onToggleTheme, onRefresh, busy, locked }:
         <div className="controls">
           <form className="search" role="search" onSubmit={submit}>
             <Search size={15} aria-hidden="true" />
-            <input type="search" name="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search messages" aria-label="Search messages" maxLength={200} autoComplete="off" />
+            <input type="search" name="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={scope ? `Search ${scope}` : 'Search messages'} aria-label={scope ? `Search the messages of ${scope}` : 'Search messages'} maxLength={200} autoComplete="off" />
           </form>
           <nav className="seg" aria-label="Views">
             <a href={href.boards()} aria-current={route.name === 'boards' ? 'page' : undefined}><LayoutGrid size={14} aria-hidden="true" />Boards</a>
