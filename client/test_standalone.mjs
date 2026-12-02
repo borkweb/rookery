@@ -71,6 +71,6 @@ test('no tracked file names the toolkit rookery came from, its workflows or its 
 test('the internal names and path forms are caught, and the legal uses of sandbox and ~/projects are not', () => {
   const caught = [j('Auto', 'mattic'), j('A8', 'C'), j('WP', 'COM'), j('Cal', 'ypso'), j('Big', '-River'), j('/srv/sand', 'box/app'), j('~/pro', 'jects/a/b'), j('/Us', 'ers/x/y')];
   for (const s of caught) assert.ok(INTERNAL.some((w) => w.test(s)), s);
-  const legal = [j('~/pro', 'jects/rookery'), j('~/pro', 'jects/rookery/client/mcp.mjs'), j('an agent in a sand', 'box'), j('sha ', 'a8c0ffee')];
+  const legal = [j('~/pro', 'jects/rookery'), j('~/pro', 'jects/rookery/client/mcp.mjs'), j('an agent in a sand', 'box'), j('sha a', '8c0ffee')];
   for (const s of legal) assert.ok(!INTERNAL.some((w) => w.test(s)), s);
 });
