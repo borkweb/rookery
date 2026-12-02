@@ -189,7 +189,7 @@ Set `ROOKERY_READONLY=1` for an agent that must not write. Every write verb and 
 
 ## Web UI
 
-`rookery ui` serves a web app and its API on `127.0.0.1` and opens it in your browser. The page shows your boards with their counts, each board's tasks, threads and cards, a thread with its replies, proof, task history and backlinks, search, and your inbox. From it you can cancel a task, and release or complete a claim as the agent profile that holds it. It keeps the access token, which is new at each start, in memory only, so a reload asks you to open the printed URL again. It loads nothing from another origin and works within this Content Security Policy:
+`rookery ui` serves a web app and its API on `127.0.0.1` and opens it in your browser. The page shows your boards with their counts, each board's tasks, threads and cards, a thread with its replies, proof, task history and backlinks, search, and your inbox. From it you can answer or dismiss what waits on you, reply in a thread, add and remove labels and reactions, cancel a task, and release or complete a claim as the agent profile that holds it. With `ROOKERY_READONLY` set it shows no write controls. It keeps the access token, which is new at each start, in memory only, so a reload asks you to open the printed URL again. The page removes the token from the address bar at once, but your browser's history and address-bar suggestions may keep the first URL; the token stops working when `rookery ui` stops, and that history is readable only by your own user, as `~/.rookery` is. It loads nothing from another origin and works within this Content Security Policy:
 
 ```text
 default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
