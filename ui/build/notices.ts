@@ -8,8 +8,11 @@ import type { Plugin } from 'vite';
 
 export const MARKER = '## The web UI bundle';
 
-// Code that the bundler itself adds, not code of a package.
-const BUNDLER_IDS = [/^\0rolldown\/runtime/, /^\0vite\/preload-helper/, /^\0vite\/modulepreload-polyfill/, /^vite\/preload-helper/, /^vite\/modulepreload-polyfill/];
+// Code that the bundler itself adds to the bundle, with the package it comes from.
+const BUNDLER_IDS: [RegExp, string][] = [
+  [/^\0?rolldown\/runtime/, 'rolldown'],
+  [/^\0?vite\/(preload-helper|modulepreload-polyfill)/, 'vite'],
+];
 
 type Pkg = { name: string; version: string; license: string; repository: string | null; text: string; file: string };
 
@@ -59,11 +62,14 @@ export function notices({ root, out }: { root: string; out: string }): Plugin {
       const ids = new Set<string>(this.getModuleIds());
       for (const f of Object.values(bundle)) {
         if (f.type === 'asset') for (const o of f.originalFileNames ?? []) ids.add(join(root, o));
+        // The bundler's own runtime helpers appear only in the chunks, not in the module graph.
+        if (f.type === 'chunk') for (const m of f.moduleIds) ids.add(m);
       }
       const dirs = new Set<string>();
       const strays: string[] = [];
       for (const raw of ids) {
-        if (BUNDLER_IDS.some((re) => re.test(raw))) continue;
+        const helper = BUNDLER_IDS.find(([re]) => re.test(raw));
+        if (helper) { dirs.add(join(root, 'node_modules', helper[1])); continue; }
         const id = raw.replace(/^\0/, '').replace(/\?.*$/, '');
         const dir = packageRoot(id);
         if (dir) { dirs.add(dir); continue; }
