@@ -44,10 +44,9 @@ paths:
       - in: header
         name: Mcp-Session-Id
         required: false
-        description: Required on every request after initialize. Any value that is not a session this server issued is unknown and gets 404 (R-MCP-3); the server does not refuse a request for the value's form.
+        description: Required on every request after initialize. Any value that is not a session this server issued, whatever its form, is unknown and gets 404 (R-MCP-3), and it is checked before the body is parsed (R-MCP-6).
         schema:
           type: string
-          pattern: ^[\x21-\x7E]{1,128}$
       - in: header
         name: MCP-Protocol-Version
         required: false
@@ -92,7 +91,7 @@ paths:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
         '400':
-          description: No `Mcp-Session-Id` after initialize, an unsupported `MCP-Protocol-Version`, `server_upgrade_required` (as a JSON-RPC error -32001), or a body that does not parse or is not I-JSON (as -32700 with `id` null, R-MCP-6).
+          description: No `Mcp-Session-Id` after initialize, an unsupported `MCP-Protocol-Version`, `server_upgrade_required` (as a JSON-RPC error -32001), a body that does not parse or is not I-JSON, wherever the bad value sits (as -32700 with `id` null), a message that is not a JSON-RPC request (-32600) or an unknown method (-32601) (R-MCP-6).
           headers:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
@@ -114,7 +113,7 @@ paths:
               schema:
                 $ref: ../schemas/error.schema.json
         '404':
-          description: An unknown or expired `Mcp-Session-Id`. The client starts a new session with initialize.
+          description: An unknown or expired `Mcp-Session-Id`, checked before the body is parsed (R-MCP-3, R-MCP-6). The client starts a new session with initialize.
           headers:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'

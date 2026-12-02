@@ -39,7 +39,7 @@ New golden fixtures for the 0.2.0 rules and the changed ones:
 | `claim-replay-after-end` | A claim's key replayed after the claim completed returns the stored result with `token: null` (R-IDEM-9). |
 | `create-claim-replay` | A create with `claim: true`, replayed after its root was edited, returns the stored claim result as first returned (R-IDEM-2). |
 | `i-json` | Raw bodies with a lone surrogate or `1e400` get `400 usage`; a large integer literal is read as the nearest double; a duplicate key takes its last value; `-0`, `1.0`, `1e20` and U+2028 come back as ECMA-262 writes them (R-MSG-14). |
-| `mcp-i-json` | On the MCP endpoint, an envelope that is not I-JSON gets HTTP 400 and `-32700`, and tool arguments that are not get an `isError` `usage` result (R-MSG-14, R-MCP-6). |
+| `mcp-i-json` | On the MCP endpoint, a body that is not I-JSON gets HTTP 400 and `-32700` with `id: null`, whether the bad value sits in an unknown member or in a tool's arguments; an unknown session gets 404 before the body is parsed (R-MSG-14, R-MCP-6). |
 | `cursor-pruned` | After `POST /test/prune`, a pull below the watermark gets 410 although the oldest remaining event is new; a pull at the watermark gets 200 (R-EVT-13, R-TEST-12). |
 | `same-key-claims` | Sixteen concurrent claims with one key take effect once, with one epoch and token (R-IDEM-6). |
 | `file-attach-needs-read` | `created` per person on upload, and a person who cannot read a file can neither attach, see nor fetch it (R-FILE-3 to R-FILE-6). |

@@ -1,10 +1,10 @@
 {
   "id": "mcp-i-json",
-  "title": "On the MCP endpoint, an envelope that is not I-JSON gets -32700; tool arguments that are not get an isError usage result",
+  "title": "On the MCP endpoint, a body that is not I-JSON gets HTTP 400 and -32700, wherever the bad value sits; an unknown session is checked first",
   "rules": [
     "R-MSG-14",
-    "R-MCP-5",
-    "R-MCP-6"
+    "R-MCP-6",
+    "R-MCP-3"
   ],
   "transport": "mcp",
   "steps": [
@@ -201,7 +201,7 @@
       }
     },
     {
-      "name": "an envelope that is not I-JSON",
+      "name": "a lone surrogate in an unknown member of a ping",
       "request": {
         "method": "POST",
         "path": "/mcp",
@@ -234,7 +234,7 @@
       ]
     },
     {
-      "name": "tool arguments that are not I-JSON",
+      "name": "a lone surrogate in a tool's arguments",
       "request": {
         "method": "POST",
         "path": "/mcp",
@@ -248,28 +248,46 @@
       },
       "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
       "response": {
-        "status": 200,
+        "status": 400,
         "headers": {
           "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
         },
         "body": {
           "jsonrpc": "2.0",
-          "id": 5,
-          "result": {
-            "content": [
-              {
-                "type": "text",
-                "text": "usage: the tool arguments are not I-JSON\nhint: send UTF-8 with no lone surrogate"
-              }
-            ],
-            "isError": true
+          "id": null,
+          "error": {
+            "code": -32700,
+            "message": "Parse error: the body is not I-JSON"
           }
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/toolResult",
-      "match": {
-        "/result/content/0/text": "^usage: "
-      }
+      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/error",
+      "variable": [
+        "/error/message"
+      ],
+      "note": "The arguments get the same answer as the envelope, so no server needs to find where the bad value sits (R-MCP-6)."
+    },
+    {
+      "name": "an unknown session is checked before the body is parsed",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "headers": {
+          "Authorization": "Bearer alice-token-000000000001",
+          "Mcp-Session-Id": "nope",
+          "MCP-Protocol-Version": "2025-06-18",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\",\"x\":\"\\ud800\"}"
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "response": {
+        "status": 404,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        }
+      },
+      "note": "404 for the unknown session, not -32700 for the body (R-MCP-6)."
     }
   ]
 }
