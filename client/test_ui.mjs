@@ -6,7 +6,9 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createMessage } from './lib/messages.mjs';
-import { CSP, startUi } from './lib/ui.mjs';
+import { connect } from 'node:net';
+import { RookeryError } from './lib/errors.mjs';
+import { CSP, errorReply, LIMITS, runUi, startUi } from './lib/ui.mjs';
 import { CLI, HERE, NODE, env, inproc, newRook, rk, uiRequest } from './testkit.mjs';
 
 const ROOT = join(HERE, '..');
@@ -220,4 +222,64 @@ test('the browser opens through a 0600 launch file: the token is never in the op
   });
   assert.equal(r.code, 143, r.err);
   assert.equal(existsSync(launch), false, 'the launch file is removed at stop');
+});
+
+test('the server binds 127.0.0.1 only, and each start makes a new token (R-UI-C1, R-UI-C3)', async () => {
+  assert.equal(ui.server.address().address, '127.0.0.1');
+  const again = await startUi({ env: env(b) });
+  try {
+    assert.equal(again.server.address().address, '127.0.0.1');
+    assert.notEqual(again.token, ui.token);
+    assert.equal((await uiRequest(again, { path: '/me', token: ui.token })).status, 401, 'the old token does not open the new server');
+  } finally { await again.close(); }
+});
+
+test('a store that cannot be written is the server code unavailable, 503 with Retry-After (spec/rules/errors.md)', () => {
+  const r = errorReply(new RookeryError('store_unwritable', 'rookery ui is stopping', 'start it again'));
+  assert.equal(r.status, 503);
+  assert.equal(r.body.reason, 'unavailable');
+  assert.equal(r.headers['Retry-After'], '1');
+  assert.equal(errorReply(new RookeryError('read_only', 'x')).body.reason, 'read_only', 'read_only stays as R-UI-C9 names it');
+  assert.equal(errorReply(new Error('boom')).body.reason, 'internal');
+});
+
+test('slow clients are bounded: 10 s for headers, 60 s for a request, 256 connections, and a header-less socket is closed', async () => {
+  assert.equal(ui.server.headersTimeout, LIMITS.headersTimeout);
+  assert.equal(ui.server.requestTimeout, LIMITS.requestTimeout);
+  assert.equal(ui.server.maxConnections, LIMITS.maxConnections);
+  assert.deepEqual([LIMITS.headersTimeout, LIMITS.requestTimeout, LIMITS.maxConnections], [10_000, 60_000, 256]);
+  assert.ok(LIMITS.requestTimeout > 30_000, 'longer than the longest waiting pull');
+  const quick = await startUi({ env: env(b), limits: { headersTimeout: 300, requestTimeout: 600, checkEveryMs: 100 } });
+  try {
+    const started = Date.now();
+    const ended = await new Promise((resolve, reject) => {
+      const sock = connect(quick.port, '127.0.0.1', () => sock.write('GET /api/meta HTTP/1.1\r\n'));
+      const t = setTimeout(() => { sock.destroy(); reject(new Error('the socket stayed open')); }, 5_000);
+      sock.on('error', () => {});
+      sock.on('close', () => { clearTimeout(t); resolve(Date.now() - started); });
+      sock.resume();
+    });
+    assert.ok(ended < 5_000, `closed after ${ended} ms`);
+    assert.equal((await uiRequest(quick, { path: '/meta' })).status, 200, 'the server still answers');
+  } finally { await quick.close(); }
+});
+
+test('rookery ui listens for SIGINT and SIGTERM before it writes anything, so an early signal still stops it cleanly', async () => {
+  // The test runner reports on stdout too, so the spy keeps only what rookery ui would print: its URL line.
+  const before = process.listeners('SIGTERM');
+  const beforeInt = process.listeners('SIGINT');
+  const writes = [];
+  const write = process.stdout.write;
+  process.stdout.write = function spy(chunk, ...rest) { if (String(chunk).includes('#token=')) writes.push(String(chunk)); return write.call(this, chunk, ...rest); };
+  let run;
+  try {
+    run = runUi({ env: env(b), o: { 'no-open': true }, json: false });
+    const mine = process.listeners('SIGTERM').filter((l) => !before.includes(l));
+    assert.equal(mine.length, 1, 'the handler is in place when runUi returns its promise');
+    mine[0]();
+    assert.deepEqual(await run, { exit: 143 });
+  } finally { process.stdout.write = write; }
+  assert.deepEqual(writes, [], 'a stop before the URL line prints no URL');
+  assert.deepEqual(process.listeners('SIGTERM'), before, 'the handlers are removed at stop');
+  assert.deepEqual(process.listeners('SIGINT'), beforeInt);
 });

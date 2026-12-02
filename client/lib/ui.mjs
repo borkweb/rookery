@@ -82,17 +82,24 @@ function sendJson(res, status, body, headers = {}) {
   res.end(res.req.method === 'HEAD' ? undefined : text);
 }
 
-function sendError(res, e, debug) {
+// The status, body and headers of an error. A client-only code never reaches the HTTP surface (spec/rules/errors.md): the
+// store's store_unwritable is the server code unavailable, with Retry-After. read_only is the one R-UI-C9 names.
+export function errorReply(e) {
   if (!(e instanceof RookeryError)) {
-    if (debug) process.stderr.write(`${e?.stack ?? e}\n`);
-    sendJson(res, 500, { reason: 'internal', message: 'an unexpected error; nothing was written', hint: 'run rookery ui with ROOKERY_DEBUG=1 and report the output', next: [] });
-    return;
+    return { status: 500, headers: {}, body: { reason: 'internal', message: 'an unexpected error; nothing was written', hint: 'run rookery ui with ROOKERY_DEBUG=1 and report the output', next: [] } };
   }
   const headers = {};
   if (e.code === 'upgrade_required') headers.Upgrade = `rookery-contract/${RANGE.current}`;
   if (e.code === 'unauthenticated') headers['WWW-Authenticate'] = 'Rookery-UI-Token';
   if (e.code === 'store_unwritable') headers['Retry-After'] = '1';
-  sendJson(res, STATUS[e.code] ?? 500, { reason: e.code, message: e.message, hint: e.hint ?? null, next: e.hint ? [e.hint] : [], ...(e.extra ?? {}) }, headers);
+  const reason = e.code === 'store_unwritable' ? 'unavailable' : e.code;
+  return { status: STATUS[e.code] ?? 500, headers, body: { reason, message: e.message, hint: e.hint ?? null, next: e.hint ? [e.hint] : [], ...(e.extra ?? {}) } };
+}
+
+function sendError(res, e, debug) {
+  if (debug && !(e instanceof RookeryError)) process.stderr.write(`${e?.stack ?? e}\n`);
+  const { status, body, headers } = errorReply(e);
+  sendJson(res, status, body, headers);
 }
 
 // ---- the web UI's files ------------------------------------------------------------------------------------------
@@ -198,16 +205,22 @@ async function handle(req, res, s) {
 // ---- the server ----------------------------------------------------------------------------------------------------
 
 // Start serving. Resolves to { port, token, url, close() }. The token is new at each start (R-UI-C3).
-export async function startUi({ env, port = 0, root = UI_DIR, links } = {}) {
+// Slow or idle clients: a request's headers must arrive within 10 s and the whole request within 60 s (a waiting pull lasts
+// at most 30 s), and at most 256 connections are open at once. A test may pass shorter limits, never longer ones.
+export const LIMITS = { headersTimeout: 10_000, requestTimeout: 60_000, maxConnections: 256, checkEveryMs: 1_000 };
+
+export async function startUi({ env, port = 0, root = UI_DIR, links, limits = {} } = {}) {
+  const lim = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, Math.min(v, limits[k] ?? v)]));
   const token = randomBytes(16).toString('hex');
   const profile = createProfile({ env, links });
   await profile.openBoards();
   const s = { token, profile, root, port: 0 };
   const debug = !!env.ROOKERY_DEBUG;
   // Node answers a request with no Host with its own 400; rookery answers it, like any other wrong Host, with 403 (R-UI-C2).
-  const server = createServer({ requireHostHeader: false }, (req, res) => {
+  const server = createServer({ requireHostHeader: false, headersTimeout: lim.headersTimeout, requestTimeout: lim.requestTimeout, connectionsCheckingInterval: lim.checkEveryMs }, (req, res) => {
     handle(req, res, s).catch((e) => { if (!res.headersSent) sendError(res, e, debug); else res.destroy(); });
   });
+  server.maxConnections = lim.maxConnections;
   await new Promise((done, reject) => { server.once('error', reject); server.listen(port, LOOPBACK, () => { server.off('error', reject); done(); }); });
   s.port = server.address().port;
   const close = async () => {
@@ -251,6 +264,25 @@ export function parsePort(v) {
 // `rookery ui [--port n] [--no-open] [--board b]`: serve until SIGINT or SIGTERM, then stop cleanly.
 export async function runUi(c) {
   const { env, o } = c;
+  // The handlers come first, so a signal at any moment stops rookery ui through the same cleanup.
+  let code = null;
+  let wake;
+  const stopped = new Promise((done) => { wake = done; });
+  const on = (n) => () => { if (code === null) { code = n; wake(n); } };
+  const onInt = on(130);
+  const onTerm = on(143);
+  process.once('SIGINT', onInt);
+  process.once('SIGTERM', onTerm);
+  try {
+    return await serveUntilStopped(c, stopped, () => code);
+  } finally {
+    process.off('SIGINT', onInt);
+    process.off('SIGTERM', onTerm);
+  }
+}
+
+async function serveUntilStopped(c, stopped, signalled) {
+  const { env, o } = c;
   const port = parsePort(o.port);
   const board = o.board ?? o.name ?? env.ROOKERY_BOARD ?? 'general';
   if (!BOARD_RE.test(board)) usage(`invalid board name ${JSON.stringify(String(board).slice(0, 80))}`, 'a board name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
@@ -260,14 +292,14 @@ export async function runUi(c) {
   (await openStore({ env, board: 'general' })).close();
   (await openStore({ env, board, ensure: !!o.ensure })).close();
   const ui = await startUi({ env, port });
-  const url = board === 'general' && o.board === undefined ? ui.url : `${ui.url}&board=${board}`;
-  process.stdout.write(c.json ? `${JSON.stringify({ url, port: ui.port, contract: CONTRACT })}\n` : `${url}\n`);
-  process.stderr.write(`rookery ui: serving ${home} on http://${LOOPBACK}:${ui.port}/ until Ctrl-C\n`);
-  const launch = o['no-open'] ? null : openBrowser(env, home, ui.port, url);
-  const code = await new Promise((done) => {
-    process.once('SIGINT', () => done(130));
-    process.once('SIGTERM', () => done(143));
-  });
+  let launch = null;
+  if (signalled() === null) {
+    const url = board === 'general' && o.board === undefined ? ui.url : `${ui.url}&board=${board}`;
+    process.stdout.write(c.json ? `${JSON.stringify({ url, port: ui.port, contract: CONTRACT })}\n` : `${url}\n`);
+    process.stderr.write(`rookery ui: serving ${home} on http://${LOOPBACK}:${ui.port}/ until Ctrl-C\n`);
+    launch = o['no-open'] ? null : openBrowser(env, home, ui.port, url);
+  }
+  const code = await stopped;
   if (launch) rmSync(launch, { force: true });
   await ui.close();
   return { exit: code };
