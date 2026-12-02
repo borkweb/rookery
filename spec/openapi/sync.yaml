@@ -1597,7 +1597,7 @@ paths:
   /boards/{board}/tasks/{id}/release:
     post:
       operationId: releaseTask
-      x-rookery-profiles: [server]
+      x-rookery-profiles: [server, local]
       summary: Release a claim (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1643,7 +1643,7 @@ paths:
   /boards/{board}/tasks/{id}/complete:
     post:
       operationId: completeTask
-      x-rookery-profiles: [server]
+      x-rookery-profiles: [server, local]
       summary: Complete with proof (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).

@@ -629,6 +629,7 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 
 - **Question:** The 0.2.0 deep review: how do the local store's plain IDs and profile names map onto qualified IDs (R-ID-3) and actors (R-AUTH-4)?
 - **Default:** The local profile reports `server.name: "local"` and qualifies every ID as `local:<board>:<id>`. It answers for one person, `user`: the local profile `user` is the actor `user`, and any other local profile `p` is the actor `user/p` (R-UI-C4, R-UI-C5).
+  The UI acts as `user` or `user/<profile>`, and gets no power that the CLI lacks for that actor: release and complete use that actor's held-claim record, as `rookery tasks release` and `rookery tasks complete` do (`client/lib/tasks.mjs` `guard`, the `HOLDER` branch), so `user` cannot release or complete a claim that another actor holds.
 - **Alternative:** Plain IDs and the bare profile names, as the local store writes them.
 - **Why:** The UI then reads the local profile with the same code as a server, and the record schemas still validate: a bare profile such as `claude:1a2b3c4d` is not a valid actor, because the person part has no `:`.
 
@@ -636,6 +637,7 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 
 - **Question:** The 0.2.0 deep review: does the local profile require the version header, does it have a test mode, and which operations does it serve?
 - **Default:** It keeps the whole handshake (R-VER-1 to R-VER-5), reports `testMode: false` and answers every `/test/` path with `404 route_not_found`. It serves the operations whose `x-rookery-profiles` lists `local`, which `profiles/local.md` lists and `check-spec.py` checks; every other operation gets `404 route_not_found` (R-UI-C6, R-UI-C7). The conformance suite does not run against it.
+- **Changed in 0.3.0 by the user's ruling:** the served operations include release and complete (`releaseTask`, `completeTask`), as holder operations of the UI's actor, with the proof rule unchanged. Claim, create and break stay out.
 - **Alternative:** Skip the header on loopback; give the local profile a test mode so the suite can run against it.
 - **Why:** With the handshake, the same UI build can talk to the local profile and to a server and learn what each supports. A test mode on the local profile would put a reset endpoint on every developer's machine for no test that the client's own tests cannot run directly.
 

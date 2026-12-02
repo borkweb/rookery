@@ -15,6 +15,7 @@ Contract version 0.3.0 adds this profile. The local profile is the part of the c
 | Test mode | R-TEST | none: `testMode: false`, and every `/test/` path gets `404 route_not_found` (R-UI-C6, DEFAULT D-94) |
 | Capabilities | every name of its version (R-VER-13) | only the names whose operations it serves (R-UI-C6) |
 | Browser access | a server that serves the web UI serves it from the API's own origin; no CORS (R-UI-C10, DEFAULT D-95) | the same origin as the UI it serves |
+| Release and complete | the holder operations of R-CLAIM-6 and R-TASK-2 | the same, for the request's actor: `user`, or `user/<profile>` with `Rookery-Agent` (R-UI-C4). The credentials are that actor's held-claim record or the `epoch` and `token` in the body, as on a server; no actor, `user` included, releases or completes a claim it does not hold, and there is no break, because the local client has none. A complete needs proof by the same rule as the CLI and every server (R-PROOF-1, `proof_required`), with no bypass and no implicit proof; a `file` proof names a file already in the store, because the profile has no upload. Each is a write, so it needs the access token and the `Origin` check (R-UI-C3) (R-UI-C7, DEFAULT D-93, DEFAULT D-94) |
 | Threat model | each server's own | the local store's file permissions are the boundary; the profile must not widen it to another OS user or to a process without the token (DEFAULT D-92) |
 
 ## Operations
@@ -41,6 +42,8 @@ The local profile serves exactly these operations of `../openapi/sync.yaml`, the
 | `resolveRefs` | the status of a referenced message |
 | `listTasks` | the task list |
 | `taskHistory` | the history of one task |
+| `releaseTask` | releasing a claim that the UI's actor holds (`POST /boards/{b}/tasks/{id}/release`) |
+| `completeTask` | completing, with proof, a task that the UI's actor holds (`POST /boards/{b}/tasks/{id}/complete`) |
 | `cancelTask` | cancelling a task as its owner's person |
 | `getInbox` | the inbox |
 | `searchMessages` | search |

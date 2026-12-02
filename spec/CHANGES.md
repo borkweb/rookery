@@ -88,6 +88,7 @@ Deep-review change 7 and open decision 3, item by item:
 | Local profile: server name in qualified IDs | `local` (R-UI-C5, D-93). |
 | Local profile: the person | `user`, and the actor `user/<profile>` (R-UI-C4, D-93). |
 | Local profile: the handshake header | Required, as on a server (R-UI-C6, D-94). |
+| Local profile: release and complete | Added by the user's ruling: `releaseTask` and `completeTask` are served for the UI's own actor, with its held-claim record or `epoch` and `token`, the proof rule unchanged, and the access token and `Origin` check of every write (`profiles/local.md`, D-93, D-94). Claim, create and break stay out. |
 | Local profile: no test mode | `testMode: false`, `/test/` paths get 404, and the conformance suite does not run against it (R-UI-C6, D-94). |
 | Local profile: loopback only, no login, same-origin write token | R-UI-C1 to R-UI-C3 (D-92). Changed by the 0.3.0 review (F3-12): the token now guards every API request, reads included, and is delivered once in a URL fragment; the threat model is stated; the cases are in `vectors/local-access.json`. |
 | Browser access (Q26) | A server that serves the UI serves it same-origin; the contract requires no CORS (R-UI-C10, D-95). |
