@@ -34,7 +34,7 @@
       "$ref": "ids.schema.json#/$defs/timestamp"
     },
     "created": {
-      "description": "false when the server already held these bytes.",
+      "description": "Per person (R-FILE-3, DEFAULT D-53): true the first time this person uploads these bytes, false only when this person uploaded them before.",
       "type": "boolean"
     }
   }

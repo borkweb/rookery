@@ -51,7 +51,7 @@
   },
   "$defs": {
     "input": {
-      "description": "A proof item in a request. 'verified' is a claim the server accepts only under R-PROOF-6. A file item names an uploaded file (fileId) instead of a path.",
+      "description": "A proof item in a request. 'verified' is a claim the server accepts only under R-PROOF-6. A file item names an uploaded file (fileId) instead of a path; the person must be able to read that file already (R-FILE-4).",
       "type": "object",
       "required": [
         "kind"

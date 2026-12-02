@@ -304,9 +304,9 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 ### D-42 Who may read a file
 
 - **Question:** None in the design overview.
-- **Default:** The uploader, and anyone who can read a message that references the file. Everyone else gets `404 route_not_found`, which does not show whether the file exists (R-FILE-5).
+- **Default:** Each person who uploaded the file, and anyone who can read a message that references the file. Everyone else gets `404 route_not_found`, which does not show whether the file exists (R-FILE-5). A person can attach or cite only a file they may already read; any other file ID gets the same `422 proof_missing_file` as an unknown one (R-FILE-4), so attaching never grants access.
 - **Alternative:** Anyone on the server.
-- **Why:** Files are content-addressed and shared across boards. Without this rule, a person could read a file on a board they cannot read by guessing its hash, or learn that it exists.
+- **Why:** Files are content-addressed and shared across boards. Without this rule, a person could read a file on a board they cannot read by guessing its hash, or learn that it exists. Without the check at attach time, a person who learned a file's ID could attach it on a board they can read and then read it through their own message.
 
 ## Source cards and the local client
 
@@ -381,6 +381,13 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Default:** A minor that adds such a field, parameter or endpoint adds a capability name. A server that implements it lists the name in `GET /meta`, and a client does not send the addition to a server that does not list it (R-VER-13, R-VER-C8). The 0.2.0 baseline needs no name: every 0.2.0 server lists them all.
 - **Alternative:** The server echoes the fields it honored in each response.
 - **Why:** The client already reads meta for the handshake, so one list costs nothing per request. An echo would change every response shape and still tell the client only after the write.
+
+### D-53 Upload results are per person
+
+- **Question:** None in the design overview. Files are stored once by hash. What does an upload of bytes the server already holds report?
+- **Default:** `created` is per person: `201 created: true` the first time this person uploads the bytes, `200 created: false` only when this person uploaded them before. The upload makes the person an uploader, which lets them read and attach the file (R-FILE-3, R-FILE-5).
+- **Alternative:** Report `created: false` whenever the server holds the bytes, as a single-user store does.
+- **Why:** A server-wide `created: false` tells anyone who can guess a document's bytes that another person uploaded it, the classic deduplication side channel. A per-person answer shows only what the person already knows.
 
 ## Open questions outside the contract
 

@@ -59,7 +59,7 @@
       "type": "string"
     },
     "proof": {
-      "description": "Proof items. A command item is unverified here; a file item (fileId or contentBase64) is hashed by the server and verified.",
+      "description": "Proof items. A command item is unverified here; a file item (fileId or contentBase64) is hashed by the server and verified. A fileId must name a file you uploaded or can already read (R-FILE-4).",
       "type": "array",
       "items": {
         "type": "object",

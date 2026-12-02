@@ -128,7 +128,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | `proof_required` | 422 | `complete` or a `done` card with no `command`, `file` or `url` item. | R-PROOF-1 |
 | `proof_failed` | 422 | `complete` or a `done` card with a `command` item whose exit code is not 0. | R-PROOF-2 |
 | `proof_unverified` | 422 | A `requireVerified` task completed without a verified `command` item that exited 0. | R-PROOF-7 |
-| `proof_missing_file` | 422 | A proof item or attachment names a file ID that the server does not hold. Local: a path that does not exist. | R-PROOF-3, R-FILE-4 |
+| `proof_missing_file` | 422 | A proof item or attachment names a file ID that the server does not hold, or one that the person may not read (the same answer, so it does not show whether the file exists). Local: a path that does not exist. | R-PROOF-3, R-PROOF-9, R-FILE-4 |
 | `proof_too_large` | 413 | A file over 25 MB (26,214,400 bytes), or inline MCP content over `maxInlineFileBytes`. | R-FILE-2, R-MCP-8 |
 | `file_hash_mismatch` | 422 | The uploaded bytes do not hash to the SHA-256 in the path. Nothing is stored. | R-FILE-2 |
 

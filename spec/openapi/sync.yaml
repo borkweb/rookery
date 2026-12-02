@@ -2042,9 +2042,9 @@ paths:
       operationId: uploadFile
       summary: Upload a file by its SHA-256
       description: |-
-        The body is the raw bytes, at most 26,214,400.
+        The body is the raw bytes, at most 26,214,400. `created` is per person: 201 the first time this person uploads these bytes, 200 only when this person uploaded them before (DEFAULT D-53). The upload makes the person an uploader, who may read and attach the file.
 
-        Rules: R-FILE-1, R-FILE-2, R-FILE-3
+        Rules: R-FILE-1, R-FILE-2, R-FILE-3, R-FILE-5
       tags:
       - Files
       parameters:
@@ -2079,7 +2079,7 @@ paths:
               schema:
                 $ref: ../schemas/file.schema.json
         '200':
-          description: 'Already held (`created: false`).'
+          description: 'This person uploaded these bytes before (`created: false`).'
           headers:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'

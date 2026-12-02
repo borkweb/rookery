@@ -24,7 +24,7 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 
 | Finding | Rules now | Status | Resolution |
 | --- | --- | --- | --- |
-| B-1 | R-FILE-4, R-FILE-5, R-PROOF-3, R-PROOF-9 | open | |
+| B-1 | R-FILE-4, R-FILE-5, R-PROOF-3, R-PROOF-9 | fixed | A file named by an attachment `id`, a `fileId` or an `outputFileId` must be one the person may already read; any other ID gets the same `422 proof_missing_file` as an unknown one. Uploaders are recorded per person, and a reference counts only when the message passed that check, so attaching never grants access (D-42 changed). |
 | B-2 | R-TEST-2, R-PREC-1 | open | |
 | I-1 | R-LEASE-2, R-LEASE-5 | open | |
 | I-2 | R-LEASE-2, R-CLAIM-8 | open | |
@@ -52,7 +52,7 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-24 | R-VER-13, R-VER-C8 | fixed | A minor that adds a field, parameter or endpoint whose effect a client depends on adds a capability name; a server that implements it lists the name, and a client sends the addition only to a server that lists it (D-52). |
 | I-25 | R-VER-C1, R-VER-C5 | open | |
 | I-26 | R-VER-C1 | open | |
-| I-27 | R-FILE-3 | open | |
+| I-27 | R-FILE-3 | fixed | `created` is per person: `true` the first time this person uploads the bytes, `false` only when this person uploaded them before (D-53). |
 | I-28 | R-LINK-8 | open | |
 | I-29 | R-INBOX-7, R-INBOX-8, R-INBOX-10, R-PERM-3 | open | |
 | I-30 | R-TEST-1, R-TEST-7 | open | |
