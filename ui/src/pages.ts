@@ -80,7 +80,8 @@ export function useThreadPages(board: string, channels: string[] | null, labels:
     }
   }, [key]);
 
-  const current = state.key === key;
+  // No channel list yet is still loading, not an empty board: an empty board has a list, [].
+  const current = key !== null && state.key === key;
   const merged = current ? merge(state.channels) : { threads: [], more: false };
   return { ready: current && !(state.loading && !Object.keys(state.channels).length) && state.error === null, ...merged, loading: state.loading || !current, error: current ? state.error : null, older };
 }

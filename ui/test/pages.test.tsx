@@ -1,6 +1,6 @@
 // Paging the board's threads and cards (U2-1): nothing behind the newest 30 of a channel is lost, a merged list never shows
 // an older thread before the newer ones of another channel are loaded, and cards are asked of the server by label.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { merge } from '../src/pages';
 import { BoardScreen } from '../src/screens/Board';
@@ -16,11 +16,11 @@ const ROOTS = [
   msg(id('quiet', 0), { channel: 'quiet', text: 'quiet 0', createdAt: at(5) }),
 ];
 
-function serve(): Sent[] {
+function serve(channelsHeld?: Promise<void>): Sent[] {
   return fakeServer({
     'GET /boards/general': () => ({ body: board('general') }),
     'GET /boards/general/counts': () => ({ body: { board: 'general', tasks: { waiting: 0, ready: 0, claimed: 0, blocked: 0, completed: 0, failed: 0, canceled: 0 }, cards: { open: 1 }, cursor: 'c.1' } }),
-    'GET /boards/general/channels': () => ({ body: { channels: [{ channel: 'busy', count: 45 }, { channel: 'quiet', count: 1 }] } }),
+    'GET /boards/general/channels': async () => { await channelsHeld; return { body: { channels: [{ channel: 'busy', count: 45 }, { channel: 'quiet', count: 1 }] } }; },
     'GET /inbox': () => ({ body: { items: [] } }),
     'GET /boards/general/threads': ({ query }) => {
       const want = Object.fromEntries(query.getAll('label').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
@@ -69,4 +69,16 @@ it('merges channels down to the newest cutoff of the channels that have more', (
   const out = merge({ a: { threads: [t(50, 'a'), t(40, 'a')], more: true }, b: { threads: [t(45, 'b'), t(30, 'b')], more: false } });
   expect(out.threads.map((x) => x.message.createdAt)).toEqual([at(50), at(45), at(40)]);
   expect(out.more).toBe(true);
+});
+
+it('shows loading, not an empty list, while the channel list is on its way', async () => {
+  let open!: () => void;
+  const held = new Promise<void>((r) => { open = r; });
+  serve(held);
+  render(<BoardScreen route={route({ view: 'threads' })} />);
+  expect(await screen.findByRole('status', { name: 'Loading the threads' })).toBeTruthy();
+  expect(screen.queryByText(/No threads/)).toBeNull();
+  await act(async () => { open(); await held; });
+  expect(await screen.findByText('busy 44')).toBeTruthy();
+  expect(screen.queryByText(/No threads/)).toBeNull();
 });
