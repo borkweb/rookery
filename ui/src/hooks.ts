@@ -37,22 +37,24 @@ export function useApi<T>(path: string | null): Load<T> {
 export function useApiAll<T>(paths: string[] | null): Load<T[]> {
   const key = paths === null ? null : JSON.stringify(paths);
   const refresh = useContext(RefreshContext);
-  const [state, setState] = useState<{ data: T[] | null; error: ApiError | null; loading: boolean }>({ data: null, error: null, loading: paths !== null });
+  const [state, setState] = useState<{ data: T[] | null; error: ApiError | null; loading: boolean; key: string | null }>({ data: null, error: null, loading: paths !== null, key: null });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (key === null) {
-      setState({ data: null, error: null, loading: false });
+      setState({ data: null, error: null, loading: false, key: null });
       return undefined;
     }
     const list = JSON.parse(key) as string[];
     const ac = new AbortController();
-    setState((s) => ({ ...s, error: null, loading: true }));
+    // New inputs drop the old answers at once; a reload of the same inputs keeps them on screen until the new ones arrive.
+    setState((s) => ({ data: s.key === key ? s.data : null, error: null, loading: true, key }));
     Promise.all(list.map((p) => api<T>(p, { signal: ac.signal }))).then(
-      (data) => { if (!ac.signal.aborted) setState({ data, error: null, loading: false }); },
-      (e) => { if (!ac.signal.aborted) setState({ data: null, error: e instanceof ApiError ? e : new ApiError(0, 'internal', String(e?.message ?? e), null), loading: false }); },
+      (data) => { if (!ac.signal.aborted) setState({ data, error: null, loading: false, key }); },
+      (e) => { if (!ac.signal.aborted) setState({ data: null, error: e instanceof ApiError ? e : new ApiError(0, 'internal', String(e?.message ?? e), null), loading: false, key }); },
     );
     return () => ac.abort();
   }, [key, refresh, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { ...state, reload };
+  const current = state.key === key;
+  return { data: current ? state.data : null, error: current ? state.error : null, loading: current ? state.loading : key !== null, reload };
 }

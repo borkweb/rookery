@@ -1,7 +1,7 @@
 // A thread, card or task: the root and its replies as Markdown, labels, blocks and proof, the task with its history
 // (R-VIEW-2), the backlinks (R-VIEW-3) and the actions the profile allows.
 import { ArrowLeft, History as HistoryIcon, Inbox, Link as LinkIcon, ListTodo, MessageSquare } from 'lucide-react';
-import { type ReactNode, useContext, useEffect, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { api, ApiError, seg } from '../api';
 import { Attachments, Blocks } from '../components/Blocks';
 import { ReplyComposer } from '../components/Composer';
@@ -16,6 +16,7 @@ import { RefreshContext, useApi } from '../hooks';
 import { permsOf, useRefusedWrites } from '../perm';
 import { href, refHref } from '../router';
 import type { Backlinks, Board, Event, History, Message, Task, Thread } from '../types';
+import { asApiError } from '../write';
 
 const HIDDEN_LABELS = ['board.task'];
 
@@ -88,24 +89,31 @@ function HistoryView({ board, id }: { board: string; id: string }) {
   const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(true);
+  // Aborted when the task or a refresh starts the history again, so no answer for an earlier list lands in this one.
+  const current = useRef<AbortController | null>(null);
   const base = `/boards/${seg(board)}/tasks/${seg(id)}/history?limit=100`;
 
   useEffect(() => {
     const ac = new AbortController();
+    current.current = ac;
+    setEvents([]);
     setLoading(true);
     setError(null);
     api<History>(base, { signal: ac.signal }).then((h) => {
+      if (ac.signal.aborted) return;
       setEvents(h.events); setNext(h.cursor); setMore(h.more); setTruncated(h.truncated); setLoading(false);
-    }, (e) => { if (!ac.signal.aborted) { setError(e as ApiError); setLoading(false); } });
+    }, (e) => { if (!ac.signal.aborted) { setError(asApiError(e)); setLoading(false); } });
     return () => ac.abort();
   }, [base, refresh]);
 
   const loadMore = () => {
-    if (!next) return;
+    const ac = current.current;
+    if (!next || !ac) return;
     setLoading(true);
-    api<History>(`${base}&after=${encodeURIComponent(next)}`).then((h) => {
+    api<History>(`${base}&after=${encodeURIComponent(next)}`, { signal: ac.signal }).then((h) => {
+      if (ac.signal.aborted) return;
       setEvents((list) => [...list, ...h.events]); setNext(h.cursor); setMore(h.more); setLoading(false);
-    }, (e) => { setError(e as ApiError); setLoading(false); });
+    }, (e) => { if (!ac.signal.aborted) { setError(asApiError(e)); setLoading(false); } });
   };
 
   if (error) return <ErrorBanner error={error} />;
