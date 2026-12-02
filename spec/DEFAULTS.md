@@ -455,7 +455,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-63 Events are kept at least 30 days by default, and an older cursor expires
 
 - **Question:** None in the design overview. A server prunes its event log at some point. What does a client that pulls from a pruned position get?
-- **Default:** `limits.eventRetentionMs` in meta, at least 7 days and 30 days by default. A pull gets `410 cursor_expired` when the first event after its position is older than that, and the client reads its boards again (R-EVT-13, R-SYNC-C1). Changed after the 0.2.0 review: the age was the age of the event at the position, which could expire a cursor the server had just issued.
+- **Default:** `limits.eventRetentionMs` in meta, at least 7 days and 30 days by default. A pull gets `410 cursor_expired` when the first event after its position is older than that, and the client reads its boards again (R-EVT-13, R-SYNC-C1). A server that prunes keeps a watermark, the newest deleted position, and answers 410 below it; a test-mode `POST /test/prune` lets the suite make it prune (R-TEST-12). Changed after the 0.2.0 review: the age was the age of the event at the position, which could expire a cursor the server had just issued.
 - **Alternative:** Keep every event forever, or answer a pruned cursor with `400 usage` like a forged one.
 - **Why:** One log for the whole server grows without bound. A distinct code lets a client tell "read everything again" from "you sent garbage". Basing expiry on the age of the first event the client would miss makes the answer the same on every server, whether or not it has pruned yet, so the suite can test it. A position with nothing after it never expires, so an idle client that missed nothing keeps its place.
 

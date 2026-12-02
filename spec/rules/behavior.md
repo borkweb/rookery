@@ -715,7 +715,7 @@ Test: Every event in every test validates against `event.schema.json` and has a 
 **R-EVT-12** An event's `message` MUST be the message as stored right after the event's change. Source: `model.mjs` `emit` (`rowToMessage` at emit time).
 Test: After an edit, the `message.edited` event's message has the new text and revision 2.
 
-**R-EVT-13** The server MUST keep events for at least `limits.eventRetentionMs`, which is at least 7 days and 30 days by default. A pull MUST get `410 cursor_expired`, with a hint to read the boards again, when the first event on the server after its `after` position, whatever the pull's filters, committed more than `eventRetentionMs` ago by the server clock. A position with no event after it, such as the head, never expires, so a cursor is never expired at the moment the server issues it. A cursor that the server never issued stays `400 usage` (R-EVT-5). The client then re-reads its boards (R-SYNC-C1) (DEFAULT D-63). Source: new.
+**R-EVT-13** The server MUST keep events for at least `limits.eventRetentionMs`, which is at least 7 days and 30 days by default. A pull MUST get `410 cursor_expired`, with a hint to read the boards again, when the first event on the server after its `after` position, whatever the pull's filters, committed more than `eventRetentionMs` ago by the server clock. A position with no event after it, such as the head, never expires, so a cursor is never expired at the moment the server issues it. A server that deletes events MUST keep the watermark, the position of the newest event it deleted, and MUST answer `410` for every `after` before the watermark, whatever the events it still holds; it never answers from the remaining rows alone, which would skip the deleted ones. A cursor that the server never issued stays `400 usage` (R-EVT-5). The client then re-reads its boards (R-SYNC-C1) (DEFAULT D-63). Source: new.
 Test: Reset with `eventRetentionMs: 604800000`. Post A and keep its cursor; post B; advance the test clock 8 days; post C. `GET /events?boards=alpha&after=<A's cursor>`: 410 `cursor_expired`. `after=<C's cursor>`: 200 and an empty page. On a fresh reset, post A, advance 8 days with no write, read a thread (its `cursor` X is A's position, 8 days old), post D, and pull `after=X`: 200 with D's event, because the first event after X is new. Pull `after=<the reset's cursor>` on a store whose first event is newer than the retention: 200.
 
 ## Files and attachments
@@ -842,6 +842,9 @@ Test: Not black-box testable beyond the token length: the suite refuses to run w
 
 **R-TEST-11** The test control token MUST get `401 unauthenticated` on every endpoint outside `/test/`, in test mode and out of it, except `GET /meta`, which ignores tokens (R-VER-5) (DEFAULT D-37). Source: new.
 Test: In test mode, `GET /boards`, `POST /boards/alpha/messages` and an MCP `initialize` with the control token each get 401 `unauthenticated`. `GET /meta` with the control token gets 200.
+
+**R-TEST-12** A server in test mode MUST serve `POST /test/prune`: it deletes every event older than `limits.eventRetentionMs` by the server clock, exactly as its own pruning would, keeps the watermark of R-EVT-13, and answers `{pruned: n}`, the number of events it deleted. Source: new.
+Test: Covered by R-EVT-13's pruned case and fixture `cursor-pruned`.
 
 ## Sync and the outbox (client)
 

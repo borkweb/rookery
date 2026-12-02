@@ -2427,6 +2427,49 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         default:
           $ref: '#/components/responses/Error'
+  /test/prune:
+    post:
+      operationId: testPrune
+      summary: Delete events older than the retention, as the server's own pruning would
+      description: |-
+        Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
+
+        Deletes every event older than `limits.eventRetentionMs` and keeps the watermark (R-EVT-13), then answers `{pruned: n}` (DEFAULT D-63).
+
+        Rules: R-TEST-12, R-EVT-13
+      tags:
+      - Test mode
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/requests.schema.json#/$defs/empty
+      responses:
+        '200':
+          description: Pruned.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/requests.schema.json#/$defs/testPruneResult
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearer:

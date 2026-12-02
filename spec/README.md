@@ -138,7 +138,7 @@ Sync API (`openapi/sync.yaml`):
 | Events | `GET /events`, `GET /events/head` |
 | Files | `PUT`, `GET` and `HEAD /files/{sha256}` |
 | Outbox | `POST /batch` |
-| Test mode | `POST /test/reset`, `GET` and `PUT /test/clock`, `POST /test/clock/advance`, `POST /test/hold` |
+| Test mode | `POST /test/reset`, `GET` and `PUT /test/clock`, `POST /test/clock/advance`, `POST /test/hold`, `POST /test/prune` |
 
 MCP (`openapi/mcp.yaml`): `POST /mcp` (JSON-RPC 2.0), `GET /mcp` (405), `DELETE /mcp` (end the session). Tools: `rookery_brief`, `rookery_inbox`, `rookery_resolve`, `rookery_card`, `rookery_post`, `rookery_read`, `rookery_tasks`, `rookery_events`.
 

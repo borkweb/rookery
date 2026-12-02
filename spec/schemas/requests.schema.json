@@ -736,6 +736,19 @@
           "maximum": 10000
         }
       }
+    },
+    "testPruneResult": {
+      "description": "POST /test/prune: how many events it deleted (R-TEST-12).",
+      "type": "object",
+      "required": [
+        "pruned"
+      ],
+      "properties": {
+        "pruned": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }
