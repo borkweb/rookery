@@ -1,7 +1,7 @@
 // Search (R-SEARCH-1 to R-SEARCH-3): exact, case-insensitive matches in message text, newest first, in pages. The server
 // gives a token for the next page; the page keeps the tokens it has seen so it can go back.
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Actor, Empty, ErrorBanner, Loading } from '../components/ui';
 import { ago, firstLine, fullTime } from '../format';
 import { useApi } from '../hooks';
@@ -26,8 +26,12 @@ function Snippet({ text, q }: { text: string; q: string }) {
 }
 
 export function SearchScreen({ q, board }: { q: string; board: string | null }) {
-  const [pages, setPages] = useState<(string | null)[]>([null]);
-  useEffect(() => setPages([null]), [q, board]);
+  // The page tokens seen for this query; a new query or board starts again at the first page, in the same render, so no
+  // request ever sends a token with a query it was not issued for.
+  const key = JSON.stringify([q, board]);
+  const [stack, setStack] = useState<{ key: string; pages: (string | null)[] }>({ key, pages: [null] });
+  const pages = stack.key === key ? stack.pages : [null];
+  const setPages = (fn: (p: (string | null)[]) => (string | null)[]) => setStack({ key, pages: fn(pages) });
   const page = pages[pages.length - 1];
   const boards = useApi<{ boards: Board[] }>('/boards');
   const text = q.trim();
