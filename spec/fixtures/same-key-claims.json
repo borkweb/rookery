@@ -14,7 +14,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -89,7 +89,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "reset": true,
@@ -107,7 +107,7 @@
         "method": "POST",
         "path": "/boards/alpha/tasks",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -119,7 +119,7 @@
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0100f0f0f0f0f0",
@@ -172,7 +172,7 @@
         "method": "POST",
         "path": "/boards/alpha/tasks/msg_0mx5ab0100f0f0f0f0f0/claim",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer bob-token-000000000001",
           "Rookery-Agent": "claude:5a5a5a5a",
           "Idempotency-Key": "race:c"
@@ -183,7 +183,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0100f0f0f0f0f0",
@@ -261,14 +261,14 @@
         "method": "GET",
         "path": "/events?boards=alpha&after=c0000001701&types=task.claimed",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer bob-token-000000000001"
         }
       },
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "events": [

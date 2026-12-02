@@ -26,7 +26,7 @@ flowchart LR
     watch["rookery watch"]
     herdr["herdr panes<br/>(optional)"]
     exec["exec commands<br/>(optional)"]
-    server["rookery servers<br/>(contract 0.2.0, none yet)"]
+    server["rookery servers<br/>(contract 0.3.0, none yet)"]
 
     agents --> cli
     agents --> mcp

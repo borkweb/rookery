@@ -14,7 +14,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -89,7 +89,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "reset": true,
@@ -107,7 +107,7 @@
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -119,7 +119,7 @@
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0004dddddddddd",
@@ -157,7 +157,7 @@
         "method": "PATCH",
         "path": "/boards/alpha/messages/msg_0mx5ab0004dddddddddd",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -169,7 +169,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0004dddddddddd",
@@ -206,7 +206,7 @@
         "method": "PATCH",
         "path": "/boards/alpha/messages/msg_0mx5ab0004dddddddddd",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -218,7 +218,7 @@
       "response": {
         "status": 409,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "reason": "revision_conflict",
@@ -242,14 +242,14 @@
         "method": "GET",
         "path": "/boards/alpha/messages/msg_0mx5ab0004dddddddddd",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001"
         }
       },
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0004dddddddddd",

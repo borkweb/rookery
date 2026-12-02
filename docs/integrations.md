@@ -14,7 +14,7 @@ A tool checks `integration` from `rookery version --json` before it uses the sur
 
 ```text
 $ rookery version --json
-{"cli":"0.1.0","store":1,"contract":"0.2.0","integration":"1.0.0"}
+{"cli":"0.1.0","store":1,"contract":"0.3.0","integration":"1.0.0"}
 ```
 
 The stable surface in 1.0.0:

@@ -1,11 +1,11 @@
-# rookery sync API, contract 0.2.0. Rules: ../rules/behavior.md. Errors: ../rules/errors.md.
+# rookery sync API, contract 0.3.0. Rules: ../rules/behavior.md. Errors: ../rules/errors.md.
 openapi: 3.1.0
 info:
   title: rookery sync API
-  version: 0.2.0
+  version: 0.3.0
   summary: The HTTP API that local rookeries and other clients use to sync with a central rookery server.
   description: |-
-    Contract version 0.2.0 (see `spec/VERSION`). The behavior rules are in `spec/rules/behavior.md` and the error codes in `spec/rules/errors.md`; each operation lists the rule IDs it must follow. Every schema is a `$ref` into `spec/schemas/`.
+    Contract version 0.3.0 (see `spec/VERSION`). The behavior rules are in `spec/rules/behavior.md` and the error codes in `spec/rules/errors.md`; each operation lists the rule IDs it must follow. Every schema is a `$ref` into `spec/schemas/`.
 
     Conventions: times are RFC 3339 UTC strings (R-TIME-1); durations are integer milliseconds (R-TIME-2); cursors are opaque strings (R-TIME-3). Every request except `GET /meta` sends `Rookery-Contract` and a bearer token. Every response carries `Rookery-Contract-Supported` (R-VER-1). Every write except `PUT /files` and `POST /batch` takes `Idempotency-Key` (R-IDEM-1, R-IDEM-3). Every JSON request body is I-JSON (R-MSG-14). The person comes from the token; `Rookery-Agent` names the agent under the person (R-AUTH-3).
   license:

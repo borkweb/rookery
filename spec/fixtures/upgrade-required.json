@@ -15,7 +15,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -90,7 +90,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "reset": true,
@@ -108,14 +108,14 @@
         "method": "GET",
         "path": "/events/head",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001"
         }
       },
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "cursor": "c0000000900"
@@ -147,8 +147,8 @@
       "response": {
         "status": 426,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
-          "Upgrade": "rookery-contract/0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0",
+          "Upgrade": "rookery-contract/0.3.0"
         },
         "body": {
           "reason": "upgrade_required",
@@ -160,7 +160,7 @@
           "upgrade": "client",
           "contract": {
             "minimum": "0.2.0",
-            "current": "0.2.0"
+            "current": "0.3.0"
           },
           "clientVersion": "0.0.1"
         }
@@ -184,8 +184,8 @@
       "response": {
         "status": 426,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0",
-          "Upgrade": "rookery-contract/0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0",
+          "Upgrade": "rookery-contract/0.3.0"
         },
         "body": {
           "reason": "upgrade_required",
@@ -197,7 +197,7 @@
           "upgrade": "client",
           "contract": {
             "minimum": "0.2.0",
-            "current": "0.2.0"
+            "current": "0.3.0"
           },
           "clientVersion": null
         }
@@ -222,7 +222,7 @@
       "response": {
         "status": 400,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "absentHeaders": [
           "Upgrade"
@@ -237,7 +237,7 @@
           "upgrade": "server",
           "contract": {
             "minimum": "0.2.0",
-            "current": "0.2.0"
+            "current": "0.3.0"
           },
           "clientVersion": "1.0.0"
         }
@@ -255,14 +255,14 @@
         "method": "GET",
         "path": "/events/head",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001"
         }
       },
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "cursor": "c0000000900"
@@ -276,7 +276,7 @@
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer alice-token-000000000001",
           "Idempotency-Key": "k-ver"
         },
@@ -289,7 +289,7 @@
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0018rrrrrrrrrr",

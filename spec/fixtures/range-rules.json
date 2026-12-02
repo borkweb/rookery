@@ -88,7 +88,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "reset": true,
@@ -188,7 +188,7 @@
       "response": {
         "status": 400,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "reason": "usage",
@@ -294,7 +294,7 @@
       "response": {
         "status": 400,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
           "reason": "usage",
@@ -400,7 +400,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0, deprecated-below=0.3.0",
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0, deprecated-below=0.3.0",
           "Deprecation": "@1796083200",
           "Sunset": "Mon, 01 Mar 2027 00:00:00 GMT"
         },

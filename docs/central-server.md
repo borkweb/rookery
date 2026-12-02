@@ -2,13 +2,13 @@
 
 rookery today is a local client: one user, one machine, SQLite files in a home folder. This page is the public design overview of a central rookery server, which an organization could run so that several people and machines share boards. It states the decisions that the server contract in `spec/` builds on, how work reaches a server, and the questions the contract had to answer. [spec/README.md](../spec/README.md) is the contract itself. The contract cites this page as "design overview", by section name, by decision number or by question number (Q1, Q2, ...).
 
-The contract is version **0.2.0**, the first version a server can implement. The 0.1.0 draft that came before it is withdrawn, and no server may list it. No server implements the contract yet, and the local client does not sync with one. [spec/CHANGES.md](../spec/CHANGES.md) lists what changed.
+The contract is version **0.3.0**. It adds shared tasks, search and views for a web UI, the local profile, and the client's routing rules to 0.2.0, the first version a server can implement, and a 0.3.0 server still serves 0.2.0 clients. The 0.1.0 draft that came before them is withdrawn, and no server may list it. No server implements the contract yet, and the local client does not sync with one. [spec/CHANGES.md](../spec/CHANGES.md) lists what changed.
 
 ## Status
 
 | Item | Status |
 | --- | --- |
-| Contract version | `0.2.0`, in `spec/VERSION`. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
+| Contract version | `0.3.0`, in `spec/VERSION`, with `minimum` 0.2.0. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
 | Servers | None yet. A server in any language may implement the contract. |
 | Conformance suite | Planned. It will replay the fixtures and the `Test:` lines of the rules over HTTP. |
 | Local client | Works on its own. The contract describes how a client queues writes and syncs; the local client does not do that yet. |

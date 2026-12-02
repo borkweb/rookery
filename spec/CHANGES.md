@@ -4,7 +4,7 @@ Each contract version has a section here: what changed on the wire, which rules 
 
 ## 0.3.0
 
-0.3.0 is the first minor under R-VER-10: it only adds. A client or server that uses none of the new features behaves as under 0.2.0.
+0.3.0 is the first minor under R-VER-10: it only adds. A client or server that uses none of the new features behaves as under 0.2.0. It adds shared tasks, search and views for the web UI, the local profile, and the client's routing rules.
 
 ### Wording fixes carried from the 0.2.0 recheck
 
@@ -120,6 +120,25 @@ Deep-review change 6, item by item:
 | Vectors: the scp-like form | `scp-like`, `scp-like-leading-slash`, `scp-like-no-user`, `scp-like-empty-path`. |
 | Vectors: `file` URLs and local paths, no key | `file-url`, `file-url-upper-case`, `absolute-path`, `relative-path`, `relative-path-with-colon`, `home-path`, `windows-drive-slash`, `windows-drive-backslash`. |
 | Vectors: mixed case | `mixed-case-host-and-scheme`, `path-case-kept`, `upper-case-dot-git-kept`. |
+
+### Version and fixtures
+
+- `VERSION` is `0.3.0`. A 0.3.0 server publishes `minimum: 0.2.0, current: 0.3.0`, so it serves 0.2.0 clients, which see none of the additions unless they ask for them.
+- Every fixture now sends `Rookery-Contract: 0.3.0` and expects `Rookery-Contract-Supported: min=0.2.0, current=0.3.0`, the MCP `instructions` name 0.3.0, and the `426` `Upgrade` header names `rookery-contract/0.3.0`. `deprecation-warning` and `range-rules` keep their `0.2.0` requests, because they test a deprecated client. The meta in `meta`, `control-token-scope` and `deprecation-warning` lists `shared-tasks`.
+- `rookery version --json` reports `contract: "0.3.0"`. The integration version stays `1.0.0`: the output's shape does not change.
+
+### The release checklist
+
+Every item of the deep review that this release had to close, and where it is closed:
+
+| Item | Where |
+| --- | --- |
+| Deep-review change 4 (shared tasks), and Q22 to Q24 | "Shared tasks" above. |
+| Deep-review change 6 (routing), and Q4, Q5, Q6 and Q8 | "Routing" above. |
+| Deep-review change 7 (UI endpoints, Markdown, the local profile, browser access), and Q25 to Q27 | "Search, the UI views and the local profile" above. |
+| Open decision 2: specify shared tasks now, behind a capability | Done: specified after the 0.2.0 fixes, behind `shared-tasks`, which every 0.3.0 server lists (R-SHARE-1, D-72); clients are bound by R-VER-C8; the README says they are ahead of the client and every server, with hand-written fixtures. |
+| Open decision 3: the local profile inside the contract | `profiles/local.md`, `x-rookery-profiles`, and R-UI-C (see "Search, the UI views and the local profile"). |
+| Open decision 4: one writer or several | One writer, workstream by workstream, one commit each, with the DEFAULT ranges reserved up front (D-72 to D-89, D-90 to D-104, D-105 to D-119) and `R-ROUTE-C` used only by the routing workstream. |
 
 ## 0.2.0
 

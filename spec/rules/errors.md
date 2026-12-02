@@ -1,6 +1,6 @@
 # Error code registry
 
-Contract version 0.2.0. Each error is a response with a non-2xx status and the body in `schemas/error.schema.json`:
+Contract version 0.3.0. Each error is a response with a non-2xx status and the body in `schemas/error.schema.json`:
 
 ```json
 { "reason": "task_claimed", "message": "msg_0mx5... is claimed by alice/claude:1a2b3c4d", "hint": "claim another task, or wait for the lease to lapse", "next": [] }
