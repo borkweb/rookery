@@ -607,6 +607,7 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 
 - **Question:** The 0.2.0 deep review: what does search guarantee on every database, which fields does it search, and may a server do better?
 - **Default:** `GET /search` searches message `text` only, roots and replies, with the comparison of the 0.2.0 `text` filter: simple case folding from Unicode 15.1 plus U+0130 to `i`, then a code-point substring (R-MSG-10). Without `wide`, the hits are exactly that set, so every server returns the same list for the same data. With `wide=true` a server may add hits by its own matching (full case folding, stemming, more fields) or ignore the flag. Hits are newest first by insertion order, in pages with an opaque token, and leave out deleted messages, unreadable boards and hidden blind results (R-SEARCH-1 to R-SEARCH-3).
+  The match applies no Unicode normalization: a message typed in NFD (as some keyboards send it) does not match an NFC query for the same word on any server, so a UI normalizes the query to the form its users type, or asks for `wide=true`.
 - **Alternative:** Let every server widen the default match, and test only that the guaranteed hits are among the results.
 - **Why:** The folding table already exists and is testable on SQLite, Postgres and MySQL; a fixture can compare an exact list but cannot compare "at least these". A client that wants better recall asks for it, and gets a correct answer from a server that ignores the flag.
 

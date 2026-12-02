@@ -73,7 +73,7 @@
             }
           },
           "images": {
-            "description": "Each image, in order: its alt text and the href of the link it shows as, or null when the source is not allowed. No image loads by itself.",
+            "description": "Each image, in order: its alt text and the href of the link it shows as, or null when it shows as no link of its own (its source is not allowed, or it is inside a link). No image loads by itself.",
             "type": "array",
             "items": {
               "type": "object",

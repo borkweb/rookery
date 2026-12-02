@@ -295,6 +295,69 @@
         }
       ],
       "note": "mailto is a link scheme only."
+    },
+    {
+      "name": "protocol-relative-image",
+      "markdown": "![x](//tracker.example.test/p.png)",
+      "links": [],
+      "images": [
+        {
+          "alt": "x",
+          "href": null
+        }
+      ],
+      "note": "No scheme, so it would load from the UI's own scheme: not allowed."
+    },
+    {
+      "name": "protocol-relative-link",
+      "markdown": "[x](//example.test/a)",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "image-inside-link",
+      "markdown": "[![a](https://i.example.test/a.png)](https://example.test/)",
+      "links": [
+        {
+          "text": "a",
+          "href": "https://example.test/"
+        }
+      ],
+      "images": [
+        {
+          "alt": "a",
+          "href": null
+        }
+      ],
+      "note": "The image shows only its alt text, inside the outer link, so no link is nested in another."
+    },
+    {
+      "name": "pointy-javascript",
+      "markdown": "[x](<javascript:alert(1)>)",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": []
+    },
+    {
+      "name": "entity-tab-in-scheme",
+      "markdown": "[x](java&#9;script:alert(1))",
+      "links": [
+        {
+          "text": "x",
+          "href": null
+        }
+      ],
+      "images": [],
+      "note": "The decoded tab is not a scheme character, so there is no scheme."
     }
   ]
 }

@@ -206,10 +206,11 @@
     },
     "backlinks": {
       "title": "GET .../messages/{id}/backlinks result",
-      "description": "The links that point at a message, oldest first (R-VIEW-3). On a source board the caller cannot read, link is null and source is the stub.",
+      "description": "The links that point at a message, oldest first, in pages (R-VIEW-3). On a source board the caller cannot read, link is null and source is the stub.",
       "type": "object",
       "required": [
         "backlinks",
+        "next",
         "cursor"
       ],
       "properties": {
@@ -254,6 +255,16 @@
         },
         "cursor": {
           "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "envelopes.schema.json#/$defs/pageToken"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     }

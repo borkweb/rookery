@@ -3,9 +3,10 @@ schemas they name, the OpenAPI documents validate, every error code the client e
 ID and DEFAULT marker is defined, fixtures are replayable, a set of invalid documents is still refused, every rule has a
 Test line, every server error code is in the precedence list, no spec file cites a path outside the repo, CHANGES.md has a
 section for the version in VERSION, every OpenAPI operation names its profiles and the local profile's table matches them, and
-the vectors in spec/vectors validate and pass their own checks (the remote keys against a reference normalizer).
+the vectors in spec/vectors validate and pass their own checks (the remote keys against a reference
+normalizer, the Markdown cases against a CommonMark renderer, the local access cases against a reference decision).
 
-Usage: uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py [spec-dir]
+Usage: uv run --with jsonschema --with openapi-spec-validator --with pyyaml --with markdown-it-py python tools/check-spec.py [spec-dir]
 The spec directory defaults to spec/ beside the repo root. Exit 0 when every check passes, 1 otherwise.
 """
 import glob
@@ -417,10 +418,18 @@ UP = re.compile(r"(?<![.\w])(?:\.\./)+[\w.{}/-]*")
 REPO = os.path.dirname(SPEC)
 nout = 0
 for p in sorted(glob.glob(f"{SPEC}/**/*", recursive=True)):
-    # Vectors are input data, not citations: their URLs and paths (a file: URL, a local path) are cases to parse, never to open.
-    if not os.path.isfile(p) or os.sep + "vectors" + os.sep in p:
+    if not os.path.isfile(p):
         continue
     text = open(p).read()
+    if os.sep + "vectors" + os.sep in p and p.endswith(".json"):
+        # A vector's url and markdown values are input data (a file: URL, a local path), never a citation; the rest is checked.
+        def strip_inputs(node):
+            if isinstance(node, dict):
+                return {k: strip_inputs(v) for k, v in node.items() if k not in ("url", "markdown")}
+            if isinstance(node, list):
+                return [strip_inputs(v) for v in node]
+            return node
+        text = json.dumps(strip_inputs(json.loads(text)), indent=1)
     rel = os.path.relpath(p, REPO)
     for m in OUTSIDE.finditer(text):
         bad(f"{rel}: cites a path outside the repo: {text[m.start():m.start() + 60].splitlines()[0]}")
@@ -490,7 +499,54 @@ def check_markdown(d, name):
                 m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*):", href)
                 if not m or m.group(1).lower() not in allowed:
                     bad(f"{name} {c['name']}: {kind} href {href!r} does not use an allowed scheme")
+        got = render_markdown(c["markdown"], links, images)
+        want = (c["links"], c["images"])
+        if got[:2] != want:
+            bad(f"{name} {c['name']}: the reference renderer gives links {got[0]} and images {got[1]}")
+        for t in c.get("textIncludes", []):
+            if t not in got[2]:
+                bad(f"{name} {c['name']}: the rendered text lacks {t!r}")
+        for t in c.get("textExcludes", []):
+            if t in got[2]:
+                bad(f"{name} {c['name']}: the rendered text has {t!r}")
     return len(d["cases"])
+
+
+def render_markdown(md, link_schemes, image_schemes):
+    """R-UI-C8 on top of a CommonMark reference renderer: links, images and visible text."""
+    from markdown_it import MarkdownIt
+
+    parser = MarkdownIt("commonmark", {"html": False})
+    parser.validateLink = lambda url: True  # the rule's own scheme check below decides
+
+    def allowed(href, schemes):
+        m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*):", href)
+        return bool(m) and m.group(1).lower() in schemes
+
+    links, images, text = [], [], []
+    for tok in parser.parse(md):
+        if tok.type != "inline":
+            continue
+        cur = None
+        for ch in tok.children:
+            if ch.type == "link_open":
+                cur = {"href": ch.attrGet("href"), "text": ""}
+            elif ch.type == "link_close":
+                links.append({"text": cur["text"], "href": cur["href"] if allowed(cur["href"], link_schemes) else None})
+                cur = None
+            elif ch.type == "image":
+                src = ch.attrGet("src")
+                images.append({"alt": ch.content, "href": None if cur is not None or not allowed(src, image_schemes) else src})
+                text.append(ch.content)
+                if cur is not None:
+                    cur["text"] += ch.content
+            elif ch.type in ("text", "code_inline", "html_inline"):
+                text.append(ch.content)
+                if cur is not None:
+                    cur["text"] += ch.content
+            elif ch.type in ("softbreak", "hardbreak"):
+                text.append("\n")
+    return links, images, "".join(text)
 
 
 DEFAULT_PORTS = {"http": 80, "https": 443, "ssh": 22, "git+ssh": 22, "ssh+git": 22, "git": 9418}

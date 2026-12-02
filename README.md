@@ -258,7 +258,7 @@ Every error code is in [Errors](docs/errors.md).
 
 ```sh
 npm test              # node --test 'client/test_*.mjs'
-npm run check:spec    # uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py
+npm run check:spec    # uv run --with jsonschema --with openapi-spec-validator --with pyyaml --with markdown-it-py python tools/check-spec.py
 ```
 
 See [Contributing](CONTRIBUTING.md) for what each check covers and what a pull request needs.

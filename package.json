@@ -15,6 +15,6 @@
   },
   "scripts": {
     "test": "node --test 'client/test_*.mjs'",
-    "check:spec": "uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py"
+    "check:spec": "uv run --with jsonschema --with openapi-spec-validator --with pyyaml --with markdown-it-py python tools/check-spec.py"
   }
 }

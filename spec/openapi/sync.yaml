@@ -868,6 +868,17 @@ paths:
       - $ref: '#/components/parameters/Agent'
       - $ref: '#/components/parameters/Board'
       - $ref: '#/components/parameters/MessageId'
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          default: 100
+      - in: query
+        name: page
+        description: The `next` token of the previous page, unchanged.
+        schema:
+          $ref: ../schemas/envelopes.schema.json#/$defs/pageToken
       responses:
         '200':
           description: The backlinks, oldest first.
@@ -2113,7 +2124,7 @@ paths:
           maxLength: 200
       - in: query
         name: boards
-        description: A comma list; default every readable board. An unreadable board gets 403.
+        description: A comma list; default every readable board. An unreadable or unknown board gets 403.
         schema:
           type: string
       - in: query
@@ -2122,7 +2133,7 @@ paths:
           $ref: ../schemas/ids.schema.json#/$defs/channelFilter
       - in: query
         name: wide
-        description: true lets the server add hits by its own wider matching (R-SEARCH-1). A server may ignore it.
+        description: true lets the server add hits by its own wider matching (R-SEARCH-1). A server may ignore it. Any value but true or false gets 400 usage.
         schema:
           type: boolean
       - in: query
