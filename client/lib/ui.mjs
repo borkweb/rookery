@@ -1,0 +1,258 @@
+// ui.mjs — `rookery ui`: one loopback origin that serves the web UI's files and the local profile of the server contract
+// (spec/profiles/local.md). The threat model (DEFAULT D-92): the store's file permissions are the boundary, so the server
+// must not widen it to another OS user or to a process without the access token. Every request is checked in this order:
+// Host on every path (R-UI-C2), then for the API the version handshake (R-UI-C6), the token (R-UI-C3), the Origin of a
+// write (R-UI-C3) and the route (R-UI-C7). There is no flag that skips a check.
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createReadStream, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { RookeryError, fail, usage } from './errors.mjs';
+import { CONTRACT, RANGE, createProfile } from './profile.mjs';
+import { ensureDir, openStore, rookeryHome } from './store.mjs';
+import { BOARD_RE } from './util.mjs';
+
+export const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
+export const LOOPBACK = '127.0.0.1';
+const MAX_BODY = 1024 * 1024;
+const API_ROOTS = new Set(['meta', 'me', 'boards', 'search', 'refs', 'inbox', 'events', 'files', 'test', 'batch', 'mcp']);
+// The only types the UI's files are served with; a file of any other type is not served.
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.map': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+export const CSP = "default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const SUPPORTED = `min=${RANGE.minimum}, current=${RANGE.current}`;
+// Error statuses: the server codes of spec/rules/errors.md, and the client-only codes the store can raise.
+const STATUS = {
+  usage: 400, invalid_channel: 400, invalid_label: 400, invalid_profile: 400, text_too_long: 400, reserved_label: 400, reserved_schema: 400,
+  invalid_schema: 400, cross_server_reference: 400, no_repo: 400, server_upgrade_required: 400, invalid_duration: 400, invalid_path: 400,
+  unauthenticated: 401, forbidden: 403, as_required: 403, message_not_owned: 403, task_assigned: 403, task_not_owned: 403, read_only: 403,
+  board_not_found: 404, route_not_found: 404, message_not_found: 404, link_not_found: 404,
+  message_deleted: 409, message_exists: 409, message_moved: 409, revision_conflict: 409, label_conflict: 409, schema_immutable: 409, source_card: 409,
+  nothing_ready: 409, task_claimed: 409, task_waiting: 409, task_blocked: 409, task_finished: 409, task_state: 409, claim_not_held: 409, claim_lost: 409,
+  proof_too_large: 413, request_too_large: 413, schema_not_found: 422, invalid_block: 422, invalid_card: 422, invalid_needs: 422,
+  proof_required: 422, proof_failed: 422, proof_unverified: 422, proof_missing_file: 422, upgrade_required: 426, store_unwritable: 503,
+};
+
+// ---- the checks --------------------------------------------------------------------------------------------------
+
+// R-UI-C2: 127.0.0.1, localhost or [::1] with our own port; the name compared ASCII case-insensitively, no trailing dot.
+export function checkHost(host, port) {
+  const m = typeof host === 'string' ? /^(127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})$/i.exec(host) : null;
+  if (!m || m[2] !== String(port)) fail('forbidden', 'this Host is not the address rookery ui listens on', 'open the URL that rookery ui printed');
+  return host.toLowerCase();
+}
+
+// R-VER-3: the version header, parsed part by part as integers.
+function checkVersion(header) {
+  const m = typeof header === 'string' ? /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/.exec(header) : null;
+  const extra = (side) => ({ upgrade: side, contract: RANGE, clientVersion: m ? header : null });
+  const [min] = [RANGE.minimum.split('.').map(Number)];
+  if (!m) throw Object.assign(new RookeryError('upgrade_required', 'send Rookery-Contract with a version such as 0.3.0', 'update the web UI'), { extra: extra('client') });
+  const v = m.slice(1).map(Number);
+  const below = v[0] < min[0] || (v[0] === min[0] && (v[1] < min[1] || (v[1] === min[1] && v[2] < min[2])));
+  if (v[0] > min[0]) throw Object.assign(new RookeryError('server_upgrade_required', `contract ${header} is newer than this rookery`, 'update rookery'), { extra: extra('server') });
+  if (below) throw Object.assign(new RookeryError('upgrade_required', `contract ${header} is older than ${RANGE.minimum}`, 'update the web UI'), { extra: extra('client') });
+}
+
+const digest = (s) => createHash('sha256').update(String(s)).digest();
+// R-UI-C3: the token, compared in constant time.
+function checkToken(given, token) {
+  if (typeof given !== 'string' || !timingSafeEqual(digest(given), digest(token))) fail('unauthenticated', 'this request has no valid Rookery-UI-Token', 'open the URL that rookery ui printed');
+}
+
+// R-UI-C3: a write carries the profile's own origin, http:// plus the checked Host.
+function checkOrigin(origin, host) {
+  if (typeof origin !== 'string' || origin.toLowerCase() !== `http://${host}`) fail('forbidden', 'a write must come from the page that rookery ui serves', 'use the web UI that rookery ui opened');
+}
+
+// ---- responses ---------------------------------------------------------------------------------------------------
+
+const BASE_HEADERS = { 'Rookery-Contract-Supported': SUPPORTED, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' };
+
+function sendJson(res, status, body, headers = {}) {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { ...BASE_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text), ...headers });
+  res.end(res.req.method === 'HEAD' ? undefined : text);
+}
+
+function sendError(res, e, debug) {
+  if (!(e instanceof RookeryError)) {
+    if (debug) process.stderr.write(`${e?.stack ?? e}\n`);
+    sendJson(res, 500, { reason: 'internal', message: 'an unexpected error; nothing was written', hint: 'run rookery ui with ROOKERY_DEBUG=1 and report the output', next: [] });
+    return;
+  }
+  const headers = {};
+  if (e.code === 'upgrade_required') headers.Upgrade = `rookery-contract/${RANGE.current}`;
+  if (e.code === 'unauthenticated') headers['WWW-Authenticate'] = 'Rookery-UI-Token';
+  if (e.code === 'store_unwritable') headers['Retry-After'] = '1';
+  sendJson(res, STATUS[e.code] ?? 500, { reason: e.code, message: e.message, hint: e.hint ?? null, next: e.hint ? [e.hint] : [], ...(e.extra ?? {}) }, headers);
+}
+
+// ---- the web UI's files ------------------------------------------------------------------------------------------
+
+// One directory only: no `..`, no encoded traversal, no absolute path, no symlink that resolves outside it (R-UI-C3).
+export function staticFile(root, rawPath) {
+  if (!rawPath.startsWith('/') || rawPath.includes('\\') || /%(?:00|2f|5c)/i.test(rawPath)) return null;
+  const parts = rawPath === '/' ? ['index.html'] : rawPath.slice(1).split('/');
+  const segs = [];
+  for (const p of parts) {
+    let d;
+    try { d = decodeURIComponent(p); } catch { return null; }
+    if (!d || d === '.' || d === '..' || /[\\/\0]/.test(d)) return null;
+    segs.push(d);
+  }
+  const type = TYPES[extname(segs.at(-1)).toLowerCase()];
+  if (!type) return null;
+  let realRoot;
+  let real;
+  try { realRoot = realpathSync(root); real = realpathSync(join(realRoot, ...segs)); } catch { return null; }
+  if (!real.startsWith(realRoot + sep)) return null;
+  try { if (!lstatSync(real).isFile()) return null; } catch { return null; }
+  return { path: real, type };
+}
+
+function serveStatic(req, res, root, path) {
+  const f = (req.method === 'GET' || req.method === 'HEAD') ? staticFile(root, path) : null;
+  if (!f) fail('route_not_found', 'no such file', null);
+  const body = readFileSync(f.path);
+  res.writeHead(200, {
+    ...BASE_HEADERS, 'Content-Type': f.type, 'Content-Length': body.length,
+    'Content-Security-Policy': CSP, 'Cross-Origin-Resource-Policy': 'same-origin',
+  });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+// ---- the request ---------------------------------------------------------------------------------------------------
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > MAX_BODY) fail('request_too_large', `the body is over ${MAX_BODY} bytes`, 'send a smaller request');
+    chunks.push(c);
+  }
+  if (!size) return {};
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)); } catch { usage('the body is not valid UTF-8'); }
+  let body;
+  try { body = JSON.parse(text); } catch { usage('the body is not valid JSON'); }
+  // I-JSON as rookery reads it (R-MSG-14): no lone surrogate, every number finite.
+  const walk = (v) => {
+    if (typeof v === 'number' && !Number.isFinite(v)) usage('a number in the body is not finite');
+    if (typeof v === 'string' && /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(v)) usage('a string in the body holds a lone surrogate');
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { walk(k); walk(x); }
+  };
+  walk(body);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) usage('the body is a JSON object');
+  return body;
+}
+
+async function handle(req, res, s) {
+  const host = checkHost(req.headers.host, s.port);
+  const raw = req.url ?? '';
+  const qi = raw.indexOf('?');
+  const path = qi < 0 ? raw : raw.slice(0, qi);
+  const seg = path.split('/')[1] ?? '';
+  if (!path.startsWith('/') || !API_ROOTS.has(seg)) return serveStatic(req, res, s.root, path);
+  if (!(req.method === 'GET' && path === '/meta')) checkVersion(req.headers['rookery-contract']);
+  checkToken(req.headers['rookery-ui-token'], s.token);
+  const write = req.method !== 'GET' && req.method !== 'HEAD';
+  if (write) checkOrigin(req.headers.origin, host);
+  const rt = s.profile.route(req.method, path);
+  if (!rt) fail('route_not_found', `${req.method} ${path.slice(0, 80)} is not an operation of the local profile`, 'spec/profiles/local.md lists them');
+  const ac = new AbortController();
+  res.on('close', () => ac.abort());
+  const body = write ? await readBody(req) : null;
+  const out = await s.profile.run(rt, { method: req.method, q: new URLSearchParams(qi < 0 ? '' : raw.slice(qi + 1)), headers: req.headers, body, signal: ac.signal });
+  if (out?.file) {
+    res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': 'application/octet-stream', 'Content-Length': out.size, 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+    if (!out.body || req.method === 'HEAD') { res.end(); return undefined; }
+    createReadStream(out.file).pipe(res);
+    return undefined;
+  }
+  return sendJson(res, out?.status ?? 200, out?.status ? out.body : out);
+}
+
+// ---- the server ----------------------------------------------------------------------------------------------------
+
+// Start serving. Resolves to { port, token, url, close() }. The token is new at each start (R-UI-C3).
+export async function startUi({ env, port = 0, root = UI_DIR, links } = {}) {
+  const token = randomBytes(16).toString('hex');
+  const profile = createProfile({ env, links });
+  await profile.openBoards();
+  const s = { token, profile, root, port: 0 };
+  const debug = !!env.ROOKERY_DEBUG;
+  // Node answers a request with no Host with its own 400; rookery answers it, like any other wrong Host, with 403 (R-UI-C2).
+  const server = createServer({ requireHostHeader: false }, (req, res) => {
+    handle(req, res, s).catch((e) => { if (!res.headersSent) sendError(res, e, debug); else res.destroy(); });
+  });
+  await new Promise((done, reject) => { server.once('error', reject); server.listen(port, LOOPBACK, () => { server.off('error', reject); done(); }); });
+  s.port = server.address().port;
+  const close = async () => {
+    await profile.close();
+    server.closeAllConnections();
+    await new Promise((done) => server.close(() => done()));
+  };
+  return { port: s.port, token, url: `http://${LOOPBACK}:${s.port}/#token=${token}`, close, server };
+}
+
+// ---- the command ---------------------------------------------------------------------------------------------------
+
+// The variables the browser opener gets: enough to reach a desktop session, never the token.
+const OPEN_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'];
+
+// Open the URL through a launch file only the person's OS user can read (mode 0600 under the home), so the token is never in
+// a command line or a child's environment (R-UI-C3, DEFAULT D-92). Returns the launch file's path.
+function openBrowser(env, home, port, url) {
+  const file = join(home, `ui-${port}.html`);
+  rmSync(file, { force: true });
+  const attr = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  writeFileSync(file, `<!DOCTYPE html>\n<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">\n<meta http-equiv="refresh" content="0; url=${attr}">\n<title>rookery</title>\n<a href="${attr}">Open rookery</a>\n`, { mode: 0o600, flag: 'wx' });
+  const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
+  const childEnv = {};
+  for (const k of OPEN_ENV) if (env[k] !== undefined) childEnv[k] = env[k];
+  try {
+    const p = spawn(cmd, [file], { env: childEnv, stdio: 'ignore', detached: true });
+    p.on('error', () => process.stderr.write(`rookery ui: could not start ${cmd}; open the URL above yourself\n`));
+    p.unref();
+  } catch { process.stderr.write(`rookery ui: could not start ${cmd}; open the URL above yourself\n`); }
+  return file;
+}
+
+export function parsePort(v) {
+  if (v === undefined) return 0;
+  if (!/^[0-9]{1,5}$/.test(v) || Number(v) > 65535) usage('--port is a number from 0 to 65535', '0, the default, picks a free port');
+  if (Number(v) === 80) usage('rookery ui never listens on port 80', 'a browser leaves port 80 out of Host; pick another port, or 0');
+  return Number(v);
+}
+
+// `rookery ui [--port n] [--no-open] [--board b]`: serve until SIGINT or SIGTERM, then stop cleanly.
+export async function runUi(c) {
+  const { env, o } = c;
+  const port = parsePort(o.port);
+  const board = o.board ?? o.name ?? env.ROOKERY_BOARD ?? 'general';
+  if (!BOARD_RE.test(board)) usage(`invalid board name ${JSON.stringify(String(board).slice(0, 80))}`, 'a board name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
+  const home = rookeryHome(env);
+  ensureDir(home);
+  // The first start creates general.db, as any other verb does; another board must exist, or be made with --ensure.
+  (await openStore({ env, board: 'general' })).close();
+  (await openStore({ env, board, ensure: !!o.ensure })).close();
+  const ui = await startUi({ env, port });
+  const url = board === 'general' && o.board === undefined ? ui.url : `${ui.url}&board=${board}`;
+  process.stdout.write(c.json ? `${JSON.stringify({ url, port: ui.port, contract: CONTRACT })}\n` : `${url}\n`);
+  process.stderr.write(`rookery ui: serving ${home} on http://${LOOPBACK}:${ui.port}/ until Ctrl-C\n`);
+  const launch = o['no-open'] ? null : openBrowser(env, home, ui.port, url);
+  const code = await new Promise((done) => {
+    process.once('SIGINT', () => done(130));
+    process.once('SIGTERM', () => done(143));
+  });
+  if (launch) rmSync(launch, { force: true });
+  await ui.close();
+  return { exit: code };
+}

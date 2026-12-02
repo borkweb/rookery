@@ -45,8 +45,9 @@ export async function main(argv, env = process.env) {
     const { o, pos, rest } = parseArgs(verb, args);
     if (o.help) { process.stdout.write(helpText(key, verb)); return 0; }
     checkPos(verb, pos, key);
-    // `tasks run` and `watch` handle the signals themselves: one must stop its child and release the claim, the other release its lease.
-    if (!['tasks run', 'watch'].includes(key)) for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig, () => process.exit(code));
+    // `tasks run`, `watch` and `ui` handle the signals themselves: one must stop its child and release the claim, one release its
+    // lease, and one close its server and remove its launch file.
+    if (!['tasks run', 'watch', 'ui'].includes(key)) for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig, () => process.exit(code));
     if (WRITE_VERBS.has(key) && !(verb.checkOnly && o.check)) guardReadOnly(env, key); // watch --check writes nothing
     const actor = resolveActor(env, { as: o.as, source: verb.source ? o.source : undefined });
     const open = (board, create = true) => openStore({ env, board, ensure: !!o.ensure, create });

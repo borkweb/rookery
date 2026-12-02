@@ -118,3 +118,35 @@ export const INIT = (name = 'Test Client', v = '2025-06-18') => ({ jsonrpc: '2.0
 export const call = (id, name, args) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
 export const toolJson = (reply) => JSON.parse(reply.result.content[0].text);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One HTTP request to a running `rookery ui`. node:http, so the test sets Host itself (null sends none). By default the
+// request carries the right Host, the token and the contract version; a write also carries the own Origin.
+export async function uiRequest(ui, { method = 'GET', path = '/', host, origin, token, contract = '0.3.0', agent, body, headers = {} } = {}) {
+  const { request } = await import('node:http');
+  const h = { ...headers };
+  const theHost = host === undefined ? `127.0.0.1:${ui.port}` : host;
+  if (theHost !== null) h.Host = theHost;
+  const theOrigin = origin === undefined ? (method === 'GET' || method === 'HEAD' ? null : `http://${theHost}`) : origin;
+  if (theOrigin !== null) h.Origin = theOrigin;
+  const theToken = token === undefined ? ui.token : token;
+  if (theToken !== null) h['Rookery-UI-Token'] = theToken;
+  if (contract !== null) h['Rookery-Contract'] = contract;
+  if (agent !== undefined) h['Rookery-Agent'] = agent;
+  const data = body === undefined ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  if (data) { h['Content-Type'] = 'application/json'; h['Content-Length'] = data.length; }
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: ui.port, method, path, headers: h, setHost: false }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* not JSON */ }
+        resolve({ status: res.statusCode, headers: res.headers, text, json });
+      });
+    });
+    req.on('error', reject);
+    if (data) req.write(data);
+    req.end();
+  });
+}

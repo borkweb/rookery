@@ -12,6 +12,7 @@ import { prepareProof } from './proof.mjs';
 import { createSchema, listSchemas, needSchema } from './schemas.mjs';
 import * as T from './tasks.mjs';
 import { runTask } from './taskrun.mjs';
+import { runUi } from './ui.mjs';
 import { versions } from './version.mjs';
 import { fail, usage } from './errors.mjs';
 import { cut, jparse, parseDuration } from './util.mjs';
@@ -147,6 +148,14 @@ export const VERBS = {
     summary: 'Print the CLI version, and with --json the store, contract and integration versions.', args: '', pos: [0, 0], noStore: true,
     run: () => versions(),
     human: (r) => `rookery ${r.cli} (integration ${r.integration}, store ${r.store}, contract ${r.contract ?? 'none'})`,
+  },
+
+  ui: {
+    summary: 'Serve the web UI and the local API on 127.0.0.1 until Ctrl-C.', args: '[--port n] [--no-open] [--board b]', pos: [0, 0], noStore: true,
+    vals: ['port', 'board'], bools: ['no-open'],
+    run: (c) => runUi(c),
+    exitOf: (r) => r.exit,
+    human: () => '',
   },
 
   inbox: {

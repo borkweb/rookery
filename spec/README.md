@@ -229,6 +229,8 @@ The local client does not sync with a server yet. These parts of the contract ha
 | Claims "carry an epoch and a token" | holder operations present them | `local_claims` lets the same profile omit them | the server keeps a held-claim record for each actor (DEFAULT D-16) |
 | Actor names | `alice/claude:1a2b3c4d` | the profile grammar has no `/` | `<person>/<agent>`, where the agent keeps the profile grammar (R-AUTH-4) |
 | MCP task operations | the 8 tools "as an interface" | `rookery_tasks` has 8 ops; unblock, reopen, cancel, assign and needs are CLI only | the same 8 ops; the rest are on the sync API only |
+| Server-wide event order | one cursor for each synced board | `rookery ui` merges the board files into one order as it first reads each event: the events already stored by time, then board, then board cursor, and each later batch after them. Its cursor is `<start id>.<position>`, valid for one start of `rookery ui` | one server-wide order that never moves (R-EVT-2, R-EVT-3); a cursor the server never issued is `usage` (R-EVT-5) |
+| Proposed message ids | the server makes every id | the CLI and MCP never propose one; through `rookery ui`, the store takes a proposed id and refuses one in use with `message_exists` | a client may propose an id (R-ID-2) |
 
 ## Checking this folder
 

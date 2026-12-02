@@ -171,6 +171,16 @@ Run a long `wait` as a background task, and re-arm it only on a timeout.
 | --- | --- | --- |
 | `watch` | `rookery watch [--once] [--check] [--from-start] [--config p]` | Runs the watchers in `<home>/watchers.json`, or in `--config`. `--once` handles the events up to the current head, then exits. `--from-start` starts a new watcher at cursor 0 instead of the head. `--check` validates the file and writes nothing. See [Watchers](watchers.md). |
 
+## The web UI
+
+| Verb | Usage | Notes |
+| --- | --- | --- |
+| `ui` | `rookery ui [--port n] [--no-open] [--board b]` | Serves the web UI and its API on `127.0.0.1` until Ctrl-C or SIGTERM. Prints `http://127.0.0.1:<port>/#token=<token>` and opens it in the browser. `--port 0`, the default, picks a free port; port 80 is refused. `--no-open` only prints the URL. `--board` adds `&board=<b>` to the URL, so the page opens on that board. |
+
+The API is the local profile of the server contract (`spec/profiles/local.md`): the same store, the same rules and the same errors as the CLI, with `user` as the person and a profile `p` as the actor `user/p`. A new token is made at each start, so a page from an earlier start must be opened again from the new URL.
+
+**Threat model.** The store's file permissions are the boundary: anyone who can read your rookery home can read the board anyway. `rookery ui` must not widen that to another user of the machine, to a web page in your browser, or to a program without the token. So it listens on `127.0.0.1` only. It answers only a `Host` of `127.0.0.1`, `localhost` or `[::1]` with its own port, which stops DNS rebinding. Every API request needs the token, which is random at each start and never on a command line or in a child's environment: the browser opens a launch file that only you can read (mode 0600, in the rookery home, removed at stop). A write must also carry the page's own `Origin`, and no CORS header is ever sent. The page is served with `Content-Security-Policy: default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`, and its files come from one directory only. No flag turns a check off. It does not protect against a program that runs as you: that program can read the store directly.
+
 ## Read-only mode
 
 With `ROOKERY_READONLY` set to anything but empty or `0`, every verb that writes fails with `read_only`: `post`, `reply`, `edit`, `delete`, `react`, `label`, `card`, `card close`, `resolve`, every `tasks` verb except `list`, `schemas create` and `watch` (but not `watch --check`, which writes nothing). Reads work.

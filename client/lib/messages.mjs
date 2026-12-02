@@ -5,6 +5,8 @@ import { applyLabels, cancelTaskRow, emit, iso, lastCursor, messageOf, messageRo
 import { checkBlockData, isReservedName, needSchema } from './schemas.mjs';
 import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
 
+export const MESSAGE_ID_RE = /^msg_[0-9a-z]{8,64}$/;
+
 const isUser = (ctx) => ctx.actor === 'user';
 // Edit and delete: the author or user; a source card only by its own source actor (contract R-SOURCE-4).
 function assertMayChange(ctx, row, id) {
@@ -28,8 +30,8 @@ export function userBlocks(store, raw) {
 }
 
 // Insert one message and its event. Callers hold the transaction. Returns the stored row.
-export function insertMessage(ctx, { channel, text, re = null, replyTo = null, labels = {}, blocks = [], attachments = [], idem = null }) {
-  const id = newId(ctx.now());
+export function insertMessage(ctx, { id: proposed = null, channel, text, re = null, replyTo = null, labels = {}, blocks = [], attachments = [], idem = null }) {
+  const id = proposed ?? newId(ctx.now());
   ctx.store.run(
     'INSERT INTO messages (id, channel, text, re, reply_to, by, labels, blocks, attachments, created_at, idem_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id, channel, text, re, replyTo, ctx.actor, JSON.stringify(labels), JSON.stringify(blocks), JSON.stringify(attachments), iso(ctx.now()), idem,
@@ -44,9 +46,11 @@ const replayOf = (ctx, row) => {
   return { message: messageOf(ctx, row), cursor: Number(c?.c ?? lastCursor(ctx.store)), replayed: true };
 };
 
-// post (channel) and reply (replyTo id). labels: user labels. internalLabels: rookery.* / board.* set by rookery.
+// post (channel) and reply (replyTo id). labels: user labels. internalLabels: rookery.* / board.* set by rookery. id: a proposed
+// message id (contract R-ID-2): used when free, else message_exists, unless the idempotency key replays the write that used it.
 export function createMessage(ctx, o) {
   const text = checkText(o.text);
+  if (o.id !== undefined && o.id !== null && (typeof o.id !== 'string' || !MESSAGE_ID_RE.test(o.id))) usage('a proposed id matches ^msg_[0-9a-z]{8,64}$');
   const idem = checkIdemKey(o.idem);
   const labels = { ...checkLabels(o.labels), ...(o.internalLabels ?? {}) };
   const blocks = o.blocks ?? userBlocks(ctx.store, o.userBlocks);
@@ -60,6 +64,7 @@ export function createMessage(ctx, o) {
       const prior = ctx.store.get('SELECT * FROM messages WHERE idem_key = ?', idem);
       if (prior) return replayOf(ctx, prior);
     }
+    if (o.id && messageRow(ctx.store, o.id)) fail('message_exists', `${o.id} is already in use`, 'propose another id, or leave it out');
     let channel = o.channel;
     let re = null;
     let replyTo = null;
@@ -69,7 +74,7 @@ export function createMessage(ctx, o) {
       re = rootOf(target);
       replyTo = target.re ? target.id : null;
     }
-    const row = insertMessage(ctx, { channel, text: finalText, re, replyTo, labels, blocks, attachments, idem });
+    const row = insertMessage(ctx, { id: o.id ?? null, channel, text: finalText, re, replyTo, labels, blocks, attachments, idem });
     return { message: messageOf(ctx, row), cursor: ctx.cursor };
   });
 }
