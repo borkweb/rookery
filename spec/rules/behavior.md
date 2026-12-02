@@ -833,6 +833,12 @@ Test: Client test: a fake server with `testMode: true` gets no write; `brief` na
 **R-TEST-9** In a conformance run, the server MUST serve at least 16 requests at once. Before each group of race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3), the suite MUST run a concurrency probe, and a server that fails the probe fails the suite. A server that serializes its writes is correct, but it must still accept and hold 16 requests at once, so that the race tests produce real overlap (DEFAULT D-54). Source: new.
 Test: The probe. Reset with `maxWaitMs: 20000`. Hold 15 `GET /events?boards=alpha&after=<head>&wait=10000` long-polls at once, wait until the server has accepted all 15 connections, then `POST` a message to `alpha` on a 16th connection. The post returns within 1 s, and each of the 15 long-polls returns that post's `message.posted` within 1 s of the post's response.
 
+**R-TEST-10** On its first start in test mode, a server MUST write a test marker into its store. It MUST refuse to start in test mode on a store that holds data and has no marker, and MUST refuse to start without test mode on a store that has the marker. It MUST refuse to start in test mode with a control token shorter than 32 characters (DEFAULT D-37). Source: new.
+Test: Not black-box testable beyond the token length: the suite refuses to run with a control token shorter than 32 characters, and the server's README states how it meets the rest, which the operator checks.
+
+**R-TEST-11** The test control token MUST get `401 unauthenticated` on every endpoint outside `/test/`, in test mode and out of it (DEFAULT D-37). Source: new.
+Test: In test mode, `GET /boards`, `POST /boards/alpha/messages` and an MCP `initialize` with the control token each get 401 `unauthenticated`.
+
 ## Sync and the outbox (client)
 
 These rules bind the local client once it syncs with a server. No client code syncs yet, so each one is spec only (README, "Contract ahead of the client"); its `Test:` line describes the client test that will check it. The conformance suite does not run them.

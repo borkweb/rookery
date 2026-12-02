@@ -17,7 +17,7 @@
         "path": "/test/reset",
         "headers": {
           "Rookery-Contract": "0.1.0",
-          "Authorization": "Bearer test-control-token-0000000001"
+          "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
           "serverName": "test",

@@ -2230,7 +2230,7 @@ paths:
       operationId: testReset
       summary: Delete all data and seed persons, boards, grants and policies
       description: |-
-        Exists only on a server started in test mode; elsewhere `404 route_not_found` (R-TEST-2). Needs the test control token. Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
+        Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
 
         Rules: R-TEST-1, R-TEST-2, R-TEST-3, R-TEST-4
       tags:
@@ -2271,7 +2271,7 @@ paths:
       operationId: testClockGet
       summary: Read the server clock
       description: |-
-        Exists only on a server started in test mode; elsewhere `404 route_not_found` (R-TEST-2). Needs the test control token. Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
+        Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
 
         Rules: R-TEST-5
       tags:
@@ -2305,7 +2305,7 @@ paths:
       operationId: testClockSet
       summary: Freeze the clock at a time, or unfreeze it with null
       description: |-
-        Exists only on a server started in test mode; elsewhere `404 route_not_found` (R-TEST-2). Needs the test control token. Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
+        Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
 
         Rules: R-TEST-5, R-TEST-6
       tags:
@@ -2346,7 +2346,7 @@ paths:
       operationId: testClockAdvance
       summary: Move a frozen clock forward
       description: |-
-        Exists only on a server started in test mode; elsewhere `404 route_not_found` (R-TEST-2). Needs the test control token. Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
+        Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
 
         Rules: R-TEST-5
       tags:

@@ -55,7 +55,7 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-27 | R-FILE-3 | fixed | `created` is per person: `true` the first time this person uploads the bytes, `false` only when this person uploaded them before (D-53). |
 | I-28 | R-LINK-8 | fixed | Only the link's creator, the source message's author, their person acting directly or a manager may remove a link; anyone else gets `403 message_not_owned` (D-61). |
 | I-29 | R-INBOX-7, R-INBOX-8, R-INBOX-10, R-PERM-3 | open | |
-| I-30 | R-TEST-1, R-TEST-7 | open | |
+| I-30 | R-TEST-10, R-TEST-11, R-TEST-1, R-TEST-7 | fixed | A server writes a test marker into its store on its first test-mode start, refuses test mode on a store with data and no marker, and refuses production mode on a store with the marker. The control token is at least 32 characters and gets 401 outside `/test/`; the fixtures' control token is now 32 characters (D-37 changed). |
 | I-31 | R-PROOF-7 | open | |
 | I-32 | R-SOURCE-1, R-SOURCE-4 | superseded | The finding named a rule that made the caller labels `run` and `q` special on a bridged card. Source cards replaced bridged cards before this release, and no rule gives those labels a meaning any more: a source card's key is in the reserved labels `rookery.source` and `rookery.source-ref`, which only the source card path sets (R-SOURCE-1), and every caller label on a source card is guarded alike (R-SOURCE-4). Any message may carry any caller label. |
 | I-33 | R-MSG-4, R-MSG-5, R-PROOF-8, R-SCHEMA-1, R-SCHEMA-7 | open | |

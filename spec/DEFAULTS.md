@@ -269,9 +269,9 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 ### D-37 Test mode is set at start-up and fenced off
 
 - **Question:** Q20. How does the suite get a clean database and a test clock without a test endpoint that could stay on in production?
-- **Default:** Test mode comes only from server configuration read at start-up (R-TEST-1). Without it, `/test/*` is indistinguishable from an unknown path (R-TEST-2). With it, the test endpoints need a separate control token (R-TEST-3), the server uses a store with no production data and refuses production tokens (R-TEST-7), and `GET /meta` says `testMode: true`, which production clients refuse (R-TEST-8).
+- **Default:** Test mode comes only from server configuration read at start-up (R-TEST-1). Without it, `/test/*` is indistinguishable from an unknown path (R-TEST-2). With it, the test endpoints need a separate control token of at least 32 characters (R-TEST-3, R-TEST-10), which gets 401 everywhere else (R-TEST-11); the server uses a store with no production data and refuses production tokens (R-TEST-7); and `GET /meta` says `testMode: true`, which production clients refuse (R-TEST-8). The store itself carries a test marker: a server refuses to start in test mode on a store with data and no marker, and refuses to start without test mode on a store with the marker (R-TEST-10).
 - **Alternative:** A separate test build of each server, or a database reset outside HTTP.
-- **Why:** The suite must stay black-box (overview "The conformance suite"). Several independent fences make a test server left on in production fail loudly, because no client will sync with it.
+- **Why:** The suite must stay black-box (overview "The conformance suite"). Several independent fences make a test server left on in production fail loudly, because no client will sync with it. Configuration alone is one copied file away from a live reset endpoint on production data; the store marker is a fence that the data itself enforces, and a long control token that works nowhere else limits what a copied test config can do. Changed in 0.2.0: the store marker and the control token rules were added.
 
 ### D-38 The server's canonical name is in qualified IDs
 
