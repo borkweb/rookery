@@ -415,6 +415,14 @@ test('arguments are checked before the idempotency lookup, and the in-memory rec
     assert.equal(r.json.reason, 'usage');
   }
   assert.equal((await post(path, { emoji: '🧪' }, { headers: { 'Idempotency-Key': 'args-first' } })).json.replayed, true);
+  const task = await freshTask('completed once', { claimAs: 'claude' });
+  const proof = [{ kind: 'url', url: 'https://example.com/ci/2' }];
+  const keyed = { agent: 'claude', headers: { 'Idempotency-Key': 'complete-once' } };
+  assert.equal((await post(`/boards/general/tasks/${task}/complete`, { proof }, keyed)).status, 200);
+  const bad = await post(`/boards/general/tasks/${task}/complete`, { proof: [...proof, { kind: 'note' }] }, keyed);
+  assert.equal(bad.status, 422, 'a proof item that breaks rookery-proof@1 is refused before the key replays');
+  assert.equal(bad.json.reason, 'invalid_block');
+  assert.equal((await post(`/boards/general/tasks/${task}/complete`, { proof }, keyed)).json.replayed, true);
   const { createProfile } = await import('./lib/profile.mjs');
   const p = createProfile({ env: env(b), maxReplays: 2 });
   await p.openBoards();
@@ -440,4 +448,24 @@ test('each proof item is checked against rookery-proof@1, as the CLI checks it: 
   assert.equal(r.json.reason, 'invalid_block');
   assert.match(r.json.message, /rookery-proof@1/);
   assert.equal((await ok(`/boards/general/messages/${id}`)).task.state, 'claimed', 'nothing was written');
+});
+
+test('search skips a message that has no position yet: it was written after the search took its head (R-SEARCH-2)', async () => {
+  const { createProfile } = await import('./lib/profile.mjs');
+  const p = createProfile({ env: env(b) });
+  await p.openBoards();
+  const search = async () => p.run(p.route('GET', '/search'), { headers: {}, body: {}, q: new URLSearchParams({ q: 'positionless needle', boards: 'general' }) });
+  const user = await inproc(b, { as: 'user' });
+  createMessage(user.ctx, { channel: 'search', text: 'positionless needle one' });
+  assert.equal((await search()).hits.length, 1);
+  // Hold the event log still, as if the next write landed between the search's head and its read of the messages.
+  const ingest = p.log.ingest;
+  p.log.ingest = function held() { return this.entries.length; };
+  try {
+    createMessage(user.ctx, { channel: 'search', text: 'positionless needle two' });
+    const r = await search();
+    assert.deepEqual(r.hits.map((h) => h.message.text), ['positionless needle one'], 'the later message waits for a later search');
+  } finally { p.log.ingest = ingest; user.close(); }
+  assert.equal((await search()).hits.length, 2);
+  await p.close();
 });

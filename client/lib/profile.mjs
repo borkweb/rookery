@@ -239,7 +239,9 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       }
       const { outputFileId, fileId, fileKind, ...rest } = raw;
       if (outputFileId !== undefined && (typeof outputFileId !== 'string' || !FILE_ID_RE.test(outputFileId))) fail('invalid_block', 'outputFileId is file_ and a SHA-256');
-      return { raw, item: callerItem(home, rest, 'ui').item };
+      const { item } = callerItem(home, rest, 'ui');
+      checkBlockData(PROOF, item); // an argument, so before the idempotency lookup; a file item is checked with its file
+      return { raw, item };
     });
   }
   // The distinct files a completion names, in its attachments, its file items and its outputFileIds. A message holds each
@@ -271,7 +273,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const summary = typeof raw.summary === 'string' && raw.summary ? raw.summary.slice(0, 500) : `${raw.fileKind ?? 'file'}: ${file.id.slice(0, 17)}`;
       items.push({ kind: 'file', summary, file, verified: false });
     }
-    for (const i of items) checkBlockData(PROOF, i);
+    for (const i of items) if (i.kind === 'file' || i.outputFile) checkBlockData(PROOF, i);
     return { items, attachments };
   }
 
@@ -566,8 +568,8 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     labelMessage: (r) => {
       const b = r.body;
       const o = { set: checkLabels(optObj(b.set, 'set') ?? {}), unset: strList(b.unset, 'unset'), ifEq: optObj(b.if, 'if') ?? {}, ifUnset: strList(b.ifUnset, 'ifUnset') };
+      // The store's own label checks, run here so they come before the idempotency lookup (messages.mjs labelMessage).
       for (const k of o.unset) checkLabelKey(k);
-      for (const k of o.ifUnset) checkLabelKey(k, { internal: true });
       for (const [k, v] of Object.entries(o.ifEq)) { checkLabelKey(k, { internal: true }); checkLabelValue(v); }
       const id = targetId(r.board, r.params.id);
       return () => { const ctx = ctxOf(r.store, r.profile); return writeResult(r.board, ctx, labelMessage(ctx, id, o)); };
