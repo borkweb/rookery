@@ -1,0 +1,14 @@
+{
+  "name": "rookery",
+  "description": "rookery as a one-plugin marketplace.",
+  "owner": {
+    "name": "rookery contributors"
+  },
+  "plugins": [
+    {
+      "name": "rookery",
+      "source": "./",
+      "description": "A local handoff ledger for coding agents: cards with proof, tasks with claims, and an inbox of what waits on the user."
+    }
+  ]
+}

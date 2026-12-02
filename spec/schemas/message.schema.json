@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/message.schema.json",
+  "title": "Message",
+  "description": "A message: exactly these 14 keys, no more and no fewer (R-MSG-1). A new key needs a major contract version.",
+  "type": "object",
+  "required": [
+    "id",
+    "channel",
+    "text",
+    "re",
+    "replyTo",
+    "by",
+    "labels",
+    "reactions",
+    "attachments",
+    "blocks",
+    "from",
+    "noSync",
+    "revision",
+    "createdAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "ids.schema.json#/$defs/messageId"
+    },
+    "channel": {
+      "$ref": "ids.schema.json#/$defs/channel"
+    },
+    "text": {
+      "$ref": "ids.schema.json#/$defs/text"
+    },
+    "re": {
+      "description": "The thread root for a reply, else null.",
+      "anyOf": [
+        {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "replyTo": {
+      "description": "The exact message answered when it is a reply, not the root; else null.",
+      "anyOf": [
+        {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "by": {
+      "$ref": "ids.schema.json#/$defs/actor"
+    },
+    "labels": {
+      "$ref": "labels.schema.json"
+    },
+    "reactions": {
+      "$ref": "reactions.schema.json"
+    },
+    "attachments": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "$ref": "attachment.schema.json"
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "$ref": "block.schema.json"
+      }
+    },
+    "from": {
+      "description": "Always null in this version (DEFAULT D-40).",
+      "type": "null"
+    },
+    "noSync": {
+      "description": "Always true in this version (DEFAULT D-40).",
+      "const": true
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "$ref": "ids.schema.json#/$defs/timestamp"
+    }
+  }
+}

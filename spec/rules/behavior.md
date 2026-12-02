@@ -1,0 +1,799 @@
+# Behavior rules
+
+Contract version 0.1.0. These are the rules that a schema cannot express. Each rule has a stable ID, one normative statement, and a `Test:` line that describes the black-box HTTP check the conformance suite runs. A rule ID never changes meaning. A removed rule keeps its ID, marked "withdrawn".
+
+Words: "the server" is any implementation of this contract. "Person" is the account that a token authenticates. "Agent" is the optional name under a person. "Actor" is `<person>` or `<person>/<agent>`. "Write" is any request that can change stored state. "Atomic step" means that the step's checks and writes take effect together or not at all, and that no other request sees a state between them. The contract names the guarantee and never the mechanism.
+
+Each rule cites its source in the local rookery client in this repo: a test in `client/test_*.mjs`, a module in `client/lib/`, or the concept document. A bare `test_<name>.mjs` means `client/test_<name>.mjs`, and a bare `<name>.mjs` means `client/lib/<name>.mjs`. A rule with no local source says "new".
+
+Tests run against a server in test mode (R-TEST-1). The suite starts each test with `POST /test/reset`. The reset creates the persons `alice`, `bob`, `carol` and `dave` and the boards `alpha` (team `a`) and `beta` (team `b`), and sets the grants that the test needs. Every request in a test sends `Rookery-Contract: 0.1.0` unless the test says otherwise.
+
+## Contents
+
+- [Versioning and the handshake (server)](#versioning-and-the-handshake-server): R-VER-1 to R-VER-11
+- [Versioning and the handshake (client)](#versioning-and-the-handshake-client): R-VER-C1 to R-VER-C7
+- [Time, durations and cursors](#time-durations-and-cursors): R-TIME
+- [Authentication and actors](#authentication-and-actors): R-AUTH
+- [Permissions](#permissions): R-PERM
+- [Identifiers](#identifiers): R-ID
+- [Messages](#messages): R-MSG
+- [Ownership](#ownership): R-OWN
+- [Revisions](#revisions): R-REV
+- [Idempotency](#idempotency): R-IDEM
+- [Labels](#labels): R-LABEL
+- [Schemas and blocks](#schemas-and-blocks): R-SCHEMA
+- [Tasks and the operations table](#tasks-and-the-operations-table): R-TASK
+- [Error precedence](#error-precedence): R-PREC
+- [Claims](#claims): R-CLAIM
+- [Leases](#leases): R-LEASE
+- [Needs and readiness](#needs-and-readiness): R-NEEDS
+- [Proof](#proof): R-PROOF
+- [Cards](#cards): R-CARD
+- [Inbox and resolve](#inbox-and-resolve): R-INBOX
+- [Source cards](#source-cards): R-SOURCE
+- [Links](#links): R-LINK
+- [Moving a card between boards](#moving-a-card-between-boards): R-MOVE
+- [Events](#events): R-EVT
+- [Files and attachments](#files-and-attachments): R-FILE
+- [Outbox replay](#outbox-replay): R-BATCH
+- [The MCP endpoint](#the-mcp-endpoint): R-MCP
+- [Test mode](#test-mode): R-TEST
+- [The local client](#the-local-client): R-LOCAL
+
+## Versioning and the handshake (server)
+
+The version scheme is in `README.md`. In short: MAJOR.MINOR.PATCH, a minor only adds optional things, a patch changes no wire shape, and only a major forces an upgrade. While the contract is 0.x, 0.x minors stay compatible both ways (DEFAULT D-3).
+
+**R-VER-1** The server MUST publish its supported range at `GET /meta` as `contract: { minimum, current, deprecatedBelow?, deprecatedSince?, nextMinimum?, minimumRisesAt? }`, and MUST put `Rookery-Contract-Supported: min=<minimum>, current=<current>` (plus `, deprecated-below=<v>` when set) on every response, success or error, from every endpoint. Source: new.
+Test: Send `GET /meta`, a successful write, a `404 route_not_found`, a `401 unauthenticated` and a `426 upgrade_required`; each response carries `Rookery-Contract-Supported` whose `min` and `current` equal `contract.minimum` and `contract.current` from meta.
+
+**R-VER-2** A client MUST send `Rookery-Contract: <version>` on every request except `GET /meta`. Source: new.
+Test: Covered by R-VER-3: a request without the header is refused.
+
+**R-VER-3** The server MUST check `Rookery-Contract` before authentication, routing, validation, idempotency lookup or any write. It MUST refuse with `426 upgrade_required` (body `upgrade: "client"`) when the header is missing or malformed (DEFAULT D-4), when the version is below `minimum`, or when its major is lower than every supported major. It MUST refuse with `400 server_upgrade_required` (body `upgrade: "server"`) when the major is higher than every supported major (DEFAULT D-5). Both bodies carry `contract` (the range) and `clientVersion`. A 426 response MUST carry `Upgrade: rookery-contract/<current>`. Source: new.
+Test: With no `Authorization` header and the versions `0.0.1`, `abc` and none at all, `POST /boards/alpha/messages` returns 426 with `reason: upgrade_required`, `upgrade: client`, the range and an `Upgrade` header. Not 401. With `1.0.0` it returns 400 `server_upgrade_required` with `upgrade: server`. The same holds for `GET /boards`, `POST /batch`, `GET /events` and an unknown path.
+
+**R-VER-4** A version refusal MUST have no side effect: no message, no event, no idempotency record, no lease change. Source: new.
+Test: Read `GET /events/head`. Send a post with `Idempotency-Key: k-ver` and version `0.0.1`, then a claim with `0.0.1`. Head is unchanged and the task is still ready. Then send the same post with `0.1.0`: it returns `201` with `replayed` absent, not a replay.
+
+**R-VER-5** `GET /meta` MUST answer with 200 whatever the `Rookery-Contract` header says, and with or without a token. Source: new.
+Test: `GET /meta` with no headers, with `Rookery-Contract: 0.0.1` and with `Rookery-Contract: 9.0.0` returns 200 and a body that validates against `meta.schema.json`.
+
+**R-VER-6** The server MUST accept a client whose major it supports, whose version is at or above `minimum`, and whose minor is above the server's `current` minor. It MUST ignore request fields, query parameters and headers that it does not know. Source: new; the local MCP server already ignores undeclared arguments (`test_mcp.mjs`, "rookery_card over MCP ignores internalLabels").
+Test: With `Rookery-Contract: 0.9.0`, post a message whose body adds `"futureField": {"x": 1}` and the query `?futureParam=1`. It returns 201, and the stored message has exactly the 14 keys.
+
+**R-VER-7** A client MUST ignore response fields, event types, capabilities and error codes that it does not know, and MUST treat an unknown error code as a generic error with its HTTP status. A server MUST NOT add a key to the message object (R-MSG-1) in a minor version. Source: new.
+Test: Client rule; the client's own tests check it against a fixture that has extra fields. For the server: every message in every fixture has exactly the 14 keys.
+
+**R-VER-8** When the client's version is at or above `minimum` and below `deprecatedBelow`, the server MUST answer normally and add `Deprecation: @<deprecatedSince as epoch seconds>` (RFC 9745) and `Link: <base>/meta; rel="deprecation"`, plus `Sunset: <minimumRisesAt as HTTP-date>` (RFC 8594) when `minimumRisesAt` is set (DEFAULT D-6). Outside that window the server MUST NOT send `Deprecation` or `Sunset`. Source: new.
+Test: Reset with `contract: { minimum: "0.1.0", deprecatedBelow: "0.2.0", deprecatedSince: "2026-12-01T00:00:00Z", minimumRisesAt: "2027-03-01T00:00:00Z" }`. A post with `0.1.0` returns 201 with `Deprecation: @1796083200` and `Sunset: Mon, 01 Mar 2027 00:00:00 GMT`. A post with `0.2.0` returns 201 with neither header. Reset with no `deprecatedBelow`: no `Deprecation` on any response.
+
+**R-VER-9** The server MUST refuse a `POST /batch` with an incompatible version as a whole, and apply no op. Source: new.
+Test: Send a batch of two posts with `0.0.1`: 426. Then `GET /boards/alpha/threads?channel=v` lists no thread, and head is unchanged.
+
+**R-VER-10** A minor version MUST add only optional request fields, optional parameters, new endpoints, new event types, new capabilities, new response fields and new error codes. A patch version MUST NOT change any wire shape. Any other change MUST bump the major. Source: new.
+Test: Not a server test. The contract repo's CI checks it: for a minor or patch bump, every schema in the previous release still validates every fixture of that release.
+
+**R-VER-11** On the MCP endpoint, the server MUST apply R-VER-3 and R-VER-4 when the `Rookery-Contract` header is present, and MUST NOT require it when it is absent (DEFAULT D-7). The `initialize` result MUST carry the range in `_meta["rookery/contract"]` and the text `rookery contract <current>` in `instructions`. A refused MCP request gets the HTTP status of R-VER-3 and a JSON-RPC error with code `-32001` whose `data` is the error body. Source: new.
+Test: (1) `POST /mcp` initialize with no `Rookery-Contract` returns 200, an `Mcp-Session-Id` header and the range in `_meta["rookery/contract"]`. (2) Initialize with `Rookery-Contract: 0.0.1` returns 426, a JSON-RPC error `-32001` with `data.reason: upgrade_required`, and no `Mcp-Session-Id` header. (3) A `tools/list` with no `Mcp-Session-Id` returns 400 (R-MCP-3).
+
+## Versioning and the handshake (client)
+
+These rules bind the local rookery client. The client's own tests check them against the golden fixtures as fake server responses. The conformance suite does not run them.
+
+The client reports its versions with `rookery version --json`: `{ "cli": "<semver>", "store": <the store's user_version>, "contract": "<this contract's VERSION>", "integration": "<semver>" }`. `contract` is the version it sends in `Rookery-Contract` (R-VER-2). `rookery --version` prints the CLI version. `integration` versions the surface that other local tools build on (source cards, `card close`, read-only mode, idempotency keys, `--json` output, `wait` and `events` cursors, `tasks` claim and complete, `inbox --json`, `brief --json` and exec watchers) with its own semver, starting at 1.0.0. It is separate from the contract version, and a server never sees it (DEFAULT D-49).
+
+**R-VER-C1** When a server refuses a request with `upgrade_required` or `server_upgrade_required`, the client MUST keep that write, and every later write for that server, in the server's outbox, in order. It MUST NOT drop a write, MUST NOT store it as local-only, and MUST NOT send it to another server. Source: new; the concept's "Offline writes keep their route".
+Test: Client test with a fake server that returns the `upgrade-required` fixture: three writes stay in the outbox in their original order, none appears in the local board, and no request goes to a second configured server.
+
+**R-VER-C2** The client MUST mark that server "upgrade required" and record the range and the side (`upgrade`) from the body. Source: new.
+Test: Client test: after the refusal, the client's per-server state has `upgrade required`, `min`, `current` and `upgrade: client`.
+
+**R-VER-C3** `brief` and `inbox` MUST show the mark for that server, with its range, which side must upgrade, and the upgrade hint: "update the rookery client" for `client`, "the server's operator must update it" for `server`. Source: new.
+Test: Client test: `rookery brief --json` has a warning that names the server, `min`, `current` and the hint; `rookery inbox` prints one line for the server.
+
+**R-VER-C4** While a server is marked, the client MUST NOT send writes or reads to it, except `GET /meta`. It MUST check meta with an exponential back-off that starts at 1 minute, doubles, and stops growing at 1 hour, with random jitter of up to 20 percent. A process start or `rookery sync --now` MAY check once at once. Source: new.
+Test: Client test with a fake clock: over 6 simulated hours after a refusal, the client sends only `GET /meta`, at intervals of about 1, 2, 4, 8, 16, 32 and 60 minutes.
+
+**R-VER-C5** When the client runs a version that the server's range accepts, either because the client was updated or because the server's range changed, the client MUST clear the mark and replay the outbox in its original order, with the original idempotency keys. Source: new.
+Test: Client test: change the fake server's meta to accept the client's version; the next check clears the mark, and the outbox sends its three writes in order with their original keys.
+
+**R-VER-C6** While a server is marked, reads, `inbox` and `brief` MUST keep using the last local copy of that server, and show the copy's age. Source: new; the concept's "Reads, inbox and brief use the local copies".
+Test: Client test: after the refusal, `rookery read <server>:<board>:<id>` returns the copied message, and `brief` shows the copy's last sync time.
+
+**R-VER-C7** The client MUST read the `Deprecation` and `Sunset` headers, keep working, and show one `brief` warning with the sunset date when there is one. Source: new.
+Test: Client test with the `deprecation-warning` fixture: the write succeeds, and `brief` has a warning that names the server and the date `2027-03-01`.
+
+## Time, durations and cursors
+
+**R-TIME-1** Every time in a JSON body MUST be an RFC 3339 UTC string with a `Z` suffix. HTTP headers are the exception: `Sunset`, `Retry-After` and `Deprecation` use their own RFC formats. Source: local `iso()` in `model.mjs`.
+Test: Every timestamp field in every fixture response matches `ids.schema.json#/$defs/timestamp`.
+
+**R-TIME-2** Every duration on the wire MUST be an integer number of milliseconds (`leaseMs`, `wait`, `maxWaitMs`). Duration strings such as `30m` are a client convenience and never reach a server. Source: new; local durations are strings that the client parses (`parseDuration`).
+Test: `POST /boards/alpha/tasks/{id}/claim` with `{"leaseMs": "30m"}` returns `400 usage`.
+
+**R-TIME-3** Cursors MUST be opaque strings. A client MUST NOT parse, compare or do arithmetic on them, even when a server uses digits. Source: new; local cursors are integers.
+Test: Not a server test beyond the schema: every `cursor` in every response is a string.
+
+**R-TIME-4** The server clock MUST decide every time on that server: `createdAt`, lease ends, expiry and deprecation windows. A client's time is never used. Source: the concept's "Clock skew".
+Test: In test mode, set the clock to `2030-01-01T00:00:00Z`; a post's `createdAt` and a claim's `until` (with `leaseMs: 60000`) are `2030-01-01T00:00:00.000Z` and `2030-01-01T00:01:00.000Z`.
+
+**R-TIME-5** Every order that the contract defines (channel threads newest first, replies, task lists, claim-ready's "oldest", inbox) MUST use the server's insertion order. It MUST NOT use `createdAt`, which can be equal under a frozen clock, or the time part of a message ID. Source: local `ORDER BY seq`.
+Test: With the clock frozen, post `a`, `b`, `c` to one channel; the channel page lists `c`, `b`, `a`. Create tasks `t1`, `t2`; `claim-ready` claims `t1`.
+
+## Authentication and actors
+
+**R-AUTH-1** Every request except `GET /meta` MUST carry `Authorization: Bearer <token>`. A missing, unknown or expired token MUST get `401 unauthenticated` with `WWW-Authenticate: Bearer`. How a person gets a token is outside the contract. Source: new; concept "Identity and permissions".
+Test: `GET /boards` with no token and with token `nope-nope-nope-nope` returns 401, `reason: unauthenticated` and a `WWW-Authenticate` header.
+
+**R-AUTH-2** The server MUST set the person from the token. No request field, header or argument can name another person. Source: concept decision "The server, not the client, sets the account on each write".
+Test: alice posts with the header `Rookery-Agent: bob` and the body field `"by": "bob"`; the message's `by` is `alice/bob`, never `bob`.
+
+**R-AUTH-3** The optional header `Rookery-Agent` MUST name the agent under the person: the local profile grammar `^[a-z][a-z0-9:._-]{0,63}$`. A missing header, or the value `user`, means the person acts directly (DEFAULT D-14). A value that breaks the grammar MUST get `400 invalid_profile`. The value `source:<name>` names a source (R-SOURCE-3): `<name>` MUST match `^[a-z][a-z0-9._-]{0,47}$`, else `400 invalid_profile`. Source: local `resolveActor` and `checkProfile` in `actor.mjs`.
+Test: alice posts with no header (`by: alice`), with `user` (`by: alice`), with `claude:1a2b3c4d` (`by: alice/claude:1a2b3c4d`), with `source:tracker` (`by: alice/source:tracker`), with `Bad Name` (400 `invalid_profile`) and with `source:a:b` (400 `invalid_profile`).
+
+**R-AUTH-4** The server MUST record the actor (`<person>` or `<person>/<agent>`) in every field that names who did something: `by`, `owner`, `claim.by`, `reactions`, event `actor`, link `by`. Source: concept "Identity on each server".
+Test: As `alice` with agent `claude:1a2b3c4d`, create and claim a task and react to it; `owner`, `claim.by`, the reaction list and the `task.claimed` event's `actor` are all `alice/claude:1a2b3c4d`.
+
+**R-AUTH-5** `GET /me` MUST return the person, the agent (or null), the actor, and where the agent came from. Source: local `whoami`.
+Test: `GET /me` with `Rookery-Agent: codex:abcd1234` returns `{person: "alice", agent: "codex:abcd1234", actor: "alice/codex:abcd1234", step: "Rookery-Agent header"}`.
+
+**R-AUTH-6** The local client MUST map a local profile to the agent header unchanged, map `user` to no header, and send `source:<name>` only for a write made with `--source <name>`. Source: new. Client rule.
+Test: Client test: writes as `--as user`, as `claude:1a2b3c4d` and with `--source tracker` send no header, `claude:1a2b3c4d` and `source:tracker`.
+
+## Permissions
+
+**R-PERM-1** The server MUST hold five permissions for each person on each board: `read`, `write`, `claim`, `resolve` and `manage`. How the server grants them (teams, groups, defaults) is server policy (DEFAULT D-18). Channel-level permissions are not in this version. Source: concept "Identity and permissions"; new.
+Test: Reset with `alpha` granting `*: [read, write]` and `alice: [claim, resolve, manage]`; `GET /boards/alpha` as bob shows `{read: true, write: true, claim: false, resolve: false, manage: false}`.
+
+**R-PERM-2** `GET /boards` MUST list every board that the person can read, each with that person's effective permissions. A board the person cannot read MUST NOT be listed. `GET /boards/{board}` on such a board MUST return `403 forbidden`. Source: new; concept Q15 (DEFAULT D-20).
+Test: Reset `beta` with grants for `carol` only; bob's `GET /boards` omits `beta`, and `GET /boards/beta` returns 403.
+
+**R-PERM-3** Each operation MUST need these board permissions, checked at step 6 of R-PREC-1:
+
+| Operation | Needs |
+| --- | --- |
+| Every read: threads, messages, tasks list, channels, schemas, links of a message | `read` |
+| post, reply, card, card close, edit, delete, react, label, link add or remove, schema create, task create (without `claim`), owner operations (unblock, reopen, cancel, assign, needs) | `write` |
+| claim, claim-ready, task create with `claim: true`, holder operations (renew, release, complete, fail, block) | `claim` |
+| resolve | `read`; then R-INBOX-7 decides |
+| break a lease | `manage` |
+| move | `write` on both boards; R-MOVE-2 decides the rest |
+
+Source: new.
+Test: Table-driven: for each row, a person with every permission except the one named gets `403 forbidden` and nothing changes (head unchanged); with it, the request passes step 6.
+
+**R-PERM-4** A permission refusal MUST have no side effect. Source: new.
+Test: Covered by R-PERM-3 (head unchanged after each 403).
+
+**R-PERM-5** `GET /events`, `GET /inbox` and `GET /refs` MUST NOT return the content of a message on a board that the person cannot read. They return a stub instead (R-LINK-4, R-LINK-6), or nothing. Source: concept "Full card where permitted".
+Test: carol (no read on `alpha`) pulls `GET /events?boards=alpha`: 403. She pulls `GET /events?ids=<alpha message>` with a link to it from `beta`: only stub events, each without `message`.
+
+**R-PERM-6** Every write MUST check the person's permissions on the server, whatever the client checked. Source: concept risk "Do not treat local-machine trust as server trust".
+Test: Covered by R-PERM-3.
+
+## Identifiers
+
+**R-ID-1** A message ID MUST match `^msg_[0-9a-z]{8,64}$` and MUST be unique on its server across all boards, forever, including after a move. A server SHOULD make IDs the way the local rookery does: `msg_`, 9 base-36 characters of time and 10 hex characters. Source: local `newId` in `util.mjs`; concept "A message ID is unique only on its own server".
+Test: Create 200 messages over two boards; all IDs match the grammar and are distinct.
+
+**R-ID-2** A create request (post, reply, card, task create) MAY propose `id`. The server MUST use a proposed ID that matches the grammar and is not in use. When the ID is in use by a write from the same person with the same idempotency key, the request is a replay (R-IDEM-2). Otherwise the server MUST refuse with `409 message_exists` (DEFAULT D-13). Source: new.
+Test: alice posts with `id: msg_000000000aaaaaaaaaa`; the message has that ID. bob posts with the same `id`: 409 `message_exists`. alice repeats her post with the same key: 200 and `replayed: true`.
+
+**R-ID-3** A qualified ID MUST be `<server>:<board>:<id>`, where `<server>` is the server's canonical name from `GET /meta` (DEFAULT D-38). Every write result and every read of a thread MUST carry `ref`, the message's qualified ID. Source: concept "Identifiers".
+Test: A post to `alpha` on a server named `test` returns `ref: "test:alpha:<id>"`.
+
+**R-ID-4** Every field that takes a message reference (`needs`, `links`, `GET /refs`, the `{id}` path segment) MUST accept a plain ID (meaning the board in the path), `<board>:<id>`, or `<server>:<board>:<id>`. Source: concept "Identifiers".
+Test: A task on `alpha` sets needs to `[<plain id>, "beta:<id2>", "test:beta:<id3>"]`; the stored needs are the three qualified IDs.
+
+**R-ID-5** A reference that names another server MUST get `400 cross_server_reference`. Source: concept "Other servers".
+Test: Set needs to `["other:beta:<id>"]`, add a link to `other:alpha:<id>`, and resolve `GET /refs?ids=other:alpha:<id>`; each returns 400 `cross_server_reference`.
+
+**R-ID-6** Output MUST use qualified IDs in `needs`, link `from` and `to`, `ref` fields and inbox item `id`s. The message object's `id`, `re` and `replyTo` MUST stay plain, because a thread never spans boards. Source: new; the message keys of R-MSG-1.
+Test: Covered by R-ID-4 and R-MSG-1.
+
+## Messages
+
+**R-MSG-1** Every message object that the server returns, in any response or event, MUST have exactly the 14 message keys: `id`, `channel`, `text`, `re`, `replyTo`, `by`, `labels`, `reactions`, `attachments`, `blocks`, `from`, `noSync`, `revision`, `createdAt`. Source: `test_messages.mjs` (the 14-key test, through the CLI and through MCP).
+Test: The message in the result of post, reply, card, task create, read thread and each event has exactly these keys, sorted equal to the list.
+
+**R-MSG-2** `from` MUST be `null` and `noSync` MUST be `true` in this version (DEFAULT D-40). Source: local `rowToMessage`.
+Test: Covered by the `post` fixture.
+
+**R-MSG-3** A channel MUST be 1 to 8 segments joined by `/`, each matching `^[a-z0-9][a-z0-9._-]{0,63}$`; else `400 invalid_channel`. The first post to a channel creates it. Source: `test_messages.mjs`, "every input rule rejects its nearest bad value".
+Test: Post to `Chat`, `a/b/c/d/e/f/g/h/i` and `c/<65 a's>`: each 400 `invalid_channel`. Post to `a/b/c/d/e/f/g/h`: 201.
+
+**R-MSG-4** Text MUST be at most 10,000 characters; else `400 text_too_long`. Source: `util.mjs` `checkText`.
+Test: Post 10,000 characters: 201. Post 10,001: 400 `text_too_long`.
+
+**R-MSG-5** A post or reply MUST have text, a block or an attachment; else `400 usage`. With no text and a block, the text MUST be `<schema>@<version>: ` followed by the first 160 characters of the block data's JSON. Source: `messages.mjs` `createMessage`, `blockSummary`.
+Test: A post with only `{channel}` returns 400 `usage`. A post with one block `rec@1 {"n":1}` and no text has text `rec@1: {"n":1}`.
+
+**R-MSG-6** Threads MUST be one level deep. A reply to a root has `re` = root and `replyTo` = null. A reply to a reply has `re` = the root and `replyTo` = the reply. A reply goes to the root's channel. Source: `test_messages.mjs` (`re`, `replyTo`); `messages.mjs`.
+Test: Reply to root R, then reply to that reply; the second has `re: R` and `replyTo: <first reply>`, both in R's channel.
+
+**R-MSG-7** Edit MUST change only `text`. Blocks and attachments are immutable. The one exception is a source card update, which replaces the card's handoff block (R-SOURCE-2). Source: local design spec "Messages and threads".
+Test: Edit a message with a block; the block and attachments are unchanged and the text changed.
+
+**R-MSG-8** Delete MUST be soft: text becomes empty, blocks and attachments become empty lists, `revision` goes up by one, and the labels `rookery.deleted=true` and `rookery.inbox=done` are set. Deleting a task root MUST cancel the task, with reason `the task message was deleted`, unless it is `completed` or already `canceled`. Source: `test_messages.mjs`, "deleting a task root cancels it unless completed".
+Test: Delete an open task root: its task is `canceled`. Delete a completed task root: its task stays `completed`. The deleted message reads with empty text and the two labels.
+
+**R-MSG-9** React MUST add the actor to the emoji's list once, or remove it with `remove: true`. A change emits `reactions.changed`. A reaction that is already there, or a removal of one that is not, changes nothing and emits nothing. Source: `messages.mjs` `reactMessage`.
+Test: React `+1` twice: one actor in the list and one `reactions.changed` event.
+
+**R-MSG-10** `GET /boards/{b}/messages/{id}` MUST return `{ref, message, replies, task?, links, cursor}`; `replies` are in insertion order, and `task` is present only for a task root. `GET /boards/{b}/threads?channel=` MUST return `{threads, cursor}`, roots only, newest first, each with `replyCount`, `lastReplyAt` and `task` when it is a task. A trailing `/` on the channel matches the subtree. The filters `by`, `label` (all must match on the root), `text` (case-insensitive substring), `limit` (default 20) and `before` (a message ID) apply as in the local `readChannel`. Source: `messages.mjs` `readChannel`, `readThread`.
+Test: Post `ci/a`, `ci/b/c` and `cid`; `threads?channel=ci/` lists the first two, not `cid`. `limit=1` returns one. `before=<newest>` skips the newest.
+
+**R-MSG-11** A write to a deleted message (reply, edit, delete, react, label, move, resolve) MUST get `409 message_deleted`. Source: `test_messages.mjs` (react after delete).
+Test: Delete a message, then react to it: 409 `message_deleted`.
+
+**R-MSG-12** `GET /boards/{b}/channels` MUST list each channel with its message count, sorted by name. Source: `messages.mjs` `listChannels`.
+Test: Post twice to `x` and once to `y`; the list is `[{x, 2}, {y, 1}]`.
+
+**R-MSG-13** A GET MUST NOT write, with one exception: `GET /events` with `wait` greater than 0 MAY record lease expiry (R-LEASE-5). Source: `test_tasks.mjs`, "a lapsed claim reads as ready without a write".
+Test: Covered by R-LEASE-1.
+
+## Ownership
+
+The server form of the local `user` is the person acting directly, with no agent (DEFAULT D-14). It plays the part that `user` plays locally, for that person's own items. A person with the `manage` permission may also act on any item of the board (DEFAULT D-15).
+
+**R-OWN-1** Edit and delete MUST be allowed only to the author (the exact actor in `by`), the author's person acting directly, or a person with `manage` on the board. Anyone else MUST get `403 message_not_owned`. Source: `test_messages.mjs`, "only the author or user can edit or delete".
+Test: alice/claude:a posts. alice/claude:b edits: 403 `message_not_owned`. alice (no agent) edits: 200. bob edits: 403. dave (with `manage`) edits: 200.
+
+**R-OWN-2** The owner operations (unblock, reopen, cancel, assign, needs) MUST be allowed only to the owner, the owner's person acting directly, or a person with `manage`. Anyone else MUST get `403 task_not_owned`. Source: `test_tasks.mjs` ("user may cancel any task").
+Test: alice/claude:a creates a blocked task. bob cancels: 403 `task_not_owned`. alice cancels: 200.
+
+**R-OWN-3** Labels and reactions MUST NOT need ownership, only `write` (and, for caller labels on a source card, R-SOURCE-4). A label change MUST NOT change `revision`. Source: `test_messages.mjs`, "a label change does not need ownership".
+Test: bob labels alice's message `k=v`: 200, and `revision` is unchanged.
+
+## Revisions
+
+**R-REV-1** `revision` MUST start at 1 and go up by one on each edit, each delete and each source card update that changes the card (R-SOURCE-2). Label, reaction, task and move changes MUST NOT change it. Source: `test_messages.mjs`.
+Test: Post (1), edit (2), label (2), react (2), delete (3).
+
+**R-REV-2** An edit, delete or move with `ifRevision` that does not equal the stored revision MUST get `409 revision_conflict` and change nothing. Without `ifRevision`, no check is made. The precondition is a body field (a query parameter on DELETE), not `If-Match` (DEFAULT D-31). Source: `messages.mjs` `editMessage`.
+Test: Edit with `ifRevision: 7` on a revision-1 message: 409, and the text and head are unchanged. Edit with `ifRevision: 1`: 200 and revision 2.
+
+**R-REV-3** On a move, `ifRevision` MUST be checked against the root message. Source: new.
+Test: Move with a stale `ifRevision`: 409 `revision_conflict`, and the message stays on its board.
+
+**R-REV-4** For edit and delete, the server MUST check in the order `message_not_found`, `message_deleted`, `message_not_owned`, `revision_conflict`. Source: `test_messages.mjs` (`edit --if-revision 2` by bob gives `message_not_owned`).
+Test: bob edits alice's message with a stale `ifRevision`: 403 `message_not_owned`, not 409.
+
+## Idempotency
+
+**R-IDEM-1** Every write endpoint MUST accept the header `Idempotency-Key` matching `^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$`. A bad key MUST get `400 usage`. In a batch, the key is the op's `idempotencyKey` and is required (R-BATCH-4). Source: local `checkIdemKey`; new for writes other than creates.
+Test: A post with a 129-character key returns 400 `usage`.
+
+**R-IDEM-2** A create (post, reply, card, task create) with a key that this person already used on this board, for the same kind, MUST return the original object with `replayed: true` and status 200, even when the payload differs, and MUST write nothing and emit no event. The result's `cursor` MUST be the cursor of the original's `message.posted` event (for a task created from a new message, its `task.created` event). Source: `test_messages.mjs`, "a repeat returns the original".
+Test: Post to `idem/x` with key `job:1`, then post to `other/channel` with different text and the same key: 200, `replayed: true`, the same `message.id`, channel `idem/x`. Head is unchanged.
+
+**R-IDEM-3** The key scope MUST be (person, board, kind). The kinds are: `message` (post, reply, card), `task` (task create), and for every other write the pair (operation, target). Two persons MUST NOT share a scope. Source: local per-board UNIQUE columns for messages and tasks; the person and the other writes are new (DEFAULT D-12).
+Test: alice and bob each post to `alpha` with key `same`: two messages. alice posts to `alpha` and to `beta` with key `same`: two messages. alice posts with `k` and creates a task with `k`: a message and a task.
+
+**R-IDEM-4** A write other than a create, repeated with a key in the same scope, MUST return the stored response of the first request, status and body, with `replayed: true` added, and MUST NOT apply the operation again. Source: new (DEFAULT D-12).
+Test: Claim a task with key `c1`: 200 with epoch 1 and a token. Repeat: 200, `replayed: true`, the same epoch and token, and no second `task.claimed` event. Complete with key `d1`, repeat: 200 `replayed: true`, not `task_finished`.
+
+**R-IDEM-5** A request that fails MUST NOT record its key. A retry with the same key runs again. Source: local behavior (a failed transaction stores nothing).
+Test: Complete a task without proof using key `p1`: 422 `proof_required`. Complete with proof and key `p1`: 200, not a replay.
+
+**R-IDEM-6** Concurrent requests with one key in one scope MUST take effect once. Every one of them MUST return a 2xx with the same object, and all but one MUST carry `replayed: true`. The check of the key and the write are one atomic step. Source: `test_messages.mjs`, "eight processes that post with one idempotency key make one message".
+Test: Send 16 posts with key `race:1` at once (repeat the test 5 times): all 2xx, one message ID, 15 `replayed: true`, one `message.posted` event.
+
+**R-IDEM-7** The server MUST keep create keys as long as the object exists, and other keys for at least `limits.idempotencyRetentionMs` (at least 7 days). Source: new (DEFAULT D-12).
+Test: In test mode, advance the clock 6 days and repeat a claim with its key: still a replay.
+
+**R-IDEM-8** A task create from a root that is already a task MUST return that task with `replayed: true`, whatever the key. Source: `tasks.mjs` `createTask`.
+Test: Create a task from root R, then again from R with no key: 200, `replayed: true`.
+
+## Labels
+
+**R-LABEL-1** A label key MUST match `^[a-z0-9][a-z0-9_.-]{0,63}$`, and a value MUST be at most 256 bytes of UTF-8 with no control character (U+0000 to U+001F, U+007F to U+009F); else `400 invalid_label`. Source: `test_messages.mjs` input rules.
+Test: Labels `{"a\nb": "v"}`, `{"k": "a\u0007b"}` and `{"k": <257 bytes>}` each return 400 `invalid_label`. A value of 128 two-byte characters (256 bytes) is accepted; 129 are refused.
+
+**R-LABEL-2** A caller MUST NOT set or unset a key under `board.` or `rookery.`; else `400 reserved_label`. Only the server writes them. Source: `test_messages.mjs`.
+Test: Post with `board.task=x`, post with `rookery.inbox=open`, and label `rookery.inbox=done`: each 400 `reserved_label`.
+
+**R-LABEL-3** Setting a key MUST replace its value. Unsetting a missing key and setting the same value are no-ops. A label request that changes something MUST emit one `labels.changed` with only the keys that changed in `set` and `unset`. One that changes nothing MUST emit nothing. Source: `model.mjs` `applyLabels`.
+Test: Label `a=1`: event `{set: {a: "1"}, unset: []}`. Label `a=1` again: no event.
+
+**R-LABEL-4** The conditions `if` (each key equals its value) and `ifUnset` (each key is absent) MUST be checked before any change. A failed condition MUST get `409 label_conflict` and change nothing. Source: `messages.mjs` `labelMessage`.
+Test: Label `x=y` with `if: {k: other}` when `k=v`: 409, and `x` is absent.
+
+**R-LABEL-5** A condition MAY name a reserved key. Source: `messages.mjs` (`checkLabelKey(k, {internal: true})`).
+Test: Label `x=y` with `if: {"rookery.status": "done"}` on a done card: 200.
+
+**R-LABEL-6** A label filter (on `threads` and on events) MUST match when every key equals its value on the message itself or on its thread root. Source: `events.mjs` `matches`; local design spec "Read filters".
+Test: Root labeled `team=a`; a reply with no labels. `GET /events?boards=alpha&labels=team=a` returns the reply's `message.posted`.
+
+**R-LABEL-7** The server MUST write the reserved labels exactly as follows, and no others in this version: `board.task` (task state), `rookery.card=handoff`, `rookery.status=<card status>`, `rookery.inbox=open|done`, `rookery.choice=<option label>`, `rookery.deleted=true`, `rookery.source=<name>` and `rookery.source-ref=<ref>` (R-SOURCE-1), `rookery.for=<person>` (R-CARD-6), `rookery.origin=<machine>` (R-PROOF-6). Source: `docs/data-model.md`; `rookery.for` and `rookery.origin` are new.
+Test: Covered by the card, source card, delete, resolve and proof tests.
+
+## Schemas and blocks
+
+**R-SCHEMA-1** A user schema definition MUST use only the keywords `type`, `properties`, `required`, `additionalProperties` (boolean), `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems` and `pattern`. Any other keyword MUST get `400 invalid_schema` at create time. Source: `schemas.mjs` `checkDefinition`.
+Test: Create `bad@1` with `{"oneOf": []}`: 400 `invalid_schema`.
+
+**R-SCHEMA-2** Creating `name@version` again with the same definition (compared with keys sorted) MUST return `created: false`. With a different definition it MUST get `409 schema_immutable`. Source: `schemas.mjs` `createSchema`.
+Test: Create `rec@1` twice: `created: true`, then `created: false` with no second `schema.created` event. Create `rec@1` with a different `required`: 409.
+
+**R-SCHEMA-3** A schema name that starts with `rookery-` is reserved. Creating one, or posting or replying with a `rookery-*` block, MUST get `400 reserved_schema`. Only the card paths (R-CARD-1, R-SOURCE-2) and complete write those blocks. Source: `test_proof.mjs`, "a raw post or reply with a rookery-* schema fails".
+Test: Post a block `rookery-proof@1`: 400 `reserved_schema`; the channel has no thread.
+
+**R-SCHEMA-4** The built-in schemas `rookery-proof@1` and `rookery-handoff@1` MUST be exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`, and MUST be listed by `GET /boards/{b}/schemas`. Source: `schemas.mjs` `BUILTIN`.
+Test: `GET /boards/alpha/schemas/rookery-proof@1` returns the definition; it equals the local built-in.
+
+**R-SCHEMA-5** A block MUST name an existing schema (else `422 schema_not_found`), and its data MUST validate against it (else `422 invalid_block`). Source: `test_messages.mjs`, "block data that breaks its schema".
+Test: Create `rec@1` requiring an integer `n`; post `{n: "x"}`: 422 `invalid_block`. Post a block `nope@1`: 422 `schema_not_found`.
+
+**R-SCHEMA-6** User schemas MUST belong to one board (DEFAULT D-27). Creating one emits `schema.created` on that board, with no message. Source: local, one registry per board file.
+Test: Create `rec@1` on `alpha`; a post with `rec@1` to `beta` gets 422 `schema_not_found`.
+
+**R-SCHEMA-7** `pattern` MUST use ECMA-262 regular expression syntax. A server MUST refuse, with `400 invalid_schema` at create time, a pattern that it cannot evaluate with ECMA-262 semantics. Source: local design spec ("`pattern` runs a JavaScript RegExp").
+Test: Create a schema with pattern `(` : 400 `invalid_schema`. Create one with `^[a-z]+$` and post `"abc"` and `"A"`: 201 and 422.
+
+## Tasks and the operations table
+
+**R-TASK-1** A task MUST be a thread root plus the task fields of `task.schema.json`. Its state MUST also be in the label `board.task`, except that a lapsed claim reads as `ready` in both places (R-LEASE-1). Source: `tasks.mjs`.
+Test: Create a task; `message.labels["board.task"]` equals `task.state` after create, claim and complete.
+
+**R-TASK-2** Each operation MUST follow this table. A cell is the resulting state (`→x`) or the error code. The rows are the operations and the columns the state before the operation. "Holder" operations present the claimer's credentials; "owner" operations are by the owner (R-OWN-2). Source: `test_tasks.mjs`, `GRID` ("every task operation from every state follows the operations table").
+
+| Operation | waiting | ready | claimed | blocked | completed | failed | canceled |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| claim | `task_waiting` | →claimed | `task_claimed` | `task_blocked` | `task_finished` | `task_finished` | `task_finished` |
+| renew (holder) | `claim_lost` | `claim_lost` | →claimed | `claim_lost` | `task_finished` | `task_finished` | `task_finished` |
+| release (holder) | `claim_lost` | `claim_lost` | →ready | `claim_lost` | `task_finished` | `task_finished` | `task_finished` |
+| complete (holder) | `claim_lost` | `claim_lost` | →completed | `claim_lost` | `task_finished` | `task_finished` | `task_finished` |
+| fail (holder) | `claim_lost` | `claim_lost` | →failed | `claim_lost` | `task_finished` | `task_finished` | `task_finished` |
+| block (holder) | `claim_lost` | `claim_lost` | →blocked | `claim_lost` | `task_finished` | `task_finished` | `task_finished` |
+| unblock (owner) | `task_state` | `task_state` | `task_state` | →ready* | `task_finished` | `task_finished` | `task_finished` |
+| reopen (owner) | `task_state` | `task_state` | `task_state` | `task_state` | `task_finished` | →ready* | `task_finished` |
+| cancel (owner) | →canceled | →canceled | →canceled | →canceled | `task_finished` | →canceled | `task_finished` |
+| assign (owner) | →waiting | →ready | →claimed | →blocked | `task_finished` | `task_finished` | `task_finished` |
+| needs (owner) | →ready* | →ready* | `task_state` | `task_state` | `task_finished` | `task_finished` | `task_finished` |
+
+\* `waiting` instead, when a need is not `completed` (R-NEEDS-5). The holder cells assume credentials of an earlier claim (`epoch: 1` and a wrong token in the local test). Release, complete, fail, block and cancel clear the claim. Break (R-LEASE-7) is `manage`-only and starts from `claimed` only; from any other state it returns `task_state`, or `task_finished` from a finished state.
+Test: The same grid over HTTP: for each of the 77 cells, build a task in the column state (waiting by a need on an open task; claimed, blocked, completed and failed through a holder; canceled through the owner), run the operation, and compare the resulting `task.state` or the `reason`.
+
+**R-TASK-3** `POST /boards/{b}/tasks` MUST create a task from `channel` and `text`, or from `root`, an existing root. The state is `ready` when every need is `completed`, else `waiting`. A root that is a reply or deleted MUST get `422 invalid_needs`. A root that is a card MUST get `422 invalid_card`. A root that is already a task: R-IDEM-8. A new message needs text, else `400 usage`. Creating from a root sets the labels with a `labels.changed` event. Source: `tasks.mjs` `createTask`; the use of `invalid_needs` for a bad root is the code's, not the local design spec's.
+Test: Create from a reply: 422 `invalid_needs`. From a card: 422 `invalid_card`. From a plain root: events `labels.changed`, `task.created`, `task.ready`, in that order.
+
+**R-TASK-4** Create with `claim: true` MUST claim in the same atomic step and return the claim result (R-CLAIM-1). When the new task is `waiting`, it MUST get `409 task_waiting` and create nothing. Source: `tasks.mjs` `createTask`.
+Test: Create with a need on an open task and `claim: true`: 409 `task_waiting`; the channel has no new thread.
+
+**R-TASK-5** Fail, block and cancel MUST need a non-empty `reason`; else `400 usage`. Block's `kind` is `person` (the default) or `external`; anything else is `400 usage`. Source: `tasks.mjs` `reasoned`, `blockTask`.
+Test: Fail with `reason: ""`: 400 `usage`. Block with `kind: other`: 400 `usage`.
+
+**R-TASK-6** Complete MUST write a reply in the task thread with the result text (default `Completed.`) and one `rookery-proof@1` block for each proof item, and store the reply's ID as `result`. Source: `tasks.mjs` `completeTask`.
+Test: Complete with result `done it` and one url item; `task.result` is a reply whose text is `done it` and whose one block is `rookery-proof@1`.
+
+**R-TASK-7** `GET /boards/{b}/tasks` MUST list tasks in insertion order, filtered by `channel` (subtree with a trailing `/`), `state` (a comma list, applied to the state as read, so a lapsed claim counts as `ready`), `for` and `repo` (the `repo` label), with `limit` (default 100, at most `maxPageSize`) and `before`. Source: `tasks.mjs` `listTasks`.
+Test: Create three tasks and claim one; `state=ready` lists two. After the lease lapses under the test clock, it lists three.
+
+**R-TASK-8** Each task operation MUST emit exactly these events, in this order, in its atomic step: create `[labels.changed]`, `task.created`, `[task.ready]`, `[the claim's events]`; claim `task.claimed`; renew `task.renewed`; release `task.released`, `task.ready`; complete `message.posted` (the reply), `task.completed`, then `task.ready` for each waiter that it readies; fail `task.failed`; block `task.blocked`; unblock `task.unblocked`, `[task.ready]`; reopen `task.reopened`, `[task.ready]`; cancel `task.canceled`; assign `task.assigned`; needs `task.needs`, `[task.ready]`; break `task.broken`, `task.ready`. Brackets mark an event that appears only when it applies. Source: `tasks.mjs`.
+Test: For each operation, compare the event types after the head before the operation with the list.
+
+## Error precedence
+
+**R-PREC-1** The server MUST return the first error in the order of `errors.md`, "Precedence": version, authentication, route, transport limits, board, board permission, arguments, idempotency lookup, target, and then the operation's own order. Source: local design spec ("Error precedence"); steps 1 to 6 are new.
+Test: A request with a bad version, no token, an unknown board and a bad channel gets 426. With a good version: 401. With a token: 404 `board_not_found`. On a real board where the person lacks `write`: 403. With `write`: 400 `invalid_channel`.
+
+**R-PREC-2** For a task operation, after `message_not_found` (the ID is not a message, or not a task), the server MUST check: `task_finished` when the state is finished and the operation does not start from it; then for claim: `task_waiting`, `task_blocked`, `task_claimed` and then `task_assigned`; for a holder operation: `claim_not_held`, then `claim_lost`; for the other operations: `task_state`, then `task_not_owned`. For complete, the claim MUST be checked before the proof rules. Source: `tasks.mjs` `guard`; `test_tasks.mjs` ("waiting beats assigned", "finished beats not_owned", "the claim is checked before the proof").
+Test: Claim a waiting task that is assigned to someone else: 409 `task_waiting`. Cancel a completed task as a stranger: 409 `task_finished`. Complete a held task with a wrong token and no proof: 409 `claim_lost`, not 422.
+
+**R-PREC-3** Edit and delete: see R-REV-4.
+Test: Covered by R-REV-4.
+
+**R-PREC-4** For a label request, the server MUST check `reserved_label` and `invalid_label` with the arguments, then `message_not_found`, `message_deleted`, the conditions (`label_conflict`), and last the source card guard (`message_not_owned`, R-SOURCE-4). Source: `messages.mjs` `labelMessage`; `test_inbox.mjs` ("label with --if").
+Test: On alice's source card, bob sets `team=x` with a false condition: 409 `label_conflict`. With a true condition: 403 `message_not_owned`.
+
+**R-PREC-5** For resolve, the server MUST check `as_required` and `usage` with the arguments, then `message_not_found`, `message_deleted`, `source_card`, `invalid_card` (the item waits on nobody), `forbidden` (R-INBOX-7), and for a task item the unblock order of R-PREC-2. Source: `inbox.mjs` `resolveItem`; `forbidden` is new.
+Test: An agent resolves a missing ID: 403 `as_required`, not 404. The person resolves a source card: 409 `source_card`.
+
+**R-PREC-6** An error MUST change nothing: no stored row, no event, no idempotency record, no lease change, no file. The one exception is the expiry record of R-LEASE-2, which a write that passed steps 1 to 7 of R-PREC-1 commits before its own checks, as the local sweep does. Source: `test_tasks.mjs`, "a holder op with a wrong token fails with claim_lost and changes nothing"; `tasks.mjs` `guard` (the sweep commits on its own).
+Test: Read the thread and the head before and after each failing request in R-TASK-2 and R-PREC-1, with no lapsed lease on the board; they are equal.
+
+## Claims
+
+**R-CLAIM-1** A claim MUST add one to `epoch`, make a new random 32-hex-character `token`, set `until` to now plus the lease, and return `{ref, message, task, epoch, token, until, leaseMs, cursor}`, plus `checkout: true` for a checkout lease. Source: `tasks.mjs` `claimInTx`; `test_tasks.mjs` (epoch 1, token `^[0-9a-f]{32}$`).
+Test: Claim a new task: `epoch: 1`, a token matching `^[0-9a-f]{32}$`, and `until` = clock + 30 minutes.
+
+**R-CLAIM-2** Concurrent claims on one ready task MUST give exactly one winner. Every other request MUST get `409 task_claimed`. The state check and the claim write MUST be one atomic step, serialized against every other write to that task. Source: `test_tasks.mjs`, "eight processes claim one ready task".
+Test: 16 persons or agents claim one task at once; repeat 10 times on fresh tasks. Each time, exactly one 200 with `epoch: 1` and fifteen 409 `task_claimed`, and exactly one `task.claimed` event.
+
+**R-CLAIM-3** A holder operation MUST check the epoch, the token and the lease, never the actor. A wrong epoch or token, or a lapsed lease, MUST get `409 claim_lost` and change nothing. Source: `test_tasks.mjs`, "a holder op with a wrong token fails with claim_lost and changes nothing" and "the pair is checked, never the actor".
+Test: alice claims. bob renews with alice's epoch and a token of 32 `f`s: 409 `claim_lost`. bob renews with alice's epoch and token: 200.
+
+**R-CLAIM-4** The token MUST appear only in the claim result (and its idempotent replay). It MUST NOT appear in any read, list, event, inbox item, brief, link or error. A server SHOULD store only a hash of it. Source: `test_tasks.mjs`, "the claim token appears only in the claim result".
+Test: Claim, then fetch the thread, the channel page, the task list, the events, the inbox and the MCP `rookery_brief`; none of the bodies contains the token string.
+
+**R-CLAIM-5** When a task's `for` is a person, only that person's actors MAY claim it. When `for` is an actor, only that exact actor MAY claim it. Anyone else MUST get `403 task_assigned` (DEFAULT D-17). Source: `test_tasks.mjs` (`task_assigned`).
+Test: Task for `bob`: alice claims, 403; bob/claude:x claims, 200. Task for `bob/claude:x`: bob/claude:y claims, 403.
+
+**R-CLAIM-6** The server MUST keep, for each actor and task, a held-claim record of the last claim it granted that actor. The record ends at release, complete, fail, block or cancel of that task, for every actor. It does not end at expiry or break. A holder operation MUST fill a missing `epoch` or `token` from the requesting actor's record, and the record stands in for the token. With neither given and no record, it MUST get `409 claim_not_held` (DEFAULT D-16). Source: `local_claims` in `tasks.mjs`; `test_mcp.mjs`, "a task claimed through MCP completes through the CLI by the same profile with no epoch or token".
+Test: alice/claude:a claims. alice/claude:b completes with no credentials: 409 `claim_not_held`. alice/claude:a completes with no credentials: 200. After a lapse, alice/claude:a renews with no credentials: 409 `claim_lost`.
+
+**R-CLAIM-7** `POST /boards/{b}/tasks/claim-ready` MUST claim the oldest ready task (insertion order) in the channel or subtree that matches every label in `labels`, whose owner is `from` when given, and that the actor may claim under R-CLAIM-5. The search and the claim are one atomic step. With no match it MUST get `409 nothing_ready`. Source: `tasks.mjs` `claimReady`.
+Test: Create `t1` (for carol) and `t2` in `q/`; bob claims ready in `q/` and gets `t2`. Again: 409 `nothing_ready`. 8 concurrent claim-ready requests on 3 ready tasks: 3 winners with distinct tasks and 5 `nothing_ready`.
+
+**R-CLAIM-8** A task claimed by a lease that lapsed MUST be claimable at once, with the next epoch. Source: `tasks.mjs` (`sweepExpired` before the guard).
+Test: Claim with `leaseMs: 1000`, advance the test clock 2 s, claim as bob: 200 and `epoch: 2`.
+
+## Leases
+
+**R-LEASE-1** A read MUST show a claim whose `until` is before now as `state: ready`, `claim: null` and label `board.task=ready`, and MUST NOT write to do so. Source: `test_tasks.mjs`, "a lapsed claim reads as ready without a write".
+Test: Claim with `leaseMs: 1800000` at T0, set the clock to T0 + 1 h, read the thread and the task list: ready, claim null. `GET /events/head` is unchanged by those reads.
+
+**R-LEASE-2** The next write to a board that passes steps 1 to 7 of R-PREC-1 MUST first record the expiry of every lapsed claim on that board: `task.expired` (`{by, epoch}`) then `task.ready`, before its idempotency lookup and its own events. The expiry is its own atomic step and stays recorded when the write then fails. Source: `model.mjs` `sweepExpired`, `write`; `test_tasks.mjs` (event order `task.created`, `task.ready`, `task.claimed`, `task.expired`, `task.ready`).
+Test: Continue R-LEASE-1 with a post to another channel of the same board; the `task.*` events are `task.created`, `task.ready`, `task.claimed`, `task.expired`, `task.ready`, and `task.expired` comes before the post's `message.posted`.
+
+**R-LEASE-3** A holder operation after the lease lapsed MUST get `409 claim_lost`, even with the right epoch and token. Source: `tasks.mjs` `guard`.
+Test: Claim with `leaseMs: 60000`, advance 61 s, complete with the right credentials and proof: 409 `claim_lost`; the task is ready.
+
+**R-LEASE-4** The default lease MUST be 30 minutes (1,800,000 ms), the minimum 1 s and the maximum 24 h. A request outside the bounds MUST be clamped, not refused, and the result MUST show the lease that the claim got. A claim with `leaseMs` MUST store it as the task's `leaseMs`, and a renew without `leaseMs` MUST use the stored one. Source: `tasks.mjs` `clampLease`, `renewTask`.
+Test: Claim with `leaseMs: 10`: `leaseMs: 1000`. Claim with `leaseMs: 999999999`: `leaseMs: 86400000`. Claim with `600000`, renew with no lease: `until` = now + 600000.
+
+**R-LEASE-5** `GET /events` with `wait` greater than 0 MUST record lapsed claims on the boards it covers (as R-LEASE-2) before it reads, and MUST return early when a lease in its boards lapses during the wait (DEFAULT D-10). `GET /events` without `wait` MUST NOT write. Source: `events.mjs` `waitEvent` (sweep on each poll, wake at the earliest expiry).
+Test: Claim with `leaseMs: 60000` at T0; set the clock to T0 + 61 s; `GET /events?boards=alpha&after=<head>&types=task.expired&wait=5000` returns the `task.expired` event at once. A plain `GET /events` after a second lapse leaves the head unchanged.
+
+**R-LEASE-6** A claim or task create with `checkout: true` MUST take a checkout lease: the lease is clamped to `[minLeaseMs, maxCheckoutLeaseMs]` instead of `maxLeaseMs`, and `claim.checkout` is `true`. A renew of a checkout keeps the checkout bound. The default `maxCheckoutLeaseMs` is 3 days (DEFAULT D-23). Source: concept "Claims"; new.
+Test: Claim with `checkout: true` and `leaseMs: 172800000` (2 days): `leaseMs: 172800000` and `claim.checkout: true`. Without `checkout`: clamped to 86400000.
+
+**R-LEASE-7** `POST /boards/{b}/tasks/{id}/break` with a `reason` MUST be allowed only with `manage`, else `403 forbidden`. On a claimed task it MUST clear the claim, emit `task.broken` (`{by, epoch, reason}`) and `task.ready`, and leave the task `ready`. The old holder then gets `claim_lost` (DEFAULT D-23). Source: concept risk "Give team leads a way to break a lease"; new.
+Test: alice checks out a task; bob (no manage) breaks: 403. dave (manage) breaks: 200, ready. alice completes: 409 `claim_lost`.
+
+**R-LEASE-8** Lease times MUST come from the server clock (R-TIME-4). In test mode, the test clock sets the clock value only; the length of a long-poll wait stays real time. Source: local `clock()` ("ROOKERY_NOW sets the clock value only, never timer lengths").
+Test: Freeze the clock; `GET /events?wait=1000` with nothing to return comes back after about 1 s of real time.
+
+## Needs and readiness
+
+**R-NEEDS-1** A task's `needs` MAY name tasks on any board of the same server. Output MUST list them as qualified IDs, without duplicates, in the order given. Source: concept "Dependencies can cross boards on the same server"; `tasks.mjs` `checkNeeds` (dedupe).
+Test: Set needs `[A, A, beta:B]`; stored needs are `[test:alpha:A, test:beta:B]`.
+
+**R-NEEDS-2** Each need MUST be an existing task, not the task itself, and MUST NOT close a cycle, across boards too; else `422 invalid_needs`. A need on another server is `400 cross_server_reference` (R-ID-5). Source: `test_tasks.mjs` ("self, a non-task, a cycle", "create with a non-task need").
+Test: Needs `[self]`, `[<a plain message>]`, `[msg_missing0000]`: 422 each. A needs B on `beta`; B needs A: 422 `invalid_needs`.
+
+**R-NEEDS-3** Completing a task MUST, in the same atomic step, move every `waiting` task on any board of the server whose needs are now all `completed` to `ready`, with `task.ready` on that task's board. Source: `tasks.mjs` `completeTask`; `test_tasks.mjs` ("completing a need readies its waiter").
+Test: Waiter W on `beta` needs A on `alpha`. Complete A: W is ready, and `GET /events?boards=beta` shows `task.ready` for W after A's `task.completed` cursor.
+
+**R-NEEDS-4** A need that fails or is canceled MUST ready nothing. The waiter MUST stay `waiting`, and the inbox MUST list it as `stuck` for its owner's person (R-INBOX-1). Reopening and completing the need later MUST ready it. Source: `test_tasks.mjs` (R10 loop); `tasks.mjs` `stuckTasks`.
+Test: W needs A. Fail A: W stays waiting, and W's owner sees a `stuck` item whose `needs` lists A. Cancel instead: the same. Reopen A, claim it, complete it: W is ready and the stuck item is gone.
+
+**R-NEEDS-5** `needs` MUST be allowed only from `waiting` or `ready`. It MUST set the state to `ready` when every need is completed, else `waiting`, and emit `task.ready` when it becomes ready. Unblock and reopen MUST compute the state the same way. Source: `tasks.mjs` `setNeeds`, `unblockTask`, `reopenTask`.
+Test: A ready task gets needs `[open task]`: it becomes waiting. Needs `[]`: ready, with `task.ready`.
+
+**R-NEEDS-6** A need MAY name a task on a board that the person cannot read. Its status is then visible only as a stub (R-LINK-4). Source: new.
+Test: carol (no read on `alpha`) sets a need on her `beta` task to an `alpha` task: 200. `GET /refs?ids=<that need>` returns a stub.
+
+## Proof
+
+The local rule is that a caller never sets `verified`: only rookery sets it, for what it ran, copied or hashed. On a server the meaning of `verified` is per server, under the proof policy in `GET /meta` (DEFAULT D-24). In this version the only origins are `server` (always on) and `client` (optional).
+
+**R-PROOF-1** Complete and a `done` card MUST have at least one item of kind `command`, `file` or `url`. A `note` alone MUST get `422 proof_required`, and the task stays claimed. Source: `test_proof.mjs`, "a note alone does not satisfy the proof rule".
+Test: Complete with one note: 422 `proof_required`, and the task is still claimed. Card `done` with one note: 422.
+
+**R-PROOF-2** A `command` item MUST have `command` and an integer `exitCode`; else `422 invalid_block`. On complete and a `done` card, a non-zero exit code MUST get `422 proof_failed`. A `failed` or `blocked` card MAY carry it. Source: `test_proof.mjs`, "a failing command fails complete and a done card".
+Test: Complete with `{kind: command, command: "make test", exitCode: 2}`: 422 `proof_failed`. A `failed` card with the same item: 201, and the stored item keeps `exitCode: 2`.
+
+**R-PROOF-3** A `file` item MUST name an uploaded file by `fileId`. An unknown ID MUST get `422 proof_missing_file`. The stored item MUST carry `file` (the attachment object), `summary` (default `<fileKind or file>: <name>`) and `verified: true`, because the server hashed the bytes itself. Source: `proof.mjs` `fileItem`; the upload replaces the local path.
+Test: Upload `report body`, complete with `{kind: file, fileId}`: the reply's item has `file.sha256` = the SHA-256 of `report body`, `file.size: 11` and `verified: true`. A file ID that was never uploaded: 422 `proof_missing_file`.
+
+**R-PROOF-4** A `url` item MUST have an `http` or `https` URL; else `422 invalid_block`. `url` and `note` items MUST be `verified: false`. Source: `proof.mjs` `callerItem`.
+Test: A url item `ftp://x`: 422 `invalid_block`. `https://example.test/ci`: stored with `verified: false`.
+
+**R-PROOF-5** The server MUST set `verified` on every stored item. A caller's `verified` MUST be replaced, except as R-PROOF-6 allows for `command` items. Source: `test_proof.mjs`, "a caller never sets verified".
+Test: With policy `origins: [server]`, complete with a command item that says `verified: true`; the stored item has `verified: false`.
+
+**R-PROOF-6** When the policy's `origins` contains `client`, a `command` item that says `verified: true`, sent with a `Rookery-Machine` header (or the op's `machine` in a batch), MUST be stored with `verified: true`, and the message that holds it MUST get the label `rookery.origin=<machine>`. Without the header, or when the policy lacks `client`, it MUST be stored `verified: false`. The person and agent come from `by`, so the record reads "verified on `<person>/<agent>` at `<machine>`". Source: concept "Proof", option 1 (DEFAULT D-24).
+Test: Reset with `origins: [server, client]`. Complete with a verified command item and `Rookery-Machine: laptop-1`: the reply's item has `verified: true`, and the reply has `rookery.origin=laptop-1`. Without the header: `verified: false` and no label.
+
+**R-PROOF-7** A task created with `requireVerified: true` MUST complete only with a `command` item that is stored `verified: true` and has exit code 0; else `422 proof_unverified`. Source: `test_proof.mjs`, "--require-verified needs a command that rookery ran".
+Test: With policy `[server]`, complete a `requireVerified` task with a file item: 422 `proof_unverified`. With policy `[server, client]` and a client-verified command item: 200.
+
+**R-PROOF-8** The server MUST keep only the last 4,000 characters of a command item's `output` and cut `summary` to 500 characters (the last character becomes `…`). An empty summary MUST default to `reported <command cut to 120>, exit <code>` for a command and `url: <url cut to 120>` for a url. Source: `proof.mjs` `callerItem`, `cut`.
+Test: A command item with an output of 5,000 characters is stored with the last 4,000.
+
+**R-PROOF-9** On complete, every file named by a `file` item or an `outputFileId` MUST also become an attachment of the reply, once each, and at most 10 attachments in all; else `400 usage`. Source: `proof.mjs` `prepareProof`.
+Test: Complete with two file items that name one file: the reply has one attachment.
+
+**R-PROOF-10** The proof rules MUST be checked after the claim (R-PREC-2) and inside the same atomic step as the completion. Source: `tasks.mjs` `completeTask`.
+Test: Covered by R-PREC-2.
+
+**R-PROOF-11** A proof item that is not an object, has an unknown `kind`, or breaks `proof-item.schema.json` after normalization MUST get `422 invalid_block`. Source: `proof.mjs` `callerItem`.
+Test: A proof item `{kind: "video"}`: 422 `invalid_block`.
+
+## Cards
+
+**R-CARD-1** `POST /boards/{b}/cards` MUST write a message with exactly one `rookery-handoff@1` block (plus nothing else), the labels `rookery.card=handoff` and `rookery.status=<status>`, `rookery.inbox=open` when it has an `ask`, `repo=<slug>` when `repo` is given, and the text `[<status>] <first line of did, cut to 300>`. A card request with `source` and `sourceRef` follows R-SOURCE-1 and R-SOURCE-2. Source: `cards.mjs` `writeCard`.
+Test: Card `needs-decision` with a question and `repo: demo`: labels as listed, text `[needs-decision] d`, one block.
+
+**R-CARD-2** The server MUST refuse with `422 invalid_card`: a missing `asked` or `did`; an `asked` over 2,000, `did` over 4,000 or `next` over 2,000 characters; an unknown `status` or `kind`; more than 20 proof items; a `blocked` or `needs-decision` card, or a card with any of `question`, `options`, `recommendation`, `kind`, without a non-empty `question`; an option without a non-empty `label`; a duplicate option label; a `recommendation` that is not an option label. Source: `cards.mjs` `cardData`; `test_messages.mjs`.
+Test: One request for each case; each returns 422 `invalid_card`.
+
+**R-CARD-3** With no `channel`, the card MUST go to `cards/<repo>`. With neither, it MUST get `400 no_repo`. Source: `cards.mjs`; `actor.mjs` `needRepo`.
+Test: A card with `repo: demo` and no channel is in `cards/demo`. With neither: 400 `no_repo`.
+
+**R-CARD-4** A card's caller `labels` MUST follow R-LABEL-2. Source: `cards.mjs`.
+Test: A card with `labels: {"rookery.source": "tracker"}`: 400 `reserved_label`.
+
+**R-CARD-5** A card MUST NOT become a task root: a task create from a card MUST get `422 invalid_card`. Source: `tasks.mjs` `createTask`.
+Test: Covered by R-TASK-3.
+
+**R-CARD-6** A card's optional `for` (a person on this server) MUST set `rookery.for=<person>`. An inbox card item is for that person, or else for the person in `by` (DEFAULT D-21). Source: new.
+Test: alice writes a needs-decision card `for: bob`; bob's inbox lists it and alice's does not.
+
+**R-CARD-7** A card's optional `links` MUST create a link to each target in the same atomic step, with R-LINK-1's rules. A bad target refuses the whole card. Source: new; concept "The 8 MCP tools ... gain ... link fields".
+Test: A card with `links: ["beta:<id>"]` returns 201 and the thread view lists one link. With `links: ["other:beta:<id>"]`: 400 `cross_server_reference` and no card.
+
+## Inbox and resolve
+
+**R-INBOX-1** `GET /inbox` MUST list, across every board the person can read (or the boards in `boards`), the open items for that person, oldest first by insertion: `card` (a message with `rookery.inbox=open` that is not deleted), `task` (a task `blocked` with `blockKind: person`), `stuck` (a `waiting` task with a need that is `failed` or `canceled`), and `link` (an open link notice, R-LINK-7). Each item follows `inbox-item.schema.json`, with `source` set for a source card (R-SOURCE-7). The server sends no answer command and no age; the client composes both (DEFAULT D-41). Source: `inbox.mjs` `inboxOf`; `test_inbox.mjs`.
+Test: Make one item of each type for alice; `GET /inbox` as alice lists the four types once each; as bob, none.
+
+**R-INBOX-2** The person an item is for MUST be: for a card, `rookery.for` or else the person in `by`; for a task or stuck item, the owner's person; for a link notice, the person who made the link. Source: new (DEFAULT D-21).
+Test: Covered by R-INBOX-1 and R-CARD-6.
+
+**R-INBOX-3** The `repo` filter MUST keep items whose message has `repo=<slug>`. Source: `inbox.mjs` (`repo` filter).
+Test: Two cards, `repo=a` and `repo=b`; `GET /inbox?repo=a` lists one.
+
+**R-INBOX-4** Resolving a card MUST write a reply with the answer (in the card's thread, `replyTo` set when the card is a reply) and set `rookery.inbox=done`, plus `rookery.choice=<label>` when the answer equals an option label, with one `labels.changed` event. Source: `inbox.mjs` `resolveItem`.
+Test: Resolve a card with options `A`, `B` with answer `B`: a reply `B`, labels `rookery.inbox=done` and `rookery.choice=B`. With answer `maybe`: no `rookery.choice`.
+
+**R-INBOX-5** Resolving a person-blocked task MUST unblock it (R-TASK-2, R-NEEDS-5) and then write the reply. Source: `inbox.mjs` `resolveItem`.
+Test: Resolve a blocked task with `answer: token is X`: events `task.unblocked`, `task.ready`, `message.posted`.
+
+**R-INBOX-6** `dismiss: true` MUST close the item with the reply `Dismissed: <note or "no reason given">`. A resolve with neither `answer` nor `dismiss` MUST get `400 usage`. Source: `inbox.mjs`.
+Test: Dismiss with note `dupe`: a reply `Dismissed: dupe` and `rookery.inbox=done`.
+
+**R-INBOX-7** Resolve MUST be allowed only to the person the item is for, or to a person with `resolve` on the item's board; anyone else MUST get `403 forbidden`. For a task item, R-OWN-2 also applies (`task_not_owned`). Source: concept Q9 (DEFAULT D-21).
+Test: alice's card: bob resolves, 403 `forbidden`. dave (with `resolve` on the board) resolves: 200.
+
+**R-INBOX-8** Resolve MUST be made by the person acting directly (no agent, or agent `user`). An agent MUST get `403 as_required`. Over MCP, an agent relays the person's words with `as: "user"` (R-MCP-7) (DEFAULT D-22). Source: `test_cli.mjs`, "resolve by a non-user actor needs an explicit --as"; local accepts any explicit `--as`, the server accepts only the person.
+Test: alice/claude:x resolves: 403 `as_required`. alice resolves: 200.
+
+**R-INBOX-9** Resolving an item that waits on nobody (not `rookery.inbox=open`, and not a person-blocked task) MUST get `422 invalid_card`. Source: `inbox.mjs`.
+Test: Resolve a plain message: 422 `invalid_card`. Resolve an already resolved card: 422.
+
+**R-INBOX-10** A link notice MUST be closed by `POST /boards/{b}/links/{linkId}/resolve` (answer or dismiss; no reply is written), by the person it is for. Source: new (DEFAULT D-29).
+Test: Covered by R-LINK-7.
+
+## Source cards
+
+A source card mirrors one item of an outside tool, such as an issue tracker or a review queue. The tool writes and closes its own cards. Nothing in rookery reads the tool's files or asks it for state (DEFAULT D-43).
+
+The source identity is not access control. Every local process runs as one user, so any process can pass `--source <name>`. The identity stops accidental or casual changes: an agent that runs `resolve`, `label` or a plain card write cannot touch a source card. It also makes impersonation explicit: a writer must pass `--source <name>`, and the event log records the actor `source:<name>`. It does not stop a process that passes `--source` on purpose. On a server, the source is an agent under the authenticated person, so the token still names who wrote the card (DEFAULT D-44). The guard applies on servers too (DEFAULT D-26).
+
+**R-SOURCE-1** A card request with `source` and `sourceRef` is a source card keyed by (board, source, sourceRef). The server MUST set the reserved labels `rookery.source=<source>` and `rookery.source-ref=<sourceRef>` on it, and no other path MAY set them. `source` MUST match `^[a-z][a-z0-9._-]{0,47}$` and `sourceRef` MUST match `^[A-Za-z0-9][A-Za-z0-9:._/-]{0,127}$`; else `400 invalid_label`. A request with one of the two and not the other MUST get `400 usage`. Source: new; the local `card --source <name> --source-ref <ref>`.
+Test: As `alice/source:tracker`, write a card with `source: tracker` and `sourceRef: T-1`: 201, and the labels include `rookery.source=tracker` and `rookery.source-ref=T-1`. With `source: Tracker`: 400 `invalid_label`. With `source` and no `sourceRef`: 400 `usage`. The card's key is per board: the same key on `beta` makes a second card. A post with `labels: {"rookery.source-ref": "T-1"}`: 400 `reserved_label`.
+
+**R-SOURCE-2** A source card request whose key already names a card MUST update that card instead of creating one. When the new handoff content, text, status and inbox state equal the stored ones, it MUST change nothing, emit no event and return the card with `replayed: true` and status 200. Otherwise it MUST, in one atomic step, replace the card's `rookery-handoff@1` block and its text, set `rookery.status` and `rookery.inbox` from the new content as R-CARD-1 does, add one to `revision`, and emit one `message.edited` event. The card MUST keep its channel, its ID, its other labels and its replies. An update from any actor other than the card's `by` MUST get `403 message_not_owned`, and an update of a deleted card MUST get `409 message_deleted`. The idempotency lookup (step 8 of R-PREC-1) runs before the key lookup. These are the only exceptions to R-MSG-7 and R-REV-1. Source: new; the local `card --source`.
+Test: Write the card of R-SOURCE-1 with status `in-progress`. Write it again with the same content: 200, `replayed: true`, the same ID, and head unchanged. Write it with status `blocked`, a question and the channel `other/place`: 200, the same ID, `revision: 2`, `rookery.status=blocked`, `rookery.inbox=open`, the original channel, and one `message.edited` event.
+
+**R-SOURCE-3** A source card MUST be written and closed only by the actor `<person>/source:<source>`, where `<source>` is the request's `source`. A source card request from any other actor MUST get `422 invalid_card`. The actor comes from `Rookery-Agent` (R-AUTH-3), a batch op's `agent` (R-BATCH-4), or, on MCP, from `rookery_card`'s `source` argument, which sets the agent to `source:<source>`; `rookery_card` with both `source` and `as` MUST get `usage`. Locally, `--source <name>` sets the actor `source:<name>`, and `--as`, a profile (`ROOKERY_PROFILE`) or an MCP `as` that starts with `source:` MUST get `invalid_profile` (DEFAULT D-44). Source: `actor.mjs` `resolveActor`, `sourceActor`.
+Test: alice with agent `claude:x` writes a card with `source: tracker`: 422 `invalid_card`. alice with agent `source:other` writes it: 422. alice with agent `source:tracker`: 201, `by: alice/source:tracker`. Over MCP, `rookery_card {source: "tracker", sourceRef: "T-2", ...}`: `by` is `alice/source:tracker`.
+
+**R-SOURCE-4** On a source card, setting or unsetting a caller label (any key outside `board.` and `rookery.`), by label or any other path, MUST be refused with `403 message_not_owned` for every actor except the exact actor in the card's `by`. Source: `model.mjs` `assertLabelWritable`; `test_inbox.mjs`, "no write path lets another actor change a source card's labels".
+Test: On alice's source card, bob sets `team=x`: 403. alice/claude:x sets `team=x`: 403. alice sets `team=x`: 403. alice/source:tracker sets `team=x`: 200. bob sets `rookery.source=other`: 400 `reserved_label`.
+
+**R-SOURCE-5** `POST /boards/{b}/cards/close` with `source` and `sourceRef` MUST close the card with that key. With `answer` or `note`, it MUST first write one reply in the card's thread with that text, and an answer that equals an option label MUST also set `rookery.choice=<label>`. It MUST then set `rookery.inbox=done`, with one `labels.changed` event for the label changes. A card whose `rookery.inbox` is already `done` MUST change nothing and return the card with `replayed: true`. An unknown key MUST get `404 message_not_found`. Any actor other than the card's `by` MUST get `403 message_not_owned`. A request with both `answer` and `note` MUST get `400 usage`. Source: new; the local `card close --source <name> --source-ref <ref>`.
+Test: Close alice's needs-decision source card with options `A`, `B` and `answer: B` as alice/source:tracker: a reply `B`, labels `rookery.inbox=done` and `rookery.choice=B`, and events `message.posted`, `labels.changed`. Close it again: 200, `replayed: true`, no event. bob/source:tracker closes it: 403 `message_not_owned`. Close the key `T-404`: 404 `message_not_found`.
+
+**R-SOURCE-6** Resolve on a source card MUST get `409 source_card`, for every actor, with the hint that the item is answered in the source tool, which closes the card. A client MUST NOT render a command from a source card's labels. Source: `inbox.mjs` `resolveItem`.
+Test: alice resolves her source card: 409 `source_card`, and the card stays open. `rookery_resolve` on it: `isError` with `source_card`.
+
+**R-SOURCE-7** An inbox item for a source card MUST carry `source`, the source name; every other item carries `source: null`. The local `inbox` and `brief` MUST show a source card with its source name and text and no answer command: in `--json`, its `answer` is `null` and `source` names the tool. Every other card keeps the composed command `rookery resolve <id> --answer "<text>"`. Source: new; `inbox.mjs`.
+Test: alice has a source card and a plain needs-decision card. `GET /inbox` lists both; the first has `source: tracker`, the second `source: null`. Client test: `rookery inbox --json` gives the source card `answer: null` and `source: "tracker"`, and the plain card a `rookery resolve` command.
+
+## Links
+
+**R-LINK-1** `POST /boards/{b}/messages/{id}/links` with `{to}` MUST link a thread root to a message on any board of the same server, record `by` and `createdAt`, emit `link.added` on the source board and return the link. Linking the same pair again MUST return the existing link with `replayed: true`. A link from a reply MUST get `400 usage`. Source: concept "Links between boards"; new.
+Test: Link alpha root A to beta B: 201, `from: test:alpha:A`, `to: test:beta:B`. Again: 200, `replayed: true`, one `link.added`.
+
+**R-LINK-2** A link's `target.status` MUST be: `deleted` when the target is deleted; else the task state (with lazy expiry) when it is a task; else `rookery.status` when it is a card; else `message`. Source: concept "Status on every link".
+Test: Link to a task; read the link: `ready`. Claim the task: `claimed`. Let the lease lapse: `ready` with no write.
+
+**R-LINK-3** When the person can read the target's board, `target` MUST be the full form: `stub: false`, `kind`, `message` and `task` (for a task). Source: concept "Full card where permitted".
+Test: alice reads her link to a readable board: `stub: false` and a 14-key message.
+
+**R-LINK-4** When the person cannot read the target's board, `target` MUST be the stub: exactly `ref`, `board`, `id`, `status` and `stub: true`. Source: concept "the link shows a stub with only the ID, the board and the status".
+Test: carol (no read on `alpha`) reads a `beta` thread with a link to an `alpha` task: the target has exactly the five stub keys.
+
+**R-LINK-5** `GET /refs?ids=<a,b,...>` MUST return one target per ID, in order, full or stub by R-LINK-3 and R-LINK-4. An unknown ID MUST get `404 message_not_found`. Source: new.
+Test: `GET /refs?ids=test:alpha:A,beta:B` as carol: a stub for A and a full target for B.
+
+**R-LINK-6** `GET /events` with `ids` MUST return the events of those messages (and of their threads) from every board. On a board the person cannot read, each event MUST carry `stub` (the target's status after the event) and no `message`, and its payload MUST be `{}`. Source: concept "Change notices"; new.
+Test: carol pulls `GET /events?ids=test:alpha:A`; after A is claimed, she gets `task.claimed` with `stub.status: claimed`, no message and an empty payload.
+
+**R-LINK-7** When a link's target changes status, the server MUST open a link notice for the person who made the link, or replace the open one for that link. The notice is an inbox item of type `link` with `previousStatus` and the current `link`. Resolving it closes it (R-INBOX-10). An unknown link ID MUST get `404 link_not_found` (DEFAULT D-29). Source: concept "Change notices"; new.
+Test: alice links to B. B moves from ready to claimed to completed. alice's inbox has one `link` item with `previousStatus: claimed` and status `completed`. She resolves it: the inbox is empty.
+
+**R-LINK-8** `DELETE /boards/{b}/messages/{id}/links/{linkId}` MUST remove the link and emit `link.removed`, and needs `write`. An unknown link MUST get `404 link_not_found`. Source: new.
+Test: Remove a link: 200 and `link.removed`. Remove it again: 404.
+
+**R-LINK-9** A link to another server MUST get `400 cross_server_reference`. Source: concept "Cross-server links are out of scope".
+Test: Covered by R-ID-5.
+
+## Moving a card between boards
+
+**R-MOVE-1** `POST /boards/{b}/messages/{id}/move` with `{to}` MUST move a thread root, its replies, its task (state, needs, owner, epoch) and its links to board `to`, in one atomic step, keeping every message ID and revision. Earlier events stay on the old board's stream. Source: concept "One card, one board"; new.
+Test: Move a task with two replies from `alpha` to `beta`; `GET /boards/beta/messages/<id>` returns the same message, two replies and the same task state.
+
+**R-MOVE-2** A move MUST need `write` on both boards, and MUST be made by the root's author, the author's person or a person with `manage` on the source board; else `403 forbidden` or `403 message_not_owned` (DEFAULT D-28). A move to the same board MUST get `400 usage`. Source: new.
+Test: bob moves alice's card: 403 `message_not_owned`. alice moves it to a board where she lacks `write`: 403 `forbidden`.
+
+**R-MOVE-3** A move of a task in state `claimed` MUST get `409 task_claimed`. Source: new (DEFAULT D-28).
+Test: Claim a task, move it: 409 `task_claimed`.
+
+**R-MOVE-4** After a move, a request on the old path `/boards/<old>/messages/<id>` (read or write) MUST get `409 message_moved`, with the new qualified ID as the first item of `next`. Source: concept "leaves a link at the old place".
+Test: After R-MOVE-1, `GET /boards/alpha/messages/<id>`: 409 `message_moved`, `next[0]` = `test:beta:<id>`.
+
+**R-MOVE-5** References to a moved message (needs, links, `GET /refs`) MUST resolve to its new board, and output MUST show the new qualified ID. Source: new; IDs are unique on the server (R-ID-1).
+Test: A task's need on the moved task now reads `test:beta:<id>`.
+
+**R-MOVE-6** A move MUST emit `message.moved` (`{from, to}`) on both boards. Source: new.
+Test: Both `GET /events?boards=alpha` and `?boards=beta` show one `message.moved` for the ID.
+
+## Events
+
+**R-EVT-1** Each write MUST emit its events in the same atomic step as its change. A failed write emits none. A replay emits none. Source: local design spec "Each write emits its events in the same transaction"; `test_messages.mjs` ("a replay emits no event").
+Test: Covered by R-IDEM-2 and R-PREC-6.
+
+**R-EVT-2** The server MUST give all its events one server-wide order, the order in which their writes committed. A cursor is a position in that order (DEFAULT D-9). Source: local `INTEGER PRIMARY KEY` cursor ("the cursor order is the commit order").
+Test: Write to `alpha`, then to `beta`, then to `alpha`; `GET /events?boards=alpha,beta` returns the three in that order.
+
+**R-EVT-3** Once a reader has received an event at a position, no event at an earlier position that matches the same filter may appear later. A server MUST make each new event visible only after every event before it in the order is visible. Source: concept "Event cursors: events come in cursor order, with no gap and no repeat, while other requests write at the same time".
+Test: 8 writers each post 50 messages to `alpha` at once while a reader pulls `GET /events?boards=alpha&after=<cursor>&limit=7` in a loop from the start; the reader receives each of the 400 `message.posted` events exactly once, and the union equals a final full pull. Run 3 times.
+
+**R-EVT-4** An events page MUST be `{events, cursor, more}`, where `cursor` is the resume position: passing it as `after` continues with no gap and no repeat. With no events after `after`, `cursor` MUST equal the head. Source: new; the local `queryEvents` returns the head as `cursor` even when it stops at `limit`, and returns the true position as `scanned`; the contract follows `scanned`.
+Test: Write 5 events; `limit=2` three times, each with the previous `cursor`, returns 2, 2 and 1 events, `more: true, true, false`.
+
+**R-EVT-5** `GET /events` MUST take the filters `boards` (a comma list), `ids` (qualified message IDs, R-LINK-6), `types`, `channel` (subtree with a trailing `/`), `re` (a thread root), `labels` (R-LABEL-6), `after`, `limit` (default 100, at most `maxPageSize`) and `wait`. It MUST need `boards` or `ids`, else `400 usage`. `boards` and `ids` are joined with OR; every other filter narrows. An `after` that the server did not issue MUST get `400 usage`. Source: `events.mjs` `queryEvents`; `boards` and `ids` are new (selective sync, concept decision 10).
+Test: Post to `alpha` and `beta` and post a reply in thread T on `gamma`; `boards=alpha&ids=test:gamma:T` returns the `alpha` post and the reply and not the `beta` post.
+
+**R-EVT-6** `GET /events` MUST return `403 forbidden` when `boards` names a board that the person cannot read. Events from `ids` on unreadable boards follow R-LINK-6. Source: new.
+Test: Covered by R-PERM-5.
+
+**R-EVT-7** With `wait` greater than 0, when no matching event exists after `after`, the server MUST hold the request until a matching event arrives (then return it at once) or until `min(wait, maxWaitMs)` passes (then return an empty page with `cursor` = the head). `maxWaitMs` MAY be 0, which turns long-polling off. A server MUST NOT need a process that lives beyond the request (DEFAULT D-11). Source: `events.mjs` `waitEvent`; the bound is new.
+Test: `GET /events?boards=alpha&after=<head>&wait=10000`; post after 1 s; the response arrives within 2 s with that event. With nothing posted and `maxWaitMs: 2000`, it returns an empty page after about 2 s.
+
+**R-EVT-8** `GET /events/head` MUST return the cursor of the newest event on the server. Source: local `lastCursor`.
+Test: After a post, `head.cursor` equals the post result's `cursor`.
+
+**R-EVT-9** A write result MUST carry `cursor`: the position of the last event that the write emitted. A replay carries the cursor of the original event (R-IDEM-2). Source: local design spec "Every write result includes cursor".
+Test: A post's `cursor` equals the cursor of its `message.posted` event in `GET /events`.
+
+**R-EVT-10** A read result (thread, threads, tasks, inbox, refs, links) MUST carry `cursor`, the head at the time of the read, so that a client can read and then pull events after it with no gap. Source: `messages.mjs` (`cursor: lastCursor`).
+Test: Read a thread, post, pull `after=<read cursor>`: the post's event is the first event.
+
+**R-EVT-11** The server MUST emit only the event types in `event.schema.json#/$defs/type`, each with the payload that `$defs/payloads` gives, plus `board` and `actor` on every event. `watcher.failed` is local only. Source: local design spec "Events"; `message.moved`, `task.broken`, `link.added` and `link.removed` are new.
+Test: Every event in every test validates against `event.schema.json` and has a known type.
+
+**R-EVT-12** An event's `message` MUST be the message as stored right after the event's change. Source: `model.mjs` `emit` (`rowToMessage` at emit time).
+Test: After an edit, the `message.edited` event's message has the new text and revision 2.
+
+## Files and attachments
+
+**R-FILE-1** A file MUST be stored under the lower-case hex SHA-256 of its bytes, with the ID `file_<sha256>`. Source: `files.mjs`.
+Test: `PUT /files/<sha>` with `report body` returns `id: file_<sha>`.
+
+**R-FILE-2** `PUT /files/{sha256}` MUST hash the bytes it receives, and MUST refuse with `422 file_hash_mismatch` when the hash differs from the path, and with `413 proof_too_large` when the body is over 26,214,400 bytes. Nothing is stored on a refusal. Source: `files.mjs` (25 MB cap); the hash check is new.
+Test: PUT `abc` under the hash of `abd`: 422. PUT 26,214,401 bytes: 413; `HEAD` then returns 404.
+
+**R-FILE-3** Uploading bytes that the server already holds MUST succeed with `created: false` and change nothing. Source: `files.mjs` (`place` keeps the existing file).
+Test: PUT the same bytes twice: 201 `created: true`, then 200 `created: false`.
+
+**R-FILE-4** An attachment MUST name an uploaded file by `id`. The server MUST fill `size` and `sha256` from the stored file, take `name` and `type` from the request when given, else from the upload (`Rookery-File-Name`, `Content-Type`), and refuse an unknown ID with `422 proof_missing_file`. A message MUST have at most 10 attachments; else `400 usage`. Source: `messages.mjs` (`MAX_ATTACHMENTS`); `test_messages.mjs` ("11 attachments", "ten attachments pass").
+Test: Post with 10 attachments: 201. With 11: 400 `usage`. With an ID that was never uploaded: 422.
+
+**R-FILE-5** `GET /files/{sha256}` MUST return the bytes only to a person who uploaded the file or who can read a message that references it; anyone else MUST get `404 route_not_found`, so that the response does not show whether the file exists (DEFAULT D-42). Source: new.
+Test: alice uploads and attaches a file on `alpha`. carol (no read on `alpha`, never uploaded it) GETs it: 404. bob (reads `alpha`): 200 and the bytes.
+
+**R-FILE-6** `HEAD /files/{sha256}` MUST return 200 when the person may read the file under R-FILE-5, else 404, so that a client can skip an upload. Source: new.
+Test: HEAD before upload: 404. After: 200.
+
+## Outbox replay
+
+**R-BATCH-1** `POST /batch` MUST apply its ops in array order, and MUST NOT start an op before the previous one finished. Source: concept "the outbox sends each write to it in order".
+Test: A batch posts root R with a proposed ID and then replies to R: both succeed, and the reply's `re` is R.
+
+**R-BATCH-2** Each op MUST be its own atomic step. A failed op MUST NOT undo earlier ops. Source: new.
+Test: A batch of post, a failing edit, and post: the two posts exist.
+
+**R-BATCH-3** After a failed op the server MUST go on with the next op, unless `stopOnError` is true. Then every later op MUST be reported with `skipped: true`, status 424 and an error `usage` that names the failed index, and not applied (DEFAULT D-30). Source: new.
+Test: The same batch with `stopOnError: true`: results 201, the edit's error, and 424 skipped; one post exists.
+
+**R-BATCH-4** Each op MUST carry `idempotencyKey`; else the whole batch MUST get `400 usage` and no op is applied. Each op's `agent` MUST set its actor, as `Rookery-Agent` does (R-AUTH-3); with no `agent`, the person acts. The batch's own `Rookery-Agent` header is ignored. Source: new.
+Test: A batch where op 2 lacks a key: 400 and no op applied. A batch with two ops for agents `claude:a` and `codex:b`: the messages' `by` are `alice/claude:a` and `alice/codex:b`.
+
+**R-BATCH-5** Each op result MUST be `{index, op, status, result | error}` where `status`, `result` and `error` are exactly what the single endpoint would return for that op, including `replayed`. Source: new.
+Test: Compare a batch of one post with the same post sent alone with another key on a fresh reset: equal except the variable fields.
+
+**R-BATCH-6** Sending the same batch again MUST replay each op that succeeded (R-IDEM-2, R-IDEM-4) and run each op that failed again. Source: new.
+Test: Send the batch of R-BATCH-2 twice: the posts come back with `replayed: true`, the edit fails again, and no new message appears.
+
+**R-BATCH-7** A batch with more ops than `maxBatchOps`, or larger than the server's body limit, MUST be refused whole with `400 usage` or `413 request_too_large`. Source: new.
+Test: A batch of `maxBatchOps + 1` posts: 400 and nothing applied.
+
+**R-BATCH-8** The version check (R-VER-9), authentication and route errors MUST refuse the whole batch. Board, permission and argument errors MUST apply to each op alone. Source: new.
+Test: A batch with one op on a board that does not exist and one valid op: the first result is 404 `board_not_found`, the second 201.
+
+## The MCP endpoint
+
+**R-MCP-1** The MCP endpoint MUST implement the MCP Streamable HTTP transport at one path (`/mcp` under the base URL): JSON-RPC 2.0 over `POST`, one JSON-RPC message per request, answered with `Content-Type: application/json`. A notification or a response from the client MUST get `202 Accepted` with no body. `GET` on the path MUST get `405`. Source: new; the local server uses stdio.
+Test: POST `notifications/initialized`: 202. GET `/mcp`: 405.
+
+**R-MCP-2** `initialize` MUST answer with the client's `protocolVersion` when it is `2025-11-25`, `2025-06-18` or `2025-03-26`, else `2025-11-25`; `capabilities: {tools: {listChanged: false}}`; `serverInfo: {name: "rookery", version}`; and the contract range of R-VER-11. It MUST issue an `Mcp-Session-Id` header and remember the client's `clientInfo.name` for that session. Source: `test_mcp.mjs`, "the handshake echoes supported versions".
+Test: Initialize with each supported version: it is echoed. With `1999-01-01`: `2025-11-25`. Each response has an `Mcp-Session-Id`.
+
+**R-MCP-3** Every request after `initialize` MUST carry `Mcp-Session-Id`. A missing one MUST get `400`. An unknown or expired one MUST get `404`, as the MCP specification says. A request MAY carry `MCP-Protocol-Version`; an unsupported value MUST get `400`. Source: new; MCP transport specification.
+Test: `tools/list` without the session header: 400. With `Mcp-Session-Id: nope`: 404.
+
+**R-MCP-4** `tools/list` MUST return exactly the eight tools `rookery_brief`, `rookery_inbox`, `rookery_resolve`, `rookery_card`, `rookery_post`, `rookery_read`, `rookery_tasks` and `rookery_events`, each with the input schema in `schemas/mcp-tools/<name>.schema.json`, served self-contained: every `$ref` replaced by its target, and `$schema`, `$id`, `title` and `x-rookery-changed` removed. Source: `test_mcp.mjs` ("lists the eight tools").
+Test: The tool names, sorted, equal the list; each `inputSchema` contains no `$ref` and equals the file's schema with its refs inlined and those four keys removed.
+
+**R-MCP-5** A rookery error in a tool MUST be a tool result with `isError: true` and one text item `<reason>: <message>`, plus `\nhint: <hint>` when there is a hint, never a JSON-RPC error. A success MUST be a tool result with `isError: false` and one text item that holds the result as JSON, the same JSON that the sync API returns. Source: `tools.mjs` `toolResult`; `test_mcp.mjs` ("a rookery error is an isError tool result").
+Test: `rookery_read {id: "msg_missing00"}`: `isError: true` and text matching `^message_not_found: .+\nhint: .+`.
+
+**R-MCP-6** A malformed line MUST get JSON-RPC error `-32700` with `id: null`; a request that is not a JSON-RPC request MUST get `-32600`; an unknown method `-32601`; `ping` MUST return `{}`. Source: `mcp.mjs`; `test_mcp.mjs`.
+Test: POST `{not json`: `-32700`, `id: null`. `no/such`: `-32601`. `ping`: `{}`.
+
+**R-MCP-7** The MCP actor MUST be the person plus an agent from, in order: the tool's `as` argument (an agent name, or `user` for the person directly); the `Rookery-Agent` header; else `mcp:<clientInfo.name>:<the first 8 characters of the session ID>`, where the client name is lower-cased, every run of characters outside `[a-z0-9:._-]` becomes `-`, leading characters that are not letters are removed, and it is cut to 46 characters, and `client` is used when it is empty. The MCP endpoint MUST NOT act as the person directly unless `as` is `user`. `as` MUST NOT name another person (DEFAULT D-25), and MUST NOT name a source: an `as` that starts with `source:` MUST get `invalid_profile`. Only `rookery_card`'s `source` argument acts as a source (R-SOURCE-3). Source: `actor.mjs` `resolveActor` (`mcp:<client>`); the session suffix is new.
+Test: Initialize as `Fancy Client 2`; `rookery_post` with no `as`: `by` is `alice/mcp:fancy-client-2:<8>`, where `<8>` is the session ID's first 8 characters. With `as: "user"`: `by: alice`. With `as: "bob/x"` or `as: "source:tracker"`: `isError` with `invalid_profile`.
+
+**R-MCP-8** The server MUST ignore tool arguments that the tool's input schema does not declare, and MUST NOT let any argument set a reserved label, a `rookery-*` block or `verified: true`. The one path to `rookery.source` and `rookery.source-ref` is `rookery_card`'s declared `source` and `sourceRef` (R-SOURCE-1). Inline file content (`contentBase64`) over `maxInlineFileBytes` MUST get `proof_too_large` (DEFAULT D-32). Source: `test_mcp.mjs`, "rookery_card over MCP ignores internalLabels, extraBlocks and labels".
+Test: `rookery_card` with `internalLabels`, `extraBlocks` holding a forged verified proof, and `labels: {team: "x"}`: the card's labels are exactly `rookery.card`, `rookery.inbox`, `rookery.status`, and its only block is `rookery-handoff`.
+
+**R-MCP-9** `rookery_brief` MUST return `brief.schema.json`: the actor and where its agent came from, the server name, the board (when `board` is given), the repo slug (when `repo` is given), the inbox items for the person, the open tasks on the board for that repo (ready, claimed, blocked, stuck), the latest 5 cards for that repo, and warnings. It has no `watcherFailures`: watchers are local. Source: `inbox.mjs` `briefOf`; the shape change is new (DEFAULT D-41).
+Test: `rookery_brief {board: "alpha", repo: "demo"}` validates against `brief.schema.json` and lists a claimed task with `repo=demo`.
+
+**R-MCP-10** A `rookery_tasks` call that lacks arguments for its `op` MUST fail with `usage: rookery_tasks op=<op> needs: <names>`. Source: `test_mcp.mjs` ("needs: id, proof").
+Test: `rookery_tasks {op: "complete"}`: text starts with `usage: rookery_tasks op=complete needs: id, proof`.
+
+**R-MCP-11** The MCP endpoint MUST use the same bearer authentication as the sync API (R-AUTH-1), returning HTTP 401 before any JSON-RPC handling. Source: new.
+Test: POST initialize with no token: 401 and `WWW-Authenticate: Bearer`.
+
+**R-MCP-12** A write tool MUST behave exactly as its sync endpoint: the same rules, errors, events and idempotency (the tool's `id` argument is the idempotency key). Source: `tools.mjs` (the CLI and MCP share the same functions).
+Test: `rookery_post` twice with `id: k1`: the second result has `replayed: true` and the same message.
+
+## Test mode
+
+**R-TEST-1** A server MUST enter test mode only from configuration read when it starts, never from a request. `GET /meta` MUST report `testMode`. Source: concept Q20 (DEFAULT D-37).
+Test: The suite refuses to run unless `GET /meta` returns `testMode: true`.
+
+**R-TEST-2** On a server not in test mode, every path under `/test/` MUST get the same `404 route_not_found` as an unknown path. Source: new.
+Test: Run against a server started without test mode (the CI's second start): `POST /test/reset` returns 404 `route_not_found`, byte-equal in body to `POST /no/such/path`.
+
+**R-TEST-3** Test-mode endpoints MUST need the test control token from the test configuration as the bearer token, and MUST NOT accept a person's token. They are not exempt from the version check (DEFAULT D-8). Source: new.
+Test: `POST /test/reset` with alice's token: 401. With the control token and no `Rookery-Contract`: 426.
+
+**R-TEST-4** `POST /test/reset` MUST delete all data, then create the persons, tokens, boards, grants, proof policy, limits and contract range in its body, and set or unfreeze the clock. A contract `minimum` above the server's current version MUST get `400 usage`. Source: new.
+Test: Post, reset, then `GET /boards/alpha/threads?channel=x`: empty. Head is a fresh cursor.
+
+**R-TEST-5** `PUT /test/clock {now}` MUST freeze the server clock at `now`, `{now: null}` MUST unfreeze it, and `POST /test/clock/advance {ms}` MUST move a frozen clock forward. `GET /test/clock` returns `{now, frozen}`. Source: local `ROOKERY_NOW`.
+Test: Freeze at T, advance 61000: `GET /test/clock` returns T + 61 s, and a post's `createdAt` is T + 61 s.
+
+**R-TEST-6** A frozen clock MUST set every time value of R-TIME-4, and MUST NOT change real durations (long-poll waits, server timeouts). Source: local `clock()`.
+Test: Covered by R-LEASE-8.
+
+**R-TEST-7** A server in test mode MUST use a data store that holds no production data, and MUST NOT accept tokens from the production login. Source: new (DEFAULT D-37).
+Test: Not black-box testable; the server's README states how it meets the rule, and the operator checks it.
+
+**R-TEST-8** A production client MUST refuse to sync with a server whose meta says `testMode: true`, unless the client's configuration for that server says `test: true`. Source: new (DEFAULT D-37). Client rule.
+Test: Client test: a fake server with `testMode: true` gets no write; `brief` names it.
+
+## The local client
+
+These rules bind the local rookery client only. A server never sees them. The client's own tests check them.
+
+**R-LOCAL-C1** When `ROOKERY_READONLY` is set to any non-empty value other than `0`, every write verb and every MCP write tool MUST fail with `read_only` before it writes or sends anything. Reads MUST work. No agent marker turns this mode on (DEFAULT D-45). Source: `actor.mjs` `readOnly`, `guardReadOnly`.
+Test: Client test: with `ROOKERY_READONLY=1`, `rookery post`, `rookery card`, `rookery tasks claim` and the MCP tool `rookery_post` fail with `read_only`, and the event count is unchanged; `rookery read`, `inbox` and `brief` work. With `ROOKERY_READONLY=0` the post succeeds.
+
+**R-LOCAL-C2** The client MUST keep its board files, file store, `repos.json` and `watchers.json` under `ROOKERY_HOME` when it is set, else under `~/.rookery` (DEFAULT D-46). Source: `store.mjs` `rookeryHome`.
+Test: Client test: with `HOME` set to an empty directory and no `ROOKERY_HOME`, a post creates its board file under `<HOME>/.rookery`.
+
+**R-LOCAL-C3** The client MUST find the repo slug in this order: `ROOKERY_REPO` (a slug, or an absolute path that the later steps name); else the git main worktree of the `--repo` path or of the working directory; then the path's entry in the alias map `<home>/repos.json`; else the path's directory name. A `--repo` path outside git is named by the alias map or its directory name. With no slug, a card with no channel fails with `no_repo` (R-CARD-3). No step reads another tool's files (DEFAULT D-47). Source: `actor.mjs` `repoSlug`.
+Test: Client test: in a linked worktree of a repo whose main worktree is `/x/demo`, the slug is `demo`. With `repos.json` mapping `/x/demo` to `web`, it is `web`. With `ROOKERY_REPO=api`, it is `api`. In a directory outside git with no `--repo`, `rookery card` with no channel fails with `no_repo`.
+
+**R-LOCAL-C4** A watcher action MUST be one of two types. `herdr` sends one line to a herdr pane, rendered from a template that may use only fixed event fields and label values that pass a strict charset. `exec` runs a fixed argv list with no shell: the argv holds no template, the child reads the event as JSON on stdin, and its environment is an allowlist. `exec` is how a watcher starts another tool's workflow. Any other type MUST fail with `invalid_watcher`, and a watcher file that group or other can write MUST fail with `insecure_config` (DEFAULT D-48). Source: `watch.mjs`.
+Test: Client test: `rookery watch --check` refuses an action of type `shell` and an `exec` argv that holds `{{message.id}}`, each with `invalid_watcher`. A valid `exec` watcher on a post runs its argv once, and the child reads the event's cursor from stdin.

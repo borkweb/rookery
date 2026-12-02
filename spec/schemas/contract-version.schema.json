@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/contract-version.schema.json",
+  "title": "Contract version",
+  "description": "A contract version: MAJOR.MINOR.PATCH, digits only, no leading zeros, no pre-release or build part. See README.md, 'Versioning and the handshake'.",
+  "type": "string",
+  "pattern": "^(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,4})\\.(0|[1-9][0-9]{0,5})$",
+  "$defs": {
+    "range": {
+      "title": "Supported contract range",
+      "description": "The contract versions that a server accepts (R-VER-1). Published at GET /meta and, in short form, in the Rookery-Contract-Supported response header.",
+      "type": "object",
+      "required": [
+        "minimum",
+        "current"
+      ],
+      "properties": {
+        "minimum": {
+          "$ref": "#",
+          "description": "The lowest client version the server accepts."
+        },
+        "current": {
+          "$ref": "#",
+          "description": "The version the server implements. A client with the same major and a higher minor is accepted (R-VER-6)."
+        },
+        "deprecatedBelow": {
+          "$ref": "#",
+          "description": "Client versions at or above minimum and below this value get the deprecation headers (R-VER-8). Absent when nothing is deprecated."
+        },
+        "deprecatedSince": {
+          "$ref": "ids.schema.json#/$defs/timestamp",
+          "description": "When versions below deprecatedBelow became deprecated. The Deprecation header carries this time."
+        },
+        "nextMinimum": {
+          "$ref": "#",
+          "description": "The minimum that is planned next, when one is known."
+        },
+        "minimumRisesAt": {
+          "$ref": "ids.schema.json#/$defs/timestamp",
+          "description": "When nextMinimum takes effect, when known. The Sunset header carries this time."
+        }
+      }
+    }
+  }
+}

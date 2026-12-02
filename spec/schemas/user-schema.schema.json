@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/user-schema.schema.json",
+  "title": "User schema",
+  "description": "A block schema in a board's registry (DEFAULT D-27). The definition uses only the local subset of keywords (R-SCHEMA-1).",
+  "type": "object",
+  "required": [
+    "name",
+    "version",
+    "description",
+    "definition"
+  ],
+  "properties": {
+    "name": {
+      "$ref": "ids.schema.json#/$defs/schemaName"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999
+    },
+    "description": {
+      "type": "string"
+    },
+    "definition": {
+      "$ref": "#/$defs/subset"
+    }
+  },
+  "$defs": {
+    "subset": {
+      "description": "The supported keyword subset. Any other keyword is invalid_schema.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "object",
+                "array",
+                "null"
+              ]
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "string",
+                  "number",
+                  "integer",
+                  "boolean",
+                  "object",
+                  "array",
+                  "null"
+                ]
+              }
+            }
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/subset"
+          }
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": {
+          "type": "boolean"
+        },
+        "enum": {
+          "type": "array"
+        },
+        "const": {},
+        "items": {
+          "$ref": "#/$defs/subset"
+        },
+        "minLength": {
+          "type": "number"
+        },
+        "maxLength": {
+          "type": "number"
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "minItems": {
+          "type": "number"
+        },
+        "maxItems": {
+          "type": "number"
+        },
+        "pattern": {
+          "type": "string"
+        }
+      }
+    },
+    "createRequest": {
+      "type": "object",
+      "required": [
+        "schema",
+        "definition"
+      ],
+      "properties": {
+        "schema": {
+          "$ref": "ids.schema.json#/$defs/schemaRef"
+        },
+        "definition": {
+          "type": "object"
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "createResult": {
+      "type": "object",
+      "required": [
+        "schema",
+        "created",
+        "cursor"
+      ],
+      "properties": {
+        "schema": {
+          "$ref": "#"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "schemas"
+      ],
+      "properties": {
+        "schemas": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        }
+      }
+    }
+  }
+}

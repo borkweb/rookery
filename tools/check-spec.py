@@ -1,0 +1,283 @@
+"""Check the server contract in spec/: JSON parses, schemas compile and their $refs resolve, fixtures validate against the
+schemas they name, the OpenAPI documents validate, every error code the client emits is in rules/errors.md, every cited rule
+ID and DEFAULT marker is defined, fixtures are replayable, and a set of invalid documents is still refused.
+
+Usage: uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py [spec-dir]
+The spec directory defaults to spec/ beside the repo root. Exit 0 when every check passes, 1 otherwise.
+"""
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+
+from jsonschema import Draft202012Validator, FormatChecker
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SPEC = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "spec")
+CLIENT = os.path.join(ROOT, "client")
+if not os.path.isdir(SPEC):
+    sys.exit(f"no spec directory at {SPEC}")
+fails = []
+
+
+def bad(msg):
+    fails.append(msg)
+    print("FAIL", msg)
+
+
+# 1. every .json parses
+jsons = sorted(glob.glob(f"{SPEC}/**/*.json", recursive=True))
+docs = {}
+for p in jsons:
+    try:
+        with open(p) as f:
+            docs[p] = json.load(f)
+    except Exception as e:  # noqa: BLE001
+        bad(f"parse {p}: {e}")
+print(f"[parse] {len(docs)}/{len(jsons)} JSON files parse")
+
+# 2. every schema compiles; every $ref resolves
+schemas = {p: d for p, d in docs.items() if "/schemas/" in p}
+registry = Registry()
+for p, d in schemas.items():
+    if "$id" not in d:
+        bad(f"no $id: {p}")
+        continue
+    registry = registry.with_resource(d["$id"], Resource.from_contents(d, default_specification=DRAFT202012))
+ok = 0
+for p, d in schemas.items():
+    try:
+        Draft202012Validator.check_schema(d)
+        ok += 1
+    except Exception as e:  # noqa: BLE001
+        bad(f"check_schema {p}: {e}")
+print(f"[schemas] {ok}/{len(schemas)} schemas pass Draft202012Validator.check_schema")
+
+
+def walk_refs(node, out):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "$ref" and isinstance(v, str):
+                out.append(v)
+            else:
+                walk_refs(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            walk_refs(v, out)
+
+
+nref = 0
+for p, d in schemas.items():
+    refs = []
+    walk_refs(d, refs)
+    resolver = registry.resolver(base_uri=d["$id"])
+    for r in refs:
+        nref += 1
+        try:
+            resolver.lookup(r)
+        except Exception as e:  # noqa: BLE001
+            bad(f"unresolved $ref {r} in {p}: {e}")
+print(f"[schemas] {nref} $refs resolve")
+
+by_id = {d["$id"]: d for d in schemas.values() if "$id" in d}
+BASE = "https://rookery.invalid/contract/schemas/"
+
+
+def validator_for(name):
+    uri = name if name.startswith("http") else BASE + name
+    resolved = registry.resolver().lookup(uri)
+    return Draft202012Validator(resolved.contents, registry=registry, format_checker=FormatChecker(), _resolver=resolved.resolver)
+
+
+# 3. fixtures validate
+fx = sorted(glob.glob(f"{SPEC}/fixtures/*.json"))
+fixture_v = validator_for("fixture.schema.json") if fx else None
+nbody = 0
+for p in fx:
+    d = docs.get(p)
+    if d is None:
+        continue
+    errs = list(fixture_v.iter_errors(d))
+    for e in errs:
+        bad(f"fixture format {os.path.basename(p)}: {e.message} at {list(e.path)}")
+    for i, s in enumerate(d.get("steps", [])):
+        for side, key in (("request", "requestSchema"), ("response", "responseSchema")):
+            if key in s:
+                body = s[side].get("body")
+                if body is None:
+                    bad(f"{os.path.basename(p)} step {i}: {key} named but no {side} body")
+                    continue
+                for e in validator_for(s[key]).iter_errors(body):
+                    bad(f"{os.path.basename(p)} step {i} {side} vs {s[key]}: {e.message} at {list(e.path)}")
+                nbody += 1
+            elif side == "response" and "body" in s[side]:
+                bad(f"{os.path.basename(p)} step {i}: response body without responseSchema")
+            elif side == "request" and s[side].get("body") is not None:
+                bad(f"{os.path.basename(p)} step {i}: request body without requestSchema")
+        for ptr, sid in s.get("embeddedSchemas", {}).items():
+            node = s["response"].get("body")
+            for seg in ptr.strip("/").split("/"):
+                node = node[int(seg)] if isinstance(node, list) else node[seg]
+            for e in validator_for(sid).iter_errors(json.loads(node)):
+                bad(f"{os.path.basename(p)} step {i} embedded {ptr} vs {sid}: {e.message} at {list(e.path)}")
+            nbody += 1
+print(f"[fixtures] {len(fx)} fixtures, {nbody} bodies (including embedded JSON) validated against their named schemas")
+
+# 4. OpenAPI documents
+for y in ("sync.yaml", "mcp.yaml"):
+    path = f"{SPEC}/openapi/{y}"
+    if not os.path.exists(path):
+        print(f"[openapi] {y} missing")
+        continue
+    r = subprocess.run([sys.executable, "-m", "openapi_spec_validator", path], capture_output=True, text=True)
+    print(f"[openapi] {r.stdout.strip()} {r.stderr.strip()[-400:]}")
+    if r.returncode != 0:
+        bad(f"openapi {y}")
+
+# 5. local error codes appear in errors.md
+src = ""
+for p in glob.glob(f"{CLIENT}/lib/*.mjs") + [f"{CLIENT}/rookery.mjs", f"{CLIENT}/mcp.mjs"]:
+    src += open(p).read()
+codes = set(re.findall(r"(?:fail|RookeryError|usage)\(\s*'([a-z_]+)'", src))
+codes |= set(re.findall(r"add\('([a-z_]+)'", src))  # watcher config problems
+codes.add("usage")
+errors_md = f"{SPEC}/rules/errors.md"
+if os.path.exists(errors_md):
+    em = open(errors_md).read()
+    missing = sorted(c for c in codes if f"`{c}`" not in em)
+    print(f"[errors] {len(codes)} local codes: {', '.join(sorted(codes))}")
+    print(f"[errors] missing from errors.md: {missing or 'none'}")
+    if missing:
+        bad(f"codes missing: {missing}")
+
+# 6. rule IDs cited exist
+beh = f"{SPEC}/rules/behavior.md"
+RID = re.compile(r"\bR-[A-Z]+-C?\d+\b")
+if os.path.exists(beh):
+    btxt = open(beh).read()
+    defined = set(re.findall(r"^\*\*(R-[A-Z]+-C?\d+)\*\*", btxt, re.M))
+    cited = {}
+    for p in glob.glob(f"{SPEC}/**/*", recursive=True):
+        if os.path.isfile(p) and not p.endswith("VERSION"):
+            for m in RID.findall(open(p).read()):
+                cited.setdefault(m, set()).add(os.path.relpath(p, SPEC))
+    undefined = sorted(set(cited) - defined)
+    print(f"[rules] {len(defined)} rule IDs defined; {len(cited)} distinct IDs cited; undefined: {undefined or 'none'}")
+    for u in undefined:
+        bad(f"rule {u} cited in {sorted(cited[u])} but not defined")
+    dup = [r for r in defined if len(re.findall(rf"^\*\*{re.escape(r)}\*\*", btxt, re.M)) > 1]
+    if dup:
+        bad(f"duplicate rule definitions {dup}")
+
+# 7. DEFAULT markers vs DEFAULTS.md
+dfile = f"{SPEC}/DEFAULTS.md"
+if os.path.exists(dfile):
+    dtxt = open(dfile).read()
+    entries = set(re.findall(r"^### (D-\d+)\b", dtxt, re.M))
+    markers = {}
+    for p in glob.glob(f"{SPEC}/**/*", recursive=True):
+        if os.path.isfile(p) and not p.endswith("DEFAULTS.md"):
+            for m in re.findall(r"DEFAULT (D-\d+)", open(p).read()):
+                markers.setdefault(m, set()).add(os.path.relpath(p, SPEC))
+    no_entry = sorted(set(markers) - entries, key=lambda s: int(s[2:]))
+    uncited = sorted(entries - set(markers), key=lambda s: int(s[2:]))
+    print(f"[defaults] {len(entries)} entries; {len(markers)} distinct markers; markers without entry: {no_entry or 'none'}; entries never cited: {uncited or 'none'}")
+    if no_entry or uncited:
+        bad("defaults mismatch")
+
+# 8. replayability lint: every server-generated value outside a variable pointer must be captured (this step or earlier)
+#    or appear in a request of this step or an earlier one.
+GEN = re.compile(r"msg_[0-9a-z]{8,64}|lnk_[0-9a-z]{8,64}|\bc[0-9]{10}\b|\b[0-9a-f]{32}\b")
+
+
+def get_ptr(node, ptr):
+    for seg in [x for x in ptr.split("/")[1:]]:
+        seg = seg.replace("~1", "/").replace("~0", "~")
+        node = node[int(seg)] if isinstance(node, list) else node[seg]
+    return node
+
+
+def strings_outside(node, path, variable, out):
+    def is_var(pth):
+        for v in variable:
+            vs = v.split("/")[1:]
+            if len(vs) <= len(pth) and all(a == "*" or a == b for a, b in zip(vs, pth)):
+                return True
+        return False
+    if is_var(path):
+        return
+    if isinstance(node, dict):
+        for k, x in node.items():
+            strings_outside(x, path + [k], variable, out)
+    elif isinstance(node, list):
+        for i, x in enumerate(node):
+            strings_outside(x, path + [str(i)], variable, out)
+    elif isinstance(node, str):
+        out.append(("/" + "/".join(path), node))
+
+
+nlint = 0
+for p in fx:
+    d = docs.get(p)
+    known = set()
+    for i, st in enumerate(d.get("steps", [])):
+        known.update(GEN.findall(json.dumps(st["request"])))
+        body = copy_body = json.loads(json.dumps(st["response"].get("body")))
+        for ptr in st.get("embeddedJson", []):
+            parent_ptr, last = ptr.rsplit("/", 1)
+            parent = get_ptr(copy_body, parent_ptr) if parent_ptr else copy_body
+            key = int(last) if isinstance(parent, list) else last
+            parent[key] = json.loads(parent[key])
+        for name, ptr in st.get("capture", {}).items():
+            try:
+                known.add(str(get_ptr(copy_body, ptr)))
+            except Exception:  # noqa: BLE001
+                bad(f"{os.path.basename(p)} step {i}: capture {name} {ptr} not in the recorded body")
+        for name, h in st.get("captureHeaders", {}).items():
+            val = st["response"].get("headers", {}).get(h)
+            if val is None:
+                bad(f"{os.path.basename(p)} step {i}: captureHeaders {h} not in recorded headers")
+            else:
+                known.add(val)
+                known.add(val[:8])
+        out = []
+        strings_outside(copy_body, [], st.get("variable", []), out)
+        for ptr, sval in out:
+            for tok in GEN.findall(sval):
+                nlint += 1
+                if tok not in known and not any(tok in k for k in known):
+                    bad(f"{os.path.basename(p)} step {i} ({st['name']}): {tok} at {ptr} is neither variable, captured nor sent in a request")
+print(f"[replay-lint] {nlint} server-generated values outside variable pointers checked")
+
+# 9. negative cases: documents the schemas must refuse (and one they must accept), so a loosened schema fails here.
+post_fx = docs.get(f"{SPEC}/fixtures/post.json")
+if post_fx is None:
+    bad("negative cases need fixtures/post.json")
+else:
+    m = post_fx["steps"][1]["response"]["body"]["message"]
+    negative = [
+        ("a message with a 15th key", "message.schema.json", {**m, "extra": 1}, True),
+        ("a message without noSync", "message.schema.json", {k: x for k, x in m.items() if k != "noSync"}, True),
+        ("a message by an invalid actor", "message.schema.json", {**m, "by": "Alice"}, True),
+        ("a claim view with its token", "claim.schema.json", {"by": "a", "epoch": 1, "until": "2030-01-01T00:00:00.000Z", "token": "0" * 32}, True),
+        ("upgrade_required without its range", "error.schema.json", {"reason": "upgrade_required", "message": "x", "hint": None, "next": []}, True),
+        ("task.claimed with an empty payload", "event.schema.json", {"cursor": "c1", "type": "task.claimed", "createdAt": "2030-01-01T00:00:00Z", "board": "a", "actor": "a", "payload": {}}, True),
+        ("an unknown event type (accepted)", "event.schema.json", {"cursor": "c1", "type": "future.thing", "createdAt": "2030-01-01T00:00:00Z", "board": "a", "actor": "a", "payload": {"x": 1}}, False),
+        ("a link stub with a message", "link.schema.json#/$defs/stub", {"ref": "s:b:msg_aaaaaaaa", "board": "b", "id": "msg_aaaaaaaa", "status": "ready", "stub": True, "message": {}}, True),
+        ("contract version 01.0.0", "contract-version.schema.json", "01.0.0", True),
+        ("a proof item with an origin field", "proof-item.schema.json", {"kind": "note", "summary": "s", "origin": "x"}, True),
+    ]
+    for name, sid, inst, refused in negative:
+        n = len(list(validator_for(sid).iter_errors(inst)))
+        if refused and n == 0:
+            bad(f"negative case accepted: {name} ({sid})")
+        if not refused and n:
+            bad(f"case refused: {name} ({sid}): {n} errors")
+    print(f"[negative] {len(negative)} cases")
+
+print("RESULT", "FAIL" if fails else "PASS", len(fails))
+sys.exit(1 if fails else 0)

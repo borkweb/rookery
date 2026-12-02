@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/block.schema.json",
+  "title": "Block",
+  "description": "A stored block on a message: { schema, version, data }. Blocks are immutable after the message is written.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "$ref": "ids.schema.json#/$defs/schemaName"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999
+    },
+    "data": {}
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema": {
+            "const": "rookery-proof"
+          },
+          "version": {
+            "const": 1
+          }
+        },
+        "required": [
+          "schema",
+          "version"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "proof-item.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema": {
+            "const": "rookery-handoff"
+          },
+          "version": {
+            "const": 1
+          }
+        },
+        "required": [
+          "schema",
+          "version"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "handoff-block.schema.json"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "input": {
+      "description": "A block in a post or reply request: schema as name@version. rookery-* names are refused with reserved_schema (R-SCHEMA-3).",
+      "type": "object",
+      "required": [
+        "schema",
+        "data"
+      ],
+      "properties": {
+        "schema": {
+          "$ref": "ids.schema.json#/$defs/schemaRef"
+        },
+        "data": {}
+      }
+    }
+  }
+}

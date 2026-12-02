@@ -1,0 +1,411 @@
+{
+  "id": "events-page",
+  "title": "Events come in cursor order, a page at a time, with a resume cursor",
+  "rules": [
+    "R-EVT-2",
+    "R-EVT-4",
+    "R-EVT-5",
+    "R-EVT-6",
+    "R-EVT-9",
+    "R-PERM-5"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer test-control-token-0000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "post 0",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "log",
+          "text": "line 0"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0008hhhhhhhhhh",
+          "message": {
+            "id": "msg_0mx5ab0008hhhhhhhhhh",
+            "channel": "log",
+            "text": "line 0",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000000501"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m0": "/message/id",
+        "c0": "/cursor"
+      }
+    },
+    {
+      "name": "post 1",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "log",
+          "text": "line 1"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0009iiiiiiiiii",
+          "message": {
+            "id": "msg_0mx5ab0009iiiiiiiiii",
+            "channel": "log",
+            "text": "line 1",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000000502"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m1": "/message/id",
+        "c1": "/cursor"
+      }
+    },
+    {
+      "name": "post 2",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "log",
+          "text": "line 2"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0010jjjjjjjjjj",
+          "message": {
+            "id": "msg_0mx5ab0010jjjjjjjjjj",
+            "channel": "log",
+            "text": "line 2",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000000503"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m2": "/message/id",
+        "c2": "/cursor"
+      }
+    },
+    {
+      "name": "first page",
+      "request": {
+        "method": "GET",
+        "path": "/events?boards=alpha&limit=2",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "events": [
+            {
+              "cursor": "c0000000501",
+              "type": "message.posted",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "alice",
+              "payload": {},
+              "message": {
+                "id": "msg_0mx5ab0008hhhhhhhhhh",
+                "channel": "log",
+                "text": "line 0",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "cursor": "c0000000502",
+              "type": "message.posted",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "alice",
+              "payload": {},
+              "message": {
+                "id": "msg_0mx5ab0009iiiiiiiiii",
+                "channel": "log",
+                "text": "line 1",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "cursor": "c0000000502",
+          "more": true
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
+      "note": "Event cursors are the posts' write cursors (R-EVT-9). The page cursor is the resume position (R-EVT-4)."
+    },
+    {
+      "name": "second page",
+      "request": {
+        "method": "GET",
+        "path": "/events?boards=alpha&limit=2&after=c0000000502",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "events": [
+            {
+              "cursor": "c0000000503",
+              "type": "message.posted",
+              "createdAt": "2030-01-01T00:00:00.000Z",
+              "board": "alpha",
+              "actor": "alice",
+              "payload": {},
+              "message": {
+                "id": "msg_0mx5ab0010jjjjjjjjjj",
+                "channel": "log",
+                "text": "line 2",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {},
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              }
+            }
+          ],
+          "cursor": "c0000000503",
+          "more": false
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage"
+    },
+    {
+      "name": "a board the person cannot read",
+      "request": {
+        "method": "GET",
+        "path": "/events?boards=alpha",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "reason": "forbidden",
+          "message": "carol cannot read alpha",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    }
+  ]
+}

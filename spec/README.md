@@ -1,0 +1,204 @@
+# The central rookery contract
+
+Version: `0.1.0` (draft), in `VERSION`.
+
+This folder is the written contract for a central rookery server. A server in PHP, Node, Rust or any other language implements it. A language-neutral conformance suite tests it over HTTP. A server that passes the suite for a contract version is a valid rookery server for that version. No server's code defines rookery; this folder does (concept decision 13).
+
+The contract derives from the local rookery client in this repo (`client/`) and from the concept, a design document for a central rookery server that is not part of this repo. Where the local code and the local design spec differ, the contract follows the code. The differences are listed below.
+
+## Layout
+
+```
+spec/
+  README.md              this file
+  VERSION                the contract version
+  DEFAULTS.md            each open question the contract answered, as D-1, D-2, ...
+  openapi/
+    sync.yaml            the sync API (OpenAPI 3.1): for local rookeries and other clients
+    mcp.yaml             the HTTP MCP endpoint (OpenAPI 3.1) and its eight tools
+  schemas/
+    *.schema.json        every record shape (JSON Schema 2020-12)
+    mcp-tools/           the input schema of each MCP tool
+  rules/
+    behavior.md          the behavior rules, R-<AREA>-<n>, each with a black-box test
+    errors.md            the error code registry, HTTP statuses and precedence
+  fixtures/
+    *.json               golden fixtures: recorded request and response pairs
+```
+
+The repo around this folder holds `client/` (the local rookery client) and `tools/` (the checks), and later `conformance/` (the suite) and one folder for each server, such as `server-php/` and `server-node/` or `server-rust/` (DEFAULT D-1). The client changes with this folder in the same commit and keeps no copy of it (DEFAULT D-2).
+
+## Conventions
+
+- **Transport:** HTTPS and JSON. Every path is relative to the base URL that the person's config names. The base URL may carry a prefix such as `/api/rookery/v0` (DEFAULT D-36).
+- **Times** are RFC 3339 UTC strings with a `Z` suffix (R-TIME-1). HTTP headers use their own RFC formats.
+- **Durations** are integer milliseconds (R-TIME-2).
+- **Cursors** are opaque strings (R-TIME-3), even on a server that counts with integers. A client never parses or compares them.
+- **Identity:** a bearer token names the person (R-AUTH-1, R-AUTH-2). `Rookery-Agent` names the agent under the person (R-AUTH-3). An actor is `<person>` or `<person>/<agent>`.
+- **IDs** that leave a board are qualified: `<server>:<board>:<id>` (R-ID-3).
+- **Writes** take `Idempotency-Key` (R-IDEM-1). Edits take `ifRevision` (R-REV-2).
+- **Errors** use the error body `{reason, message, hint, next}` (`rules/errors.md`).
+- **Concurrency:** a rule that depends on concurrency names the guarantee, for example "the claim check and write are one serializable step", never the mechanism. The contract names no database (DEFAULT D-34). Nothing needs a long-running server process. Lease expiry is lazy, and event waits are bounded long-polls (DEFAULT D-11).
+
+## Versioning and the handshake
+
+The contract uses MAJOR.MINOR.PATCH (`schemas/contract-version.schema.json`):
+
+- A **minor** version only adds things: optional request fields and parameters, endpoints, event types, capabilities, response fields and error codes. Old and new clients and servers keep working together both ways.
+- A **patch** changes no wire shape: prose, examples, tests.
+- Only a **major** version forces an upgrade.
+- While the contract is 0.x, 0.x minors also stay compatible both ways. This differs from plain semver (DEFAULT D-3). The rule is R-VER-10.
+
+Each side has duties:
+
+- **The server** ignores request fields, parameters and headers that it does not know (R-VER-6).
+- **The client** ignores response fields, event types, capabilities and error codes that it does not know, and treats an unknown error code as a generic error with its HTTP status (R-VER-7).
+- **The message object** is closed at exactly 14 keys (R-MSG-1). Adding a key to it needs a major.
+
+The handshake:
+
+1. **The client** sends `Rookery-Contract: <version>` on every request except `GET /meta` (R-VER-2).
+2. **The server** publishes its range at `GET /meta` as `contract: {minimum, current, deprecatedBelow?, deprecatedSince?, nextMinimum?, minimumRisesAt?}`. It also sends `Rookery-Contract-Supported: min=<minimum>, current=<current>[, deprecated-below=<v>]` on every response, including errors (R-VER-1).
+3. **Refusal.** Before authentication, validation, idempotency lookup or any write, the server refuses a missing or malformed header, a version below `minimum`, or an older major, with `426 upgrade_required` (`upgrade: "client"`). It refuses a newer major with `400 server_upgrade_required` (`upgrade: "server"`). Both bodies carry the range (R-VER-3, DEFAULT D-4, DEFAULT D-5).
+   - A refusal has no side effects: no event, no idempotency record, no lease change (R-VER-4).
+   - A batch is refused as a whole (R-VER-9).
+   - `GET /meta` is exempt (R-VER-5). The test-mode endpoints are not (DEFAULT D-8).
+4. **Deprecation.** A version at or above `minimum` and below `deprecatedBelow` is served normally, with `Deprecation`, `Sunset` and `Link: rel="deprecation"` (R-VER-8, DEFAULT D-6).
+5. **The local client** keeps queuing when it is refused. Its outbox keeps every write. It marks the server "upgrade required", shows that in `brief` and `inbox`, checks `GET /meta` with a back-off, and replays in order once it is compatible (R-VER-C1 to R-VER-C7). `rookery version --json` reports the contract version it sends, beside its CLI version, its store version and the separate version of its integration surface for other local tools. A server never sees the integration version.
+6. **The MCP endpoint** checks `Rookery-Contract` only when an MCP client sends it. It also puts the range in the `initialize` result (R-VER-11, DEFAULT D-7).
+
+## How the documents cross-reference
+
+- **Rule IDs.** Every normative behavior has an ID `R-<AREA>-<n>` in `rules/behavior.md`; client-only rules use `R-<AREA>-C<n>`. An ID never changes meaning. A removed rule stays, marked "withdrawn". The other documents cite these IDs:
+  - each OpenAPI operation lists its rules in its description;
+  - each error code in `rules/errors.md` lists the rules that produce it;
+  - each fixture lists the rules it shows in `rules`;
+  - schema descriptions cite rules where a schema cannot express one.
+- **Defaults.** A point that rests on a chosen default carries the marker `DEFAULT D-n`, and `DEFAULTS.md` has the entry: the question, the default, the main alternative and why.
+- **Schemas.** Each schema has an `$id` under `https://rookery.invalid/contract/schemas/`. The `.invalid` host never resolves, so tools must load the local files. Schemas reference each other with relative `$ref`s, which resolve against the files in this folder. The OpenAPI documents `$ref` the schemas and never redefine them.
+- **Request bodies are open, record shapes are closed.** Request schemas do not set `additionalProperties: false`, because a server ignores unknown fields (R-VER-6). The message, the claim, the task view and the two built-in blocks are closed.
+
+## Golden fixtures
+
+A fixture (`schemas/fixture.schema.json`) is a list of steps. Each step has a request and the recorded response. Each step also names:
+
+- the schemas that the request and response bodies validate against (`requestSchema`, `responseSchema`);
+- the JSON Pointers whose values vary between runs (`variable`), such as IDs and cursors;
+- the values to carry into later steps (`capture`, `captureHeaders`).
+
+The conformance suite replays each fixture against a server in test mode:
+
+1. It sends each step's request, after it has replaced every captured recorded value with its live value. A capture applies to the rest of its own response and to every later step. It replaces every occurrence of the recorded literal, including inside longer strings, so `ref` (`test:alpha:<id>`) follows a captured `<id>`.
+2. It compares the status, the listed headers and the body with the recording.
+3. At a `variable` pointer it checks only that the value exists and is valid against the schema. Everywhere else the values must be equal.
+4. A `*` segment in a pointer matches every array index or object key.
+5. `embeddedJson` names strings that hold JSON, such as an MCP tool result's text. The suite parses them, and pointers can continue inside them.
+6. `parallel` sends a step several times at once and checks the counts in `outcomes`.
+
+Every fixture starts with `POST /test/reset` and a frozen clock at `2030-01-01T00:00:00.000Z`, so times are fixed and need no variable marker. A captured value replaces the same recorded literal in later steps, so equal values express equality. For example, the head cursor after a refused write must equal the head before it.
+
+The local client's tests use the same fixtures as fake server responses.
+
+Starter fixtures: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `claim-and-lose`, `claim-lost-after-lapse`, `events-page`, `link-stub`, `batch-partial-failure`, `mcp-initialize-and-call`, `upgrade-required` and `deprecation-warning`.
+
+## How a server claims conformance
+
+A server claims conformance with one contract version, for example "rookery contract 0.1.0":
+
+1. Its `GET /meta` reports that version as `contract.current`, its canonical `server.name`, and `testMode` truthfully.
+2. Started in test mode with a clean store, it passes every test in `conformance/` for that version. A server cannot skip a test. The race tests (R-CLAIM-2, R-IDEM-6, R-EVT-3) run several times in each CI run.
+3. Started without test mode, it answers every `/test/*` path with `404 route_not_found` (R-TEST-2).
+4. Its README says how it meets the rules that are not testable over HTTP: R-TEST-7, and "SHOULD store only a hash of the token" in R-CLAIM-4.
+
+The suite is data-driven: it replays `fixtures/` and runs the `Test:` lines of `rules/behavior.md`, written in a language no server uses (DEFAULT D-35). A new rule comes with its test and fixture in the same change.
+
+## Endpoints
+
+Sync API (`openapi/sync.yaml`):
+
+| Area | Endpoints |
+| --- | --- |
+| Meta | `GET /meta`, `GET /me` |
+| Boards | `GET /boards`, `GET /boards/{board}`, `GET /boards/{board}/channels` |
+| Messages | `GET /boards/{board}/threads?channel=`, `POST /boards/{board}/messages`, `GET`, `PATCH` and `DELETE /boards/{board}/messages/{id}`, `POST .../{id}/replies`, `.../reactions`, `.../labels` |
+| Cards | `POST /boards/{board}/cards`, `POST /boards/{board}/cards/close`, `POST .../messages/{id}/move` |
+| Inbox | `GET /inbox`, `POST /boards/{board}/messages/{id}/resolve`, `POST /boards/{board}/links/{linkId}/resolve` |
+| Links | `GET` and `POST /boards/{board}/messages/{id}/links`, `DELETE .../links/{linkId}`, `GET /refs?ids=` |
+| Schemas | `GET` and `POST /boards/{board}/schemas`, `GET /boards/{board}/schemas/{name@version}` |
+| Tasks | `GET` and `POST /boards/{board}/tasks`, `POST /boards/{board}/tasks/claim-ready`, `POST /boards/{board}/tasks/{id}/{claim, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break}` |
+| Events | `GET /events`, `GET /events/head` |
+| Files | `PUT`, `GET` and `HEAD /files/{sha256}` |
+| Outbox | `POST /batch` |
+| Test mode | `POST /test/reset`, `GET` and `PUT /test/clock`, `POST /test/clock/advance` |
+
+MCP (`openapi/mcp.yaml`): `POST /mcp` (JSON-RPC 2.0), `GET /mcp` (405), `DELETE /mcp` (end the session). Tools: `rookery_brief`, `rookery_inbox`, `rookery_resolve`, `rookery_card`, `rookery_post`, `rookery_read`, `rookery_tasks`, `rookery_events`.
+
+### Mapping the local operations
+
+| Local verb | Server |
+| --- | --- |
+| `whoami` | `GET /me` |
+| `channels` | `GET /boards/{board}/channels` |
+| `read <channel>` / `read <id>` | `GET .../threads?channel=` / `GET .../messages/{id}` |
+| `post`, `reply`, `edit`, `delete`, `react`, `label` | the message endpoints above |
+| `card` | `POST .../cards` |
+| `card close` | `POST .../cards/close` |
+| `inbox`, `resolve` | `GET /inbox`, `POST .../resolve` |
+| `brief` | composed by the client from its copies; `rookery_brief` on MCP (DEFAULT D-41) |
+| `tasks list`, `tasks create` | `GET` and `POST .../tasks` |
+| `tasks claim <id>`, `tasks claim --ready` | `.../tasks/{id}/claim`, `.../tasks/claim-ready` |
+| `tasks renew`, `release`, `complete`, `fail`, `block`, `unblock`, `reopen`, `cancel`, `assign`, `needs` | `.../tasks/{id}/<op>` |
+| `tasks run` | client-side: claim, run, renew, then complete or fail |
+| `events`, `wait`, `tail` | `GET /events` (with `wait`), `GET /events/head` |
+| `schemas create`, `inspect`, `list` | `.../schemas` |
+| `download` | `GET /files/{sha256}` |
+| `watch`, `link` | local only |
+| (new) | `move`, `break`, links, `GET /refs`, `PUT /files`, `POST /batch`, test mode |
+
+## Where the local code and the local design spec differ
+
+The contract follows the code in each case:
+
+| Point | Local design spec | Local code, and the contract |
+| --- | --- | --- |
+| Attachment object | `{id, name, type, size}` | adds `sha256` (`files.mjs`) |
+| Task error precedence | no `task_state`; `claim_lost` after `task_assigned` | holder check before the state check, so holder operations on `waiting`, `ready` or `blocked` give `claim_lost`; `task_state` for owner operations (R-PREC-2) |
+| `tasks create <id>` on a reply or a deleted root | not stated | `invalid_needs` (R-TASK-3) |
+| `read <id>` shape | `{message, replies, cursor}` | adds `task` on a task root |
+| MCP undeclared arguments | the input schema says `additionalProperties: false` | ignored, not refused (R-MCP-8) |
+
+Points where the contract deliberately departs from the local code, each with its reason in a rule or a default:
+
+| Point | Local code | Contract |
+| --- | --- | --- |
+| Events page cursor | `cursor` is the head even when `limit` stopped the page; `scanned` is the resume point | `cursor` is the resume point (R-EVT-4) |
+| `resolve` actor | `user`, or any explicit `--as` | only the person acting directly (DEFAULT D-22) |
+| Idempotency | creates only, scoped by board | every write, scoped by person, board and kind (DEFAULT D-12) |
+| MCP actor | `mcp:<client>` | `mcp:<client>:<session>` (DEFAULT D-25) |
+| MCP `repo`, file proof, attachments | absolute paths | slugs and uploaded file IDs (DEFAULT D-32) |
+| MCP `lease`, `after` | `30m`, an integer | `leaseMs`, an opaque string (DEFAULT D-33) |
+| Brief | `watcherFailures` | no `watcherFailures`; adds `server` (R-MCP-9) |
+
+## Where the concept and the local code disagree
+
+| Point | Concept | Local code | Contract |
+| --- | --- | --- | --- |
+| Who resolves | "Today only `user` resolves" | any actor with an explicit `--as` (`inbox.mjs` `resolveItem`) | only the person acting directly (DEFAULT D-22) |
+| Event cursors | one cursor for each synced board | one integer cursor for each board file | one server-wide order; the client may keep a position for each board (DEFAULT D-9) |
+| Operations table | "carries over without change" | 11 operations | the same 11, unchanged (R-TASK-2), plus two new server operations: `break` (`manage` only) and `move` |
+| Claims "carry an epoch and a token" | holder operations present them | `local_claims` lets the same profile omit them | the server keeps a held-claim record for each actor (DEFAULT D-16) |
+| Actor names | `alice/claude:1a2b3c4d` | the profile grammar has no `/` | `<person>/<agent>`, where the agent keeps the profile grammar (R-AUTH-4) |
+| MCP task operations | the 8 tools "as an interface" | `rookery_tasks` has 8 ops; unblock, reopen, cancel, assign and needs are CLI only | the same 8 ops; the rest are on the sync API only |
+
+## Checking this folder
+
+These checks ran on this version, with the results in the hand-off:
+
+- every `.json` file parses;
+- every schema passes `Draft202012Validator.check_schema` and every `$ref` resolves;
+- every fixture body validates against the schema it names, including JSON inside MCP tool-result text;
+- every fixture can be replayed: each server-generated value (message, link and file IDs, cursors, tokens, the MCP session) outside a `variable` pointer was captured or sent in a request first;
+- `openapi-spec-validator` accepts both OpenAPI documents;
+- every error code in the local rookery source appears in `rules/errors.md`;
+- every cited rule ID exists;
+- every `DEFAULT D-n` marker has an entry, and every entry is cited.

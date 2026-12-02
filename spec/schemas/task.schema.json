@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/task.schema.json",
+  "title": "Task view",
+  "description": "The task fields of a thread root. A lapsed claim reads as state ready with claim null (R-LEASE-1). No token, no token hash.",
+  "type": "object",
+  "required": [
+    "state",
+    "owner",
+    "for",
+    "needs",
+    "claim",
+    "leaseMs",
+    "result",
+    "reason",
+    "blockKind",
+    "requireVerified"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "state": {
+      "$ref": "task-state.schema.json"
+    },
+    "owner": {
+      "$ref": "ids.schema.json#/$defs/actor"
+    },
+    "for": {
+      "description": "A person or an actor, or null (DEFAULT D-17).",
+      "anyOf": [
+        {
+          "$ref": "ids.schema.json#/$defs/actor"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "needs": {
+      "$ref": "needs.schema.json"
+    },
+    "claim": {
+      "anyOf": [
+        {
+          "$ref": "claim.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "leaseMs": {
+      "$ref": "ids.schema.json#/$defs/durationMs"
+    },
+    "result": {
+      "description": "The ID of the completion reply.",
+      "anyOf": [
+        {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "blockKind": {
+      "enum": [
+        "person",
+        "external",
+        null
+      ]
+    },
+    "requireVerified": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,306 @@
+{
+  "id": "deprecation-warning",
+  "title": "A version in the deprecated window works and gets Deprecation and Sunset; a newer minor gets neither",
+  "rules": [
+    "R-VER-1",
+    "R-VER-6",
+    "R-VER-8",
+    "R-TEST-4"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer test-control-token-0000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z",
+          "contract": {
+            "minimum": "0.1.0",
+            "deprecatedBelow": "0.2.0",
+            "deprecatedSince": "2026-12-01T00:00:00Z",
+            "nextMinimum": "0.2.0",
+            "minimumRisesAt": "2027-03-01T00:00:00Z"
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "meta shows the range and the planned date",
+      "request": {
+        "method": "GET",
+        "path": "/meta"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0, deprecated-below=0.2.0"
+        },
+        "body": {
+          "contract": {
+            "minimum": "0.1.0",
+            "current": "0.1.0",
+            "deprecatedBelow": "0.2.0",
+            "deprecatedSince": "2026-12-01T00:00:00Z",
+            "nextMinimum": "0.2.0",
+            "minimumRisesAt": "2027-03-01T00:00:00Z"
+          },
+          "server": {
+            "name": "test",
+            "software": "server-x",
+            "softwareVersion": "0.0.0"
+          },
+          "capabilities": [
+            "batch",
+            "checkout",
+            "events.wait",
+            "files",
+            "links",
+            "mcp",
+            "move",
+            "test-mode"
+          ],
+          "limits": {
+            "maxTextChars": 10000,
+            "maxAttachments": 10,
+            "maxFileBytes": 26214400,
+            "maxInlineFileBytes": 1048576,
+            "maxLabelValueBytes": 256,
+            "defaultLeaseMs": 1800000,
+            "minLeaseMs": 1000,
+            "maxLeaseMs": 86400000,
+            "maxCheckoutLeaseMs": 259200000,
+            "maxWaitMs": 20000,
+            "maxBatchOps": 100,
+            "maxPageSize": 500,
+            "idempotencyRetentionMs": 604800000
+          },
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "auth": {
+            "scheme": "bearer"
+          },
+          "mcp": {
+            "path": "/mcp",
+            "protocolVersions": [
+              "2025-11-25",
+              "2025-06-18",
+              "2025-03-26"
+            ]
+          },
+          "testMode": true,
+          "now": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/meta.schema.json",
+      "variable": [
+        "/server/software",
+        "/server/softwareVersion",
+        "/limits/maxInlineFileBytes",
+        "/limits/maxCheckoutLeaseMs",
+        "/limits/maxWaitMs",
+        "/limits/maxBatchOps",
+        "/limits/maxPageSize",
+        "/limits/idempotencyRetentionMs",
+        "/mcp/path"
+      ]
+    },
+    {
+      "name": "a deprecated client",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "dep",
+          "text": "still works"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0, deprecated-below=0.2.0",
+          "Deprecation": "@1796083200",
+          "Sunset": "Mon, 01 Mar 2027 00:00:00 GMT"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0019ssssssssss",
+          "message": {
+            "id": "msg_0mx5ab0019ssssssssss",
+            "channel": "dep",
+            "text": "still works",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000001001"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m1": "/message/id"
+      },
+      "note": "The Link header (rel=\"deprecation\") is checked for presence; its URL depends on the base URL."
+    },
+    {
+      "name": "a newer minor with an unknown field",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "dep",
+          "text": "from 0.2",
+          "futureField": {
+            "x": 1
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0, deprecated-below=0.2.0"
+        },
+        "absentHeaders": [
+          "Deprecation",
+          "Sunset"
+        ],
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0020tttttttttt",
+          "message": {
+            "id": "msg_0mx5ab0020tttttttttt",
+            "channel": "dep",
+            "text": "from 0.2",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000001002"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m2": "/message/id"
+      }
+    }
+  ]
+}

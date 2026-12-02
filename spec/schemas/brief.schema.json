@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/brief.schema.json",
+  "title": "Brief",
+  "description": "What rookery_brief returns over the server's MCP endpoint (R-MCP-9). The sync API serves no brief: a local client composes its own brief from its copies (DEFAULT D-41).",
+  "type": "object",
+  "required": [
+    "actor",
+    "server",
+    "board",
+    "repo",
+    "inbox",
+    "tasks",
+    "cards",
+    "warnings"
+  ],
+  "properties": {
+    "actor": {
+      "type": "object",
+      "required": [
+        "name",
+        "person",
+        "agent",
+        "step"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "ids.schema.json#/$defs/actor"
+        },
+        "person": {
+          "$ref": "ids.schema.json#/$defs/person"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/agent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "step": {
+          "type": "string"
+        }
+      }
+    },
+    "server": {
+      "$ref": "ids.schema.json#/$defs/serverName"
+    },
+    "board": {
+      "anyOf": [
+        {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "repo": {
+      "anyOf": [
+        {
+          "$ref": "ids.schema.json#/$defs/repoSlug"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "inbox": {
+      "type": "array",
+      "items": {
+        "$ref": "inbox-item.schema.json"
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "board",
+          "channel",
+          "state",
+          "text",
+          "by"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+          },
+          "board": {
+            "$ref": "ids.schema.json#/$defs/boardName"
+          },
+          "channel": {
+            "$ref": "ids.schema.json#/$defs/channel"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "claimed",
+              "blocked",
+              "stuck"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "by": {
+            "$ref": "ids.schema.json#/$defs/actor"
+          }
+        }
+      }
+    },
+    "cards": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "board",
+          "channel",
+          "status",
+          "next",
+          "proofKinds",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+          },
+          "board": {
+            "$ref": "ids.schema.json#/$defs/boardName"
+          },
+          "channel": {
+            "$ref": "ids.schema.json#/$defs/channel"
+          },
+          "status": {
+            "$ref": "handoff-block.schema.json#/$defs/status"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proofKinds": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "command",
+                "file",
+                "url",
+                "note"
+              ]
+            }
+          },
+          "createdAt": {
+            "$ref": "ids.schema.json#/$defs/timestamp"
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

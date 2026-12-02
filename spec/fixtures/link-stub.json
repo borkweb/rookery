@@ -1,0 +1,363 @@
+{
+  "id": "link-stub",
+  "title": "A link to a card on a board the person cannot read carries only the ID, the board and the status",
+  "rules": [
+    "R-LINK-1",
+    "R-LINK-2",
+    "R-LINK-3",
+    "R-LINK-4",
+    "R-LINK-5",
+    "R-ID-4"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer test-control-token-0000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "alice creates a task on alpha",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/tasks",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "deps",
+          "text": "ship the API"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0011kkkkkkkkkk",
+          "message": {
+            "id": "msg_0mx5ab0011kkkkkkkkkk",
+            "channel": "deps",
+            "text": "ship the API",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "ready"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "task": {
+            "state": "ready",
+            "owner": "alice",
+            "for": null,
+            "needs": [],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false
+          },
+          "cursor": "c0000000602"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "a": "/message/id"
+      }
+    },
+    {
+      "name": "carol posts on beta",
+      "request": {
+        "method": "POST",
+        "path": "/boards/beta/messages",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        },
+        "body": {
+          "channel": "plan",
+          "text": "waits on alpha"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "ref": "test:beta:msg_0mx5ab0012llllllllll",
+          "message": {
+            "id": "msg_0mx5ab0012llllllllll",
+            "channel": "plan",
+            "text": "waits on alpha",
+            "re": null,
+            "replyTo": null,
+            "by": "carol",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000000603"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "b": "/message/id"
+      }
+    },
+    {
+      "name": "carol links to the alpha task",
+      "request": {
+        "method": "POST",
+        "path": "/boards/beta/messages/msg_0mx5ab0012llllllllll/links",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer carol-token-000000000001",
+          "Idempotency-Key": "link-1"
+        },
+        "body": {
+          "to": "alpha:msg_0mx5ab0011kkkkkkkkkk"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/link.schema.json#/$defs/addRequest",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "link": {
+            "id": "lnk_0mx5ab0013mmmmmmmmmm",
+            "ref": "test:beta:lnk_0mx5ab0013mmmmmmmmmm",
+            "from": "test:beta:msg_0mx5ab0012llllllllll",
+            "to": "test:alpha:msg_0mx5ab0011kkkkkkkkkk",
+            "by": "carol",
+            "createdAt": "2030-01-01T00:00:00.000Z",
+            "target": {
+              "ref": "test:alpha:msg_0mx5ab0011kkkkkkkkkk",
+              "board": "alpha",
+              "id": "msg_0mx5ab0011kkkkkkkkkk",
+              "status": "ready",
+              "stub": true
+            }
+          },
+          "cursor": "c0000000604"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/link.schema.json#/$defs/writeResult",
+      "variable": [
+        "/link/id",
+        "/link/ref",
+        "/cursor"
+      ],
+      "capture": {
+        "l": "/link/id",
+        "lc": "/cursor"
+      }
+    },
+    {
+      "name": "carol resolves the reference",
+      "request": {
+        "method": "GET",
+        "path": "/refs?ids=test:alpha:msg_0mx5ab0011kkkkkkkkkk",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "refs": [
+            {
+              "ref": "test:alpha:msg_0mx5ab0011kkkkkkkkkk",
+              "board": "alpha",
+              "id": "msg_0mx5ab0011kkkkkkkkkk",
+              "status": "ready",
+              "stub": true
+            }
+          ],
+          "cursor": "c0000000604"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/link.schema.json#/$defs/refsResult"
+    },
+    {
+      "name": "alice sees the full target",
+      "request": {
+        "method": "GET",
+        "path": "/refs?ids=test:alpha:msg_0mx5ab0011kkkkkkkkkk",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "refs": [
+            {
+              "ref": "test:alpha:msg_0mx5ab0011kkkkkkkkkk",
+              "board": "alpha",
+              "id": "msg_0mx5ab0011kkkkkkkkkk",
+              "status": "ready",
+              "stub": false,
+              "kind": "task",
+              "message": {
+                "id": "msg_0mx5ab0011kkkkkkkkkk",
+                "channel": "deps",
+                "text": "ship the API",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:00:00.000Z"
+              },
+              "task": {
+                "state": "ready",
+                "owner": "alice",
+                "for": null,
+                "needs": [],
+                "claim": null,
+                "leaseMs": 1800000,
+                "result": null,
+                "reason": null,
+                "blockKind": null,
+                "requireVerified": false
+              }
+            }
+          ],
+          "cursor": "c0000000604"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/link.schema.json#/$defs/refsResult"
+    }
+  ]
+}

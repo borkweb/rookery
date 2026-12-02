@@ -1,0 +1,267 @@
+{
+  "id": "meta",
+  "title": "GET /meta answers without a token or a compatible version, and publishes the contract range",
+  "rules": [
+    "R-VER-1",
+    "R-VER-5",
+    "R-ID-3",
+    "R-TEST-1"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer test-control-token-0000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "meta with no headers",
+      "request": {
+        "method": "GET",
+        "path": "/meta"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "contract": {
+            "minimum": "0.1.0",
+            "current": "0.1.0"
+          },
+          "server": {
+            "name": "test",
+            "software": "server-x",
+            "softwareVersion": "0.0.0"
+          },
+          "capabilities": [
+            "batch",
+            "checkout",
+            "events.wait",
+            "files",
+            "links",
+            "mcp",
+            "move",
+            "test-mode"
+          ],
+          "limits": {
+            "maxTextChars": 10000,
+            "maxAttachments": 10,
+            "maxFileBytes": 26214400,
+            "maxInlineFileBytes": 1048576,
+            "maxLabelValueBytes": 256,
+            "defaultLeaseMs": 1800000,
+            "minLeaseMs": 1000,
+            "maxLeaseMs": 86400000,
+            "maxCheckoutLeaseMs": 259200000,
+            "maxWaitMs": 20000,
+            "maxBatchOps": 100,
+            "maxPageSize": 500,
+            "idempotencyRetentionMs": 604800000
+          },
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "auth": {
+            "scheme": "bearer"
+          },
+          "mcp": {
+            "path": "/mcp",
+            "protocolVersions": [
+              "2025-11-25",
+              "2025-06-18",
+              "2025-03-26"
+            ]
+          },
+          "testMode": true,
+          "now": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/meta.schema.json",
+      "variable": [
+        "/server/software",
+        "/server/softwareVersion",
+        "/limits/maxInlineFileBytes",
+        "/limits/maxCheckoutLeaseMs",
+        "/limits/maxWaitMs",
+        "/limits/maxBatchOps",
+        "/limits/maxPageSize",
+        "/limits/idempotencyRetentionMs",
+        "/mcp/path"
+      ]
+    },
+    {
+      "name": "meta with an unsupported major",
+      "request": {
+        "method": "GET",
+        "path": "/meta",
+        "headers": {
+          "Rookery-Contract": "9.0.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "contract": {
+            "minimum": "0.1.0",
+            "current": "0.1.0"
+          },
+          "server": {
+            "name": "test",
+            "software": "server-x",
+            "softwareVersion": "0.0.0"
+          },
+          "capabilities": [
+            "batch",
+            "checkout",
+            "events.wait",
+            "files",
+            "links",
+            "mcp",
+            "move",
+            "test-mode"
+          ],
+          "limits": {
+            "maxTextChars": 10000,
+            "maxAttachments": 10,
+            "maxFileBytes": 26214400,
+            "maxInlineFileBytes": 1048576,
+            "maxLabelValueBytes": 256,
+            "defaultLeaseMs": 1800000,
+            "minLeaseMs": 1000,
+            "maxLeaseMs": 86400000,
+            "maxCheckoutLeaseMs": 259200000,
+            "maxWaitMs": 20000,
+            "maxBatchOps": 100,
+            "maxPageSize": 500,
+            "idempotencyRetentionMs": 604800000
+          },
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "auth": {
+            "scheme": "bearer"
+          },
+          "mcp": {
+            "path": "/mcp",
+            "protocolVersions": [
+              "2025-11-25",
+              "2025-06-18",
+              "2025-03-26"
+            ]
+          },
+          "testMode": true,
+          "now": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/meta.schema.json",
+      "variable": [
+        "/server/software",
+        "/server/softwareVersion",
+        "/limits/maxInlineFileBytes",
+        "/limits/maxCheckoutLeaseMs",
+        "/limits/maxWaitMs",
+        "/limits/maxBatchOps",
+        "/limits/maxPageSize",
+        "/limits/idempotencyRetentionMs",
+        "/mcp/path"
+      ]
+    }
+  ]
+}

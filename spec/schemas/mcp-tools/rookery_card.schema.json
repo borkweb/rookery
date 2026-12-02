@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/mcp-tools/rookery_card.schema.json",
+  "title": "rookery_card",
+  "description": "Write a handoff card when a task ends, blocks, or needs a decision. status: done needs command, file or url proof.",
+  "type": "object",
+  "properties": {
+    "board": {
+      "description": "The board on this server.",
+      "$ref": "../ids.schema.json#/$defs/boardName"
+    },
+    "channel": {
+      "$ref": "../ids.schema.json#/$defs/channel"
+    },
+    "status": {
+      "enum": [
+        "done",
+        "in-progress",
+        "blocked",
+        "needs-decision",
+        "failed"
+      ]
+    },
+    "asked": {
+      "type": "string"
+    },
+    "did": {
+      "type": "string"
+    },
+    "question": {
+      "type": "string"
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "recommendation": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "decision",
+        "review",
+        "unblock",
+        "info"
+      ]
+    },
+    "next": {
+      "type": "string"
+    },
+    "proof": {
+      "description": "Proof items. A command item is unverified here; a file item (fileId or contentBase64) is hashed by the server and verified.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "command",
+              "file",
+              "url",
+              "note"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "exitCode": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "fileId": {
+            "description": "A file uploaded through the sync API.",
+            "$ref": "../ids.schema.json#/$defs/fileId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contentBase64": {
+            "description": "Inline file bytes, at most maxInlineFileBytes after decoding.",
+            "type": "string",
+            "contentEncoding": "base64"
+          },
+          "fileKind": {
+            "enum": [
+              "diff",
+              "screenshot",
+              "log",
+              "report"
+            ]
+          }
+        }
+      }
+    },
+    "repo": {
+      "description": "The repo slug (the repo label), not a path: the server cannot read your disk.",
+      "$ref": "../ids.schema.json#/$defs/repoSlug"
+    },
+    "repoPath": {
+      "type": "string"
+    },
+    "branch": {
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    },
+    "task": {
+      "type": "string"
+    },
+    "for": {
+      "description": "The person the question waits on; default your person.",
+      "$ref": "../ids.schema.json#/$defs/person"
+    },
+    "links": {
+      "description": "Messages on this server to link the card to.",
+      "type": "array",
+      "items": {
+        "$ref": "../ids.schema.json#/$defs/ref"
+      }
+    },
+    "id": {
+      "description": "Idempotency key.",
+      "$ref": "../ids.schema.json#/$defs/idempotencyKey"
+    },
+    "source": {
+      "description": "Write or update the source card for this outside tool, keyed by source and sourceRef (R-SOURCE-1, R-SOURCE-2). You act as source:<source> under your person; do not pass as with it (R-SOURCE-3).",
+      "$ref": "../ids.schema.json#/$defs/sourceName"
+    },
+    "sourceRef": {
+      "description": "With source: the outside tool's ID for the item.",
+      "$ref": "../ids.schema.json#/$defs/sourceRef"
+    },
+    "as": {
+      "description": "The agent to act as under your person, or \"user\" to relay your person's own words unchanged. It can never name another person (R-MCP-7).",
+      "anyOf": [
+        {
+          "$ref": "../ids.schema.json#/$defs/agent"
+        },
+        {
+          "const": "user"
+        }
+      ]
+    }
+  },
+  "required": [
+    "board",
+    "status",
+    "asked",
+    "did"
+  ],
+  "additionalProperties": false,
+  "x-rookery-changed": "From the local tool: Adds board (required), for and links. source and sourceRef work as in the local tool. repo is a slug; repoPath is plain context. File proof by fileId or contentBase64, not a path. The local as could name any profile; here it names an agent under your person or \"user\". Undeclared arguments are ignored, not refused (R-MCP-8)."
+}

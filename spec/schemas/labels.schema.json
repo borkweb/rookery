@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/labels.schema.json",
+  "title": "Label map",
+  "description": "Key to value. The prefixes 'board.' and 'rookery.' are reserved: only the server writes them (R-LABEL-2). Reserved keys in use: board.task, rookery.card, rookery.status, rookery.inbox, rookery.source, rookery.source-ref, rookery.choice, rookery.deleted, rookery.for, rookery.origin.",
+  "type": "object",
+  "propertyNames": {
+    "$ref": "ids.schema.json#/$defs/labelKey"
+  },
+  "additionalProperties": {
+    "$ref": "ids.schema.json#/$defs/labelValue"
+  },
+  "$defs": {
+    "callerLabels": {
+      "description": "Labels in a request: reserved prefixes are refused with reserved_label.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "ids.schema.json#/$defs/labelKey"
+      },
+      "additionalProperties": {
+        "$ref": "ids.schema.json#/$defs/labelValue"
+      }
+    },
+    "conditions": {
+      "description": "label --if: each key must currently equal the value. Keys may be reserved (R-LABEL-5).",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "ids.schema.json#/$defs/labelKey"
+      },
+      "additionalProperties": {
+        "$ref": "ids.schema.json#/$defs/labelValue"
+      }
+    }
+  }
+}

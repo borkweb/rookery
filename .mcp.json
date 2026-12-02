@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "rookery": {
+      "command": "node",
+      "args": [
+        "-e",
+        "const r='${CLAUDE_PLUGIN_ROOT}';import(require('node:url').pathToFileURL(require('node:path').resolve(r.startsWith('$')?'':r,'client/mcp.mjs')).href)"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "HOME",
+        "PATH",
+        "ROOKERY_HOME",
+        "ROOKERY_BOARD",
+        "ROOKERY_PROFILE",
+        "ROOKERY_REPO",
+        "ROOKERY_READONLY",
+        "CODEX_SESSION_ID"
+      ]
+    }
+  }
+}

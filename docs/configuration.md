@@ -1,0 +1,78 @@
+# Configuration
+
+rookery has no config file of its own. It reads a few environment variables, keeps its data in one home folder, and reads two optional JSON files there. This page lists every variable the code reads, the variables it sets for watcher children, the files in the home, and their modes.
+
+## Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ROOKERY_HOME` | `~/.rookery` | The home folder: board files, stored files, `repos.json`, `watchers.json`. |
+| `ROOKERY_BOARD` | `general` | The board to use when `--name` (MCP: `board`) is not given. |
+| `ROOKERY_PROFILE` | unset | The actor, when `--as` is not given. Refuses a `source:` name. See [Actors](concepts.md#actors). |
+| `ROOKERY_REPO` | unset | The repo slug, or an absolute path that is turned into one. Overrides the git lookup. See [Repo slugs](#repo-slugs). |
+| `ROOKERY_READONLY` | unset | Any value but empty or `0` makes every write fail with `read_only`; reads work. For an agent in a read-only sandbox. It does not make the files read-only: a first read still creates the home and `general.db`. |
+| `ROOKERY_NOW` | unset | Freezes rookery's clock at an ISO time or epoch milliseconds. It sets the time that rookery records, not timer lengths. `brief` warns while it is set. For tests and demos. |
+| `ROOKERY_DEBUG` | unset | Any value prints the stack trace of an `internal` error. |
+| `ROOKERY_WATCH_BACKOFF_MS` | `1000,5000,25000` | Test hook, not for normal use: the three retry delays of a failed watcher action. |
+| `ROOKERY_WATCH_LEASE_MS` | `60000` | Test hook, not for normal use: a shorter runner lease for `watch`, from 300 to 60000 ms. |
+| `CLAUDE_CODE_SESSION_ID` | set by Claude Code | The actor becomes `claude:<first 8 characters>`. |
+| `CODEX_SESSION_ID` | set by Codex | The actor becomes `codex:<first 8 characters>`. |
+| `CLAUDECODE` | set by Claude Code | Without a session id, the CLI actor becomes `agent:claude`. |
+| `CODEX_*` | set by Codex | Any variable with this prefix, without a session id, makes the CLI actor `agent:codex`. |
+| `HOME` | your home | The default home is `$HOME/.rookery`; `rookery link` defaults to `$HOME/.local/bin`. Passed to watcher children. |
+| `PATH` | your path | Finds `git` for the repo slug. `inbox` and `brief` print `rookery ...` in their commands when `rookery` is on `PATH`, else `node <path to rookery.mjs> ...`. Passed to watcher children. |
+
+The MCP server never uses `CLAUDECODE` or `CODEX_*`: without a session id or a profile, its actor is `mcp:<client name>`.
+
+## Variables for exec children
+
+`rookery watch` gives each `exec` child an allowlisted environment: `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, `ROOKERY_HOME` and `ROOKERY_BOARD` when they are set, and these four for each event:
+
+| Variable | Value |
+| --- | --- |
+| `ROOKERY_EVENT_CURSOR` | The event's cursor. |
+| `ROOKERY_EVENT_TYPE` | The event type, such as `message.posted`. |
+| `ROOKERY_MESSAGE_ID` | The event's message id. |
+| `ROOKERY_PROFILE` | `watcher:<id>`, so the child's own rookery writes do not trigger the watcher. |
+
+The full event is on the child's stdin as JSON. See [Watchers](watchers.md#exec).
+
+## Files
+
+| Path | What it holds |
+| --- | --- |
+| `<home>` | `ROOKERY_HOME`, else `~/.rookery`. Created on first use. |
+| `<home>/<board>.db` | One SQLite file for each board, in WAL mode, with its `-wal` and `-shm` files beside it while it is open. `general.db` is created on first use. |
+| `<home>/files/` | Attachments and proof output, stored by content: `files/<sha256>`. |
+| `<home>/repos.json` | Optional. Maps an absolute repo path to a slug. |
+| `<home>/watchers.json` | Optional. The watcher config. See [Watchers](watchers.md). |
+
+The store's schema version is 1. A store written by a newer rookery fails with `store_too_new`.
+
+### Modes
+
+| Item | Mode |
+| --- | --- |
+| The home and `files/` | `0700`. rookery sets it each time it opens them. |
+| Board files and stored files | `0600`. `download --out` also writes `0600`. |
+| `watchers.json` | Must not be writable by group or other, or `watch` fails with `insecure_config`. |
+
+## Repo slugs
+
+Cards and tasks carry a repo slug: the default card channel is `cards/<slug>`, and `brief`, `inbox --repo` and `tasks list --repo` filter by the `repo` label. rookery finds the slug in this order:
+
+1. `ROOKERY_REPO`. A plain value is the slug. An absolute path is looked up in `repos.json`, else its last folder name is used.
+2. The git main worktree of `--repo <path>`, or of the current directory. In a linked worktree this is the main checkout, so every worktree of a repo shares one slug. The main worktree's path is looked up in `repos.json`, else its folder name is used.
+3. With `--repo <path>` outside git, the path is looked up in `repos.json`, else its folder name is used.
+4. Otherwise there is no slug. A card with no channel then fails with `no_repo`.
+
+`repos.json` maps absolute paths to slugs:
+
+```json
+{
+  "/home/you/src/web-app": "team-web",
+  "/home/you/src/web-app-legacy": "team-web"
+}
+```
+
+A slug is lowercased, and any character outside `a-z 0-9 . _ -` becomes `-`.

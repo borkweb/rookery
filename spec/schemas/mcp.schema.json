@@ -1,0 +1,356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/mcp.schema.json",
+  "title": "MCP JSON-RPC messages",
+  "description": "The JSON-RPC 2.0 messages of the HTTP MCP endpoint that the contract constrains (openapi/mcp.yaml).",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer",
+            "null"
+          ]
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "type": "integer"
+            },
+            "message": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "error.schema.json"
+            }
+          }
+        }
+      }
+    },
+    "initializeResult": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "result": {
+          "type": "object",
+          "required": [
+            "protocolVersion",
+            "capabilities",
+            "serverInfo",
+            "instructions",
+            "_meta"
+          ],
+          "properties": {
+            "protocolVersion": {
+              "enum": [
+                "2025-11-25",
+                "2025-06-18",
+                "2025-03-26"
+              ]
+            },
+            "capabilities": {
+              "type": "object",
+              "required": [
+                "tools"
+              ],
+              "properties": {
+                "tools": {
+                  "type": "object",
+                  "properties": {
+                    "listChanged": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            },
+            "serverInfo": {
+              "type": "object",
+              "required": [
+                "name",
+                "version"
+              ],
+              "properties": {
+                "name": {
+                  "const": "rookery"
+                },
+                "version": {
+                  "type": "string"
+                }
+              }
+            },
+            "instructions": {
+              "type": "string",
+              "pattern": "rookery contract [0-9]+\\.[0-9]+\\.[0-9]+"
+            },
+            "_meta": {
+              "type": "object",
+              "required": [
+                "rookery/contract",
+                "rookery/server"
+              ],
+              "properties": {
+                "rookery/contract": {
+                  "$ref": "contract-version.schema.json#/$defs/range"
+                },
+                "rookery/server": {
+                  "$ref": "ids.schema.json#/$defs/serverName"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "toolsListResult": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "result": {
+          "type": "object",
+          "required": [
+            "tools"
+          ],
+          "properties": {
+            "tools": {
+              "type": "array",
+              "minItems": 8,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "description",
+                  "inputSchema"
+                ],
+                "properties": {
+                  "name": {
+                    "enum": [
+                      "rookery_brief",
+                      "rookery_inbox",
+                      "rookery_resolve",
+                      "rookery_card",
+                      "rookery_post",
+                      "rookery_read",
+                      "rookery_tasks",
+                      "rookery_events"
+                    ]
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "toolResult": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "result": {
+          "type": "object",
+          "required": [
+            "content",
+            "isError"
+          ],
+          "properties": {
+            "content": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "text"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "text"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "toolCall": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "method": {
+          "const": "tools/call"
+        },
+        "params": {
+          "type": "object",
+          "required": [
+            "name",
+            "arguments"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "arguments": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "initialize": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "method": {
+          "const": "initialize"
+        },
+        "params": {
+          "type": "object",
+          "required": [
+            "protocolVersion",
+            "clientInfo"
+          ],
+          "properties": {
+            "protocolVersion": {
+              "type": "string"
+            },
+            "clientInfo": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "capabilities": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
+  }
+}

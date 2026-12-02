@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/inbox-item.schema.json",
+  "title": "Inbox item",
+  "description": "One item that waits on the authenticated person (R-INBOX-1). The server sends no 'answer' command and no 'age': the client composes both (DEFAULT D-41).",
+  "type": "object",
+  "required": [
+    "id",
+    "type",
+    "board",
+    "channel",
+    "by",
+    "for",
+    "createdAt",
+    "question",
+    "options",
+    "recommendation",
+    "source"
+  ],
+  "properties": {
+    "id": {
+      "description": "The qualified ID of the card, task or link.",
+      "$ref": "ids.schema.json#/$defs/qualifiedId"
+    },
+    "type": {
+      "enum": [
+        "card",
+        "task",
+        "stuck",
+        "link"
+      ]
+    },
+    "board": {
+      "$ref": "ids.schema.json#/$defs/boardName"
+    },
+    "channel": {
+      "$ref": "ids.schema.json#/$defs/channel"
+    },
+    "by": {
+      "$ref": "ids.schema.json#/$defs/actor"
+    },
+    "for": {
+      "$ref": "ids.schema.json#/$defs/person"
+    },
+    "createdAt": {
+      "$ref": "ids.schema.json#/$defs/timestamp"
+    },
+    "question": {
+      "type": "string"
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "recommendation": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "description": "The source name for a source card, else null. A source card is answered in its source tool, so the client renders no answer command for it (R-SOURCE-7).",
+      "oneOf": [
+        {
+          "$ref": "ids.schema.json#/$defs/sourceName"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "text": {
+      "description": "card: the card's text.",
+      "type": "string"
+    },
+    "labels": {
+      "description": "card: the card's labels.",
+      "$ref": "labels.schema.json"
+    },
+    "needs": {
+      "description": "stuck: the needs that failed or were canceled.",
+      "$ref": "needs.schema.json"
+    },
+    "link": {
+      "description": "link: the link and its target's current status.",
+      "$ref": "link.schema.json"
+    },
+    "previousStatus": {
+      "description": "link: the status before the change.",
+      "$ref": "link.schema.json#/$defs/status"
+    }
+  }
+}

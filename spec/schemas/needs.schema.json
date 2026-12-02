@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/needs.schema.json",
+  "title": "Needs",
+  "description": "The tasks a task waits on, as fully qualified IDs on this server (R-NEEDS-1). Input accepts any ref form; output is always qualified.",
+  "type": "array",
+  "uniqueItems": true,
+  "items": {
+    "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+  },
+  "$defs": {
+    "input": {
+      "type": "array",
+      "items": {
+        "$ref": "ids.schema.json#/$defs/ref"
+      }
+    }
+  }
+}

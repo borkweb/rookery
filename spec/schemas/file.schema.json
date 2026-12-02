@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/file.schema.json",
+  "title": "File metadata",
+  "description": "What PUT /files/{sha256} returns and HEAD reports. Files are content-addressed (R-FILE-1).",
+  "type": "object",
+  "required": [
+    "id",
+    "sha256",
+    "size",
+    "type",
+    "name",
+    "createdAt"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "ids.schema.json#/$defs/fileId"
+    },
+    "sha256": {
+      "$ref": "ids.schema.json#/$defs/sha256"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 26214400
+    },
+    "type": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "createdAt": {
+      "$ref": "ids.schema.json#/$defs/timestamp"
+    },
+    "created": {
+      "description": "false when the server already held these bytes.",
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/mcp-tools/rookery_resolve.schema.json",
+  "title": "rookery_resolve",
+  "description": "Answer or dismiss an inbox item. Pass as \"user\" and your person's words unchanged when you relay an answer.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The item's qualified id, or a plain id with board.",
+      "anyOf": [
+        {
+          "$ref": "../ids.schema.json#/$defs/qualifiedId"
+        },
+        {
+          "$ref": "../ids.schema.json#/$defs/messageId"
+        }
+      ]
+    },
+    "board": {
+      "description": "The board on this server.",
+      "$ref": "../ids.schema.json#/$defs/boardName"
+    },
+    "answer": {
+      "type": "string"
+    },
+    "dismiss": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string"
+    },
+    "as": {
+      "description": "The agent to act as under your person, or \"user\" to relay your person's own words unchanged. It can never name another person (R-MCP-7).",
+      "anyOf": [
+        {
+          "$ref": "../ids.schema.json#/$defs/agent"
+        },
+        {
+          "const": "user"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "additionalProperties": false,
+  "x-rookery-changed": "From the local tool: Qualified id. Only the person directly may resolve, so an agent passes as \"user\" (DEFAULT D-22); any other as gets as_required. The local as could name any profile; here it names an agent under your person or \"user\". Undeclared arguments are ignored, not refused (R-MCP-8)."
+}

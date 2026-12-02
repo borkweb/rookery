@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/claim.schema.json",
+  "title": "Claim",
+  "description": "The claim object in a task view: { by, epoch, until }, plus checkout when the claim is a checkout lease. The token and its hash are never part of it (R-CLAIM-4).",
+  "type": "object",
+  "required": [
+    "by",
+    "epoch",
+    "until"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "by": {
+      "$ref": "ids.schema.json#/$defs/actor"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "until": {
+      "$ref": "ids.schema.json#/$defs/timestamp"
+    },
+    "checkout": {
+      "description": "Present and true only for a checkout lease (R-LEASE-6).",
+      "const": true
+    }
+  },
+  "$defs": {
+    "token": {
+      "description": "A claim token: 32 lower-case hex characters. Returned once, in the claim result.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "result": {
+      "title": "Claim result",
+      "description": "What claim, claim-ready and create with claim return. The only response that carries the token.",
+      "type": "object",
+      "required": [
+        "ref",
+        "message",
+        "task",
+        "epoch",
+        "token",
+        "until",
+        "leaseMs",
+        "cursor"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "message": {
+          "$ref": "message.schema.json"
+        },
+        "task": {
+          "$ref": "task.schema.json"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "token": {
+          "$ref": "#/$defs/token"
+        },
+        "until": {
+          "$ref": "ids.schema.json#/$defs/timestamp"
+        },
+        "leaseMs": {
+          "$ref": "ids.schema.json#/$defs/durationMs"
+        },
+        "checkout": {
+          "type": "boolean"
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "renewResult": {
+      "title": "Renew result",
+      "type": "object",
+      "required": [
+        "ref",
+        "message",
+        "task",
+        "epoch",
+        "until",
+        "leaseMs",
+        "cursor"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "message": {
+          "$ref": "message.schema.json"
+        },
+        "task": {
+          "$ref": "task.schema.json"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "until": {
+          "$ref": "ids.schema.json#/$defs/timestamp"
+        },
+        "leaseMs": {
+          "$ref": "ids.schema.json#/$defs/durationMs"
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      },
+      "not": {
+        "required": [
+          "token"
+        ]
+      }
+    },
+    "credentials": {
+      "description": "Holder credentials. Each part that is missing is filled from the held-claim record (R-CLAIM-6).",
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    }
+  }
+}

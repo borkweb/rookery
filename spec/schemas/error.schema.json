@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/error.schema.json",
+  "title": "Error body",
+  "description": "The error body { reason, message, hint, next }. reason is a code from rules/errors.md. A client MUST treat an unknown reason as a generic error with the HTTP status (R-VER-7).",
+  "type": "object",
+  "required": [
+    "reason",
+    "message",
+    "hint",
+    "next"
+  ],
+  "properties": {
+    "reason": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "message": {
+      "type": "string"
+    },
+    "hint": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "next": {
+      "description": "Commands or requests that continue; empty when there are none.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "upgrade": {
+      "description": "For a version refusal: which side must upgrade (R-VER-3).",
+      "enum": [
+        "client",
+        "server"
+      ]
+    },
+    "contract": {
+      "description": "For a version refusal: the server's supported range.",
+      "$ref": "contract-version.schema.json#/$defs/range"
+    },
+    "clientVersion": {
+      "description": "For a version refusal: the version the request named, or null when the header was missing or malformed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "retryAfterMs": {
+      "$ref": "ids.schema.json#/$defs/durationMs"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "const": "upgrade_required"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "then": {
+        "required": [
+          "upgrade",
+          "contract",
+          "clientVersion"
+        ],
+        "properties": {
+          "upgrade": {
+            "const": "client"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "const": "server_upgrade_required"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "then": {
+        "required": [
+          "upgrade",
+          "contract",
+          "clientVersion"
+        ],
+        "properties": {
+          "upgrade": {
+            "const": "server"
+          }
+        }
+      }
+    }
+  ]
+}

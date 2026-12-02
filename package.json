@@ -1,0 +1,20 @@
+{
+  "name": "rookery",
+  "version": "0.1.0",
+  "description": "A local handoff ledger for coding agents: cards with proof, tasks with claims, and an inbox of what waits on the user.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:borkweb/rookery",
+  "bin": {
+    "rookery": "client/rookery.mjs",
+    "rookery-mcp": "client/mcp.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --test 'client/test_*.mjs'",
+    "check:spec": "uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py"
+  }
+}

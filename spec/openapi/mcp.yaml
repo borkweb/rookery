@@ -1,0 +1,217 @@
+# rookery HTTP MCP endpoint, contract 0.1.0. Rules: ../rules/behavior.md (R-MCP-*, R-VER-11).
+openapi: 3.1.0
+info:
+  title: rookery HTTP MCP endpoint
+  version: 0.1.0
+  summary: The MCP Streamable HTTP endpoint for agents that talk to a rookery server directly.
+  description: |-
+    Contract version 0.1.0. One endpoint, `/mcp` under the server's base URL, takes JSON-RPC 2.0 over POST (R-MCP-1). Supported MCP protocol versions: 2025-11-25, 2025-06-18 and 2025-03-26 (R-MCP-2). The eight tools and their input schemas are under `x-rookery-tools` and in `spec/schemas/mcp-tools/`. Each write tool follows the rules of its sync endpoint (R-MCP-12).
+
+    Contract handshake (DEFAULT D-7): an MCP client may not let a person set custom headers, so `Rookery-Contract` is optional here. When present it is checked first, as on the sync API (R-VER-3, R-VER-11). When absent, the client learns the contract from the `initialize` result's `_meta["rookery/contract"]` and `instructions`, and from `tools/list`.
+
+    Errors: a rookery error inside a tool is a tool result with `isError: true` (R-MCP-5). Protocol errors are JSON-RPC errors (R-MCP-6). A version refusal is an HTTP 426 or 400 with a JSON-RPC error `-32001` whose `data` is the error body (R-VER-11).
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+servers:
+- url: '{baseUrl}'
+  variables:
+    baseUrl:
+      default: https://rookery.example.invalid
+security:
+- bearer: []
+paths:
+  /mcp:
+    post:
+      operationId: mcpMessage
+      summary: Send one JSON-RPC message
+      description: |-
+        Methods: `initialize`, `notifications/initialized` (and any other notification), `ping`, `tools/list`, `tools/call`. Every request after `initialize` carries `Mcp-Session-Id` (R-MCP-3). The actor is your person plus an agent from `as`, `Rookery-Agent` or `mcp:<client>:<session>` (R-MCP-7, DEFAULT D-25).
+
+        Rules: R-MCP-1, R-MCP-2, R-MCP-3, R-MCP-4, R-MCP-5, R-MCP-6, R-MCP-7, R-MCP-8, R-MCP-9, R-MCP-10, R-MCP-11, R-MCP-12, R-VER-11
+      parameters:
+      - in: header
+        name: Rookery-Contract
+        required: false
+        description: Checked when present (R-VER-11).
+        schema:
+          $ref: ../schemas/contract-version.schema.json
+      - in: header
+        name: Rookery-Agent
+        required: false
+        schema:
+          anyOf:
+          - $ref: ../schemas/ids.schema.json#/$defs/agent
+          - const: user
+      - in: header
+        name: Mcp-Session-Id
+        required: false
+        description: Required on every request after initialize.
+        schema:
+          type: string
+          pattern: ^[\x21-\x7E]{8,128}$
+      - in: header
+        name: MCP-Protocol-Version
+        required: false
+        schema:
+          enum:
+          - '2025-11-25'
+          - '2025-06-18'
+          - '2025-03-26'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: ../schemas/mcp.schema.json#/$defs/initialize
+              - $ref: ../schemas/mcp.schema.json#/$defs/toolCall
+              - $ref: ../schemas/mcp.schema.json#/$defs/request
+      responses:
+        '200':
+          description: A JSON-RPC response. `initialize` also returns the `Mcp-Session-Id` header.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Mcp-Session-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: ../schemas/mcp.schema.json#/$defs/initializeResult
+                - $ref: ../schemas/mcp.schema.json#/$defs/toolsListResult
+                - $ref: ../schemas/mcp.schema.json#/$defs/toolResult
+                - $ref: ../schemas/mcp.schema.json#/$defs/error
+                - type: object
+                  description: 'ping: {jsonrpc, id, result: {}}'
+        '202':
+          description: A notification or a client response was accepted. No body.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+        '400':
+          description: No `Mcp-Session-Id` after initialize, an unsupported `MCP-Protocol-Version`, or `server_upgrade_required` (as a JSON-RPC error -32001).
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/mcp.schema.json#/$defs/error
+        '401':
+          description: '`unauthenticated` (R-MCP-11).'
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/error.schema.json
+        '404':
+          description: An unknown or expired `Mcp-Session-Id`. The client starts a new session with initialize.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+        '426':
+          description: '`upgrade_required` as a JSON-RPC error -32001 (R-VER-11). Only when `Rookery-Contract` was sent.'
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Upgrade:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/mcp.schema.json#/$defs/error
+    get:
+      operationId: mcpStream
+      summary: Not offered
+      description: The server sends no server-initiated messages, so it offers no SSE stream (R-MCP-1).
+      responses:
+        '405':
+          description: Method Not Allowed.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+    delete:
+      operationId: mcpEndSession
+      summary: End a session
+      parameters:
+      - in: header
+        name: Mcp-Session-Id
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Ended.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+        '404':
+          description: Unknown session.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  headers:
+    ContractSupported:
+      description: As on the sync API (R-VER-1).
+      required: true
+      schema:
+        type: string
+x-rookery-tools:
+- name: rookery_brief
+  description: Call at the start of a session in a repo. Returns your actor, what waits on your person, open tasks and the latest cards for the repo on
+    a board.
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_brief.schema.json
+  changedFromLocal: repo is a slug, not an absolute path. No watcherFailures (watchers are local). Adds server and board.
+- name: rookery_inbox
+  description: List the items that wait on your person across boards, oldest first.
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_inbox.schema.json
+  changedFromLocal: 'Items name the server and board (qualified id). No answer command or age: the agent answers with rookery_resolve.'
+- name: rookery_resolve
+  description: Answer or dismiss an inbox item. Pass as "user" and your person's words unchanged when you relay an answer.
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_resolve.schema.json
+  changedFromLocal: Qualified id. Only the person directly may resolve, so an agent passes as "user" (DEFAULT D-22); any other as gets as_required. A source card gets source_card (R-SOURCE-6).
+- name: rookery_card
+  description: 'Write a handoff card when a task ends, blocks, or needs a decision. status: done needs command, file or url proof.'
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_card.schema.json
+  changedFromLocal: Adds board (required), for and links. source and sourceRef write or update a source card as source:<source> (R-SOURCE-1, R-SOURCE-2, R-SOURCE-3). repo is a slug; repoPath is plain context. File proof by fileId or contentBase64, not a path.
+- name: rookery_post
+  description: Post a message to a channel, or a reply when re is given. rookery-* schemas are reserved.
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_post.schema.json
+  changedFromLocal: Adds board (required). Attachments by fileId or contentBase64 instead of absolute paths.
+- name: rookery_read
+  description: Read a channel (threads, newest first), or a thread when id is given. A qualified id on a board you cannot read returns its status stub.
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_read.schema.json
+  changedFromLocal: id accepts the qualified forms; a thread view includes links; an unreadable board returns a stub.
+- name: rookery_tasks
+  description: 'Tasks. op: create | list | claim | renew | release | complete | fail | block. Each op names its missing arguments. A claim stays with your
+    actor, so a later call by the same actor needs no epoch or token. The actor is per MCP session (mcp:<client>:<session>) unless you pass as: pass the
+    same as on a claim you will finish elsewhere (for example through the CLI with --as).'
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_tasks.schema.json
+  changedFromLocal: lease (a duration string) becomes leaseMs (DEFAULT D-33); adds board, checkout; needs accept qualified ids; the actor is per session
+    (DEFAULT D-25).
+- name: rookery_events
+  description: Events after a cursor, oldest first, for a set of boards and linked ids. wait holds the call up to the server's maxWaitMs.
+  inputSchema:
+    $ref: ../schemas/mcp-tools/rookery_events.schema.json
+  changedFromLocal: after is an opaque string, not an integer (DEFAULT D-33); adds boards, ids and wait.

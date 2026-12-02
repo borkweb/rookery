@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/proof-item.schema.json",
+  "title": "rookery-proof@1",
+  "description": "One proof item, the data of a rookery-proof@1 block and an item of a card's proof list. This is the local built-in definition, unchanged: the server records proof origin outside it (DEFAULT D-24). additionalProperties is false because the built-in schema is immutable (R-SCHEMA-4).",
+  "type": "object",
+  "required": [
+    "kind",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "command",
+        "file",
+        "url",
+        "note"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "command": {
+      "type": "string"
+    },
+    "exitCode": {
+      "type": "integer"
+    },
+    "output": {
+      "description": "The last 4,000 characters of the combined output.",
+      "type": "string",
+      "maxLength": 4000
+    },
+    "outputFile": {
+      "description": "The full output, stored as a file.",
+      "$ref": "attachment.schema.json"
+    },
+    "file": {
+      "$ref": "attachment.schema.json"
+    },
+    "url": {
+      "type": "string"
+    },
+    "verified": {
+      "description": "Set by the server only (R-PROOF-5). A caller's value is replaced.",
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "input": {
+      "description": "A proof item in a request. 'verified' is a claim the server accepts only under R-PROOF-6. A file item names an uploaded file (fileId) instead of a path.",
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "command",
+            "file",
+            "url",
+            "note"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "command": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "string"
+        },
+        "outputFileId": {
+          "$ref": "ids.schema.json#/$defs/fileId"
+        },
+        "fileId": {
+          "$ref": "ids.schema.json#/$defs/fileId"
+        },
+        "fileKind": {
+          "enum": [
+            "diff",
+            "screenshot",
+            "log",
+            "report"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "verified": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

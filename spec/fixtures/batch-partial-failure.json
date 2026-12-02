@@ -1,0 +1,453 @@
+{
+  "id": "batch-partial-failure",
+  "title": "An outbox batch applies ops in order; one failing op does not stop or undo the others",
+  "rules": [
+    "R-BATCH-1",
+    "R-BATCH-2",
+    "R-BATCH-3",
+    "R-BATCH-4",
+    "R-BATCH-5",
+    "R-ID-2"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer test-control-token-0000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "replay four ops",
+      "request": {
+        "method": "POST",
+        "path": "/batch",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "ops": [
+            {
+              "op": "message.post",
+              "board": "alpha",
+              "idempotencyKey": "ob:1",
+              "agent": "claude:1a2b3c4d",
+              "body": {
+                "id": "msg_0mx5ab0014nnnnnnnnnn",
+                "channel": "offline",
+                "text": "written offline"
+              }
+            },
+            {
+              "op": "message.reply",
+              "board": "alpha",
+              "target": "msg_0mx5ab0014nnnnnnnnnn",
+              "idempotencyKey": "ob:2",
+              "agent": "claude:1a2b3c4d",
+              "body": {
+                "text": "and a reply"
+              }
+            },
+            {
+              "op": "message.edit",
+              "board": "alpha",
+              "target": "msg_0mx5ab0014nnnnnnnnnn",
+              "idempotencyKey": "ob:3",
+              "agent": "claude:1a2b3c4d",
+              "body": {
+                "text": "edited offline",
+                "ifRevision": 4
+              }
+            },
+            {
+              "op": "message.post",
+              "board": "alpha",
+              "idempotencyKey": "ob:4",
+              "body": {
+                "channel": "offline",
+                "text": "by the person"
+              }
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/outbox.schema.json#/$defs/request",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "results": [
+            {
+              "index": 0,
+              "op": "message.post",
+              "status": 201,
+              "result": {
+                "ref": "test:alpha:msg_0mx5ab0014nnnnnnnnnn",
+                "message": {
+                  "id": "msg_0mx5ab0014nnnnnnnnnn",
+                  "channel": "offline",
+                  "text": "written offline",
+                  "re": null,
+                  "replyTo": null,
+                  "by": "alice/claude:1a2b3c4d",
+                  "labels": {},
+                  "reactions": {},
+                  "attachments": [],
+                  "blocks": [],
+                  "from": null,
+                  "noSync": true,
+                  "revision": 1,
+                  "createdAt": "2030-01-01T00:00:00.000Z"
+                },
+                "cursor": "c0000000701"
+              }
+            },
+            {
+              "index": 1,
+              "op": "message.reply",
+              "status": 201,
+              "result": {
+                "ref": "test:alpha:msg_0mx5ab0015oooooooooo",
+                "message": {
+                  "id": "msg_0mx5ab0015oooooooooo",
+                  "channel": "offline",
+                  "text": "and a reply",
+                  "re": "msg_0mx5ab0014nnnnnnnnnn",
+                  "replyTo": null,
+                  "by": "alice/claude:1a2b3c4d",
+                  "labels": {},
+                  "reactions": {},
+                  "attachments": [],
+                  "blocks": [],
+                  "from": null,
+                  "noSync": true,
+                  "revision": 1,
+                  "createdAt": "2030-01-01T00:00:00.000Z"
+                },
+                "cursor": "c0000000702"
+              }
+            },
+            {
+              "index": 2,
+              "op": "message.edit",
+              "status": 409,
+              "error": {
+                "reason": "revision_conflict",
+                "message": "msg_0mx5ab0014nnnnnnnnnn is at revision 1, not 4",
+                "hint": "read it again and retry",
+                "next": [
+                  "read it again and retry"
+                ]
+              }
+            },
+            {
+              "index": 3,
+              "op": "message.post",
+              "status": 201,
+              "result": {
+                "ref": "test:alpha:msg_0mx5ab0016pppppppppp",
+                "message": {
+                  "id": "msg_0mx5ab0016pppppppppp",
+                  "channel": "offline",
+                  "text": "by the person",
+                  "re": null,
+                  "replyTo": null,
+                  "by": "alice",
+                  "labels": {},
+                  "reactions": {},
+                  "attachments": [],
+                  "blocks": [],
+                  "from": null,
+                  "noSync": true,
+                  "revision": 1,
+                  "createdAt": "2030-01-01T00:00:00.000Z"
+                },
+                "cursor": "c0000000703"
+              }
+            }
+          ],
+          "cursor": "c0000000703"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/outbox.schema.json#/$defs/result",
+      "variable": [
+        "/results/0/result/cursor",
+        "/results/1/result/message/id",
+        "/results/1/result/ref",
+        "/results/1/result/cursor",
+        "/results/2/error/message",
+        "/results/2/error/hint",
+        "/results/2/error/next",
+        "/results/3/result/message/id",
+        "/results/3/result/ref",
+        "/results/3/result/cursor",
+        "/cursor"
+      ],
+      "note": "Op 0 proposes its message ID, so op 1 can reply to it in the same batch (DEFAULT D-13)."
+    },
+    {
+      "name": "the same batch again",
+      "request": {
+        "method": "POST",
+        "path": "/batch",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "ops": [
+            {
+              "op": "message.post",
+              "board": "alpha",
+              "idempotencyKey": "ob:1",
+              "agent": "claude:1a2b3c4d",
+              "body": {
+                "id": "msg_0mx5ab0014nnnnnnnnnn",
+                "channel": "offline",
+                "text": "written offline"
+              }
+            },
+            {
+              "op": "message.reply",
+              "board": "alpha",
+              "target": "msg_0mx5ab0014nnnnnnnnnn",
+              "idempotencyKey": "ob:2",
+              "agent": "claude:1a2b3c4d",
+              "body": {
+                "text": "and a reply"
+              }
+            },
+            {
+              "op": "message.edit",
+              "board": "alpha",
+              "target": "msg_0mx5ab0014nnnnnnnnnn",
+              "idempotencyKey": "ob:3",
+              "agent": "claude:1a2b3c4d",
+              "body": {
+                "text": "edited offline",
+                "ifRevision": 4
+              }
+            },
+            {
+              "op": "message.post",
+              "board": "alpha",
+              "idempotencyKey": "ob:4",
+              "body": {
+                "channel": "offline",
+                "text": "by the person"
+              }
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/outbox.schema.json#/$defs/request",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "results": [
+            {
+              "index": 0,
+              "op": "message.post",
+              "status": 200,
+              "result": {
+                "ref": "test:alpha:msg_0mx5ab0014nnnnnnnnnn",
+                "message": {
+                  "id": "msg_0mx5ab0014nnnnnnnnnn",
+                  "channel": "offline",
+                  "text": "written offline",
+                  "re": null,
+                  "replyTo": null,
+                  "by": "alice/claude:1a2b3c4d",
+                  "labels": {},
+                  "reactions": {},
+                  "attachments": [],
+                  "blocks": [],
+                  "from": null,
+                  "noSync": true,
+                  "revision": 1,
+                  "createdAt": "2030-01-01T00:00:00.000Z"
+                },
+                "cursor": "c0000000701",
+                "replayed": true
+              }
+            },
+            {
+              "index": 1,
+              "op": "message.reply",
+              "status": 200,
+              "result": {
+                "ref": "test:alpha:msg_0mx5ab0015oooooooooo",
+                "message": {
+                  "id": "msg_0mx5ab0015oooooooooo",
+                  "channel": "offline",
+                  "text": "and a reply",
+                  "re": "msg_0mx5ab0014nnnnnnnnnn",
+                  "replyTo": null,
+                  "by": "alice/claude:1a2b3c4d",
+                  "labels": {},
+                  "reactions": {},
+                  "attachments": [],
+                  "blocks": [],
+                  "from": null,
+                  "noSync": true,
+                  "revision": 1,
+                  "createdAt": "2030-01-01T00:00:00.000Z"
+                },
+                "cursor": "c0000000702",
+                "replayed": true
+              }
+            },
+            {
+              "index": 2,
+              "op": "message.edit",
+              "status": 409,
+              "error": {
+                "reason": "revision_conflict",
+                "message": "msg_0mx5ab0014nnnnnnnnnn is at revision 1, not 4",
+                "hint": "read it again and retry",
+                "next": [
+                  "read it again and retry"
+                ]
+              }
+            },
+            {
+              "index": 3,
+              "op": "message.post",
+              "status": 200,
+              "result": {
+                "ref": "test:alpha:msg_0mx5ab0016pppppppppp",
+                "message": {
+                  "id": "msg_0mx5ab0016pppppppppp",
+                  "channel": "offline",
+                  "text": "by the person",
+                  "re": null,
+                  "replyTo": null,
+                  "by": "alice",
+                  "labels": {},
+                  "reactions": {},
+                  "attachments": [],
+                  "blocks": [],
+                  "from": null,
+                  "noSync": true,
+                  "revision": 1,
+                  "createdAt": "2030-01-01T00:00:00.000Z"
+                },
+                "cursor": "c0000000703",
+                "replayed": true
+              }
+            }
+          ],
+          "cursor": "c0000000703"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/outbox.schema.json#/$defs/result",
+      "variable": [
+        "/results/0/result/cursor",
+        "/results/1/result/message/id",
+        "/results/1/result/ref",
+        "/results/1/result/cursor",
+        "/results/2/error/message",
+        "/results/2/error/hint",
+        "/results/2/error/next",
+        "/results/3/result/message/id",
+        "/results/3/result/ref",
+        "/results/3/result/cursor",
+        "/cursor"
+      ],
+      "note": "R-BATCH-6: the ops that succeeded replay; the failed op runs again and fails again."
+    }
+  ]
+}

@@ -1,0 +1,376 @@
+# Defaults
+
+Contract version 0.1.0. The concept, a design document for a central rookery server that is not part of this repo, leaves some questions open. Where this contract needed an answer, it picked a default. Each default has a stable ID. The documents mark each point that rests on a default as `DEFAULT D-n`. A later contract version can change a default; the change then goes in the changelog with the rule IDs it affects.
+
+"Q<n>" is the concept's question number in "Open questions for the spec". An entry with no Q number answers a question the concept did not ask but the contract had to answer.
+
+## The repo and the client
+
+### D-1 The contract repo and its layout
+
+- **Question:** Q16. Where does the contract live, and who owns it?
+- **Default:** The contract lives in the rookery repo, beside the local client: `spec/` (this folder) and `client/` today, and later `conformance/` (the suite) and one folder for each server, for example `server-php/` and `server-node/` or `server-rust/`. A change to the contract and to each implementation goes in one pull request. An organization's deployment config for its own server stays in that organization's private repo.
+- **Alternative:** The spec in its own repo, and the client and each server in theirs.
+- **Why:** The concept makes the contract the product (decision 13). One repo lets a contract change fail the client and every server in the same CI run until each one matches.
+
+### D-2 The client and the contract change together, with no copy
+
+- **Question:** Q21. Does the local client keep a copy of the `spec/` schemas, or read them from the contract?
+- **Default:** No copy. The client lives beside `spec/` in this repo, and a change to both goes in one commit. The client reports the contract version from `spec/VERSION`, and `tools/check-spec.py` checks that every error code the client emits is in `rules/errors.md`. A packaged client ships the `spec/` files of its own release.
+- **Alternative:** Keep the client in another repo with a pinned copy of `spec/schemas/` and `spec/fixtures/`, and a check that fails when the copy differs from the release.
+- **Why:** One repo removes the drift that a copy can have, and the client needs no build step to fetch the schemas. The version handshake (R-VER-2) then sends exactly the version in the same checkout.
+
+## Versioning and the handshake
+
+### D-3 0.x minor versions stay compatible
+
+- **Question:** None in the concept; the handshake requirement. Plain semantic versioning lets any 0.x minor break the API.
+- **Default:** While the contract is 0.x, a minor version follows the same rule as a 1.x minor: it only adds optional things, and old and new clients and servers keep working together (R-VER-10). Only a major bump forces an upgrade.
+- **Alternative:** Plain semver: every 0.x minor may break, so a client must match the server's minor.
+- **Why:** A team's server and every local client update at different times. A 0.x line that breaks on each minor would force lock-step upgrades during the period with the most change.
+
+### D-4 A request with no `Rookery-Contract` header is refused
+
+- **Question:** None in the concept. What does a server do with a request that names no version?
+- **Default:** It refuses with `426 upgrade_required` and `clientVersion: null`, as for a version below the minimum. A malformed value is treated the same way (R-VER-3).
+- **Alternative:** Treat a missing header as the server's `minimum`.
+- **Why:** A client that sends no version is either very old or not a rookery client. Guessing a version risks silent misbehavior after a later minimum rise. Refusing is the safer default, and `GET /meta` stays open so that the client can learn the range.
+
+### D-5 Two refusal codes, 426 and 400
+
+- **Question:** None in the concept. One code or two, and which HTTP status?
+- **Default:** `upgrade_required` with HTTP 426 when the client must upgrade, and `server_upgrade_required` with HTTP 400 when the client's major is newer than the server supports. Both carry `upgrade` (`client` or `server`), `contract` and `clientVersion`. A 426 carries `Upgrade: rookery-contract/<current>`, which RFC 9110 requires on every 426.
+- **Alternative:** One code, `upgrade_required`, for both sides, told apart by `upgrade`. Or 501 for the server-behind case.
+- **Why:** Two codes let an old client that knows only the code tell the two cases apart and show the right hint. 426 means "the client must change to continue", which fits the first case. For the second case, a 5xx such as 501 is retried by many HTTP stacks and proxies, which works against the client's no-retry rule (R-VER-C4). A 4xx is not retried, and the body says which side must act.
+
+### D-6 Deprecation through the standard headers
+
+- **Question:** None in the concept. How does a server warn a client that is about to fall below the minimum?
+- **Default:** `Deprecation: @<epoch seconds of deprecatedSince>` (RFC 9745), `Sunset: <HTTP-date of minimumRisesAt>` (RFC 8594) when a date is known, and `Link: <base>/meta; rel="deprecation"`. They appear only for versions at or above `minimum` and below `deprecatedBelow` (R-VER-8).
+- **Alternative:** A custom `Rookery-Contract-Warning` header.
+- **Why:** Standard headers work with generic HTTP tooling and need no new parser. The meta endpoint carries the same dates in RFC 3339 for clients that do not read headers.
+
+### D-7 The MCP endpoint checks the version header only when present
+
+- **Question:** None in the concept. How does the handshake apply to agents' MCP clients?
+- **Default:** `Rookery-Contract` is optional on the MCP endpoint. When present, the server applies the same check and refusal as on the sync API, as an HTTP 426 or 400 carrying a JSON-RPC error `-32001` whose `data` is the error body. When absent, the server accepts the request. The `initialize` result carries the range in `_meta["rookery/contract"]` and the text `rookery contract <current>` in `instructions` (R-VER-11).
+- **Alternative:** Require the header on MCP too, or ignore it there.
+- **Why:** Many MCP clients cannot set custom headers, and MCP negotiates its own `protocolVersion`. The tools' input schemas, served by `tools/list`, already describe the arguments an agent may send, so an agent without the header still sends a compatible call. A client that can send the header gets the same protection as the sync API.
+
+### D-8 Test-mode endpoints are not exempt from the version check
+
+- **Question:** Q20, in part.
+- **Default:** `/test/*` requires `Rookery-Contract` like every endpoint except `/meta` (R-TEST-3).
+- **Alternative:** Exempt the test endpoints.
+- **Why:** The suite always sends the header, so an exemption gains nothing. It would only add a second code path, and an exempt path is one more difference between a test server and a production one.
+
+## Events and sync
+
+### D-9 One server-wide event order with opaque cursors
+
+- **Question:** None in the concept. The concept speaks of an event cursor for each synced board.
+- **Default:** All events on a server share one order, the commit order. A cursor is an opaque string naming a position in it. A client may keep one position for each board, and pulls several boards in one request from one position (R-EVT-2).
+- **Alternative:** A separate sequence for each board, with a compound cursor for a multi-board pull.
+- **Why:** Selective sync pulls a set of boards plus linked IDs in one request (concept decision 10), and cross-board steps (a completion that readies a task on another board, a move) need one order across boards. A single order gives that with one cursor. Opaque strings let a server use integers or any other encoding.
+
+### D-10 Only a waiting event pull records lapsed leases
+
+- **Question:** None in the concept. Lease expiry is lazy, but a watcher that waits for `task.expired` needs it recorded without another write.
+- **Default:** `GET /events` with `wait` greater than 0 records lapsed claims on its boards before it reads, and returns early when a lease lapses during the wait. A plain `GET /events` writes nothing (R-LEASE-5, R-MSG-13).
+- **Alternative:** Every events pull records expiry, or none does.
+- **Why:** This copies the local code: `rookery events` never writes, and `rookery wait` sweeps on each poll. The local tests assert that reads change nothing, including the event count.
+
+### D-11 A bounded long-poll
+
+- **Question:** None in the concept. The concept asks for event pulls that work on PHP hosting (risk "PHP request handling").
+- **Default:** `wait` holds a request for at most `maxWaitMs`. The default is 20 seconds, the maximum 60 seconds, and 0 turns long-polling off. When nothing matches, the response is an empty page with the head as its cursor (R-EVT-7).
+- **Alternative:** Server-sent events or websockets.
+- **Why:** A request of 20 seconds fits common PHP `max_execution_time` limits and needs no long-running process. A host that cannot hold requests sets 0, and clients poll.
+
+### D-12 Idempotency for every write, scoped by person
+
+- **Question:** None in the concept. Locally only creates take a key, and the scope is the board.
+- **Default:** Every write accepts `Idempotency-Key`. The scope is (person, board, kind), where the kind is `message` for post, reply and card, `task` for task create, and (operation, target) for every other write. A create replays the original object. Any other write replays its stored response. A failed request records nothing. Create keys last as long as the object, other keys at least 7 days (R-IDEM-1 to R-IDEM-7).
+- **Alternative:** Keys for creates only, scoped by board as locally.
+- **Why:** The outbox retries every kind of write over an unreliable network (concept "Sync model"). Without a key, a lost response to a `complete` makes the retry fail with `task_finished`, and a lost claim response loses the token. The person must be in the scope because several people share a board, and keys that a tool derives from its own IDs can repeat across people.
+
+### D-13 Clients may propose message IDs
+
+- **Question:** None in the concept. How do offline writes refer to a card that was also created offline?
+- **Default:** A create may carry `id`, a message ID that the client made. The server uses it when it is free. A replay by the same person and key returns the original. Otherwise the server refuses with `409 message_exists` (R-ID-2).
+- **Alternative:** The server assigns every ID, and an outbox op refers to an earlier op by its idempotency key.
+- **Why:** The local copy keeps one ID per message, before and after sync, so nothing has to be renamed, and replies, needs and links queued offline already point at the right ID. The local ID format has 40 bits of randomness on top of a millisecond timestamp, so collisions are negligible, and the ID is not public before the write reaches the server.
+
+## Identity, ownership and permissions
+
+### D-14 The person acting directly plays the part of `user`
+
+- **Question:** None in the concept. Locally `user` is the human, by convention. What is it on a server?
+- **Default:** A request with no `Rookery-Agent` header, or with the value `user`, acts as the person directly. The actor is then the bare person handle (R-AUTH-3).
+- **Alternative:** A reserved agent name `<person>/user`.
+- **Why:** It keeps the local meaning: `--as user` relays the human's own words. The local client maps `--as user` to no header. The bare handle reads naturally in `by`.
+
+### D-15 Owner rules: the exact actor, the person, or a manager
+
+- **Question:** None in the concept. Locally, the owner (or author) or `user` may run owner operations and edit or delete.
+- **Default:** The exact owner or author actor, the same person acting directly, or a person with `manage` on the board (R-OWN-1, R-OWN-2).
+- **Alternative:** Any actor of the same person.
+- **Why:** It keeps the local separation between two agent sessions of one person, and gives the person the role `user` has locally. `manage` gives a team lead the same reach over every item on a shared board.
+
+### D-16 A held-claim record stands in for epoch and token
+
+- **Question:** None in the concept. Locally, `local_claims` lets the same profile finish a claim without the epoch and token.
+- **Default:** The server remembers, for each actor and task, the last claim it granted that actor. A holder operation with a missing epoch or token fills it from the requesting actor's record. With neither and no record: `claim_not_held` (R-CLAIM-6).
+- **Alternative:** Always require epoch and token on the server.
+- **Why:** An MCP session claims and later finishes without carrying the token through its context, exactly as the local MCP server allows (`test_mcp.mjs`). The trust is the same as locally: any process with the person's token can name the same agent.
+
+### D-17 `for` names a person or an actor
+
+- **Question:** None in the concept. Locally `for` is a profile.
+- **Default:** A task's `for` is a person (any of that person's actors may claim) or a full actor (only that actor may claim) (R-CLAIM-5).
+- **Alternative:** Only full actors.
+- **Why:** Assigning to a person is the common team case. Assigning to one agent session keeps the local meaning.
+
+### D-18 Five board permissions and a suggested default policy
+
+- **Question:** Q7. Who may write to another team's board?
+- **Default:** Each board grants `read`, `write`, `claim`, `resolve` and `manage` to persons (R-PERM-1). A suggested policy for an organization's server: every person reads and writes every board, `claim` goes to the board's team, and `resolve` and `manage` go to the team's leads. Channel-level permissions are not in this version.
+- **Alternative:** Write limited to the team, or permissions for each channel.
+- **Why:** The concept sets "everyone reads everything" for the organization it was written for, and asks that write, claim and resolve can be limited. Replies and cards on another team's board are normal cross-team traffic. The claim is the scarce resource, so it is the one limited to the team. The suite seeds grants explicitly, so the policy does not affect conformance.
+
+### D-19 Boards are created outside the API
+
+- **Question:** Q7. Who creates boards and maps teams to them?
+- **Default:** A server operator creates boards and sets their teams and grants through server administration. The sync API only lists and reads boards (R-PERM-2). `POST /test/reset` creates them in test mode.
+- **Alternative:** A `POST /boards` endpoint.
+- **Why:** Board creation is rare and is an organizational act. Keeping it out of the API keeps the contract small and stops a client from creating boards by mistake (locally, `--ensure` creates them freely).
+
+### D-20 People find boards through `GET /boards`
+
+- **Question:** Q15. How does a person find a board to follow?
+- **Default:** `GET /boards` lists every board the person can read, with its team and title (R-PERM-2). The client's `follow` takes a board name from that list. Links also lead to boards.
+- **Alternative:** A team directory service, or links only.
+- **Why:** A list endpoint costs little, works on every server, and needs no other system.
+
+### D-21 Who may resolve an inbox item, and whom a card waits on
+
+- **Question:** Q9. Who may answer an inbox item on a team board?
+- **Default:** An item is for one person: a card's `for` field (stored as `rookery.for`), else the person who wrote it; a task's owner's person; a link's creator. That person may resolve it, and so may anyone with `resolve` on the board (R-INBOX-2, R-INBOX-7, R-CARD-6).
+- **Alternative:** Any board member may resolve, or only the person.
+- **Why:** The concept says "only the person that an item is for (or a named group)". The `resolve` grant is that group, and the policy in D-18 gives it to team leads.
+
+### D-22 Only the person acting directly may resolve
+
+- **Question:** None in the concept. Locally, an agent may resolve with any explicit `--as`.
+- **Default:** Resolve needs the person acting directly (no agent). An agent gets `as_required`, and over MCP it relays the person's words with `as: "user"`. A source card is not resolved at all: its source tool closes it (R-INBOX-8, R-SOURCE-6).
+- **Alternative:** Accept any explicit agent, as locally.
+- **Why:** On a server, an answer is a decision that other people see and act on. Requiring the person keeps every answer attributable to a human, and the local rule already pushes agents to `--as user`. The difference from the local code is recorded in the README.
+
+### D-23 Checkout leases and who breaks them
+
+- **Question:** Q10. What is the default maximum checkout lease, and who may break one?
+- **Default:** A checkout lease (`checkout: true`) may last up to `maxCheckoutLeaseMs`: 3 days by default, configurable from 1 to 30 days. A person with `manage` on the board may break any claim or checkout. A break emits `task.broken` and readies the task (R-LEASE-6, R-LEASE-7).
+- **Alternative:** 7 days, or the owner may break too.
+- **Why:** Three days covers a long weekend offline without leaving a task reserved for a week. Breaking is a team-lead act, and the event records it, as the concept's risk section asks.
+
+### D-24 Proof origin only, with `rookery-proof@1` unchanged
+
+- **Question:** Q11. Which proof options are in the first version?
+- **Default:** Option 1 only, origin. The meta `proofPolicy.origins` lists `server` (always: the server hashed an uploaded file) and optionally `client`. With `client`, a `command` item that a client says it ran is stored `verified: true` when the request names its machine in `Rookery-Machine`, and the message gets `rookery.origin=<machine>`. The person and agent come from `by`. `ci` and `runner` are reserved names for later versions (R-PROOF-5, R-PROOF-6).
+- **Alternative:** A `rookery-proof@2` block with an `origin` object on each item.
+- **Why:** The concept calls option 1 the minimum. Built-in schemas are immutable (R-SCHEMA-4), and adding a field to `rookery-proof@1` would break that rule. A message label records the origin without a new block version, because every client-verified item in one write shares one origin.
+
+### D-25 MCP agents get an actor for each session
+
+- **Question:** Q13. Do Codex agents get a per-session actor through the remote transport?
+- **Default:** Yes. When no `as` and no `Rookery-Agent` is given, the agent is `mcp:<client name>:<first 8 characters of the Mcp-Session-Id>` (R-MCP-7).
+- **Alternative:** `mcp:<client name>`, as the local server does.
+- **Why:** Over HTTP the server issues the session ID itself, so it can tell two Codex sessions apart even though Codex passes no session ID of its own. Two sessions of one client then hold separate claims, which is the point of claims. An agent that wants to finish elsewhere passes the same `as` on both sides, as the local tool description already says.
+
+### D-26 The source card guard applies on servers
+
+- **Question:** None in the concept. Does the guard on source cards apply on a server, where no client runs the source tool?
+- **Default:** Yes. On a server the source is the agent `source:<name>` under the authenticated person. Only the card's exact `by` actor updates it, changes its caller labels or closes it. Resolve on a source card is refused with `source_card` for everyone (R-SOURCE-3 to R-SOURCE-6).
+- **Alternative:** Drop the guard on servers, or let the person acting directly change a source card.
+- **Why:** A source card mirrors state that lives in the tool. A change made in rookery would be lost or contradicted at the tool's next update, so every change goes through the tool. The token still names the person, so on a server the source identity is tied to an authenticated agent, not only to a name.
+
+### D-27 User schemas belong to one board
+
+- **Question:** None in the concept.
+- **Default:** Each board has its own registry of user schemas, as each local board file does (R-SCHEMA-6).
+- **Alternative:** One registry for the whole server.
+- **Why:** It keeps the local semantics and keeps one team's schema versions from colliding with another's. A server-wide registry can come later as a minor version.
+
+### D-28 Moves: who, and not while claimed
+
+- **Question:** None in the concept. The concept asks for an explicit move that keeps history and leaves a link.
+- **Default:** A move needs `write` on both boards and the author, the author's person or `manage`. A claimed task cannot move (`task_claimed`). The old path answers `409 message_moved` with the new qualified ID in `next` (R-MOVE-2 to R-MOVE-4).
+- **Alternative:** Allow moves of claimed tasks, or redirect with HTTP 308.
+- **Why:** A move under a live claim would change where the holder's operations go. A 409 with the new ID works with every HTTP client, while a cross-path redirect can drop the `Authorization` header.
+
+### D-29 Link change notices are server inbox items
+
+- **Question:** None in the concept. The concept says `inbox` shows an item when a linked card changes status.
+- **Default:** The server keeps at most one open notice per link, for the link's creator, replaced on each status change and closed by resolve (R-LINK-7, R-INBOX-10).
+- **Alternative:** The client builds notices from the events it syncs.
+- **Why:** Agents that use only the HTTP MCP endpoint have no local copy and no event history. A server-side notice gives them and the local client the same inbox.
+
+### D-30 A batch goes on after a failed op
+
+- **Question:** None in the concept. The concept says a refused write stays in the outbox, marked refused.
+- **Default:** Each op runs as its own atomic step and the batch continues after a failure. `stopOnError: true` stops and reports the rest as skipped (424). At most `maxBatchOps` ops, default 100 (R-BATCH-2, R-BATCH-3, R-BATCH-7).
+- **Alternative:** Stop at the first failure by default, or make the batch all-or-nothing.
+- **Why:** Most outbox writes are independent: a refused card must not hold back unrelated cards. Dependent ops fail on their own (for example `message_not_found`). All-or-nothing would mean one long transaction on PHP hosting.
+
+### D-31 Revision preconditions are body fields
+
+- **Question:** None in the concept. The concept mentions headers for revisions.
+- **Default:** `ifRevision` in the JSON body, or a query parameter on DELETE (R-REV-2).
+- **Alternative:** `If-Match` with the revision as an ETag, answered with 412.
+- **Why:** It keeps the local flag's name (`--if-revision`) and the `revision_conflict` code, and works the same inside a batch op.
+
+### D-32 MCP tools take slugs and file IDs, not paths
+
+- **Question:** None in the concept.
+- **Default:** `repo` is the repo slug, not an absolute path. File proof and attachments name an uploaded file (`fileId`) or carry inline bytes (`contentBase64`) up to `maxInlineFileBytes`, default 1 MB (R-MCP-8).
+- **Alternative:** Keep paths and fail them on a server.
+- **Why:** A server cannot read the agent's disk. Inline bytes cover small reports without a second API. Larger files go through `PUT /files` on the sync API.
+
+### D-33 MCP durations and cursors follow the wire format
+
+- **Question:** None in the concept.
+- **Default:** `rookery_tasks` takes `leaseMs` (integer milliseconds) instead of `lease` (`30m`), and `rookery_events` takes `after` as an opaque string instead of an integer.
+- **Alternative:** Keep the local argument types and convert on the server.
+- **Why:** The contract has one rule for durations and cursors (R-TIME-2, R-TIME-3). Duration strings stay a convenience of the local CLI.
+
+## Implementation-neutral points
+
+### D-34 The contract is database-neutral
+
+- **Question:** Q3. Is MySQL confirmed, and must the first version also support Postgres?
+- **Default:** The contract names no database. Each rule that depends on concurrency names the guarantee instead: the claim check and write are one serializable step (R-CLAIM-2), the idempotency check and the write are one step (R-IDEM-6), and events become visible in order (R-EVT-3). The PHP server targets MySQL; the second server may use Postgres or SQLite, as phase 2 of the concept suggests.
+- **Alternative:** Write the rules against MySQL's semantics.
+- **Why:** The concept asks that no rule live only in one server's code (risk "Do not let one server become the contract"). Named guarantees are testable over HTTP with concurrent requests.
+
+### D-35 The conformance suite is data-driven and written in Python
+
+- **Question:** Q18. Which language is the suite written in?
+- **Default:** The suite replays `spec/fixtures/` and the `Test:` lines of `spec/rules/behavior.md` over HTTP, and is written in Python, which no server and not the local client uses.
+- **Alternative:** Node, the local client's language.
+- **Why:** A neutral language favors no implementation, and Python has mature JSON Schema and HTTP tooling. The fixtures stay language-neutral data, so the local client's Node tests replay them too.
+
+### D-36 The base URL is opaque
+
+- **Question:** Q19. Does a server run inside a host application, such as a content system's REST API, or as a separate app?
+- **Default:** The contract allows both. Every path is relative to a base URL from the person's config, which may carry a prefix such as `/api/rookery/v0`. No path segment carries a `/` (channels go in query strings). A server must pass the `Authorization` header through to its code.
+- **Alternative:** Fix the paths at the host root.
+- **Why:** A route inside a host application and a separate app both work, and the choice can follow hosting needs. Some hosts strip `Authorization` or reject an encoded `/`; the contract avoids depending on either.
+
+### D-37 Test mode is set at start-up and fenced off
+
+- **Question:** Q20. How does the suite get a clean database and a test clock without a test endpoint that could stay on in production?
+- **Default:** Test mode comes only from server configuration read at start-up (R-TEST-1). Without it, `/test/*` is indistinguishable from an unknown path (R-TEST-2). With it, the test endpoints need a separate control token (R-TEST-3), the server uses a store with no production data and refuses production tokens (R-TEST-7), and `GET /meta` says `testMode: true`, which production clients refuse (R-TEST-8).
+- **Alternative:** A separate test build of each server, or a database reset outside HTTP.
+- **Why:** The suite must stay black-box (concept "The conformance suite"). Several independent fences make a test server left on in production fail loudly, because no client will sync with it.
+
+### D-38 The server's canonical name is in qualified IDs
+
+- **Question:** None in the concept. The concept's qualified IDs start with the server name from the person's config, which can differ between people.
+- **Default:** Each server has a canonical name, published as `server.name` in `GET /meta`. Qualified IDs on the wire use it. A client SHOULD name the server the same way in its config, and otherwise maps between its alias and the canonical name (R-ID-3).
+- **Alternative:** Servers accept any prefix, and only clients use qualified IDs.
+- **Why:** The server must tell its own references from another server's to refuse cross-server references (R-ID-5). IDs stored on the server, such as needs, must not depend on one person's alias.
+
+### D-39 Person handle grammar
+
+- **Question:** Q2, in part. How does a login become a person name?
+- **Default:** A person handle matches `^[a-z][a-z0-9._-]{0,63}$`. Each server maps its login names to handles.
+- **Alternative:** The login name as it is.
+- **Why:** The handle appears in `by` and in actor strings next to local profile names. Excluding `:` and `/` keeps `<person>/<agent>` unambiguous.
+
+### D-40 `from` and `noSync` keep their local values
+
+- **Question:** None in the concept.
+- **Default:** `from` is `null` and `noSync` is `true` on every message in this version (R-MSG-2).
+- **Alternative:** `noSync: false` on server messages.
+- **Why:** These keys are for sync with external systems such as GitHub or Slack, which this version does not have. Sync between the local copy and its server is a different thing and needs no flag.
+
+### D-41 The server serves data; clients compose commands and briefs
+
+- **Question:** None in the concept.
+- **Default:** The sync API serves no `brief`, and inbox items carry no `answer` command and no `age`: the local client composes them from its copies. The MCP endpoint's `rookery_brief` composes a server brief (R-INBOX-1, R-MCP-9).
+- **Alternative:** The server returns ready-made commands.
+- **Why:** The command depends on the client's install path, and `age` depends on when it is shown. Agents on the MCP endpoint answer through `rookery_resolve`, so they need no command text.
+
+### D-42 Who may read a file
+
+- **Question:** None in the concept.
+- **Default:** The uploader, and anyone who can read a message that references the file. Everyone else gets `404 route_not_found`, which does not show whether the file exists (R-FILE-5).
+- **Alternative:** Anyone on the server.
+- **Why:** Files are content-addressed and shared across boards. Without this rule, a person could read a file on a board they cannot read by guessing its hash, or learn that it exists.
+
+## Source cards and the local client
+
+### D-43 Source cards keyed by source and ref
+
+- **Question:** None in the concept. How does an outside tool mirror its own items into rookery and keep them current?
+- **Default:** The tool writes a source card keyed by (board, source, ref) with `card --source <name> --source-ref <ref>`. The same key updates the card in place, and an identical write changes nothing. The tool closes the card with `card close`, with an optional answer or note. Nothing in rookery reads the tool's files or reconciles with it (R-SOURCE-1, R-SOURCE-2, R-SOURCE-5, R-SOURCE-7).
+- **Alternative:** Code inside rookery for each tool, which reads the tool's records to decide when a card is done.
+- **Why:** A key that the tool already owns makes every write idempotent, so the tool can resend its whole state at any time. With no reconciliation in rookery, rookery knows nothing of any one tool, and any tool can mirror its items with the same two flags.
+
+### D-44 The source identity and its threat model
+
+- **Question:** None in the concept. Who may change a source card, and what does that rule protect?
+- **Default:** `--source <name>` makes the writer the actor `source:<name>`, and only that actor updates the card, changes its caller labels or closes it. `--as`, a profile (`ROOKERY_PROFILE`) and an MCP `as` cannot name a `source:` actor (`invalid_profile`). Resolve refuses a source card (`source_card`) (R-SOURCE-3, R-SOURCE-4, R-SOURCE-6).
+- **Alternative:** Any actor may change a source card, or the tool signs its writes with a secret.
+- **Why:** Every local process runs as one user, so no local rule is access control. The identity stops accidental and casual changes: an agent that runs `resolve`, `label` or a plain card write cannot touch a source card. It also makes impersonation explicit: the writer must pass `--source <name>`, and the event log records the actor `source:<name>`. It does not stop a process that passes `--source` on purpose. A secret would not stop it either, because the secret sits on the same disk. On a server, the source is an agent under the person's token (D-26).
+
+### D-45 Read-only mode
+
+- **Question:** None in the concept. How does a process that must only read, such as an agent in a sandbox, stay out of the store?
+- **Default:** `ROOKERY_READONLY`, set to any non-empty value other than `0`, makes every write verb and every MCP write tool fail with `read_only`. Reads work. No agent marker turns the mode on (R-LOCAL-C1).
+- **Alternative:** Refuse writes when an environment variable of one particular workflow is set.
+- **Why:** One generic switch works for any tool that starts a read-only agent, and the agent gets a clear code instead of a silent no-op. A switch tied to one workflow would make rookery know about that workflow.
+
+### D-46 The default home is `~/.rookery`
+
+- **Question:** None in the concept. Where does the local client keep its data?
+- **Default:** `ROOKERY_HOME` when it is set, else `~/.rookery` (R-LOCAL-C2).
+- **Alternative:** A directory that another tool's variable names, or the platform's data directory.
+- **Why:** A dot directory named after the tool is easy to find and back up, and it depends on no other tool. `ROOKERY_HOME` covers tests and custom places.
+
+### D-47 The repo slug order
+
+- **Question:** None in the concept. How does the client name the repo that a command is about?
+- **Default:** `ROOKERY_REPO`, then the git main worktree, then the alias map `<home>/repos.json`, then the directory name (R-LOCAL-C3).
+- **Alternative:** Also read a record that another tool writes for each of its jobs.
+- **Why:** Every linked worktree of one repo gets the same slug from the main worktree, and the alias map fixes a directory name that differs from the name people use. Reading another tool's records would tie rookery to that tool. A tool that knows the slug sets `ROOKERY_REPO`.
+
+### D-48 Watchers have two action types, `herdr` and `exec`
+
+- **Question:** None in the concept. What may a watcher do when an event matches?
+- **Default:** `herdr` sends one templated line to a herdr pane. `exec` runs a fixed argv with no shell and passes the event as JSON on stdin. `exec` is how a watcher starts another tool's workflow (R-LOCAL-C4).
+- **Alternative:** One action type for each tool that a watcher starts.
+- **Why:** `exec` starts any tool's workflow under one set of safety rules: no shell, no template in the argv, an allowlisted environment, and message text only on stdin. A type for each tool would grow with every integration and tie rookery to each one.
+
+### D-49 The integration surface has its own version
+
+- **Question:** None in the concept. How does a tool that builds on the local CLI know which features it can use?
+- **Default:** `rookery version --json` returns `cli`, `store` (the store's `user_version`), `contract` (this contract's `VERSION`) and `integration`. `integration` is a semver, starting at 1.0.0, for the surface that other tools build on: source cards, `card close`, read-only mode, idempotency keys, `--json` output, the `wait` and `events` cursors, `tasks` claim and complete, `inbox --json`, `brief --json` and exec watchers. A minor version only adds to it; only a major version breaks it. `rookery --version` prints the CLI version. A server never sees the integration version.
+- **Alternative:** Tools check the CLI version or the contract version.
+- **Why:** The CLI version changes for fixes that no tool sees, and the contract version describes the server wire, not the local CLI. A separate version gives a tool one number to check for what it uses.
+
+## Concept questions outside the contract
+
+These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.
+
+| Question | Why the contract does not answer it |
+| --- | --- |
+| Q1. Where an organization's server runs and who operates it | Deployment. The contract only requires that a server pass the suite. |
+| Q2. Which login issues tokens, and how an agent gets one unattended | Deployment. The contract requires a bearer token (R-AUTH-1) and a person handle (D-39), not how they are issued. |
+| Q4. Whether the remote key's path is case-folded | Client routing. Remote keys never reach a server in this version. |
+| Q5. Whether a project may name a remote other than `origin` | Client routing. |
+| Q6. The form of the board setting in the checkout | Client routing. The server only sees the board name. |
+| Q8. Whether a repo suggestion file is in the first version | Client routing. |
+| Q12. Whether a data-classification review applies before text reaches a server | Policy. If it applies, the client enforces it before the outbox. |
+| Q14. Token storage on Linux machines without a keychain | Client. |
+| Q17. Which language the second server uses | Implementation. The contract is language-neutral by construction. |

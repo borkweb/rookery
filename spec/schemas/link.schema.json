@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/link.schema.json",
+  "title": "Link",
+  "description": "A link from a thread root to a message on any board of the same server, with the target's status (R-LINK-1..R-LINK-8).",
+  "type": "object",
+  "required": [
+    "id",
+    "ref",
+    "from",
+    "to",
+    "by",
+    "createdAt",
+    "target"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "ids.schema.json#/$defs/linkId"
+    },
+    "ref": {
+      "description": "The link's qualified ID, <server>:<board of from>:<link id>.",
+      "$ref": "ids.schema.json#/$defs/qualifiedId"
+    },
+    "from": {
+      "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+    },
+    "to": {
+      "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+    },
+    "by": {
+      "$ref": "ids.schema.json#/$defs/actor"
+    },
+    "createdAt": {
+      "$ref": "ids.schema.json#/$defs/timestamp"
+    },
+    "target": {
+      "$ref": "#/$defs/target"
+    }
+  },
+  "$defs": {
+    "status": {
+      "description": "The target's status: deleted, else the task state, else the card status, else 'message' (R-LINK-2).",
+      "enum": [
+        "waiting",
+        "ready",
+        "claimed",
+        "blocked",
+        "completed",
+        "failed",
+        "canceled",
+        "done",
+        "in-progress",
+        "needs-decision",
+        "message",
+        "deleted"
+      ]
+    },
+    "full": {
+      "title": "Link target, full",
+      "type": "object",
+      "required": [
+        "ref",
+        "board",
+        "id",
+        "status",
+        "stub",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "board": {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "id": {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "stub": {
+          "const": false
+        },
+        "kind": {
+          "enum": [
+            "task",
+            "card",
+            "message"
+          ]
+        },
+        "message": {
+          "$ref": "message.schema.json"
+        },
+        "task": {
+          "$ref": "task.schema.json"
+        }
+      }
+    },
+    "stub": {
+      "title": "Link target, stub",
+      "description": "For a board the caller cannot read: only the ID, the board and the status (R-LINK-4).",
+      "type": "object",
+      "required": [
+        "ref",
+        "board",
+        "id",
+        "status",
+        "stub"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "board": {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "id": {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "stub": {
+          "const": true
+        }
+      }
+    },
+    "target": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/full"
+        },
+        {
+          "$ref": "#/$defs/stub"
+        }
+      ]
+    },
+    "addRequest": {
+      "type": "object",
+      "required": [
+        "to"
+      ],
+      "properties": {
+        "to": {
+          "$ref": "ids.schema.json#/$defs/ref"
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "links",
+        "cursor"
+      ],
+      "properties": {
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "writeResult": {
+      "type": "object",
+      "required": [
+        "link",
+        "cursor"
+      ],
+      "properties": {
+        "link": {
+          "$ref": "#"
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "refsResult": {
+      "title": "GET /refs result",
+      "type": "object",
+      "required": [
+        "refs",
+        "cursor"
+      ],
+      "properties": {
+        "refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/target"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    }
+  }
+}

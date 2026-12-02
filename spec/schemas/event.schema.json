@@ -1,0 +1,839 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/event.schema.json",
+  "title": "Event",
+  "description": "One event: { cursor, type, createdAt, board, actor, payload, message? | stub? }. A client MUST ignore an event type it does not know (R-VER-7). watcher.failed is local only; a server never emits it.",
+  "type": "object",
+  "required": [
+    "cursor",
+    "type",
+    "createdAt",
+    "board",
+    "actor",
+    "payload"
+  ],
+  "properties": {
+    "cursor": {
+      "$ref": "ids.schema.json#/$defs/cursor"
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z]+(\\.[a-z_]+)+$"
+    },
+    "createdAt": {
+      "$ref": "ids.schema.json#/$defs/timestamp"
+    },
+    "board": {
+      "$ref": "ids.schema.json#/$defs/boardName"
+    },
+    "actor": {
+      "$ref": "ids.schema.json#/$defs/actor"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "message": {
+      "description": "The message as it was after this event. Absent for schema.created and for stub events.",
+      "$ref": "message.schema.json"
+    },
+    "stub": {
+      "description": "In place of message when the caller cannot read the board (R-LINK-6).",
+      "$ref": "link.schema.json#/$defs/stub"
+    }
+  },
+  "not": {
+    "required": [
+      "message",
+      "stub"
+    ]
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.posted"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/message_posted"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.edited"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/message_edited"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.deleted"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/message_deleted"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.moved"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/message_moved"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "labels.changed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/labels_changed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "reactions.changed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/reactions_changed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "schema.created"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/schema_created"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.created"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_created"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.ready"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_ready"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.claimed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_claimed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.renewed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_renewed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.released"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_released"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.expired"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_expired"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.broken"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_broken"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.completed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_completed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.failed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_failed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.blocked"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_blocked"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.unblocked"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_unblocked"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.reopened"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_reopened"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.canceled"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_canceled"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.assigned"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_assigned"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "task.needs"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/task_needs"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "link.added"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/link_added"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "link.removed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payloads/link_removed"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "type": {
+      "description": "The event types this version defines.",
+      "enum": [
+        "message.posted",
+        "message.edited",
+        "message.deleted",
+        "message.moved",
+        "labels.changed",
+        "reactions.changed",
+        "schema.created",
+        "task.created",
+        "task.ready",
+        "task.claimed",
+        "task.renewed",
+        "task.released",
+        "task.expired",
+        "task.broken",
+        "task.completed",
+        "task.failed",
+        "task.blocked",
+        "task.unblocked",
+        "task.reopened",
+        "task.canceled",
+        "task.assigned",
+        "task.needs",
+        "link.added",
+        "link.removed"
+      ]
+    },
+    "payloads": {
+      "message_posted": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "message_edited": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "message_deleted": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "message_moved": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "ids.schema.json#/$defs/boardName"
+          },
+          "to": {
+            "$ref": "ids.schema.json#/$defs/boardName"
+          }
+        }
+      },
+      "labels_changed": {
+        "type": "object",
+        "required": [
+          "set",
+          "unset"
+        ],
+        "properties": {
+          "set": {
+            "$ref": "labels.schema.json"
+          },
+          "unset": {
+            "type": "array",
+            "items": {
+              "$ref": "ids.schema.json#/$defs/labelKey"
+            }
+          }
+        }
+      },
+      "reactions_changed": {
+        "type": "object",
+        "required": [
+          "emoji",
+          "actor",
+          "removed"
+        ],
+        "properties": {
+          "emoji": {
+            "$ref": "ids.schema.json#/$defs/emoji"
+          },
+          "actor": {
+            "$ref": "ids.schema.json#/$defs/actor"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "schema_created": {
+        "type": "object",
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "ids.schema.json#/$defs/schemaName"
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "task_created": {
+        "type": "object",
+        "required": [
+          "state",
+          "needs"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "waiting",
+              "ready"
+            ]
+          },
+          "needs": {
+            "$ref": "needs.schema.json"
+          }
+        }
+      },
+      "task_ready": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "task_claimed": {
+        "type": "object",
+        "required": [
+          "by",
+          "epoch",
+          "until",
+          "leaseMs"
+        ],
+        "properties": {
+          "by": {
+            "$ref": "ids.schema.json#/$defs/actor"
+          },
+          "epoch": {
+            "type": "integer"
+          },
+          "until": {
+            "$ref": "ids.schema.json#/$defs/timestamp"
+          },
+          "leaseMs": {
+            "$ref": "ids.schema.json#/$defs/durationMs"
+          },
+          "checkout": {
+            "type": "boolean"
+          }
+        }
+      },
+      "task_renewed": {
+        "type": "object",
+        "required": [
+          "by",
+          "epoch",
+          "until",
+          "leaseMs"
+        ],
+        "properties": {
+          "by": {
+            "$ref": "ids.schema.json#/$defs/actor"
+          },
+          "epoch": {
+            "type": "integer"
+          },
+          "until": {
+            "$ref": "ids.schema.json#/$defs/timestamp"
+          },
+          "leaseMs": {
+            "$ref": "ids.schema.json#/$defs/durationMs"
+          }
+        }
+      },
+      "task_released": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "task_expired": {
+        "type": "object",
+        "required": [
+          "by",
+          "epoch"
+        ],
+        "properties": {
+          "by": {
+            "$ref": "ids.schema.json#/$defs/actor"
+          },
+          "epoch": {
+            "type": "integer"
+          }
+        }
+      },
+      "task_broken": {
+        "type": "object",
+        "required": [
+          "by",
+          "epoch",
+          "reason"
+        ],
+        "properties": {
+          "by": {
+            "$ref": "ids.schema.json#/$defs/actor"
+          },
+          "epoch": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "task_completed": {
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "ids.schema.json#/$defs/messageId"
+          }
+        }
+      },
+      "task_failed": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "task_blocked": {
+        "type": "object",
+        "required": [
+          "reason",
+          "kind"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "external"
+            ]
+          }
+        }
+      },
+      "task_unblocked": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "task_reopened": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "task_canceled": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "task_assigned": {
+        "type": "object",
+        "required": [
+          "for"
+        ],
+        "properties": {
+          "for": {
+            "anyOf": [
+              {
+                "$ref": "ids.schema.json#/$defs/actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "task_needs": {
+        "type": "object",
+        "required": [
+          "needs"
+        ],
+        "properties": {
+          "needs": {
+            "$ref": "needs.schema.json"
+          }
+        }
+      },
+      "link_added": {
+        "type": "object",
+        "required": [
+          "link"
+        ],
+        "properties": {
+          "link": {
+            "$ref": "link.schema.json"
+          }
+        }
+      },
+      "link_removed": {
+        "type": "object",
+        "required": [
+          "link"
+        ],
+        "properties": {
+          "link": {
+            "$ref": "link.schema.json"
+          }
+        }
+      }
+    }
+  }
+}

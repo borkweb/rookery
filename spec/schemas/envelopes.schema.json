@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/envelopes.schema.json",
+  "title": "Response envelopes",
+  "description": "Write results, read shapes and pages. A write result carries the message, the qualified ref and the cursor of the last event the write emitted (R-EVT-9). A client ignores fields it does not know (R-VER-7).",
+  "$defs": {
+    "writeResult": {
+      "type": "object",
+      "required": [
+        "ref",
+        "message",
+        "cursor"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "message": {
+          "$ref": "message.schema.json"
+        },
+        "task": {
+          "$ref": "task.schema.json"
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "replayed": {
+          "description": "true when an idempotency key returned an earlier result (R-IDEM-2).",
+          "type": "boolean"
+        },
+        "result": {
+          "description": "complete: the completion reply ID.",
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "item": {
+          "description": "resolve: the qualified ID of the resolved item.",
+          "$ref": "ids.schema.json#/$defs/qualifiedId"
+        }
+      }
+    },
+    "threadView": {
+      "type": "object",
+      "required": [
+        "ref",
+        "message",
+        "replies",
+        "links",
+        "cursor"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "message": {
+          "$ref": "message.schema.json"
+        },
+        "replies": {
+          "type": "array",
+          "items": {
+            "$ref": "message.schema.json"
+          }
+        },
+        "task": {
+          "$ref": "task.schema.json"
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "link.schema.json"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "threadSummary": {
+      "type": "object",
+      "required": [
+        "message",
+        "replyCount",
+        "lastReplyAt"
+      ],
+      "properties": {
+        "message": {
+          "$ref": "message.schema.json"
+        },
+        "replyCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastReplyAt": {
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "task": {
+          "$ref": "task.schema.json"
+        }
+      }
+    },
+    "channelPage": {
+      "type": "object",
+      "required": [
+        "threads",
+        "cursor"
+      ],
+      "properties": {
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/threadSummary"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "taskList": {
+      "type": "object",
+      "required": [
+        "tasks",
+        "cursor"
+      ],
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "message",
+              "task"
+            ],
+            "properties": {
+              "ref": {
+                "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+              },
+              "message": {
+                "$ref": "message.schema.json"
+              },
+              "task": {
+                "$ref": "task.schema.json"
+              }
+            }
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "more": {
+          "type": "boolean"
+        }
+      }
+    },
+    "eventsPage": {
+      "type": "object",
+      "required": [
+        "events",
+        "cursor",
+        "more"
+      ],
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "event.schema.json"
+          }
+        },
+        "cursor": {
+          "description": "The resume position: pass it as 'after' to continue with no gap (R-EVT-4).",
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "more": {
+          "description": "true when the page stopped at the limit.",
+          "type": "boolean"
+        }
+      }
+    },
+    "head": {
+      "type": "object",
+      "required": [
+        "cursor"
+      ],
+      "properties": {
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "inboxPage": {
+      "type": "object",
+      "required": [
+        "items",
+        "cursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "inbox-item.schema.json"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    }
+  }
+}

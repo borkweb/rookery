@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/task-state.schema.json",
+  "title": "Task state",
+  "description": "The task states. The state is also in the label board.task.",
+  "enum": [
+    "waiting",
+    "ready",
+    "claimed",
+    "blocked",
+    "completed",
+    "failed",
+    "canceled"
+  ]
+}

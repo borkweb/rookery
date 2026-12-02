@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/mcp-tools/rookery_tasks.schema.json",
+  "title": "rookery_tasks",
+  "description": "Tasks. op: create | list | claim | renew | release | complete | fail | block. Each op names its missing arguments. A claim stays with your actor, so a later call by the same actor needs no epoch or token. The actor is per MCP session (mcp:<client>:<session>) unless you pass as: pass the same as on a claim you will finish elsewhere (for example through the CLI with --as).",
+  "type": "object",
+  "properties": {
+    "op": {
+      "enum": [
+        "create",
+        "list",
+        "claim",
+        "renew",
+        "release",
+        "complete",
+        "fail",
+        "block"
+      ]
+    },
+    "board": {
+      "description": "The board on this server.",
+      "$ref": "../ids.schema.json#/$defs/boardName"
+    },
+    "id": {
+      "description": "The task id (create: the idempotency key).",
+      "type": "string"
+    },
+    "root": {
+      "description": "create: an existing root message id to turn into a task.",
+      "$ref": "../ids.schema.json#/$defs/messageId"
+    },
+    "channel": {
+      "$ref": "../ids.schema.json#/$defs/channelFilter"
+    },
+    "text": {
+      "type": "string"
+    },
+    "needs": {
+      "type": "array",
+      "items": {
+        "$ref": "../ids.schema.json#/$defs/ref"
+      }
+    },
+    "for": {
+      "$ref": "../ids.schema.json#/$defs/actor"
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "claim": {
+      "type": "boolean"
+    },
+    "checkout": {
+      "type": "boolean"
+    },
+    "requireVerified": {
+      "type": "boolean"
+    },
+    "leaseMs": {
+      "description": "Lease in milliseconds.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "ready": {
+      "description": "claim: the channel to take the oldest ready task from.",
+      "$ref": "../ids.schema.json#/$defs/channelFilter"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "result": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "person",
+        "external"
+      ]
+    },
+    "proof": {
+      "description": "Proof items. A command item is unverified here; a file item (fileId or contentBase64) is hashed by the server and verified.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "command",
+              "file",
+              "url",
+              "note"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "exitCode": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "fileId": {
+            "description": "A file uploaded through the sync API.",
+            "$ref": "../ids.schema.json#/$defs/fileId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contentBase64": {
+            "description": "Inline file bytes, at most maxInlineFileBytes after decoding.",
+            "type": "string",
+            "contentEncoding": "base64"
+          },
+          "fileKind": {
+            "enum": [
+              "diff",
+              "screenshot",
+              "log",
+              "report"
+            ]
+          }
+        }
+      }
+    },
+    "epoch": {
+      "type": "integer"
+    },
+    "token": {
+      "type": "string"
+    },
+    "state": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "waiting",
+          "ready",
+          "claimed",
+          "blocked",
+          "completed",
+          "failed",
+          "canceled"
+        ]
+      }
+    },
+    "repo": {
+      "description": "The repo slug (the repo label), not a path: the server cannot read your disk.",
+      "$ref": "../ids.schema.json#/$defs/repoSlug"
+    },
+    "as": {
+      "description": "The agent to act as under your person, or \"user\" to relay your person's own words unchanged. It can never name another person (R-MCP-7).",
+      "anyOf": [
+        {
+          "$ref": "../ids.schema.json#/$defs/agent"
+        },
+        {
+          "const": "user"
+        }
+      ]
+    }
+  },
+  "required": [
+    "op"
+  ],
+  "additionalProperties": false,
+  "x-rookery-changed": "From the local tool: lease (a duration string) becomes leaseMs (DEFAULT D-33); adds board, checkout; needs accept qualified ids; the actor is per session (DEFAULT D-25). The local as could name any profile; here it names an agent under your person or \"user\". Undeclared arguments are ignored, not refused (R-MCP-8)."
+}

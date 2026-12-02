@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/ids.schema.json",
+  "title": "Identifier and scalar grammars",
+  "description": "Every ID grammar and scalar format in the contract. Other schemas reference these through $defs.",
+  "$defs": {
+    "serverName": {
+      "description": "A server's canonical name (DEFAULT D-38). Same grammar as a board name; it never contains ':'.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "boardName": {
+      "description": "A board name. It never contains ':' or '/'.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "channel": {
+      "description": "1 to 8 segments joined by '/'. Each segment matches ^[a-z0-9][a-z0-9._-]{0,63}$ (R-MSG-3).",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63}){0,7}$"
+    },
+    "channelFilter": {
+      "description": "A channel, or a channel with a trailing '/' that matches the channel and its whole subtree.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63}){0,7}/?$"
+    },
+    "messageId": {
+      "description": "A message ID: 'msg_' and 8 to 64 characters of [0-9a-z]. Unique on its server (R-ID-1). The local rookery makes 'msg_' + 9 base-36 time characters + 10 hex characters.",
+      "type": "string",
+      "pattern": "^msg_[0-9a-z]{8,64}$"
+    },
+    "linkId": {
+      "description": "A link ID: 'lnk_' and 8 to 64 characters of [0-9a-z].",
+      "type": "string",
+      "pattern": "^lnk_[0-9a-z]{8,64}$"
+    },
+    "fileId": {
+      "description": "A stored file: 'file_' and the lower-case hex SHA-256 of its bytes.",
+      "type": "string",
+      "pattern": "^file_[0-9a-f]{64}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "boardRef": {
+      "description": "<board>:<message id>.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:msg_[0-9a-z]{8,64}$"
+    },
+    "qualifiedId": {
+      "description": "<server>:<board>:<id>, the form an ID takes when it leaves its source (R-ID-3). The id is a message ID or a link ID.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}:(msg_[0-9a-z]{8,64}|lnk_[0-9a-z]{8,64})$"
+    },
+    "qualifiedMessageId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}:msg_[0-9a-z]{8,64}$"
+    },
+    "ref": {
+      "description": "Any accepted input form of a message reference: a plain ID (the board in the path), <board>:<id>, or <server>:<board>:<id> (R-ID-4).",
+      "type": "string",
+      "pattern": "^(([a-z0-9][a-z0-9._-]{0,63}:)?[a-z0-9][a-z0-9._-]{0,63}:)?msg_[0-9a-z]{8,64}$"
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$"
+    },
+    "labelKey": {
+      "description": "Any label key, reserved prefixes included.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$"
+    },
+    "callerLabelKey": {
+      "description": "A label key that a caller may write: not under the reserved prefixes 'board.' and 'rookery.' (R-LABEL-2).",
+      "type": "string",
+      "pattern": "^(?!board\\.)(?!rookery\\.)[a-z0-9][a-z0-9_.-]{0,63}$"
+    },
+    "labelValue": {
+      "description": "At most 256 bytes of UTF-8 with no control characters. JSON Schema counts characters, so R-LABEL-1 states the byte rule.",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+    },
+    "schemaRef": {
+      "description": "name@version.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{0,63}@[0-9]{1,6}$"
+    },
+    "schemaName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+    },
+    "person": {
+      "description": "A person's handle on one server (DEFAULT D-39). The server sets it from the token.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+    },
+    "agent": {
+      "description": "An agent name under a person. The local profile grammar. 'user' is not an agent name: it means the person (DEFAULT D-14).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9:._-]{0,63}$",
+      "not": {
+        "const": "user"
+      }
+    },
+    "actor": {
+      "description": "Who wrote something on a server: <person> (the person directly) or <person>/<agent> (R-AUTH-4).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{0,63}(/[a-z][a-z0-9:._-]{0,63})?$"
+    },
+    "localProfile": {
+      "description": "A local rookery actor. Not used on the server wire; the client maps it to an agent name (R-AUTH-6).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9:._-]{0,63}$"
+    },
+    "cursor": {
+      "description": "An opaque event position (R-TIME-3). Compare cursors only through the server.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._~-]{1,128}$"
+    },
+    "timestamp": {
+      "description": "RFC 3339 UTC with a 'Z' suffix (R-TIME-1).",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "durationMs": {
+      "description": "A duration in integer milliseconds (R-TIME-2).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "emoji": {
+      "description": "1 to 64 bytes with no whitespace.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^\\S+$"
+    },
+    "repoSlug": {
+      "description": "The display slug that the repo label carries: one channel segment.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "sourceName": {
+      "description": "The name of an outside tool that mirrors its items as source cards (R-SOURCE-1). Its actor is <person>/source:<name> (R-SOURCE-3).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{0,47}$"
+    },
+    "sourceRef": {
+      "description": "The outside tool's own ID for the item a source card mirrors (R-SOURCE-1): a letter or digit, then up to 127 letters, digits and the characters : . _ / -.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9:._/-]{0,127}$"
+    },
+    "text": {
+      "description": "Markdown, at most 10,000 characters (R-MSG-4).",
+      "type": "string",
+      "maxLength": 10000
+    }
+  }
+}

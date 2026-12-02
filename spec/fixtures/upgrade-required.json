@@ -1,0 +1,326 @@
+{
+  "id": "upgrade-required",
+  "title": "An old, missing or newer-major version is refused before authentication, with no side effect",
+  "rules": [
+    "R-VER-3",
+    "R-VER-4",
+    "R-VER-1",
+    "R-PREC-1"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer test-control-token-0000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "head before",
+      "request": {
+        "method": "GET",
+        "path": "/events/head",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "cursor": "c0000000900"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/head",
+      "variable": [
+        "/cursor"
+      ],
+      "capture": {
+        "h": "/cursor"
+      }
+    },
+    {
+      "name": "an old version, no token, an idempotency key",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.0.1",
+          "Idempotency-Key": "k-ver"
+        },
+        "body": {
+          "channel": "v",
+          "text": "from an old client"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 426,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0",
+          "Upgrade": "rookery-contract/0.1.0"
+        },
+        "body": {
+          "reason": "upgrade_required",
+          "message": "this server accepts contract 0.1.0 to 0.1.x; the client sent 0.0.1",
+          "hint": "update the rookery client",
+          "next": [
+            "update the rookery client"
+          ],
+          "upgrade": "client",
+          "contract": {
+            "minimum": "0.1.0",
+            "current": "0.1.0"
+          },
+          "clientVersion": "0.0.1"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "no version header",
+      "request": {
+        "method": "GET",
+        "path": "/boards",
+        "headers": {
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 426,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0",
+          "Upgrade": "rookery-contract/0.1.0"
+        },
+        "body": {
+          "reason": "upgrade_required",
+          "message": "the request has no Rookery-Contract header",
+          "hint": "update the rookery client",
+          "next": [
+            "update the rookery client"
+          ],
+          "upgrade": "client",
+          "contract": {
+            "minimum": "0.1.0",
+            "current": "0.1.0"
+          },
+          "clientVersion": null
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "a newer major",
+      "request": {
+        "method": "GET",
+        "path": "/boards",
+        "headers": {
+          "Rookery-Contract": "1.0.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "absentHeaders": [
+          "Upgrade"
+        ],
+        "body": {
+          "reason": "server_upgrade_required",
+          "message": "the client speaks contract 1.0.0; this server supports major 0 only",
+          "hint": "ask the server's operator to update it",
+          "next": [
+            "ask the server's operator to update it"
+          ],
+          "upgrade": "server",
+          "contract": {
+            "minimum": "0.1.0",
+            "current": "0.1.0"
+          },
+          "clientVersion": "1.0.0"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "the head did not move",
+      "request": {
+        "method": "GET",
+        "path": "/events/head",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "cursor": "c0000000900"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/head"
+    },
+    {
+      "name": "the same key with a good version is a new write",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.1.0",
+          "Authorization": "Bearer alice-token-000000000001",
+          "Idempotency-Key": "k-ver"
+        },
+        "body": {
+          "channel": "v",
+          "text": "from a current client"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.1.0, current=0.1.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0018rrrrrrrrrr",
+          "message": {
+            "id": "msg_0mx5ab0018rrrrrrrrrr",
+            "channel": "v",
+            "text": "from a current client",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000000901"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "m": "/message/id"
+      },
+      "note": "201 and no replayed field: the refused request recorded no idempotency key (R-VER-4)."
+    }
+  ]
+}

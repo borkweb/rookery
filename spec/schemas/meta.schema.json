@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/meta.schema.json",
+  "title": "Meta",
+  "description": "GET /meta: contract range, server identity, capabilities, limits and policies. Reachable without a compatible version and without a token (R-VER-5).",
+  "type": "object",
+  "required": [
+    "contract",
+    "server",
+    "capabilities",
+    "limits",
+    "proofPolicy",
+    "testMode",
+    "now"
+  ],
+  "properties": {
+    "contract": {
+      "$ref": "contract-version.schema.json#/$defs/range"
+    },
+    "server": {
+      "type": "object",
+      "required": [
+        "name",
+        "software",
+        "softwareVersion"
+      ],
+      "properties": {
+        "name": {
+          "description": "The canonical server name used in qualified IDs (DEFAULT D-38).",
+          "$ref": "ids.schema.json#/$defs/serverName"
+        },
+        "software": {
+          "type": "string"
+        },
+        "softwareVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "capabilities": {
+      "description": "Feature names. Every name listed in $defs/capability is required in 0.1; a client ignores names it does not know.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "$ref": "#/$defs/limits"
+    },
+    "proofPolicy": {
+      "$ref": "#/$defs/proofPolicy"
+    },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "scheme": {
+          "const": "bearer"
+        },
+        "loginUrl": {
+          "type": "string"
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "protocolVersions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "testMode": {
+      "description": "true only on a server started in test mode (R-TEST-1).",
+      "type": "boolean"
+    },
+    "now": {
+      "description": "The server clock (the test clock in test mode).",
+      "$ref": "ids.schema.json#/$defs/timestamp"
+    }
+  },
+  "$defs": {
+    "capability": {
+      "enum": [
+        "batch",
+        "checkout",
+        "events.wait",
+        "files",
+        "links",
+        "mcp",
+        "move",
+        "test-mode"
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "required": [
+        "maxTextChars",
+        "maxAttachments",
+        "maxFileBytes",
+        "maxInlineFileBytes",
+        "maxLabelValueBytes",
+        "defaultLeaseMs",
+        "minLeaseMs",
+        "maxLeaseMs",
+        "maxCheckoutLeaseMs",
+        "maxWaitMs",
+        "maxBatchOps",
+        "maxPageSize",
+        "idempotencyRetentionMs"
+      ],
+      "properties": {
+        "maxTextChars": {
+          "const": 10000
+        },
+        "maxAttachments": {
+          "const": 10
+        },
+        "maxFileBytes": {
+          "const": 26214400
+        },
+        "maxInlineFileBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 26214400
+        },
+        "maxLabelValueBytes": {
+          "const": 256
+        },
+        "defaultLeaseMs": {
+          "const": 1800000
+        },
+        "minLeaseMs": {
+          "const": 1000
+        },
+        "maxLeaseMs": {
+          "const": 86400000
+        },
+        "maxCheckoutLeaseMs": {
+          "type": "integer",
+          "minimum": 86400000,
+          "maximum": 2592000000
+        },
+        "maxWaitMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        },
+        "maxBatchOps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "maxPageSize": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "idempotencyRetentionMs": {
+          "type": "integer",
+          "minimum": 604800000
+        }
+      }
+    },
+    "proofPolicy": {
+      "description": "Which proof origins the server marks verified (DEFAULT D-24). 'server': files the server hashed. 'client': command items a client says it ran, recorded with their origin. 'ci' and 'runner' are reserved for later versions.",
+      "type": "object",
+      "required": [
+        "origins"
+      ],
+      "properties": {
+        "origins": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "server",
+              "client",
+              "ci",
+              "runner"
+            ]
+          },
+          "contains": {
+            "const": "server"
+          }
+        }
+      }
+    },
+    "me": {
+      "title": "GET /me",
+      "type": "object",
+      "required": [
+        "person",
+        "agent",
+        "actor",
+        "step"
+      ],
+      "properties": {
+        "person": {
+          "$ref": "ids.schema.json#/$defs/person"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/agent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actor": {
+          "$ref": "ids.schema.json#/$defs/actor"
+        },
+        "step": {
+          "description": "Where the agent part came from: 'Rookery-Agent header' or 'none'.",
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

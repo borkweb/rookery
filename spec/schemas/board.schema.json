@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/board.schema.json",
+  "title": "Board",
+  "description": "A team board. permissions are the caller's effective permissions on it (R-PERM-2).",
+  "type": "object",
+  "required": [
+    "name",
+    "ref",
+    "title",
+    "team",
+    "permissions"
+  ],
+  "properties": {
+    "name": {
+      "$ref": "ids.schema.json#/$defs/boardName"
+    },
+    "ref": {
+      "description": "<server>:<board>.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "team": {
+      "description": "The team that owns the board.",
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "permissions": {
+      "$ref": "#/$defs/permissions"
+    }
+  },
+  "$defs": {
+    "permissions": {
+      "type": "object",
+      "required": [
+        "read",
+        "write",
+        "claim",
+        "resolve",
+        "manage"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "read": {
+          "type": "boolean"
+        },
+        "write": {
+          "type": "boolean"
+        },
+        "claim": {
+          "type": "boolean"
+        },
+        "resolve": {
+          "type": "boolean"
+        },
+        "manage": {
+          "type": "boolean"
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "server",
+        "boards"
+      ],
+      "properties": {
+        "server": {
+          "$ref": "ids.schema.json#/$defs/serverName"
+        },
+        "boards": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        }
+      }
+    },
+    "channels": {
+      "type": "object",
+      "required": [
+        "channels"
+      ],
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "channel",
+              "count"
+            ],
+            "properties": {
+              "channel": {
+                "$ref": "ids.schema.json#/$defs/channel"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

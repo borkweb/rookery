@@ -1,0 +1,699 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/requests.schema.json",
+  "title": "Request bodies",
+  "description": "The JSON request bodies of the sync API. Bodies are open: a server ignores a field it does not know (R-VER-6), so no body sets additionalProperties to false.",
+  "$defs": {
+    "post": {
+      "type": "object",
+      "required": [
+        "channel"
+      ],
+      "properties": {
+        "id": {
+          "description": "A proposed message ID (DEFAULT D-13).",
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "channel": {
+          "$ref": "ids.schema.json#/$defs/channel"
+        },
+        "text": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "labels": {
+          "$ref": "labels.schema.json#/$defs/callerLabels"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "block.schema.json#/$defs/input"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "attachment.schema.json#/$defs/input"
+          }
+        }
+      }
+    },
+    "reply": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "text": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "labels": {
+          "$ref": "labels.schema.json#/$defs/callerLabels"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "block.schema.json#/$defs/input"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "attachment.schema.json#/$defs/input"
+          }
+        }
+      }
+    },
+    "delete": {
+      "description": "message.delete in a batch; ifRevision is a query parameter on the single endpoint.",
+      "type": "object",
+      "properties": {
+        "ifRevision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "edit": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "ifRevision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "react": {
+      "type": "object",
+      "required": [
+        "emoji"
+      ],
+      "properties": {
+        "emoji": {
+          "$ref": "ids.schema.json#/$defs/emoji"
+        },
+        "remove": {
+          "type": "boolean"
+        }
+      }
+    },
+    "label": {
+      "type": "object",
+      "properties": {
+        "set": {
+          "$ref": "labels.schema.json#/$defs/callerLabels"
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "$ref": "ids.schema.json#/$defs/labelKey"
+          }
+        },
+        "if": {
+          "$ref": "labels.schema.json#/$defs/conditions"
+        },
+        "ifUnset": {
+          "type": "array",
+          "items": {
+            "$ref": "ids.schema.json#/$defs/labelKey"
+          }
+        }
+      }
+    },
+    "move": {
+      "type": "object",
+      "required": [
+        "to"
+      ],
+      "properties": {
+        "to": {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "ifRevision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "card": {
+      "type": "object",
+      "required": [
+        "status",
+        "asked",
+        "did"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "channel": {
+          "$ref": "ids.schema.json#/$defs/channel"
+        },
+        "status": {
+          "$ref": "handoff-block.schema.json#/$defs/status"
+        },
+        "asked": {
+          "type": "string"
+        },
+        "did": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "decision",
+            "review",
+            "unblock",
+            "info"
+          ]
+        },
+        "next": {
+          "type": "string"
+        },
+        "proof": {
+          "type": "array",
+          "items": {
+            "$ref": "proof-item.schema.json#/$defs/input"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "attachment.schema.json#/$defs/input"
+          }
+        },
+        "repo": {
+          "$ref": "ids.schema.json#/$defs/repoSlug"
+        },
+        "repoPath": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "labels": {
+          "$ref": "labels.schema.json#/$defs/callerLabels"
+        },
+        "for": {
+          "description": "The person the card's question waits on (DEFAULT D-21). Default: the writer's person.",
+          "$ref": "ids.schema.json#/$defs/person"
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "ids.schema.json#/$defs/ref"
+          }
+        },
+        "source": {
+          "description": "With sourceRef: the source card key (R-SOURCE-1). An existing key updates that card (R-SOURCE-2). Only the actor <person>/source:<source> may send it (R-SOURCE-3).",
+          "$ref": "ids.schema.json#/$defs/sourceName"
+        },
+        "sourceRef": {
+          "description": "With source: the outside tool's ID for the item (R-SOURCE-1).",
+          "$ref": "ids.schema.json#/$defs/sourceRef"
+        }
+      },
+      "dependentRequired": {
+        "source": [
+          "sourceRef"
+        ],
+        "sourceRef": [
+          "source"
+        ]
+      }
+    },
+    "cardClose": {
+      "description": "POST /boards/{board}/cards/close: close the source card with this key (R-SOURCE-5). At most one of answer and note.",
+      "type": "object",
+      "required": [
+        "source",
+        "sourceRef"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "ids.schema.json#/$defs/sourceName"
+        },
+        "sourceRef": {
+          "$ref": "ids.schema.json#/$defs/sourceRef"
+        },
+        "answer": {
+          "description": "Written as a reply. An answer that equals an option label also sets rookery.choice.",
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "note": {
+          "description": "Written as a reply.",
+          "$ref": "ids.schema.json#/$defs/text"
+        }
+      },
+      "not": {
+        "required": [
+          "answer",
+          "note"
+        ]
+      }
+    },
+    "resolve": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "dismiss": {
+          "type": "boolean"
+        },
+        "note": {
+          "$ref": "ids.schema.json#/$defs/text"
+        }
+      }
+    },
+    "taskCreate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "root": {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "channel": {
+          "$ref": "ids.schema.json#/$defs/channel"
+        },
+        "text": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "needs": {
+          "$ref": "needs.schema.json#/$defs/input"
+        },
+        "for": {
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/actor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "labels": {
+          "$ref": "labels.schema.json#/$defs/callerLabels"
+        },
+        "claim": {
+          "type": "boolean"
+        },
+        "checkout": {
+          "type": "boolean"
+        },
+        "leaseMs": {
+          "$ref": "ids.schema.json#/$defs/durationMs"
+        },
+        "requireVerified": {
+          "type": "boolean"
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "properties": {
+        "leaseMs": {
+          "$ref": "ids.schema.json#/$defs/durationMs"
+        },
+        "checkout": {
+          "type": "boolean"
+        }
+      }
+    },
+    "claimReady": {
+      "type": "object",
+      "required": [
+        "channel"
+      ],
+      "properties": {
+        "channel": {
+          "$ref": "ids.schema.json#/$defs/channelFilter"
+        },
+        "labels": {
+          "$ref": "labels.schema.json#/$defs/conditions"
+        },
+        "from": {
+          "$ref": "ids.schema.json#/$defs/actor"
+        },
+        "leaseMs": {
+          "$ref": "ids.schema.json#/$defs/durationMs"
+        },
+        "checkout": {
+          "type": "boolean"
+        }
+      }
+    },
+    "renew": {
+      "type": "object",
+      "properties": {
+        "leaseMs": {
+          "$ref": "ids.schema.json#/$defs/durationMs"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "release": {
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "complete": {
+      "type": "object",
+      "required": [
+        "proof"
+      ],
+      "properties": {
+        "result": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "proof": {
+          "type": "array",
+          "items": {
+            "$ref": "proof-item.schema.json#/$defs/input"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "attachment.schema.json#/$defs/input"
+          }
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "fail": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "block": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "$ref": "ids.schema.json#/$defs/text"
+        },
+        "kind": {
+          "enum": [
+            "person",
+            "external"
+          ]
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "reason": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "$ref": "ids.schema.json#/$defs/text"
+        }
+      }
+    },
+    "empty": {
+      "type": "object"
+    },
+    "assign": {
+      "type": "object",
+      "required": [
+        "for"
+      ],
+      "properties": {
+        "for": {
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/actor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "needs": {
+      "type": "object",
+      "required": [
+        "needs"
+      ],
+      "properties": {
+        "needs": {
+          "$ref": "needs.schema.json#/$defs/input"
+        }
+      }
+    },
+    "testReset": {
+      "type": "object",
+      "required": [
+        "persons",
+        "boards"
+      ],
+      "properties": {
+        "serverName": {
+          "$ref": "ids.schema.json#/$defs/serverName"
+        },
+        "persons": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "person",
+              "token"
+            ],
+            "properties": {
+              "person": {
+                "$ref": "ids.schema.json#/$defs/person"
+              },
+              "token": {
+                "type": "string",
+                "minLength": 16
+              },
+              "displayName": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "boards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "team",
+              "grants"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "ids.schema.json#/$defs/boardName"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              },
+              "grants": {
+                "description": "Person (or '*' for every person) to the permissions granted.",
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "read",
+                      "write",
+                      "claim",
+                      "resolve",
+                      "manage"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "proofPolicy": {
+          "$ref": "meta.schema.json#/$defs/proofPolicy"
+        },
+        "maxCheckoutLeaseMs": {
+          "type": "integer"
+        },
+        "maxWaitMs": {
+          "type": "integer"
+        },
+        "contract": {
+          "description": "Narrow the accepted range to test the handshake (R-TEST-4). minimum is at most the server's current version.",
+          "type": "object",
+          "properties": {
+            "minimum": {
+              "$ref": "contract-version.schema.json"
+            },
+            "deprecatedBelow": {
+              "$ref": "contract-version.schema.json"
+            },
+            "deprecatedSince": {
+              "$ref": "ids.schema.json#/$defs/timestamp"
+            },
+            "nextMinimum": {
+              "$ref": "contract-version.schema.json"
+            },
+            "minimumRisesAt": {
+              "$ref": "ids.schema.json#/$defs/timestamp"
+            }
+          }
+        },
+        "clock": {
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "testResetResult": {
+      "type": "object",
+      "required": [
+        "reset",
+        "cursor"
+      ],
+      "properties": {
+        "reset": {
+          "const": true
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    },
+    "testClock": {
+      "type": "object",
+      "required": [
+        "now"
+      ],
+      "properties": {
+        "now": {
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "testClockAdvance": {
+      "type": "object",
+      "required": [
+        "ms"
+      ],
+      "properties": {
+        "ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "testClockState": {
+      "type": "object",
+      "required": [
+        "now",
+        "frozen"
+      ],
+      "properties": {
+        "now": {
+          "$ref": "ids.schema.json#/$defs/timestamp"
+        },
+        "frozen": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

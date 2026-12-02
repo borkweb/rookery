@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/fixture.schema.json",
+  "title": "Golden fixture",
+  "description": "A recorded exchange: one or more steps of request and response. The conformance suite replays the steps in order and compares each response with the recorded one, except at the paths marked variable. A captured value replaces every occurrence of the same recorded literal in the rest of its own response and in every later step (spec/README.md, 'Golden fixtures').",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "rules",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "rules": {
+      "description": "Rule IDs from rules/behavior.md that this fixture shows.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^R-[A-Z]+-C?[0-9]+$"
+      }
+    },
+    "transport": {
+      "enum": [
+        "sync",
+        "mcp"
+      ]
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "$defs": {
+    "pointer": {
+      "description": "A JSON Pointer into the response body. A '*' segment matches every array index or object key.",
+      "type": "string",
+      "pattern": "^(/([^/~]|~[01])*)*$"
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "name",
+        "request",
+        "response"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "request": {
+          "type": "object",
+          "required": [
+            "method",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "enum": [
+                "GET",
+                "HEAD",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            },
+            "path": {
+              "description": "Relative to the server's base URL, query string included.",
+              "type": "string",
+              "pattern": "^/"
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "body": {}
+          }
+        },
+        "requestSchema": {
+          "description": "The $id (with an optional #/$defs/... fragment) that the request body validates against.",
+          "type": "string"
+        },
+        "response": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "headers": {
+              "description": "Headers that must be present with these values. Header names are case-insensitive.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "absentHeaders": {
+              "description": "Headers that must not be present.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "body": {}
+          }
+        },
+        "responseSchema": {
+          "description": "The $id (with an optional fragment) that the response body validates against.",
+          "type": "string"
+        },
+        "variable": {
+          "description": "Pointers whose values may differ between runs. The suite checks that each exists and that it still validates against the schema; it does not compare the value.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pointer"
+          }
+        },
+        "variableHeaders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "capture": {
+          "description": "Name to pointer. Every occurrence of the recorded value at the pointer, including inside longer strings, is replaced by the live value in the rest of this step's response and in every later step.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/pointer"
+          }
+        },
+        "captureHeaders": {
+          "description": "Name to response header. Every occurrence of the recorded header value, including inside longer strings, is replaced by the live value in the rest of this step's response and in every later step.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "embeddedJson": {
+          "description": "Pointers to response strings that hold JSON, such as an MCP tool result's text. The suite parses each one and compares the parsed value; variable and capture pointers may continue inside it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pointer"
+          }
+        },
+        "embeddedSchemas": {
+          "description": "Pointer (one of embeddedJson) to the $id that the parsed value validates against.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "parallel": {
+          "description": "Send this step this many times at once; 'outcomes' then lists the allowed responses with their counts.",
+          "type": "integer",
+          "minimum": 2
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "count",
+              "status"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "replayed": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

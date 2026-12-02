@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/handoff-block.schema.json",
+  "title": "rookery-handoff@1",
+  "description": "The data of a card's rookery-handoff@1 block. The local built-in definition, unchanged. Rules the subset cannot state (a question for blocked and needs-decision, recommendation equal to an option label, unique option labels) are in R-CARD-2.",
+  "type": "object",
+  "required": [
+    "asked",
+    "did",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "asked": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "did": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "status": {
+      "enum": [
+        "done",
+        "in-progress",
+        "blocked",
+        "needs-decision",
+        "failed"
+      ]
+    },
+    "proof": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "proof-item.schema.json"
+      }
+    },
+    "ask": {
+      "type": "object",
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "decision",
+            "review",
+            "unblock",
+            "info"
+          ]
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "recommendation": {
+          "type": "string"
+        }
+      }
+    },
+    "next": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "repo": {
+      "type": "string"
+    },
+    "repoPath": {
+      "type": "string"
+    },
+    "branch": {
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    },
+    "task": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "status": {
+      "enum": [
+        "done",
+        "in-progress",
+        "blocked",
+        "needs-decision",
+        "failed"
+      ]
+    }
+  }
+}

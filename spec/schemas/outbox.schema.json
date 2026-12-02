@@ -1,0 +1,746 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rookery.invalid/contract/schemas/outbox.schema.json",
+  "title": "Outbox batch",
+  "description": "POST /batch: ordered writes from a local outbox, each with its own idempotency key and agent, and one result per op (R-BATCH-1..R-BATCH-8).",
+  "$defs": {
+    "opName": {
+      "enum": [
+        "message.post",
+        "message.reply",
+        "message.edit",
+        "message.delete",
+        "message.react",
+        "message.label",
+        "message.move",
+        "message.resolve",
+        "card.write",
+        "card.close",
+        "link.add",
+        "link.remove",
+        "link.resolve",
+        "schema.create",
+        "task.create",
+        "task.claim",
+        "task.claimReady",
+        "task.renew",
+        "task.release",
+        "task.complete",
+        "task.fail",
+        "task.block",
+        "task.unblock",
+        "task.reopen",
+        "task.cancel",
+        "task.assign",
+        "task.needs",
+        "task.break"
+      ]
+    },
+    "op": {
+      "type": "object",
+      "required": [
+        "op",
+        "board",
+        "idempotencyKey",
+        "body"
+      ],
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/opName"
+        },
+        "board": {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "target": {
+          "description": "The message the op acts on (the {id} of the single endpoint); a link ID for link.remove and link.resolve.",
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/ref"
+            },
+            {
+              "$ref": "ids.schema.json#/$defs/linkId"
+            }
+          ]
+        },
+        "idempotencyKey": {
+          "$ref": "ids.schema.json#/$defs/idempotencyKey"
+        },
+        "agent": {
+          "description": "The agent for this op; 'user' or absent means the person (R-BATCH-4).",
+          "anyOf": [
+            {
+              "$ref": "ids.schema.json#/$defs/agent"
+            },
+            {
+              "const": "user"
+            }
+          ]
+        },
+        "machine": {
+          "description": "Rookery-Machine for this op (R-PROOF-6).",
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "body": {
+          "description": "The request body of the single endpoint.",
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.post"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/post"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.reply"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/reply"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.edit"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/edit"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.delete"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/delete"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.react"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/react"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.label"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/label"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.move"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/move"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "message.resolve"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/resolve"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "card.write"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/card"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "card.close"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/cardClose"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "link.add"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "link.schema.json#/$defs/addRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "link.remove"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/empty"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "link.resolve"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/resolve"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "schema.create"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "user-schema.schema.json#/$defs/createRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.create"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/taskCreate"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.claim"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/claim"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.claimReady"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/claimReady"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.renew"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/renew"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.release"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/release"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.complete"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/complete"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.fail"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/fail"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.block"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/block"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.unblock"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/empty"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.reopen"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/empty"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.cancel"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/reason"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.assign"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/assign"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.needs"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/needs"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "task.break"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "$ref": "requests.schema.json#/$defs/reason"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "message.reply",
+                  "message.edit",
+                  "message.delete",
+                  "message.react",
+                  "message.label",
+                  "message.move",
+                  "message.resolve",
+                  "link.add",
+                  "link.remove",
+                  "link.resolve",
+                  "task.claim",
+                  "task.renew",
+                  "task.release",
+                  "task.complete",
+                  "task.fail",
+                  "task.block",
+                  "task.unblock",
+                  "task.reopen",
+                  "task.cancel",
+                  "task.assign",
+                  "task.needs",
+                  "task.break"
+                ]
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "required": [
+              "target"
+            ]
+          }
+        }
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "ops"
+      ],
+      "properties": {
+        "ops": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/op"
+          }
+        },
+        "stopOnError": {
+          "description": "Stop at the first failed op (DEFAULT D-30). Default false.",
+          "type": "boolean"
+        }
+      }
+    },
+    "opResult": {
+      "type": "object",
+      "required": [
+        "index",
+        "op",
+        "status"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "op": {
+          "$ref": "#/$defs/opName"
+        },
+        "status": {
+          "description": "The HTTP status the single endpoint would return.",
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 599
+        },
+        "result": {
+          "type": "object"
+        },
+        "error": {
+          "$ref": "error.schema.json"
+        },
+        "skipped": {
+          "description": "true when stopOnError skipped this op; status is then 424.",
+          "type": "boolean"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "result"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "results",
+        "cursor"
+      ],
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/opResult"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        }
+      }
+    }
+  }
+}
