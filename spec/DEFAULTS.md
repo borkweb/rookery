@@ -183,7 +183,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-25 MCP agents get an actor for each session
 
 - **Question:** Q13. Do agents whose MCP client passes no session ID get a per-session actor through the remote transport?
-- **Default:** Yes. When no `as` and no `Rookery-Agent` is given, the agent is `mcp:<client name>:<first 8 characters of the Mcp-Session-Id>` (R-MCP-7).
+- **Default:** Yes. When no `as` and no `Rookery-Agent` is given, the agent is `mcp:<client name>:<first 8 characters of the Mcp-Session-Id>` (R-MCP-7). Those 8 characters are lower-case hex from at least 32 random bits, and the server never gives two sessions of one person and client name, opened within `maxCheckoutLeaseMs` of each other, the same 8 (R-MCP-3). Changed after the 0.2.0 review: the 8 characters had no charset and no randomness, so an upper-case or timestamp-first session ID broke the actor grammar or gave two sessions one actor.
 - **Alternative:** `mcp:<client name>`, as the local server does.
 - **Why:** Over HTTP the server issues the session ID itself, so it can tell two Codex sessions apart even though Codex passes no session ID of its own. Two sessions of one client then hold separate claims, which is the point of claims. An agent that wants to finish elsewhere passes the same `as` on both sides, as the local tool description already says.
 
@@ -455,9 +455,9 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-63 Events are kept at least 30 days by default, and an older cursor expires
 
 - **Question:** None in the design overview. A server prunes its event log at some point. What does a client that pulls from a pruned position get?
-- **Default:** `limits.eventRetentionMs` in meta, at least 7 days and 30 days by default. A pull from a position older than that, other than the head, gets `410 cursor_expired`, and the client reads its boards again (R-EVT-13, R-SYNC-C1).
+- **Default:** `limits.eventRetentionMs` in meta, at least 7 days and 30 days by default. A pull gets `410 cursor_expired` when the first event after its position is older than that, and the client reads its boards again (R-EVT-13, R-SYNC-C1). Changed after the 0.2.0 review: the age was the age of the event at the position, which could expire a cursor the server had just issued.
 - **Alternative:** Keep every event forever, or answer a pruned cursor with `400 usage` like a forged one.
-- **Why:** One log for the whole server grows without bound. A distinct code lets a client tell "read everything again" from "you sent garbage". Basing expiry on the event's age makes the answer the same on every server, whether or not it has pruned yet, so the suite can test it. The head never expires, so an idle client that missed nothing keeps its place.
+- **Why:** One log for the whole server grows without bound. A distinct code lets a client tell "read everything again" from "you sent garbage". Basing expiry on the age of the first event the client would miss makes the answer the same on every server, whether or not it has pruned yet, so the suite can test it. A position with nothing after it never expires, so an idle client that missed nothing keeps its place.
 
 ### D-64 A person value matches all of that person's actors
 
@@ -483,7 +483,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-67 MCP sessions outlive a plain claim, and agents keep their tokens
 
 - **Question:** None in the design overview. A claim made in an MCP session is held by that session's actor. What happens when the session expires before the work ends?
-- **Default:** An idle session stays valid for at least `maxLeaseMs` (24 hours). The `rookery_tasks` description tells agents to keep `epoch` and `token` and pass them, and that a new session continues a claim only with those or with the same `as` (R-MCP-13).
+- **Default:** An idle session stays valid for `limits.mcpSessionIdleMs`, published in meta and at least `maxLeaseMs` (24 hours), measured on the server clock (the test clock in test mode), and gets 404 after it. The `rookery_tasks` description tells agents to keep `epoch` and `token` and pass them, and that a new session continues a claim only with those or with the same `as` (R-MCP-13).
 - **Alternative:** Sessions that last as long as the longest checkout lease, or a held-claim record per person instead of per actor.
 - **Why:** A session that ends mid-claim leaves the task reserved by an actor nobody can name, until the lease lapses. A day covers every plain lease, and a session row costs a server little. Checkouts last days, and their holders are expected to keep the token. A record per person would let any of a person's agents finish another's claim, which the actor separation exists to prevent (D-15).
 

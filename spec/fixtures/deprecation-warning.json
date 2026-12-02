@@ -158,7 +158,8 @@
             "maxBatchOps": 100,
             "maxPageSize": 500,
             "idempotencyRetentionMs": 604800000,
-            "eventRetentionMs": 2592000000
+            "eventRetentionMs": 2592000000,
+            "mcpSessionIdleMs": 86400000
           },
           "proofPolicy": {
             "origins": [
@@ -191,6 +192,7 @@
         "/limits/maxPageSize",
         "/limits/idempotencyRetentionMs",
         "/limits/eventRetentionMs",
+        "/limits/mcpSessionIdleMs",
         "/mcp/path"
       ]
     },

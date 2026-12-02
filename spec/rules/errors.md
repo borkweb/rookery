@@ -112,7 +112,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
-| `cursor_expired` | 410 | The `after` cursor names a position older than the server keeps events for (`limits.eventRetentionMs`). Read the boards again and continue from the read's cursor (DEFAULT D-63). | R-EVT-13, R-SYNC-C1 |
+| `cursor_expired` | 410 | The first event after the `after` cursor is older than the server keeps events for (`limits.eventRetentionMs`). Read the boards again and continue from the read's cursor (DEFAULT D-63). | R-EVT-13, R-SYNC-C1 |
 
 ### Tasks, claims and leases
 

@@ -114,7 +114,8 @@
         "maxBatchOps",
         "maxPageSize",
         "idempotencyRetentionMs",
-        "eventRetentionMs"
+        "eventRetentionMs",
+        "mcpSessionIdleMs"
       ],
       "properties": {
         "maxTextChars": {
@@ -170,6 +171,11 @@
           "description": "How long the server keeps events. At least 7 days; 30 days by default. A cursor older than this gets 410 cursor_expired (R-EVT-13, DEFAULT D-63).",
           "type": "integer",
           "minimum": 604800000
+        },
+        "mcpSessionIdleMs": {
+          "description": "How long an idle MCP session stays valid, measured on the server clock (the test clock in test mode). At least maxLeaseMs (R-MCP-13, DEFAULT D-67).",
+          "type": "integer",
+          "minimum": 86400000
         }
       }
     },

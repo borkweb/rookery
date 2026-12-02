@@ -1926,7 +1926,7 @@ paths:
       description: |-
         Selective sync: `boards` and `ids` select; the other filters narrow. With `wait`, a bounded long-poll that needs no long-running server process (DEFAULT D-11); a waiting pull records lapsed leases on its boards first and when one lapses during the wait, then returns only a matching event (DEFAULT D-10). Every write also records them first (R-LEASE-2). One server-wide order (DEFAULT D-9).
 
-        A cursor older than `limits.eventRetentionMs` gets 410 `cursor_expired` (DEFAULT D-63).
+        When the first event after `after` is older than `limits.eventRetentionMs`, the pull gets 410 `cursor_expired` (DEFAULT D-63).
 
         Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-EVT-13, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13
       tags:
@@ -1999,7 +1999,7 @@ paths:
               schema:
                 $ref: ../schemas/envelopes.schema.json#/$defs/eventsPage
         '410':
-          description: '`cursor_expired`: the `after` cursor is older than the server keeps events (R-EVT-13).'
+          description: '`cursor_expired`: the first event after the `after` cursor is older than the server keeps events (R-EVT-13).'
           content:
             application/json:
               schema:

@@ -44,10 +44,10 @@ paths:
       - in: header
         name: Mcp-Session-Id
         required: false
-        description: Required on every request after initialize.
+        description: Required on every request after initialize. It starts with 8 lower-case hex characters from at least 32 random bits, which name the session's actor (R-MCP-3, R-MCP-7).
         schema:
           type: string
-          pattern: ^[\x21-\x7E]{8,128}$
+          pattern: ^[0-9a-f]{8}[\x21-\x7E]{0,120}$
       - in: header
         name: MCP-Protocol-Version
         required: false
