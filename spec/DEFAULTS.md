@@ -220,7 +220,7 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Question:** None in the design overview. The overview says a refused write stays in the outbox, marked refused.
 - **Default:** Each op runs as its own atomic step and the batch continues after a failure. `stopOnError: true` stops and reports the rest as skipped (424). At most `maxBatchOps` ops, default 100 (R-BATCH-2, R-BATCH-3, R-BATCH-7).
 - **Alternative:** Stop at the first failure by default, or make the batch all-or-nothing.
-- **Why:** Most outbox writes are independent: a refused card must not hold back unrelated cards. Dependent ops fail on their own (for example `message_not_found`). All-or-nothing would mean one long transaction on PHP hosting.
+- **Why:** Most outbox writes are independent: a refused card must not hold back unrelated cards. A dependent op does not always fail on its own: when a proposed ID was already taken, a reply to it would land on another person's message. So an op names the ops it needs with `dependsOn`, and the server skips it when one of them failed (D-66). All-or-nothing would mean one long transaction on ordinary hosting. Changed in 0.2.0: the reason no longer says that dependent ops always fail on their own.
 
 ### D-31 Revision preconditions are body fields
 
@@ -472,6 +472,13 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Default:** Two. A repeat by the same person replays that person's link; another person gets a new link, with its own notices (R-LINK-1).
 - **Alternative:** One link per pair, with a list of followers for notices.
 - **Why:** Notices go to the link's creator (D-29). With one shared link, the second person would get the first person's link as a replay and never a notice. Separate links need no follower list and keep removal rights simple (D-61).
+
+### D-66 Batch ops name the ops they depend on
+
+- **Question:** None in the design overview. A batch goes on after a failed op (D-30). How does an op that needs an earlier op's result avoid running against the wrong target?
+- **Default:** An op may carry `dependsOn`, the indexes of earlier ops in the batch. When one of them failed or was skipped, the server skips the op with status 424 (R-BATCH-9). The client also holds queued ops that reference a proposed ID that was taken (R-SYNC-C6).
+- **Alternative:** Stop the whole batch at the first failure, or refer to an earlier op by its idempotency key instead of an ID.
+- **Why:** Proposed IDs (D-13) let offline replies point at an offline card, but an ID can be taken by the time the outbox drains. `dependsOn` keeps independent ops going and stops only the ones that would act on someone else's message. It needs no change to IDs or keys.
 
 ## Open questions outside the contract
 

@@ -760,6 +760,9 @@ Test: A batch of `maxBatchOps + 1` posts: 400 and nothing applied.
 **R-BATCH-8** The version check (R-VER-9), authentication and route errors MUST refuse the whole batch. Board, permission and argument errors MUST apply to each op alone. Source: new.
 Test: A batch with one op on a board that does not exist and one valid op: the first result is 404 `board_not_found`, the second 201.
 
+**R-BATCH-9** An op MAY carry `dependsOn`, a list of indexes of earlier ops in the same batch. When any op it names failed or was skipped, the server MUST NOT apply it, and MUST report it with `skipped: true`, status 424 and an error `usage` that names that index, whatever `stopOnError` says. An index that is not lower than the op's own MUST refuse the whole batch with `400 usage`, and no op is applied (DEFAULT D-66). Source: new.
+Test: bob posts with the proposed ID `msg_000000000bbbbbbbbbb`. alice sends a batch: op 0 posts with that same proposed ID; op 1 replies to it with `dependsOn: [0]`; op 2 posts elsewhere. Results: 409 `message_exists`, 424 skipped, 201; bob's message has no reply. A batch whose op 0 has `dependsOn: [0]`: 400 and nothing applied.
+
 ## The MCP endpoint
 
 **R-MCP-1** The MCP endpoint MUST implement the MCP Streamable HTTP transport at one path (`/mcp` under the base URL): JSON-RPC 2.0 over `POST`, one JSON-RPC message per request, answered with `Content-Type: application/json`. A notification or a response from the client MUST get `202 Accepted` with no body. `GET` on the path MUST get `405`. Source: new; the local server uses stdio.
@@ -833,6 +836,22 @@ These rules bind the local client once it syncs with a server. No client code sy
 
 **R-SYNC-C1** When a pull gets `410 cursor_expired`, the client MUST read every board it syncs for that server again, replace its copy of each with the read, and continue pulling from the read's `cursor`. It MUST NOT drop the outbox or any queued write (DEFAULT D-63). Source: new.
 Test: Client test with a fake server that answers the next pull with `cursor_expired`: the client reads each synced board once, its next pull uses the read's cursor, and its outbox is unchanged.
+
+**R-SYNC-C2** The outbox MUST store each op with the contract version it was written for. After the client moves to a new contract version, it MUST migrate each queued op to that version and keep its idempotency key. An op that it cannot migrate MUST stay queued, marked "needs attention" and shown in `brief`; the client MUST NOT send it or drop it on its own. Source: new.
+Test: Client test: queue three writes under one version, then run a client whose contract changes the shape of one of them: two are sent with their original keys, and the third stays queued and appears in `brief` as needing attention.
+
+**R-SYNC-C3** A write that the server refuses for a reason other than the version (for example `403`, `404 board_not_found` or a `422`) MUST stay in the outbox, marked refused with the error's `reason`, and `brief` MUST show it. The client MUST NOT drop it on its own; the person retries, edits or removes it. Later independent writes still go (DEFAULT D-30). Source: new; overview "Writes".
+Test: Client test with a fake server that answers one queued card with 403: the card stays queued, marked refused with `forbidden`, `brief` lists it, and the next queued write is sent.
+
+**R-SYNC-C4** A queued claim, claim-ready or renew MUST NOT be sent once it is older than its requested lease (or the default lease when it named none), or older than the server's `idempotencyRetentionMs`. The client marks it expired and shows it in `brief`, because a late claim would reserve a task that no agent works on. Source: new.
+Test: Client test with a fake clock: queue a claim with a 30-minute lease while the server is unreachable, advance 31 minutes, reconnect: the claim is not sent, and `brief` lists it as expired.
+
+**R-SYNC-C5** When a queued op gets `409 message_moved`, the client MUST retarget it once to the qualified ID in `next[0]`, keep its idempotency key, and send it again. A second `message_moved` for the same op marks it refused (R-SYNC-C3). Source: new.
+Test: Client test with a fake server that answers a queued reply with `message_moved` and `next: ["test:beta:<id>"]`: the client sends it once to `beta` with the same key; a second `message_moved` leaves it refused.
+
+**R-SYNC-C6** When a queued create with a proposed ID gets `409 message_exists`, the client MUST hold every later queued op that references that ID (a reply, a need, a link, an edit), mark them "needs attention" and show them in `brief`, and MUST NOT send them, because they would act on another person's message. It SHOULD send such ops with `dependsOn` (R-BATCH-9) so that the server skips them in the same batch. Source: new.
+Test: Client test with a fake server that answers a queued post with `message_exists`: the queued reply to it is not sent, and `brief` lists both.
+
 
 ## The local client
 

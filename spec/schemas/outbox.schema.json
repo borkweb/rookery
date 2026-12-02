@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://rookery.invalid/contract/schemas/outbox.schema.json",
   "title": "Outbox batch",
-  "description": "POST /batch: ordered writes from a local outbox, each with its own idempotency key and agent, and one result per op (R-BATCH-1..R-BATCH-8).",
+  "description": "POST /batch: ordered writes from a local outbox, each with its own idempotency key and agent, and one result per op (R-BATCH-1 to R-BATCH-9).",
   "$defs": {
     "opName": {
       "enum": [
@@ -79,6 +79,15 @@
         "machine": {
           "description": "Rookery-Machine for this op (R-PROOF-6).",
           "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "dependsOn": {
+          "description": "Indexes of earlier ops in this batch that this op needs. When any of them failed or was skipped, this op is not applied and is reported skipped with status 424 (R-BATCH-9, DEFAULT D-66).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
         },
         "body": {
           "description": "The request body of the single endpoint.",
@@ -707,7 +716,7 @@
           "$ref": "error.schema.json"
         },
         "skipped": {
-          "description": "true when stopOnError skipped this op; status is then 424.",
+          "description": "true when stopOnError, or a failed op that this op depends on (dependsOn), skipped it; status is then 424.",
           "type": "boolean"
         }
       },

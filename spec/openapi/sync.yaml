@@ -2188,7 +2188,9 @@ paths:
       description: |-
         Each op has its own idempotency key and agent. A version refusal refuses the whole batch (R-VER-9). Ops continue after a failure unless `stopOnError` (DEFAULT D-30).
 
-        Rules: R-BATCH-1, R-BATCH-2, R-BATCH-3, R-BATCH-4, R-BATCH-5, R-BATCH-6, R-BATCH-7, R-BATCH-8, R-VER-9
+        An op may name the earlier ops it needs in `dependsOn`; it is skipped with 424 when one of them failed (DEFAULT D-66).
+
+        Rules: R-BATCH-1, R-BATCH-2, R-BATCH-3, R-BATCH-4, R-BATCH-5, R-BATCH-6, R-BATCH-7, R-BATCH-8, R-BATCH-9, R-VER-9
       tags:
       - Outbox
       parameters:

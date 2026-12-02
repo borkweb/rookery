@@ -38,7 +38,7 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-10 | R-IDEM-2, R-IDEM-3, R-ID-2, R-MCP-12 | fixed | Keys are scoped by actor, not person, so two agents of one person never share a key scope (D-12 changed). The local client's board-wide scope is listed as a deliberate departure. |
 | I-11 | R-IDEM-6 | fixed | Requests with one key in one scope are serialized: a later one replays the first one's success or runs again after its failure. The test adds 16 concurrent claims with one key (D-56). |
 | I-12 | R-IDEM-9, R-IDEM-4, R-CLAIM-4 | fixed | A claim's idempotency record may hold the raw token only while the claim lasts, protected like a bearer token; then the server drops it and a replay returns `token: null` (D-57). |
-| I-13 | R-ID-2, R-BATCH-3 | open | |
+| I-13 | R-BATCH-9, R-SYNC-C6, R-ID-2, R-BATCH-3 | fixed | A batch op may carry `dependsOn`; when an op it names failed or was skipped, the server skips it with 424 (D-66, D-30 changed). R-SYNC-C6 has the client hold queued ops that reference a proposed ID that was taken. |
 | I-14 | R-MCP-3, R-MCP-7, R-CLAIM-6 | open | |
 | I-15 | R-MCP-3, R-MCP-7 | fixed | A session belongs to the person whose token initialized it; another person's token with that session ID gets the same 404 as an unknown session (D-60). The suggested keyed-hash suffix is not adopted: once sessions are bound, the published suffix gives another person nothing, since any `as` they send names an agent of their own person. |
 | I-16 | R-EVT-10 | fixed | A read's cursor may not be later than the state the read shows: the server reads the head first, or both in one snapshot. A concurrent read-then-pull test checks that no post is lost. |
@@ -50,8 +50,8 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-22 | R-VER-14, R-VER-1, R-VER-8 | fixed | R-VER-14 sets the range rules (`deprecatedBelow` needs `deprecatedSince`, `nextMinimum` and `minimumRisesAt`; `nextMinimum` is at most `deprecatedBelow`) and a deprecation window of at least 30 days before `minimum` rises (D-62). The schemas carry the field dependencies; the reset refuses a range that breaks the rest. |
 | I-23 | R-VER-3, R-VER-6 | fixed | Versions compare part by part as integers, and the test checks `0.10.0` against a minimum of `0.2.0` and refuses `0.1.9`. |
 | I-24 | R-VER-13, R-VER-C8 | fixed | A minor that adds a field, parameter or endpoint whose effect a client depends on adds a capability name; a server that implements it lists the name, and a client sends the addition only to a server that lists it (D-52). |
-| I-25 | R-VER-C1, R-VER-C5 | open | |
-| I-26 | R-VER-C1 | open | |
+| I-25 | R-SYNC-C2, R-VER-C5 | fixed | R-SYNC-C2: the outbox stores each op with its contract version and migrates it after an upgrade, keeping its key; an op it cannot migrate stays queued and needs attention. |
+| I-26 | R-SYNC-C3, R-SYNC-C4, R-VER-C1 | fixed | R-SYNC-C3 keeps a refused write in the outbox, marked with its reason and shown in `brief`. R-SYNC-C4 never sends a queued claim, claim-ready or renew that is older than its lease or the key retention. |
 | I-27 | R-FILE-3 | fixed | `created` is per person: `true` the first time this person uploads the bytes, `false` only when this person uploaded them before (D-53). |
 | I-28 | R-LINK-8 | fixed | Only the link's creator, the source message's author, their person acting directly or a manager may remove a link; anyone else gets `403 message_not_owned` (D-61). |
 | I-29 | R-INBOX-7, R-INBOX-8, R-INBOX-10, R-PERM-3 | open | |
@@ -76,4 +76,4 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | N-14 | R-INBOX-2 | open | |
 | N-15 | R-TIME-4, R-LEASE-4 | open | |
 | N-16 | R-EVT-2 | fixed | D-9 now notes the throughput limit of one ordered log and keeps a sequence for each board as the alternative for a later major. |
-| N-17 | R-MOVE-4, R-VER-C5 | open | |
+| N-17 | R-SYNC-C5, R-MOVE-4 | fixed | R-SYNC-C5: a queued op that gets `message_moved` is retargeted once to `next[0]` with the same key. |
