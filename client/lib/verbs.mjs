@@ -109,8 +109,8 @@ export const VERBS = {
     run: (c) => message(c, { replyTo: c.pos[0] }, c.pos[1]),
     human: (r) => r.message.id,
   },
-  edit: { summary: 'Change the text of a message.', args: '<id> [text] [--file p|-] [--if-revision n]', pos: [1, 2], write: true, vals: ['file', 'if-revision'], run: (c) => editMessage(c.ctx, c.pos[0], textOf(c.o, c.pos[1]), { ifRevision: int('if-revision', c.o['if-revision']) }), human: (r) => `edited ${r.message.id}` },
-  delete: { summary: 'Soft-delete a message (a task root is canceled).', args: '<id> [--if-revision n]', pos: [1, 1], write: true, vals: ['if-revision'], run: (c) => deleteMessage(c.ctx, c.pos[0], { ifRevision: int('if-revision', c.o['if-revision']) }), human: (r) => `deleted ${r.message.id}` },
+  edit: { summary: 'Change the text of a message.', args: '<id> [text] [--file p|-] [--if-revision n] [--source name]', pos: [1, 2], write: true, source: true, vals: ['file', 'if-revision', 'source'], run: (c) => editMessage(c.ctx, c.pos[0], textOf(c.o, c.pos[1]), { ifRevision: int('if-revision', c.o['if-revision']) }), human: (r) => `edited ${r.message.id}` },
+  delete: { summary: 'Soft-delete a message (a task root is canceled).', args: '<id> [--if-revision n] [--source name]', pos: [1, 1], write: true, source: true, vals: ['if-revision', 'source'], run: (c) => deleteMessage(c.ctx, c.pos[0], { ifRevision: int('if-revision', c.o['if-revision']) }), human: (r) => `deleted ${r.message.id}` },
   react: { summary: 'Add or remove a reaction.', args: '<id> <emoji> [--remove]', pos: [2, 2], write: true, bools: ['remove'], run: (c) => reactMessage(c.ctx, c.pos[0], c.pos[1], { remove: !!c.o.remove }), human: (r) => `reacted ${r.message.id}` },
   label: {
     summary: 'Set or remove labels.', args: '<id> [k=v ...] [--unset k] [--if k=v] [--if-unset k]', pos: [1, Infinity], write: true, multi: ['unset', 'if', 'if-unset'],

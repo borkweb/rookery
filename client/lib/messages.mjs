@@ -8,7 +8,7 @@ const isUser = (ctx) => ctx.actor === 'user';
 // Edit and delete: the author or user; a source card only by its own source actor (contract R-SOURCE-4).
 function assertMayChange(ctx, row, id) {
   const source = jparse(row.labels, {})['rookery.source'];
-  if (source && row.by !== ctx.actor) fail('message_not_owned', `${id} is mirrored by the source ${source}; only ${row.by} edits or deletes it`, `change it in ${source}, which updates this card`);
+  if (source && row.by !== ctx.actor) fail('message_not_owned', `${id} is mirrored by the source ${source}; only ${row.by} edits or deletes it`, `run it as the source: rookery edit ${id} <text> --source ${source}, or rookery delete ${id} --source ${source}`);
   if (row.by !== ctx.actor && !isUser(ctx)) fail('message_not_owned', `${id} was written by ${row.by}`, 'only the author or user can edit or delete a message');
 }
 const notDeleted = (row) => { if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes'); return row; };

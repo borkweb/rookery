@@ -52,7 +52,7 @@ The full rules are in [Cards and proof](cards-and-proof.md#source-cards).
 
 ### The source identity
 
-The writer of a source card is the actor `source:<name>`. It comes only from `--source` (MCP: `source`). `--as`, `ROOKERY_PROFILE` and MCP `as` refuse any `source:` name with `invalid_profile`. Only `source:<name>` can change the card's labels, edit it or delete it; anyone else, `user` included, gets `message_not_owned`.
+The writer of a source card is the actor `source:<name>`. It comes only from `--source` (MCP: `source`). `--as`, `ROOKERY_PROFILE` and MCP `as` refuse any `source:` name with `invalid_profile`. Only `source:<name>` can change the card's labels, edit it or delete it; anyone else, `user` included, gets `message_not_owned`. The tool edits or deletes its card with `rookery edit <id> <text> --source <name>` or `rookery delete <id> --source <name>`.
 
 **Threat model.** rookery serves one local user, and every local process runs as that user. So this is not access control: any process can pass `--source ci-bot`. What it does:
 

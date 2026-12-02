@@ -61,8 +61,8 @@ A few verbs differ:
 | `read` | `rookery read <channel\|id> [--by a] [--label k=v] [--text s] [--limit n] [--before id]` | A channel gives its threads, newest first, with reply counts; a trailing `/` reads the subtree. An id gives the thread: the root, its replies and, for a task, the task. `--label` is repeatable. `--text` matches a substring, ignoring case. `--limit` defaults to 20. |
 | `post` | `rookery post <channel> [text] [--file p\|-] [--schema name@v <json>] [--label k=v] [--attach path] [--idempotency-key k]` | Prints the new id. With `--schema`, the positional is the block data as JSON, and `--file` gives the text. `--label` and `--attach` are repeatable. |
 | `reply` | `rookery reply <id> [text] [...same options as post]` | Replies in the thread of `<id>`. |
-| `edit` | `rookery edit <id> [text] [--file p\|-] [--if-revision n]` | Only the author or `user`; a source card only through its source (`card --source`). |
-| `delete` | `rookery delete <id> [--if-revision n]` | Soft delete. Only the author or `user`; never a source card. A task root is canceled. |
+| `edit` | `rookery edit <id> [text] [--file p\|-] [--if-revision n] [--source name]` | Only the author or `user`. A source card only as its source: `--source <name>` acts as `source:<name>`. |
+| `delete` | `rookery delete <id> [--if-revision n] [--source name]` | Soft delete. Only the author or `user`. A source card only as its source, with `--source <name>`. A task root is canceled. |
 | `react` | `rookery react <id> <emoji> [--remove]` | An emoji is 1 to 64 bytes with no spaces. |
 | `label` | `rookery label <id> [k=v ...] [--unset k] [--if k=v] [--if-unset k]` | `--unset`, `--if` and `--if-unset` are repeatable. A failed condition is `label_conflict`. `--if` may test a reserved label. |
 | `download` | `rookery download <file id\|message id> [--out path]` | A file id (`file_<64 hex>`) writes the file to `--out` (mode 0600) or stdout. A message id lists its attachments. |

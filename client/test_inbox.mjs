@@ -216,13 +216,20 @@ test('no write path lets another actor change a source card\'s labels', async ()
   } finally { close(); }
 });
 
-test('only the source actor edits or deletes a source card; user gets message_not_owned', () => {
+test('only the source actor edits or deletes a source card: --source works, user and another source are refused', () => {
   const b = newRook();
   const id = rk(b, ask('T-ED')).json().message.id;
-  for (const args of [['edit', id, 'rewritten'], ['delete', id]]) {
+  for (const args of [['edit', id, 'rewritten'], ['delete', id], ['edit', id, 'rewritten', '--source', 'other'], ['delete', id, '--source', 'other']]) {
     const r = rk(b, [...args, '--json']);
-    assert.equal(r.code, 1, args[0]);
-    assert.equal(r.errJson().reason, 'message_not_owned', args[0]);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.equal(r.errJson().reason, 'message_not_owned', args.join(' '));
   }
+  assert.match(rk(b, ['delete', id, '--json']).errJson().hint, new RegExp(`rookery delete ${id} --source ci`));
   assert.equal(rk(b, ['read', id, '--json']).json().message.revision, 1);
+  const edited = rk(b, ['edit', id, 'rewritten by the source', '--source', 'ci', '--json']);
+  assert.equal(edited.code, 0, edited.err);
+  assert.equal(edited.json().message.text, 'rewritten by the source');
+  const deleted = rk(b, ['delete', id, '--source', 'ci', '--json']);
+  assert.equal(deleted.code, 0, deleted.err);
+  assert.equal(deleted.json().message.labels['rookery.deleted'], 'true');
 });
