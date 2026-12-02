@@ -1,13 +1,18 @@
-// Inbox items: what waits on the person, oldest first, each with its question, its options and a link to its thread.
-import { ArrowRight, HelpCircle } from 'lucide-react';
+// Inbox items: what waits on the person, oldest first, each with its question, its options and a link to its thread. When
+// `canResolve` allows it, an item can be answered or dismissed in place.
+import { ArrowRight, HelpCircle, Reply } from 'lucide-react';
+import { useState } from 'react';
 import { ago, firstLine, fullTime, shortRef } from '../format';
 import { refHref } from '../router';
 import type { InboxItem } from '../types';
+import { ResolveForm } from './Resolve';
 import { Actor } from './ui';
 
 const KIND: Record<string, string> = { card: 'card', task: 'blocked task', stuck: 'stuck task', link: 'link notice' };
 
-export function InboxList({ items, showBoard }: { items: InboxItem[]; showBoard: boolean }) {
+export function InboxList({ items, showBoard, canResolve }: { items: InboxItem[]; showBoard: boolean; canResolve?: (i: InboxItem) => boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [done, setDone] = useState<Record<string, string>>({});
   return (
     <ul className="inbox-list">
       {items.map((i) => {
@@ -20,6 +25,9 @@ export function InboxList({ items, showBoard }: { items: InboxItem[]; showBoard:
               <span className="mono muted">{i.channel}</span>
               <span className="muted" title={fullTime(i.createdAt)}>{ago(i.createdAt)}</span>
               <span className="spacer" />
+              {canResolve?.(i) && open !== i.id && !done[i.id] ? (
+                <button type="button" className="link-btn" onClick={() => setOpen(i.id)}><Reply size={13} aria-hidden="true" />Answer or dismiss</button>
+              ) : null}
               {to ? <a className="open-link" href={to}>Open <ArrowRight size={13} aria-hidden="true" /></a> : null}
             </div>
             <div className="inbox-q">
@@ -36,6 +44,12 @@ export function InboxList({ items, showBoard }: { items: InboxItem[]; showBoard:
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {done[i.id] ? <div className="notice" role="status">{done[i.id]}</div> : null}
+            {open === i.id && canResolve?.(i) && !done[i.id] ? (
+              <ResolveForm board={i.board} id={i.id} options={i.options} recommendation={i.recommendation}
+                onDone={(what) => { setOpen(null); setDone((d) => ({ ...d, [i.id]: what === 'answered' ? 'Answered.' : 'Dismissed.' })); }}
+                onCancel={() => setOpen(null)} />
             ) : null}
             <div className="inbox-meta">
               <span>from <Actor actor={i.by} /></span>

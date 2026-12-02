@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { api, ApiError } from './api';
 
 export const RefreshContext = createContext(0);
+// Called after a write succeeds: every loaded view reloads, so counts, lists and the inbox show the change.
+export const WroteContext = createContext<() => void>(() => {});
 
 export type Load<T> = { data: T | null; error: ApiError | null; loading: boolean; reload: () => void };
 

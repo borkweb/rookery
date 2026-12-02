@@ -3,9 +3,11 @@ import { CircleCheck, CircleDot, Clock, FileText, Hand, Inbox, ListTodo, Message
 import type { ReactNode } from 'react';
 import { seg } from '../api';
 import { InboxList } from '../components/InboxList';
+import { resolvableItem } from '../components/Resolve';
 import { Actor, CardPill, Empty, ErrorBanner, Loading, Section, StatePill } from '../components/ui';
 import { ago, firstLine, fullTime } from '../format';
 import { useApi, useApiAll } from '../hooks';
+import { permsOf, useRefusedWrites } from '../perm';
 import { href, type Route } from '../router';
 import type { Board, Channel, Counts, InboxItem, TaskItem, TaskState, ThreadSummary } from '../types';
 
@@ -30,6 +32,7 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
   const counts = useApi<Counts>(board.data ? `/boards/${b}/counts` : null);
   const channels = useApi<{ channels: Channel[] }>(board.data ? `/boards/${b}/channels` : null);
   const inbox = useApi<{ items: InboxItem[] }>(board.data ? `/inbox?boards=${b}` : null);
+  const refused = useRefusedWrites();
 
   if (board.error) {
     return (
@@ -69,7 +72,7 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
 
       {inbox.data?.items.length ? (
         <Section title="Needs you" icon={<Inbox size={15} aria-hidden="true" />} count={inbox.data.items.length}>
-          <InboxList items={inbox.data.items} showBoard={false} />
+          <InboxList items={inbox.data.items} showBoard={false} canResolve={(i) => resolvableItem(i) && permsOf(board.data, refused).resolve} />
         </Section>
       ) : null}
       {inbox.error ? <ErrorBanner error={inbox.error} /> : null}

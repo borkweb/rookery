@@ -22,6 +22,7 @@ export function fakeServer(routes: Record<string, Handler>): Sent[] {
   history.replaceState(null, '', `/#token=${TOKEN}`);
   takeLaunch(window);
   const sent: Sent[] = [];
+  vi.stubGlobal('scrollTo', () => {});
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const [path, qs] = url.split('?');

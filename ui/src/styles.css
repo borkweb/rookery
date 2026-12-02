@@ -452,3 +452,10 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .dl:disabled { opacity: .55; cursor: wait; }
 .dl-error { margin-left: 8px; color: var(--bad); font-family: var(--font); }
 .read-only-note { margin: 0 0 14px; padding: 8px 14px; border-radius: 10px; font-size: 13px; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); }
+.option-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.option-picks .rec-tag { margin-left: 2px; }
+.chip-btn.on .rec-tag { background: var(--you-soft); }
+.needs-box { border-color: var(--you-line); }
+.ask-q { margin: 0 0 10px; font-weight: 550; }
+.inbox-item .resolve-form { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.inbox-item .notice { margin: 8px 0 0; }

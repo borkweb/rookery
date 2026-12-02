@@ -1,10 +1,11 @@
 // A thread, card or task: the root and its replies as Markdown, labels, blocks and proof, the task with its history
 // (R-VIEW-2), the backlinks (R-VIEW-3) and the actions the profile allows.
-import { ArrowLeft, History as HistoryIcon, Link as LinkIcon, ListTodo, MessageSquare } from 'lucide-react';
+import { ArrowLeft, History as HistoryIcon, Inbox, Link as LinkIcon, ListTodo, MessageSquare } from 'lucide-react';
 import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { api, ApiError, seg } from '../api';
 import { Attachments, Blocks } from '../components/Blocks';
 import { Markdown } from '../components/Markdown';
+import { askOf, ResolveForm, resolvableRoot } from '../components/Resolve';
 import { TaskActions } from '../components/TaskActions';
 import { Actor, CardPill, Empty, ErrorBanner, Labels, Loading, Section, StatePill } from '../components/ui';
 import { ago, fullTime, shortRef } from '../format';
@@ -194,6 +195,15 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
           </Section>
         </div>
         <aside className="thread-side">
+          {perms.resolve && resolvableRoot(m, t.task) ? (
+            <Section title="Needs you" icon={<Inbox size={15} aria-hidden="true" />}>
+              <div className="card-box needs-box">
+                <p className="ask-q">{askOf(m).question ?? t.task?.reason ?? 'This waits on your answer.'}</p>
+                <ResolveForm key={rootId} board={board} id={rootId} options={askOf(m).options} recommendation={askOf(m).recommendation}
+                  onDone={(what) => { setNotice(what === 'answered' ? 'Answered.' : 'Dismissed.'); thread.reload(); }} />
+              </div>
+            </Section>
+          ) : null}
           {t.task ? (
             <Section title="Task" icon={<ListTodo size={15} aria-hidden="true" />}>
               <div className="card-box">
