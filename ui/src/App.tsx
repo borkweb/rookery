@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isLocked, onUnauthorized, unlock } from './api';
 import { onNewToken } from './token';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Gate } from './components/Gate';
 import { TopBar } from './components/TopBar';
 import { RefreshContext, WroteContext } from './hooks';
@@ -39,12 +40,14 @@ export function App() {
         <TopBar route={route} theme={theme} onToggleTheme={toggle} onRefresh={doRefresh} busy={busy} locked={locked} />
         {locked ? <Gate /> : (
           <main className="main">
-            {route.name === 'boards' ? <BoardsScreen /> : null}
-            {route.name === 'board' ? <BoardScreen route={route} /> : null}
-            {route.name === 'thread' ? <ThreadScreen board={route.board} id={route.id} onChanged={wrote} /> : null}
-            {route.name === 'search' ? <SearchScreen q={route.q} board={route.board} /> : null}
-            {route.name === 'inbox' ? <InboxScreen /> : null}
-            {route.name === 'missing' ? <Empty>No page here. <a href="#/">Show the boards</a>.</Empty> : null}
+            <ErrorBoundary resetKey={JSON.stringify(route)}>
+              {route.name === 'boards' ? <BoardsScreen /> : null}
+              {route.name === 'board' ? <BoardScreen route={route} /> : null}
+              {route.name === 'thread' ? <ThreadScreen board={route.board} id={route.id} onChanged={wrote} /> : null}
+              {route.name === 'search' ? <SearchScreen q={route.q} board={route.board} /> : null}
+              {route.name === 'inbox' ? <InboxScreen /> : null}
+              {route.name === 'missing' ? <Empty>No page here. <a href="#/">Show the boards</a>.</Empty> : null}
+            </ErrorBoundary>
           </main>
         )}
       </WroteContext.Provider>
