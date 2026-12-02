@@ -1139,6 +1139,77 @@
       "note": "dave's lease lapsed after the round's first result, so the read shows the state that recording the lapse gives (R-SHARE-3, R-SHARE-7); cursor equals bob's result cursor, so nothing was written."
     },
     {
+      "name": "alice creates a task on beta that needs it: waiting",
+      "request": {
+        "method": "POST",
+        "path": "/boards/beta/tasks",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "release",
+          "text": "release after the deploy",
+          "needs": [
+            "test:alpha:msg_0mx5ab0322pppppppppp"
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "ref": "test:beta:msg_0mx5ab0325ssssssssss",
+          "message": {
+            "id": "msg_0mx5ab0325ssssssssss",
+            "channel": "release",
+            "text": "release after the deploy",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {
+              "board.task": "waiting"
+            },
+            "reactions": {},
+            "attachments": [],
+            "blocks": [],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:02:02.000Z"
+          },
+          "task": {
+            "state": "waiting",
+            "owner": "alice",
+            "for": null,
+            "needs": [
+              "test:alpha:msg_0mx5ab0322pppppppppp"
+            ],
+            "claim": null,
+            "leaseMs": 1800000,
+            "result": null,
+            "reason": null,
+            "blockKind": null,
+            "requireVerified": false
+          },
+          "cursor": "c0000003216"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "w2": "/message/id",
+        "c16": "/cursor"
+      },
+      "note": "The need reads completed, but a need check uses the stored state, and a write to beta does not record alpha's lapses (R-SHARE-3, R-SHARE-11)."
+    },
+    {
       "name": "alice posts in another channel",
       "request": {
         "method": "POST",
@@ -1176,7 +1247,7 @@
             "revision": 1,
             "createdAt": "2030-01-01T00:02:02.000Z"
           },
-          "cursor": "c0000003218"
+          "cursor": "c0000003220"
         }
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
@@ -1206,7 +1277,7 @@
         "body": {
           "events": [
             {
-              "cursor": "c0000003216",
+              "cursor": "c0000003217",
               "type": "task.expired",
               "createdAt": "2030-01-01T00:02:02.000Z",
               "board": "alpha",
@@ -1235,7 +1306,7 @@
               }
             },
             {
-              "cursor": "c0000003217",
+              "cursor": "c0000003218",
               "type": "task.completed",
               "createdAt": "2030-01-01T00:02:02.000Z",
               "board": "alpha",
@@ -1263,7 +1334,7 @@
               }
             },
             {
-              "cursor": "c0000003218",
+              "cursor": "c0000003220",
               "type": "message.posted",
               "createdAt": "2030-01-01T00:02:02.000Z",
               "board": "alpha",
@@ -1287,7 +1358,7 @@
               }
             }
           ],
-          "cursor": "c0000003218",
+          "cursor": "c0000003220",
           "more": false
         }
       },
@@ -1296,7 +1367,62 @@
         "/events/*/cursor",
         "/cursor"
       ],
-      "note": "Events that record a lapse show the message as a read shows it (R-SHARE-10, R-SHARE-11)."
+      "note": "Events that record a lapse show the message as a read shows it (R-SHARE-10, R-SHARE-11). The waiter's task.ready, on beta, is in the same step (R-SHARE-11, R-NEEDS-3)."
+    },
+    {
+      "name": "the step that recorded the lapse readied the waiter on beta",
+      "request": {
+        "method": "GET",
+        "path": "/events?boards=beta&after=c0000003216",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "events": [
+            {
+              "cursor": "c0000003219",
+              "type": "task.ready",
+              "createdAt": "2030-01-01T00:02:02.000Z",
+              "board": "alpha",
+              "actor": "dave",
+              "payload": {},
+              "message": {
+                "id": "msg_0mx5ab0325ssssssssss",
+                "channel": "release",
+                "text": "release after the deploy",
+                "re": null,
+                "replyTo": null,
+                "by": "alice",
+                "labels": {
+                  "board.task": "ready"
+                },
+                "reactions": {},
+                "attachments": [],
+                "blocks": [],
+                "from": null,
+                "noSync": true,
+                "revision": 1,
+                "createdAt": "2030-01-01T00:02:02.000Z"
+              }
+            }
+          ],
+          "cursor": "c0000003219",
+          "more": false
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
+      "variable": [
+        "/events/*/cursor",
+        "/cursor"
+      ],
+      "note": "The completion by the lapse readies the waiter in the same step (R-SHARE-11, R-NEEDS-3)."
     }
   ]
 }

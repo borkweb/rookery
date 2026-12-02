@@ -769,6 +769,66 @@
         "/hint",
         "/next"
       ]
+    },
+    {
+      "name": "carol names an unreadable board with an empty query: boards first",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=&boards=alpha",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer carol-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "reason": "forbidden",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "note": "R-PREC-1: the board permission (step 6) comes before the arguments (step 7) (R-SEARCH-2)."
+    },
+    {
+      "name": "bob names a board that does not exist",
+      "request": {
+        "method": "GET",
+        "path": "/search?q=x&boards=nosuch",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer bob-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+        },
+        "body": {
+          "reason": "forbidden",
+          "message": "x",
+          "hint": null,
+          "next": []
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ],
+      "note": "An unknown board gets 403 like an unreadable one, not board_not_found, so the answer does not show which boards exist (R-SEARCH-2)."
     }
   ]
 }

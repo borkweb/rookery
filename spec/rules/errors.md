@@ -42,6 +42,7 @@ The order for each operation family, from the local code:
 | Label | `message_deleted`, `label_conflict`, then the source card guard (`message_not_owned`) | R-PREC-4 |
 | Resolve | `message_deleted`, `source_card`, `invalid_card` (not waiting), `forbidden` (not for you), then the task order for a task item | R-PREC-5 |
 | Post, reply, card | `message_deleted` (reply target, or a source card update), `message_not_owned` (a source card update by another actor), `schema_not_found`, `invalid_block`, `proof_missing_file`, `proof_required`, `proof_failed`, `message_exists` | R-PREC-1, R-SOURCE-2 |
+| Search | Step 5 does not apply: `boards` is a parameter, not the path, so an unknown `boards` entry gets `403 forbidden` at step 6, as an unreadable one does, before any argument error of step 7 | R-SEARCH-2 |
 | Batch op | `dependency_failed` (424) for an op whose `dependsOn` names an op that failed or was skipped, before the op's own checks | R-BATCH-9 |
 | Card close | `message_not_found` (unknown key), `message_deleted`, `message_not_owned`, then a replay when the card is already closed | R-SOURCE-5 |
 | Link remove | `link_not_found`, then `message_not_owned` | R-LINK-8 |

@@ -163,7 +163,7 @@ An independent review of 0.3.0 before its tag found 1 BLOCKER, 12 IMPORTANT and 
 | F3-12 | BLOCKER: the local profile served every local process and OS user | fixed | D-92 states the threat model; an access token guards every API request, reads included, and is delivered once in a URL fragment, never in a page; the Host check covers every path; own origin is `http://` plus the checked Host; 25 cases in `vectors/local-access.json`. |
 | F3-13 | D-74 said every regex engine reads the `completion` pattern the same | fixed | A README convention reads every contract `pattern` as R-SCHEMA-7 does, D-74 is corrected, and "Wording fixes" above records the clarification. |
 | F3-14 | R-VER-13's baseline sentence was false | fixed | A 0.2.0 server lists every capability except those a later minor added (`shared-tasks`). |
-| F3-15 | Search page-token binding, unknown boards and error order | fixed | R-SEARCH-1 and R-SEARCH-2: the token binds `q`, `boards`, `channel` and `wide`; only the current revision is searched; `wide` is a boolean; an unknown board gets 403; the order is stated. |
+| F3-15 | Search page-token binding, unknown boards and error order | fixed | R-SEARCH-1 and R-SEARCH-2: the token binds `q`, `boards`, `channel` and `wide`; only the current revision is searched; `wide` is a boolean; an unknown board gets 403. After the recheck (N1), the order follows R-PREC-1: `boards` first, then the arguments, then `page`, with a "Search" row in errors.md. |
 | F3-16 | An unreachable quorum keeps the task `ready` | fixed | The smaller fix: D-75's reason is corrected and R-SHARE-7 says the owner finishes or cancels such a task; no new state. |
 | F3-17 | Markdown vector gaps, never rendered | fixed | Five new vectors, an image inside a link shows only its alt text (R-UI-C8), and check-spec renders every case with markdown-it-py. |
 | F3-18 | Normalizer whitespace, case and ports differed from the rule | fixed | ASCII whitespace only, ASCII letters of the host lower-cased, ports 1 to 65535, and the first `remote.origin.url`; the rule and the normalizer agree, with vectors. |
@@ -182,6 +182,30 @@ An independent review of 0.3.0 before its tag found 1 BLOCKER, 12 IMPORTANT and 
 | L4 | Backlinks had no paging | fixed | Confirmed: `limit` and a `next` token, as search pages (R-VIEW-3, `link.schema.json`, `sync.yaml`). |
 | L5 | Host header case, trailing dot and port 80 | fixed | Confirmed: R-UI-C2 compares the host name ASCII case-insensitively, refuses a trailing dot, and R-UI-C1 refuses port 80; fixed with F3-12. |
 | L6 | A shared create from an existing single task replays it | fixed | Confirmed: R-SHARE-2 says the create returns the task as R-IDEM-8 says, so the client checks `participation`. |
+
+### Findings of the 0.3.0 recheck
+
+A second independent review checked the fixes above and found no BLOCKER, 2 IMPORTANT and 5 NIT findings. The recheck listed its NITs without IDs; here they are N3 to N7, in its order. The two IMPORTANT findings are fixed; the NITs are deferred to a later release.
+
+| Finding | Subject | Status | Resolution |
+| --- | --- | --- | --- |
+| N1 | R-SEARCH-2's check order contradicted R-PREC-1 and R-PERM-3 | fixed | R-SEARCH-2 checks `boards` first (`403` for an unreadable or unknown board), then `q`, `wide`, `limit` and `channel`, then `page`; errors.md gains a "Search" row for the `403` in place of `board_not_found`; `search-text` adds an empty query on an unreadable board and an unknown board, each `403`. |
+| N2 | A task that reads `completed` only lazily had no defined effect on a need check from another board | fixed | R-SHARE-3: any check of a need's state uses the stored state, and only the named surfaces show the lazy one; `shared-lapse` creates a waiter on `beta` before the lapse is recorded, sees it `waiting`, and sees it readied in the step that records the lapse. |
+| N3 | A bracketed host is checked by a character class, not an IPv6 parser | deferred | See "Carried to a later release". |
+| N4 | "A space" in R-ROUTE-C1 step 1 is not named as U+0020 | deferred | See "Carried to a later release". |
+| N5 | The local profile's `Origin` check order and unknown paths without a token | deferred | See "Carried to a later release". |
+| N6 | `shared-blind` lacks a write or claim result and the MCP views | deferred | See "Carried to a later release". |
+| N7 | The order in which several lapses recorded by one write are recorded | deferred | See "Carried to a later release". |
+
+### Carried to a later release
+
+The 0.3.0 recheck's NITs, in its wording, one line each. 0.3.0 leaves each as it is:
+
+- N3: R-ROUTE-C1 step 6 calls a bracketed host "an IPv6 literal (hex digits, `:` and `.`)", and the reference normalizer accepts `https://[1.2]/x` as `[1.2]/x`; a Rust client that parses with `Ipv6Addr` gives no key.
+- N4: R-ROUTE-C1 step 1 refuses "a space"; only the vector `no-break-space-kept` says that U+00A0 is not one.
+- N5: The local profile does not place the `Origin` check relative to route and argument errors, or say how a path that is neither a UI file nor an API route is classed when it comes without a token (`401` or `404`).
+- N6: `shared-blind` has no step for a write or claim result, or for the MCP views (`rookery_brief`, `rookery_tasks`), of surface (1).
+- N7: When several participations lapse and one write records them all, the order in which they are recorded is not stated; under `all`, it decides the `actor` of the event that completes the task.
 
 ## 0.2.0
 
