@@ -129,7 +129,7 @@ code, pre, .mono { font-family: var(--mono); }
   display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; height: 36px; min-width: 260px;
   border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text-3);
 }
-.search:focus-within { border-color: var(--accent); }
+.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .search input { border: 0; outline: 0; background: transparent; color: var(--text); font-size: 13px; width: 100%; }
 
 .seg {
@@ -481,3 +481,7 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .emoji-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .emoji-picks .reaction { font-size: 15px; padding: 2px 9px; }
 .row2 .btn { align-self: flex-end; }
+.message-tools { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 6px; }
+.message-tools > * { min-width: 0; }
+.message-tools > :has(form, .form-error) { flex-basis: 100%; }
+.message-tools .labels, .message-tools .reactions { margin-top: 8px; }

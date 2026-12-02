@@ -37,8 +37,10 @@ function MessageView({ m, root, result, edit }: { m: Message; root?: boolean; re
       {m.deleted ? <p className="muted">This message was deleted.</p> : <Markdown text={m.text} />}
       <Blocks blocks={m.blocks} />
       <Attachments list={m.attachments} />
-      {edit && !m.deleted ? <LabelEditor board={edit.board} m={m} skip={HIDDEN_LABELS} onDone={edit.onDone} /> : <Labels labels={m.labels} skip={HIDDEN_LABELS} />}
-      <Reactions m={m} edit={m.deleted ? null : edit} />
+      <div className="message-tools">
+        {edit && !m.deleted ? <LabelEditor board={edit.board} m={m} skip={HIDDEN_LABELS} onDone={edit.onDone} /> : <Labels labels={m.labels} skip={HIDDEN_LABELS} />}
+        <Reactions m={m} edit={m.deleted ? null : edit} />
+      </div>
     </article>
   );
 }

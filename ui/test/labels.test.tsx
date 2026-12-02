@@ -47,4 +47,9 @@ it("shows the server's refusal of a reserved key inline", async () => {
   expect(alert.textContent).toContain('the label prefix of rookery.inbox is reserved');
   expect((screen.getByLabelText('Key') as HTMLInputElement).value).toBe('rookery.inbox');
   expect(done).not.toHaveBeenCalled();
+  // Close drops the refused key and the error, so the next add starts empty.
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Add a label' }));
+  expect((screen.getByLabelText('Key') as HTMLInputElement).value).toBe('');
 });

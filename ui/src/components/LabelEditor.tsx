@@ -58,7 +58,7 @@ export function LabelEditor({ board, m, skip = [], onDone }: { board: string; m:
           <p className="form-note">A key is a-z, 0-9, dot, underscore and dash. Keys that start with board. or rookery. belong to rookery.</p>
           <div className="form-actions">
             <button type="submit" className="btn primary" disabled={w.busy || !key.trim()}>{w.busy ? <Spinner /> : <Plus size={14} aria-hidden="true" />}Add label</button>
-            <button type="button" className="btn" disabled={w.busy} onClick={() => { setAdding(false); w.clear(); }}>Close</button>
+            <button type="button" className="btn" disabled={w.busy} onClick={() => { setAdding(false); setKey(''); setValue(''); w.clear(); }}>Close</button>
           </div>
         </form>
       ) : null}
