@@ -222,6 +222,43 @@ def strings_outside(node, path, variable, out):
         out.append(("/" + "/".join(path), node))
 
 
+RX_ESC = set("\\^$.|?*+()[]{}/-nt")
+
+
+def regex_in_subset(rx):
+    """The fixture regex subset (README, 'Golden fixtures'): what Python re, ECMA-262 and PCRE2 read the same way."""
+    i, prev_quant = 0, False
+    while i < len(rx):
+        c = rx[i]
+        if c == "\\":
+            if i + 1 >= len(rx) or rx[i + 1] not in RX_ESC:
+                return f"escape {rx[i:i + 2]!r}"
+            i, prev_quant = i + 2, False
+            continue
+        if c == "(":
+            if not rx.startswith("(?:", i):
+                return "a group other than (?:...)"
+            i, prev_quant = i + 3, False
+            continue
+        if c == "?" and prev_quant:
+            return "a lazy quantifier"
+        if c == "[":
+            j = i + 1
+            while j < len(rx) and rx[j] != "]":
+                if rx[j] == "\\":
+                    if j + 1 >= len(rx) or rx[j + 1] not in RX_ESC:
+                        return f"escape {rx[j:j + 2]!r} in a class"
+                    j += 1
+                elif rx[j] == "[":
+                    return "a nested class"
+                j += 1
+            i, prev_quant = j + 1, False
+            continue
+        prev_quant = c in "*+?}"
+        i += 1
+    return None
+
+
 nlint = 0
 nmatch = 0
 for p in fx:
@@ -238,6 +275,9 @@ for p in fx:
                 re.compile(rx)
             except re.error as e:
                 bad(f"{name_i}: match {ptr} is not a valid regular expression: {e}")
+            why = regex_in_subset(rx)
+            if why:
+                bad(f"{name_i}: match {ptr} uses {why}, outside the fixture regex subset")
         for h in st.get("matchHeaders", {}):
             if h in st["response"].get("headers", {}):
                 bad(f"{name_i}: header {h} is both matched and listed literally")

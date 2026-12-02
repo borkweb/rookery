@@ -160,6 +160,41 @@
         "/held"
       ],
       "note": "The write probe also checks that the last answer arrives within 3 s of the first request; timing is not part of a fixture (R-TEST-9)."
+    },
+    {
+      "name": "a hold over 10,000 ms",
+      "request": {
+        "method": "POST",
+        "path": "/test/hold",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "ms": 10001
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testHoldAny",
+      "response": {
+        "status": 400,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "usage",
+          "message": "ms is at most 10000",
+          "hint": "hold for 10000 ms or less",
+          "next": [
+            "hold for 10000 ms or less"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
     }
   ]
 }

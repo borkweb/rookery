@@ -25,7 +25,7 @@ When a request breaks more than one rule, the server returns the first error in 
 6. **Board permission for the operation:** `forbidden` (R-PERM-3).
 7. **Arguments:** `usage`, `invalid_channel`, `invalid_label`, `invalid_profile`, `text_too_long`, `reserved_label`, `reserved_schema`, `invalid_schema`, `cross_server_reference`, `no_repo`, and `as_required` on resolve. The server validates every argument before it reads any stored row. `invalid_card` and `invalid_block` from validating the shape of a request also belong here.
 8. **Idempotency lookup:** a key that is already recorded returns the stored result here, with no error (R-IDEM-2).
-9. **Target:** `message_not_found`, `message_moved`, `link_not_found`, and for an events pull, `cursor_expired` (R-EVT-13).
+9. **Target:** `message_not_found`, `message_moved`, `link_not_found`, and for an events pull, `usage` for an `after` of the right form that names a position the server never reached (R-EVT-5), then `cursor_expired` (R-EVT-13).
 10. **Operation:** the order of each family below.
 
 The order for each operation family, from the local code:

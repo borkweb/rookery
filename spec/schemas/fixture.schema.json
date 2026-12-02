@@ -176,7 +176,7 @@
           }
         },
         "parallel": {
-          "description": "Send this step this many times at once. The live bodies are not compared with the recorded body, which only shows one response's shape and validates against responseSchema; 'outcomes' lists the allowed statuses with their counts, and 'equalAcross' the values all responses share.",
+          "description": "Send this step this many times at once. The live bodies are not compared with the recorded body, which only shows one response's shape and validates against responseSchema; 'outcomes' lists the allowed statuses with their counts, and 'equalAcross' the values all responses share. Each response's headers are checked against response.headers, absentHeaders and matchHeaders, as for any step.",
           "type": "integer",
           "minimum": 2
         },
@@ -207,7 +207,7 @@
           }
         },
         "match": {
-          "description": "Pointer to an ECMA-262 regular expression, tested as a search. The value at the pointer (inside embeddedJson too) must be a string that matches. A matched pointer is not compared with the recording.",
+          "description": "Pointer to a regular expression in the fixture regex subset (README, 'Golden fixtures'), tested as a search. The value at the pointer (inside embeddedJson too) must be a string that matches. A matched pointer is not compared with the recording.",
           "type": "object",
           "propertyNames": {
             "$ref": "#/$defs/pointer"
@@ -217,7 +217,7 @@
           }
         },
         "matchHeaders": {
-          "description": "Header name to an ECMA-262 regular expression, tested as a search. The header must be present and match. A header listed here is not also listed in response.headers.",
+          "description": "Header name to a regular expression in the fixture regex subset, tested as a search. The header must be present and match. A header listed here is not also listed in response.headers.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -250,7 +250,7 @@
           }
         },
         "derive": {
-          "description": "Name to a part of an earlier capture: the code points from start to end of the captured value. The recorded part is replaced by the live part in later steps, like a capture. For example the first 8 characters of a session ID, which name an MCP actor.",
+          "description": "Name to a part of an earlier capture: the code points from start up to, but not including, end. The recorded part is replaced by the live part in later steps, like a capture. For example the first 8 characters of a session ID (start 0, end 8), which name an MCP actor.",
           "type": "object",
           "additionalProperties": {
             "type": "object",

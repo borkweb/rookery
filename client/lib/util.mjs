@@ -90,6 +90,10 @@ export function parseDuration(text) {
 export const newId = (now = Date.now()) => `msg_${Math.floor(now).toString(36).padStart(9, '0')}${randomBytes(5).toString('hex')}`;
 export const newToken = () => randomBytes(16).toString('hex');
 
+// Unicode's simple lowercase mapping, one code point at a time: no Final_Sigma context and no locale (contract R-MSG-10).
+// toLowerCase on a single code point gives the simple mapping, except U+0130, whose full mapping adds a combining dot.
+export const simpleLower = (s) => Array.from(String(s), (c) => (c === '\u0130' ? 'i' : c.toLowerCase())).join('');
+
 export const clean = (s) => String(s ?? '').replace(CONTROL_G, '');
 export const cut = (s, n) => (s.length > n && charCount(s) > n ? `${headChars(s, n - 1)}…` : s);
 export const jparse = (s, fallback) => { try { return JSON.parse(s); } catch { return fallback; } };

@@ -604,11 +604,13 @@
         },
         "eventRetentionMs": {
           "description": "Set limits.eventRetentionMs for this test run (R-EVT-13).",
-          "type": "integer"
+          "type": "integer",
+          "minimum": 604800000
         },
         "mcpSessionIdleMs": {
           "description": "Set limits.mcpSessionIdleMs for this test run (R-MCP-13).",
-          "type": "integer"
+          "type": "integer",
+          "minimum": 86400000
         },
         "contract": {
           "description": "Narrow the accepted range to test the handshake (R-TEST-4). minimum is at most the server's current version. A range that breaks R-VER-14 gets 400 usage.",
@@ -721,6 +723,19 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 10000
+        }
+      }
+    },
+    "testHoldAny": {
+      "description": "A POST /test/hold body of any ms; one over 10,000 gets 400 usage (R-TEST-9).",
+      "type": "object",
+      "required": [
+        "ms"
+      ],
+      "properties": {
+        "ms": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

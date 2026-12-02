@@ -159,3 +159,12 @@ test('end to end, limits and cuts count code points: a 600-emoji proof summary, 
   const over = rk(b, ['card', 'cards/demo', '--status', 'in-progress', '--asked', 'a', '--did', smile.repeat(4001), '--json']);
   assert.equal(over.errJson().reason, 'invalid_card');
 });
+
+test('the read text filter lower-cases one code point at a time: a final sigma and a dotted capital I still match', () => {
+  const b = newRook();
+  assert.equal(rk(b, ['post', 'g', 'ΟΔΟΣ']).code, 0);
+  assert.equal(rk(b, ['post', 'g', 'İstanbul']).code, 0);
+  const find = (q) => rk(b, ['read', 'g', '--text', q, '--json']).json().threads.map((t) => t.message.text);
+  assert.deepEqual(find('οδοσ'), ['ΟΔΟΣ']);
+  assert.deepEqual(find('istanbul'), ['İstanbul']);
+});

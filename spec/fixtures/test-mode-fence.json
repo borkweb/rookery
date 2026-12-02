@@ -41,7 +41,7 @@
         "/next"
       ],
       "matchHeaders": {
-        "WWW-Authenticate": "^Bearer\\b"
+        "WWW-Authenticate": "^[Bb][Ee][Aa][Rr][Ee][Rr](?: |$)"
       }
     },
     {
@@ -85,7 +85,7 @@
         ]
       },
       "matchHeaders": {
-        "WWW-Authenticate": "^Bearer\\b"
+        "WWW-Authenticate": "^[Bb][Ee][Aa][Rr][Ee][Rr](?: |$)"
       }
     },
     {
@@ -121,7 +121,7 @@
         "/next"
       ],
       "matchHeaders": {
-        "WWW-Authenticate": "^Bearer\\b"
+        "WWW-Authenticate": "^[Bb][Ee][Aa][Rr][Ee][Rr](?: |$)"
       }
     },
     {
@@ -166,7 +166,7 @@
         ]
       },
       "matchHeaders": {
-        "WWW-Authenticate": "^Bearer\\b"
+        "WWW-Authenticate": "^[Bb][Ee][Aa][Rr][Ee][Rr](?: |$)"
       }
     },
     {
@@ -193,7 +193,10 @@
           "next": [
             "check the path"
           ]
-        }
+        },
+        "absentHeaders": [
+          "WWW-Authenticate"
+        ]
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
       "variable": [
@@ -226,7 +229,10 @@
           "next": [
             "check the path"
           ]
-        }
+        },
+        "absentHeaders": [
+          "WWW-Authenticate"
+        ]
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
       "variable": [

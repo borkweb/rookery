@@ -156,10 +156,10 @@ An independent review of this version before its release found 1 BLOCKER, 15 IMP
 | M-6 | R-MCP-13's test and the unused token | fixed | `mcp-session-lifetime` now continues the claim in the second session with the epoch and token it captured, and matches the `claim_not_held` text instead of relying on a note. |
 | M-7 | An `after` the server did not issue | fixed | R-EVT-5 refuses an `after` that is not of the server's cursor form with the arguments, and one that names a position never reached after them. |
 | M-8 | Malformed `dependsOn` and the skipped op's code | fixed | A `dependsOn` that is not a list of distinct lower integers refuses the whole batch; a skipped dependent op gets its own code, `dependency_failed` (424), and R-SYNC-C3 keeps it queued with its dependency. |
-| M-9 | Per-person links and who removes them | fixed | Only the link's creator, their person or a manager removes a link, no longer the source message's author, and a thread view lists every person's links with their `by` (D-61 changed). |
+| M-9 | Per-person links and who removes them | fixed | Only the link's creator, their person or a manager removes a link, no longer the source message's author, and a thread view lists every person's links with their `by` (D-61 changed). After the delta review, the `message_not_owned` row of errors.md agrees with R-LINK-8 too. |
 | M-10 | `idempotencyKey` on `rookery_tasks` create | fixed | A server ignores `idempotencyKey` on `rookery_tasks` op `create`, where `id` is the key. |
 | M-11 | The `emoji` schema counted bytes as characters | fixed | R-MSG-9 defines an emoji as 1 to 64 bytes with no whitespace from a listed set, and `ids.schema.json` spells the set out instead of `\S`. |
-| M-12 | The case-insensitive text filter | fixed | R-MSG-10's text filter lower-cases with Unicode's full default mapping, locale-independent, as ECMA-262 `toLowerCase` does, which is what the local client does. |
+| M-12 | The case-insensitive text filter | fixed | R-MSG-10's text filter lower-cases with Unicode's full default mapping, locale-independent, as ECMA-262 `toLowerCase` does, which is what the local client does. After the delta review, the mapping is the simple one per code point, without Final_Sigma, and the local client follows it. |
 | M-13 | CHANGES mapped an unpublished review | fixed | The 0.1.0 table says the review was external and unpublished, and gives each finding a subject. |
 | M-14 | R-IDEM-9 missing from README item 4 | fixed | README item 4 lists R-IDEM-9's protection at rest. |
 | M-15 | The `test-mode` capability on a production server | fixed | A capability says what a server supports: `test-mode` means it can start in test mode, and `testMode` says whether it is in it. |
@@ -181,15 +181,15 @@ A second independent review checked the fixes above and found no BLOCKER, 8 IMPO
 | R2-I7 | The local client could no longer edit or delete a source card | fixed | `edit` and `delete` take `--source <name>`, which acts as `source:<name>` as `card` and `card close` do, so the tool can edit or delete its own card; `user` and another source are still refused, and the refusal's hint names the working command. Tests cover all four cases; `docs/cli.md`, `docs/errors.md` and `docs/integrations.md` describe it. The integration version is unchanged, for the user to decide. |
 | R2-I8 | D-70's reason contradicted its duplicate-key refusal | fixed | A duplicate key is no longer refused: it takes its last value at its first position, which the standard parsers of JavaScript, PHP and Rust already do. R-MSG-14, its test, fixture `i-json` and D-70 say so. |
 | R2-N1 | errors.md's link-removal wording | fixed | errors.md's `message_not_owned` row now matches R-LINK-8: the source message's author may not remove another person's link. |
-| R2-N2 | The regular-expression dialect of fixture matchers | open | |
-| R2-N3 | A case-sensitive `Bearer` match | open | |
-| R2-N4 | "Both or neither" for a header in the fence pairs | open | |
-| R2-N5 | Parallel step headers and `derive`'s end | open | |
+| R2-N2 | The regular-expression dialect of fixture matchers | fixed | The README names a fixture regex subset that Python `re`, ECMA-262 and PCRE2 read alike, and `check-spec.py` refuses a fixture regex outside it. |
+| R2-N3 | A case-sensitive `Bearer` match | fixed | The `Bearer` matchers are case-insensitive by construction (`^[Bb][Ee][Aa][Rr][Ee][Rr](?: |$)`), inside the subset. |
+| R2-N4 | "Both or neither" for a header in the fence pairs | fixed | The 404 pair of `test-mode-fence` lists `WWW-Authenticate` in `absentHeaders` on both steps, and the 401 pairs match it on both, so each pair shows both or neither. |
+| R2-N5 | Parallel step headers and `derive`'s end | fixed | A `parallel` step's headers are checked as for any step, and `derive`'s `end` is exclusive, in the README and the schema. |
 | R2-N6 | Fixture bodies cannot carry raw JSON | fixed | `rawBody` may carry any request body with the step's `Content-Type`. `i-json` and `mcp-i-json` send the lone surrogate, the duplicate key, the large integer and `1e400` as raw bodies, so no fixture file holds a lone surrogate. |
-| R2-N7 | `/test/hold` touched no store connection | open | |
+| R2-N7 | `/test/hold` touched no store connection | fixed | `POST /test/hold` holds one store connection from the writes' pool for its whole time, and an `ms` over 10,000 gets `400 usage` (a `test-hold` step). The 3-second bound stays in CHANGES.md's list of what no fixture can show. |
 | R2-N8 | The session-prefix uniqueness window and name | fixed | R-MCP-3 compares default actors (the cleaned client name plus the prefix) over `max(maxCheckoutLeaseMs, idempotencyRetentionMs)`, so neither held claims nor key scopes are shared (D-25). |
 | R2-N9 | R-MSG-14 was stricter than I-JSON and covered uploads | fixed | R-MSG-14 covers every JSON request body (not `PUT /files`), requires finite doubles, and caps only integer literals at 2^53 - 1, as I-JSON's SHOULD made a MUST; `1e20` is accepted. |
-| R2-N10 | Final_Sigma in the text filter | open | |
+| R2-N10 | Final_Sigma in the text filter | fixed | R-MSG-10's text filter uses Unicode's simple lowercase mapping per code point, from Unicode 15.0 data or later, with no Final_Sigma and no locale. The local client now does the same, with a test for a final sigma and a dotted capital I. |
 | R2-N11 | What counts as another person's message in a move | fixed | R-MOVE-2 counts another person's reply or link, and not a soft-deleted reply, which holds nothing; the test covers both. |
-| R2-N12 | An unreached cursor had no precedence step | open | |
-| R2-N13 | `dependsOn` bounds, the stop-and-depend overlap, and the reset's session minimum | open | |
+| R2-N12 | An unreached cursor had no precedence step | fixed | errors.md's step 9 places `usage` for an unreached cursor before `cursor_expired`. |
+| R2-N13 | `dependsOn` bounds, the stop-and-depend overlap, and the reset's session minimum | fixed | `dependsOn` indexes are non-negative, `dependency_failed` wins over `stopOnError`'s `usage` when a named op failed, and the reset's `mcpSessionIdleMs` and `eventRetentionMs` have meta's minimums. |
