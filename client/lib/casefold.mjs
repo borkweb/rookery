@@ -2,6 +2,7 @@
 // The table is CaseFolding-15.1.0.txt, statuses C and S only, plus U+0130 -> 'i'. Each run is
 // [first, last, delta, step]: every step-th code point from first to last folds to itself plus delta.
 // A code point that no run covers folds to itself, so no runtime's own Unicode version changes the result.
+// Derived from Unicode data; see THIRD_PARTY_NOTICES.md (Unicode License v3).
 const RUNS = [
   [0x41,0x5a,32,1],[0xb5,0xb5,775,1],[0xc0,0xd6,32,1],[0xd8,0xde,32,1],[0x100,0x12e,1,2],[0x130,0x130,-199,1],
   [0x132,0x136,1,2],[0x139,0x147,1,2],[0x14a,0x176,1,2],[0x178,0x178,-121,1],[0x179,0x17d,1,2],
