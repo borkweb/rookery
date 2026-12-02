@@ -6,7 +6,8 @@ import { InboxList } from '../components/InboxList';
 import { resolvableItem } from '../components/Resolve';
 import { Actor, CardPill, Empty, ErrorBanner, Loading, Section, StatePill } from '../components/ui';
 import { ago, firstLine, fullTime } from '../format';
-import { useApi, useApiAll } from '../hooks';
+import { useApi } from '../hooks';
+import { useThreadPages } from '../pages';
 import { permsOf, useRefusedWrites } from '../perm';
 import { href, type Route } from '../router';
 import type { Board, Channel, Counts, InboxItem, TaskItem, TaskState, ThreadSummary } from '../types';
@@ -23,7 +24,6 @@ const TILES: { key: TaskState; label: string; tone: string; icon: ReactNode }[] 
   { key: 'canceled', label: 'Canceled', tone: 'all', icon: <XCircle size={12} aria-hidden="true" /> },
 ];
 const TASK_LIMIT = 200;
-const THREAD_LIMIT = 30;
 const MAX_CHANNELS = 40;
 
 export function BoardScreen({ route }: { route: BoardRoute }) {
@@ -43,6 +43,7 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
   }
   if (!board.data) return <Loading label="Loading the board" />;
 
+  const openCards = route.view === 'cards' && route.state === 'open';
   const link = (o: { channel?: string | null; view?: string | null; state?: string | null }) =>
     href.board(route.board, { channel: route.channel, view: route.view, state: route.state, ...o });
 
@@ -63,7 +64,7 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
             </a>
           );
         })}
-        <a className="tile you" href={link({ view: 'cards', state: null })} aria-pressed={route.view === 'cards'}>
+        <a className="tile you" href={link({ view: 'cards', state: openCards ? null : 'open' })} aria-pressed={openCards} title={openCards ? 'Show every card' : 'Show what waits on you: the open cards'}>
           <span className="t-label"><i><StickyNote size={12} aria-hidden="true" /></i>Open cards</span>
           <span className="t-value">{counts.data ? counts.data.cards.open : '–'}</span>
         </a>
@@ -94,14 +95,18 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
             </a>
           ))}
         </div>
-        {route.state ? (
+        {route.view === 'tasks' && route.state ? (
           <a className="chip-btn on" href={link({ state: null })} title="Show every state">state: {route.state === 'completed' ? 'done' : route.state} ×</a>
+        ) : null}
+        {route.view === 'cards' ? (
+          <a className={`chip-btn${openCards ? ' on' : ''}`} href={link({ state: openCards ? null : 'open' })} title={openCards ? 'Show every card' : 'Show only what waits on you'}>open only{openCards ? ' ×' : ''}</a>
         ) : null}
       </section>
       {channels.error ? <ErrorBanner error={channels.error} /> : null}
 
       {route.view === 'tasks' ? <TaskList board={route.board} channel={route.channel} state={route.state} /> : (
-        <ThreadList board={route.board} channel={route.channel} cards={route.view === 'cards'} channels={channels.data?.channels ?? null} />
+        <ThreadList key={`${route.board}|${route.channel ?? ''}|${route.view}|${openCards}`} board={route.board} channel={route.channel}
+          cards={route.view === 'cards'} open={openCards} channels={channels.data?.channels ?? null} />
       )}
     </>
   );
@@ -145,17 +150,19 @@ function TaskList({ board, channel, state }: { board: string; channel: string | 
   );
 }
 
-function ThreadList({ board, channel, cards, channels }: { board: string; channel: string | null; cards: boolean; channels: Channel[] | null }) {
-  const b = seg(board);
+// Threads, or cards, newest first, with "Older" for the rest. Cards are asked of the server by label: every handoff card,
+// or with `open`, every root that waits on the person (rookery.inbox=open), the set the "Open cards" tile counts.
+function ThreadList({ board, channel, cards, open, channels }: { board: string; channel: string | null; cards: boolean; open: boolean; channels: Channel[] | null }) {
   const list = channel ? [channel] : channels ? channels.slice(0, MAX_CHANNELS).map((c) => c.channel) : null;
-  const pages = useApiAll<{ threads: ThreadSummary[] }>(list ? list.map((c) => `/boards/${b}/threads?channel=${encodeURIComponent(c)}&limit=${THREAD_LIMIT}`) : null);
-  if (pages.error) return <ErrorBanner error={pages.error} />;
-  if (!pages.data) return <Loading label="Loading the threads" />;
+  const labels = !cards ? [] : open ? ['rookery.inbox=open'] : ['rookery.card=handoff'];
+  const pages = useThreadPages(board, list, labels);
+  if (pages.error && !pages.threads.length) return <ErrorBanner error={pages.error} />;
+  if (!pages.ready) return <Loading label={cards ? 'Loading the cards' : 'Loading the threads'} />;
   const when = (t: ThreadSummary) => t.lastReplyAt ?? t.message.createdAt;
-  let threads = pages.data.flatMap((p) => p.threads).sort((x, y) => (when(x) < when(y) ? 1 : when(x) > when(y) ? -1 : 0));
-  if (cards) threads = threads.filter((t) => t.message.labels['rookery.card']);
+  const threads = pages.threads;
+  const noun = cards ? (open ? 'open cards' : 'cards') : 'threads';
   if (!threads.length) {
-    return <Empty icon={cards ? <FileText size={22} aria-hidden="true" /> : <MessagesSquare size={22} aria-hidden="true" />}>No {cards ? 'cards' : 'threads'}{channel ? <> in <span className="mono">{channel}</span></> : ' on this board'}.</Empty>;
+    return <Empty icon={cards ? <FileText size={22} aria-hidden="true" /> : <MessagesSquare size={22} aria-hidden="true" />}>No {noun}{channel ? <> in <span className="mono">{channel}</span></> : ' on this board'}.</Empty>;
   }
   return (
     <div className="grid threads-grid" role="table" aria-label={cards ? 'Cards' : 'Threads'}>
@@ -185,6 +192,12 @@ function ThreadList({ board, channel, cards, channels }: { board: string; channe
           );
         })}
       </div>
+      {pages.error ? <ErrorBanner error={pages.error} /> : null}
+      {pages.more ? (
+        <div className="pager">
+          <button type="button" className="btn" onClick={() => void pages.older()} disabled={pages.loading}>Older {noun}</button>
+        </div>
+      ) : <p className="more-note">That is every {cards ? (open ? 'open card' : 'card') : 'thread'}{channel ? ' in this channel' : ''}, newest first.</p>}
       {!channel && channels && channels.length > MAX_CHANNELS ? <p className="more-note">Showing the first {MAX_CHANNELS} channels. Pick a channel to see the rest.</p> : null}
     </div>
   );
