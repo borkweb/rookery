@@ -176,7 +176,7 @@ Points where the contract deliberately departs from the local code, each with it
 | --- | --- | --- |
 | Events page cursor | `cursor` is the head even when `limit` stopped the page; `scanned` is the resume point | `cursor` is the resume point (R-EVT-4) |
 | `resolve` actor | `user`, or any explicit `--as` | only the person acting directly (DEFAULT D-22) |
-| Idempotency | creates only, scoped by board | every write, scoped by person, board and kind (DEFAULT D-12) |
+| Idempotency | creates only, scoped by board: any profile's repeat of a key replays | every write, scoped by actor, board and kind, with a target for each write (DEFAULT D-12, DEFAULT D-55); the local store has one person and no lost responses |
 | MCP actor | `mcp:<client>` | `mcp:<client>:<session>` (DEFAULT D-25) |
 | MCP `repo`, file proof, attachments | absolute paths | slugs and uploaded file IDs (DEFAULT D-32) |
 | MCP `lease`, `after` | `30m`, an integer | `leaseMs`, an opaque string (DEFAULT D-33) |
@@ -192,6 +192,8 @@ The local client does not sync with a server yet. These parts of the contract ha
 | R-VER-12 (client part: drop unknown keys before validating) | spec only | The client reads no server records yet. |
 | R-AUTH-6 (profile to `Rookery-Agent`) | spec only | The client sends no requests to a server yet. |
 | R-TEST-8 (refuse a test-mode server) | spec only | The client has no server config yet. |
+| R-IDEM-2: a create with `claim: true` replays as the claim, token included | the replay returns the task, with no epoch or token | The local held-claim record (`local_claims`) lets the same profile finish the claim without the token, and no response is lost on one machine. The client adopts the rule with its sync phase. |
+| R-MCP-12: `idempotencyKey` on `rookery_tasks` ops other than create, and on `rookery_resolve` | the local MCP tools take no such argument | The local stdio server writes to one store in one process, so a tool call has no lost response to retry. |
 
 ## Where the design overview and the local code disagree
 

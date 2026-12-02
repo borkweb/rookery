@@ -39,6 +39,10 @@
           "const": "user"
         }
       ]
+    },
+    "idempotencyKey": {
+      "description": "An optional idempotency key, so a retry is safe (R-MCP-12, R-IDEM-3).",
+      "$ref": "../ids.schema.json#/$defs/idempotencyKey"
     }
   },
   "required": [

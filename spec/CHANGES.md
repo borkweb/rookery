@@ -32,12 +32,12 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-4 | R-LEASE-4, R-LEASE-6 | open | |
 | I-5 | R-LEASE-5, R-EVT-7 | open | |
 | I-6 | R-AUTH-3, R-SOURCE-3, R-SOURCE-6, R-INBOX-8 | superseded | The finding named the bridge identity, which source cards replaced before this release. Any agent may write as `source:<name>` by design: the source identity is not access control (D-44). No source actor is exempt from `as_required` (R-INBOX-8), and resolve refuses a source card for every actor (R-SOURCE-6), so the identity grants nothing that the person's token does not already grant. Token scopes would need a way to issue tokens, which the contract keeps outside the API (D-19). |
-| I-7 | R-MCP-12 | open | |
-| I-8 | R-IDEM-2, R-IDEM-4, R-TASK-4 | open | |
-| I-9 | R-IDEM-3 | open | |
-| I-10 | R-IDEM-2, R-IDEM-3, R-MCP-12 | open | |
-| I-11 | R-IDEM-6 | open | |
-| I-12 | R-CLAIM-4, R-IDEM-4, R-IDEM-7 | open | |
+| I-7 | R-MCP-12 | fixed | `id` is the idempotency key only for `rookery_post`, `rookery_card` and `rookery_tasks` op `create`; on other `rookery_tasks` ops it is the task ID. Those ops and `rookery_resolve` take an optional `idempotencyKey` argument. The local MCP tools lack it (README, "Contract ahead of the client"). |
+| I-8 | R-IDEM-2, R-IDEM-4, R-IDEM-8, R-TASK-4 | fixed | A create replays the object as stored now (after edits and moves, with the current `ref`) and the cursor of its first event; a create with `claim: true` replays as the claim, token included while the claim lasts. The local client now returns the `task.created` cursor on a task replay, with a test; the claim-token replay is in the contract-ahead table. |
+| I-9 | R-IDEM-3 | fixed | R-IDEM-3 has a table that names the target of every write; `PUT /files` and `POST /batch` take no key (D-55). |
+| I-10 | R-IDEM-2, R-IDEM-3, R-ID-2, R-MCP-12 | fixed | Keys are scoped by actor, not person, so two agents of one person never share a key scope (D-12 changed). The local client's board-wide scope is listed as a deliberate departure. |
+| I-11 | R-IDEM-6 | fixed | Requests with one key in one scope are serialized: a later one replays the first one's success or runs again after its failure. The test adds 16 concurrent claims with one key (D-56). |
+| I-12 | R-IDEM-9, R-IDEM-4, R-CLAIM-4 | fixed | A claim's idempotency record may hold the raw token only while the claim lasts, protected like a bearer token; then the server drops it and a replay returns `token: null` (D-57). |
 | I-13 | R-ID-2, R-BATCH-3 | open | |
 | I-14 | R-MCP-3, R-MCP-7, R-CLAIM-6 | open | |
 | I-15 | R-MCP-3, R-MCP-7 | open | |
@@ -60,14 +60,14 @@ The independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 N
 | I-32 | R-SOURCE-1, R-SOURCE-4 | superseded | The finding named a rule that made the caller labels `run` and `q` special on a bridged card. Source cards replaced bridged cards before this release, and no rule gives those labels a meaning any more: a source card's key is in the reserved labels `rookery.source` and `rookery.source-ref`, which only the source card path sets (R-SOURCE-1), and every caller label on a source card is guarded alike (R-SOURCE-4). Any message may carry any caller label. |
 | I-33 | R-MSG-4, R-MSG-5, R-PROOF-8, R-SCHEMA-1, R-SCHEMA-7 | open | |
 | I-34 | R-TEST-9, R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3 | fixed | A conformance server serves at least 16 requests at once. The suite runs a probe before each group of race tests (15 held long-polls, then one write that must wake them all within 1 s) and fails a server that fails it (D-54). |
-| N-1 | R-IDEM-2, R-LEASE-2 | open | |
+| N-1 | R-IDEM-2, R-LEASE-2 | fixed | R-IDEM-2 now excepts the expiry record of R-LEASE-2, which comes before the idempotency lookup. |
 | N-2 | R-VER-1 | open | |
 | N-3 | R-VER-5 | open | |
 | N-4 | R-VER-3, R-VER-10 | open | |
 | N-5 | R-VER-8, R-TEST-4 | open | |
 | N-6 | R-VER-C5 | open | |
 | N-7 | R-EVT-4 | open | |
-| N-8 | R-MCP-8, R-MCP-12, R-PROOF-6 | open | |
+| N-8 | R-MCP-12, R-MCP-8, R-PROOF-6 | fixed | The MCP endpoint ignores `Rookery-Machine`, so no MCP write stores a client-verified command item. |
 | N-9 | R-INBOX-8 | open | |
 | N-10 | R-MOVE-2 | open | |
 | N-11 | R-MOVE-1, R-MOVE-2 | open | |

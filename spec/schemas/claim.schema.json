@@ -61,7 +61,15 @@
           "minimum": 1
         },
         "token": {
-          "$ref": "#/$defs/token"
+          "description": "The claim token. null only in an idempotent replay after the claim ended (R-IDEM-9).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "until": {
           "$ref": "ids.schema.json#/$defs/timestamp"

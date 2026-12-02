@@ -2044,13 +2044,14 @@ paths:
       description: |-
         The body is the raw bytes, at most 26,214,400. `created` is per person: 201 the first time this person uploads these bytes, 200 only when this person uploaded them before (DEFAULT D-53). The upload makes the person an uploader, who may read and attach the file.
 
-        Rules: R-FILE-1, R-FILE-2, R-FILE-3, R-FILE-5
+        It takes no `Idempotency-Key`: the hash makes an upload idempotent (R-IDEM-3).
+
+        Rules: R-FILE-1, R-FILE-2, R-FILE-3, R-FILE-5, R-IDEM-3
       tags:
       - Files
       parameters:
       - $ref: '#/components/parameters/Contract'
       - $ref: '#/components/parameters/Agent'
-      - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/Machine'
       - in: path
         name: sha256
@@ -2408,7 +2409,7 @@ components:
       in: header
       name: Idempotency-Key
       required: false
-      description: Makes a retry safe (R-IDEM-1..R-IDEM-7, DEFAULT D-12).
+      description: Makes a retry safe. The scope is (actor, board, kind), and each write's target is in R-IDEM-3 (R-IDEM-1 to R-IDEM-9, DEFAULT D-12, DEFAULT D-55). `PUT /files` and `POST /batch` take no key.
       schema:
         $ref: ../schemas/ids.schema.json#/$defs/idempotencyKey
     Board:

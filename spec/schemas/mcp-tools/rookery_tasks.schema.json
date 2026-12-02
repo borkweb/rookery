@@ -22,8 +22,12 @@
       "$ref": "../ids.schema.json#/$defs/boardName"
     },
     "id": {
-      "description": "The task id (create: the idempotency key).",
+      "description": "The task id. On op create only, the idempotency key instead (R-MCP-12).",
       "type": "string"
+    },
+    "idempotencyKey": {
+      "description": "Every op but create and list: an optional idempotency key, so a retry is safe (R-MCP-12, R-IDEM-3).",
+      "$ref": "../ids.schema.json#/$defs/idempotencyKey"
     },
     "root": {
       "description": "create: an existing root message id to turn into a task.",

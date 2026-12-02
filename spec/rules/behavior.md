@@ -186,7 +186,7 @@ Test: Covered by R-PERM-3.
 **R-ID-1** A message ID MUST match `^msg_[0-9a-z]{8,64}$` and MUST be unique on its server across all boards, forever, including after a move. A server SHOULD make IDs the way the local rookery does: `msg_`, 9 base-36 characters of time and 10 hex characters. Source: local `newId` in `util.mjs`; overview "Identifiers".
 Test: Create 200 messages over two boards; all IDs match the grammar and are distinct.
 
-**R-ID-2** A create request (post, reply, card, task create) MAY propose `id`. The server MUST use a proposed ID that matches the grammar and is not in use. When the ID is in use by a write from the same person with the same idempotency key, the request is a replay (R-IDEM-2). Otherwise the server MUST refuse with `409 message_exists` (DEFAULT D-13). Source: new.
+**R-ID-2** A create request (post, reply, card, task create) MAY propose `id`. The server MUST use a proposed ID that matches the grammar and is not in use. When the ID is in use by a write from the same actor with the same idempotency key, the request is a replay (R-IDEM-2). Otherwise the server MUST refuse with `409 message_exists` (DEFAULT D-13). Source: new.
 Test: alice posts with `id: msg_000000000aaaaaaaaaa`; the message has that ID. bob posts with the same `id`: 409 `message_exists`. alice repeats her post with the same key: 200 and `replayed: true`.
 
 **R-ID-3** A qualified ID MUST be `<server>:<board>:<id>`, where `<server>` is the server's canonical name from `GET /meta` (DEFAULT D-38). Every write result and every read of a thread MUST carry `ref`, the message's qualified ID. Source: overview "Identifiers".
@@ -274,26 +274,43 @@ Test: bob edits alice's message with a stale `ifRevision`: 403 `message_not_owne
 **R-IDEM-1** Every write endpoint MUST accept the header `Idempotency-Key` matching `^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$`. A bad key MUST get `400 usage`. In a batch, the key is the op's `idempotencyKey` and is required (R-BATCH-4). Source: local `checkIdemKey`; new for writes other than creates.
 Test: A post with a 129-character key returns 400 `usage`.
 
-**R-IDEM-2** A create (post, reply, card, task create) with a key that this person already used on this board, for the same kind, MUST return the original object with `replayed: true` and status 200, even when the payload differs, and MUST write nothing and emit no event. The result's `cursor` MUST be the cursor of the original's `message.posted` event (for a task created from a new message, its `task.created` event). Source: `test_messages.mjs`, "a repeat returns the original".
-Test: Post to `idem/x` with key `job:1`, then post to `other/channel` with different text and the same key: 200, `replayed: true`, the same `message.id`, channel `idem/x`. Head is unchanged.
+**R-IDEM-2** A create (post, reply, card, task create) with a key that this actor already used on this board, for the same kind, MUST return the object as it is stored now, with `replayed: true` and status 200, even when the payload differs. "As stored now" means after any edit, label change or delete, and after a move with the new `ref` (R-MOVE-5). The replay MUST write nothing and emit no event, except the expiry record of R-LEASE-2, which comes before the idempotency lookup. The result's `cursor` MUST be the cursor of the original's first event: `message.posted` for a new message, and `task.created` for a task created from an existing root. A create with `claim: true` replays as a claim (R-IDEM-4): the stored claim result, with its token while the claim lasts (R-IDEM-9) (DEFAULT D-12). Source: `test_messages.mjs`, "a repeat returns the original"; `test_tasks.mjs`, "a replayed task create returns the task as it is now".
+Test: Post to `idem/x` with key `job:1`, then post to `other/channel` with different text and the same key: 200, `replayed: true`, the same `message.id`, channel `idem/x`. Head is unchanged. Edit the post, then repeat it: the edited text, `revision: 2`, and `cursor` equal to the original `message.posted` cursor. Move it to `beta`, then repeat it on `alpha`: 200 with `ref` naming `beta`. Create a task with `claim: true` and key `tc:1`, then repeat: 200, `replayed: true`, the same epoch and token. Create a task from an existing root with key `tr:1`, post elsewhere, repeat: `cursor` equals the `task.created` cursor.
 
-**R-IDEM-3** The key scope MUST be (person, board, kind). The kinds are: `message` (post, reply, card), `task` (task create), and for every other write the pair (operation, target). Two persons MUST NOT share a scope. Source: local per-board UNIQUE columns for messages and tasks; the person and the other writes are new (DEFAULT D-12).
-Test: alice and bob each post to `alpha` with key `same`: two messages. alice posts to `alpha` and to `beta` with key `same`: two messages. alice posts with `k` and creates a task with `k`: a message and a task.
+**R-IDEM-3** The key scope MUST be (actor, board, kind), where the actor is `<person>` or `<person>/<agent>` (R-AUTH-4). Two actors MUST NOT share a scope, even two agents of one person (DEFAULT D-12). The kinds are `message` (post, reply, card, and a source card write), `task` (task create), and for every other write the pair (operation, target), with the target from this table (DEFAULT D-55):
 
-**R-IDEM-4** A write other than a create, repeated with a key in the same scope, MUST return the stored response of the first request, status and body, with `replayed: true` added, and MUST NOT apply the operation again. Source: new (DEFAULT D-12).
+| Write | Target |
+| --- | --- |
+| edit, delete, react, label, move, resolve | the message ID |
+| card close | the pair (`source`, `sourceRef`) |
+| claim, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break | the task ID |
+| claim-ready | the request's `channel` |
+| schema create | `name@version` |
+| link add | the source message ID |
+| link remove, link notice resolve | the link ID |
+| `PUT /files` | none: the hash makes an upload idempotent, and the server ignores `Idempotency-Key` |
+| `POST /batch` | none: each op carries its own key (R-BATCH-4), and the server ignores the header on the batch |
+
+Source: local per-board UNIQUE columns for messages and tasks; the actor and the other writes are new.
+Test: alice and bob each post to `alpha` with key `same`: two messages. alice/claude:a and alice/claude:b each post to `alpha` with key `same`: two messages. alice posts to `alpha` and to `beta` with key `same`: two messages. alice posts with `k` and creates a task with `k`: a message and a task. alice claims ready in `q/` with key `cr`, then in `r/` with key `cr`: the second runs and claims a task in `r/`. alice uploads a file twice with the same `Idempotency-Key` and different bytes: two files, each stored under its own hash.
+
+**R-IDEM-4** A write other than a create, repeated with a key in the same scope, MUST return the stored response of the first request, status and body, with `replayed: true` added, and MUST NOT apply the operation again. A stored claim result keeps its token only while the claim lasts (R-IDEM-9). Source: new (DEFAULT D-12).
 Test: Claim a task with key `c1`: 200 with epoch 1 and a token. Repeat: 200, `replayed: true`, the same epoch and token, and no second `task.claimed` event. Complete with key `d1`, repeat: 200 `replayed: true`, not `task_finished`.
 
 **R-IDEM-5** A request that fails MUST NOT record its key. A retry with the same key runs again. Source: local behavior (a failed transaction stores nothing).
 Test: Complete a task without proof using key `p1`: 422 `proof_required`. Complete with proof and key `p1`: 200, not a replay.
 
-**R-IDEM-6** Concurrent requests with one key in one scope MUST take effect once. Every one of them MUST return a 2xx with the same object, and all but one MUST carry `replayed: true`. The check of the key and the write are one atomic step. Source: `test_messages.mjs`, "eight processes that post with one idempotency key make one message".
-Test: Send 16 posts with key `race:1` at once (repeat the test 5 times): all 2xx, one message ID, 15 `replayed: true`, one `message.posted` event.
+**R-IDEM-6** Requests with one key in one scope MUST be serialized: a later request waits until the first one finishes, then replays its success (R-IDEM-2, R-IDEM-4), or runs again when the first one failed (R-IDEM-5). So concurrent requests with one key take effect at most once, and when the first succeeds, every one of them returns a 2xx with the same object, all but one with `replayed: true`. The check of the key and the write are one atomic step (DEFAULT D-56). Source: `test_messages.mjs`, "eight processes that post with one idempotency key make one message".
+Test: After the concurrency probe (R-TEST-9), send 16 posts with key `race:1` at once (repeat the test 5 times): all 2xx, one message ID, 15 `replayed: true`, one `message.posted` event. Send 16 claims of one ready task with key `race:c` at once, as one actor: all 200, one epoch and one token in every body, 15 `replayed: true`, one `task.claimed` event.
 
 **R-IDEM-7** The server MUST keep create keys as long as the object exists, and other keys for at least `limits.idempotencyRetentionMs` (at least 7 days). Source: new (DEFAULT D-12).
 Test: In test mode, advance the clock 6 days and repeat a claim with its key: still a replay.
 
-**R-IDEM-8** A task create from a root that is already a task MUST return that task with `replayed: true`, whatever the key. Source: `tasks.mjs` `createTask`.
-Test: Create a task from root R, then again from R with no key: 200, `replayed: true`.
+**R-IDEM-8** A task create from a root that is already a task MUST return that task with `replayed: true`, whatever the key, as R-IDEM-2 describes. Source: `tasks.mjs` `createTask`.
+Test: Create a task from root R, then again from R with no key: 200, `replayed: true`, and `cursor` equal to the `task.created` cursor.
+
+**R-IDEM-9** The idempotency record of a claim (claim, claim-ready, or task create with `claim: true`) is the one place where a server MAY keep a raw claim token, and only while that claim lasts. When the claim ends (release, complete, fail, block, cancel, break, or a lapse), the server MUST drop the token from the record. A later replay MUST return the stored claim result with `token: null`. While the token is held, it MUST get the same protection as a bearer token at rest (DEFAULT D-57). Source: new; the local `local_claims` keeps the raw token for the same purpose.
+Test: Claim a task with key `c2`, release it, then repeat the claim with `c2`: 200, `replayed: true`, the original epoch and `token: null`, and the task stays ready. Claim with key `c3`, let the lease lapse under the test clock, post to the board, repeat: `token: null`.
 
 ## Labels
 
@@ -762,8 +779,8 @@ Test: `rookery_tasks {op: "complete"}`: text starts with `usage: rookery_tasks o
 **R-MCP-11** The MCP endpoint MUST use the same bearer authentication as the sync API (R-AUTH-1), returning HTTP 401 before any JSON-RPC handling. Source: new.
 Test: POST initialize with no token: 401 and `WWW-Authenticate: Bearer`.
 
-**R-MCP-12** A write tool MUST behave exactly as its sync endpoint: the same rules, errors, events and idempotency (the tool's `id` argument is the idempotency key). Source: `tools.mjs` (the CLI and MCP share the same functions).
-Test: `rookery_post` twice with `id: k1`: the second result has `replayed: true` and the same message.
+**R-MCP-12** A write tool MUST behave exactly as its sync endpoint: the same rules, errors, events and idempotency. The idempotency key is `rookery_post`'s and `rookery_card`'s `id` argument, and `rookery_tasks`' `id` on op `create` only. On every other `rookery_tasks` op, `id` is the task ID and never a key; those ops and `rookery_resolve` take an optional `idempotencyKey` argument instead. A tool write without a key runs without one. The MCP endpoint MUST ignore `Rookery-Machine`, so no MCP write stores a client-verified command item (R-PROOF-6, R-MCP-8). Source: `tools.mjs` (the CLI and MCP share the same functions); `idempotencyKey` is new.
+Test: `rookery_post` twice with `id: k1`: the second result has `replayed: true` and the same message. `rookery_tasks {op: "claim", id: T}`, then `{op: "release", id: T}`, then `{op: "claim", id: T}` again: the second claim is a new claim with `epoch: 2`, not a replay. `rookery_tasks {op: "complete", id: T, idempotencyKey: "d1", proof: [...]}` twice: the second has `replayed: true`. With policy `[server, client]`, `rookery_tasks` complete with a command item that says `verified: true` and the header `Rookery-Machine: laptop-1`: the stored item has `verified: false` and the reply has no `rookery.origin`.
 
 ## Test mode
 

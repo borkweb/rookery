@@ -113,6 +113,12 @@ function claimInTx(ctx, id, leaseMs) {
 
 const taskResult = (ctx, id, extra = {}) => ({ message: messageOf(ctx, messageRow(ctx.store, id)), task: taskView(ctx, taskRow(ctx.store, id)), ...extra, cursor: ctx.cursor });
 
+// A replayed create returns the task as it is now, with the cursor of its own task.created event (contract R-IDEM-2).
+const createReplay = (ctx, id) => {
+  const c = ctx.store.get("SELECT MIN(cursor) AS c FROM events WHERE message_id = ? AND type = 'task.created'", id);
+  return { ...taskResult(ctx, id, { replayed: true }), cursor: Number(c?.c ?? lastCursor(ctx.store)) };
+};
+
 // create <channel> [text] | create <id> (an existing root becomes a task).
 export function createTask(ctx, o) {
   const idem = checkIdemKey(o.idem);
@@ -123,13 +129,13 @@ export function createTask(ctx, o) {
   return write(ctx, () => {
     if (idem) {
       const prior = ctx.store.get('SELECT id FROM tasks WHERE idem_key = ?', idem);
-      if (prior) return taskResult(ctx, prior.id, { replayed: true });
+      if (prior) return createReplay(ctx, prior.id);
     }
     let id = o.id;
     if (id) {
       const row = needMessage(ctx, id);
       if (row.re || row.deleted) fail('invalid_needs', `${id} is not a thread root`, 'a task is a thread root');
-      if (taskRow(ctx.store, id)) return taskResult(ctx, id, { replayed: true });
+      if (taskRow(ctx.store, id)) return createReplay(ctx, id);
       if (jparse(row.labels, {})['rookery.card']) fail('invalid_card', `${id} is a card, not a task root`, 'a card is answered with resolve; create a task from a plain message');
     }
     const needs = checkNeeds(ctx, id ?? null, o.needs ?? []);

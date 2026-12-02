@@ -87,12 +87,12 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** Server-sent events or websockets.
 - **Why:** A request of 20 seconds fits common PHP `max_execution_time` limits and needs no long-running process. A host that cannot hold requests sets 0, and clients poll.
 
-### D-12 Idempotency for every write, scoped by person
+### D-12 Idempotency for every write, scoped by actor
 
 - **Question:** None in the design overview. Locally only creates take a key, and the scope is the board.
-- **Default:** Every write accepts `Idempotency-Key`. The scope is (person, board, kind), where the kind is `message` for post, reply and card, `task` for task create, and (operation, target) for every other write. A create replays the original object. Any other write replays its stored response. A failed request records nothing. Create keys last as long as the object, other keys at least 7 days (R-IDEM-1 to R-IDEM-7).
-- **Alternative:** Keys for creates only, scoped by board as locally.
-- **Why:** The outbox retries every kind of write over an unreliable network (overview "Sync model"). Without a key, a lost response to a `complete` makes the retry fail with `task_finished`, and a lost claim response loses the token. The person must be in the scope because several people share a board, and keys that a tool derives from its own IDs can repeat across people.
+- **Default:** Every write accepts `Idempotency-Key`. The scope is (actor, board, kind), where the kind is `message` for post, reply and card, `task` for task create, and (operation, target) for every other write (D-55). A create replays the object as it is stored now, with the cursor of its first event; a create with `claim: true` replays as a claim. Any other write replays its stored response. A failed request records nothing. Create keys last as long as the object, other keys at least 7 days (R-IDEM-1 to R-IDEM-9).
+- **Alternative:** Scope by person and refuse a replay whose request differs with a new code; or keys for creates only, scoped by board as locally.
+- **Why:** The outbox retries every kind of write over an unreliable network (overview "Sync model"). Without a key, a lost response to a `complete` makes the retry fail with `task_finished`, and a lost claim response loses the token. A person scope silently merges two agents of one person, on two machines or in two MCP sessions, that happen to pick the same short key: the second write is dropped and its caller is told it was stored. The actor scope keeps them apart, and an outbox replays each op as the same actor, so its retries still match. Comparing payloads would need one canonical form of every request across languages. Changed in 0.2.0: the scope was (person, board, kind).
 
 ### D-13 Clients may propose message IDs
 
@@ -395,6 +395,27 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Default:** A second start without test mode takes one configured probe person. The suite compares each `/test/*` request with the same request to an unknown path, with no token, the control token and the probe token: the responses must be identical (R-TEST-2). Before each group of race tests, a probe holds 15 long-polls and sends one write; the write must finish within 1 s and wake all 15. A server must serve 16 requests at once in conformance runs (R-TEST-9).
 - **Alternative:** Check `/test/*` routes before authentication so that every answer is 404; trust each server's own report of its worker count.
 - **Why:** The comparison works under the error precedence as written, so no server needs a special route order. Sixteen concurrent requests is the size of the race tests; with fewer workers, the races would overlap by chance only, and a racy server could pass. A server that serializes writes behind one lock still passes, as long as it accepts and holds the requests.
+
+### D-55 Each write's idempotency target
+
+- **Question:** None in the design overview. The key scope of a non-create write includes its target, but some writes have no obvious one.
+- **Default:** The table in R-IDEM-3: a message write targets the message, a task operation the task, claim-ready its `channel`, schema create `name@version`, link add the source message, link remove and link notice resolve the link, and card close its (`source`, `sourceRef`) pair. `PUT /files` and `POST /batch` take no key: an upload is idempotent by its hash, and each batch op has its own key.
+- **Alternative:** A key scope with no target, so one key covers one write of each operation per board.
+- **Why:** Two servers that chose targets differently would replay one request and run the other. A target that names what the write changes keeps a reused key from replaying an unrelated write, such as a claim-ready on another channel.
+
+### D-56 Requests with one key wait for each other
+
+- **Question:** None in the design overview. What do concurrent requests with one key get when the operation can fail, such as a claim that loses a race?
+- **Default:** They are serialized. A later request waits for the first, then replays its success, or runs again after its failure (R-IDEM-6).
+- **Alternative:** A later request that arrives while the first runs gets a `409` that says the key is in use.
+- **Why:** A client that retries after a timeout must get the first request's result, not an error that it has to retry again. A failed first request recorded nothing (R-IDEM-5), so running the next one again is what a retry means.
+
+### D-57 A claim's idempotency record drops its token when the claim ends
+
+- **Question:** None in the design overview. A claim replay returns the stored response, which holds the token, but a server should store only a hash of a token (R-CLAIM-4).
+- **Default:** The idempotency record of a claim may keep the raw token while the claim lasts, protected like a bearer token at rest. When the claim ends, the server drops it, and a replay returns `token: null` (R-IDEM-9).
+- **Alternative:** Keep the token for the whole retention time, or never replay the token.
+- **Why:** A lost claim response must not lose the token while the claim is live; that is why claims take keys (D-12). After the claim ends, the token opens nothing, so keeping it is only a risk.
 
 ## Open questions outside the contract
 

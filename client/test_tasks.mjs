@@ -196,3 +196,20 @@ test('every task operation from every state follows the operations table, with i
   assert.equal(plain.task.state, 'ready');
   h.close();
 });
+
+test('a replayed task create returns the task as it is now, with the cursor of its own task.created event', () => {
+  const b = newRook();
+  const first = rk(b, ['tasks', 'create', 'idem', 'keyed task', '--idempotency-key', 'tc:1', '--json']).json();
+  const created = () => rk(b, ['events', '--json']).json().events.filter((e) => e.type === 'task.created');
+  assert.equal(rk(b, ['post', 'other', 'a later write']).code, 0);
+  const again = rk(b, ['tasks', 'create', 'idem', 'keyed task', '--idempotency-key', 'tc:1', '--json']).json();
+  assert.equal(again.replayed, true);
+  assert.equal(again.message.id, first.message.id);
+  assert.equal(again.cursor, created()[0].cursor);
+  const root = rk(b, ['post', 'roots', 'a plain root']).out.trim();
+  assert.equal(rk(b, ['tasks', 'create', root]).code, 0);
+  assert.equal(rk(b, ['post', 'other', 'another later write']).code, 0);
+  const again2 = rk(b, ['tasks', 'create', root, '--json']).json();
+  assert.equal(again2.replayed, true);
+  assert.equal(again2.cursor, created().find((e) => e.message.id === root).cursor);
+});
