@@ -54,6 +54,17 @@ export function ErrorBanner({ error, children }: { error: ApiError; children?: R
   );
 }
 
+// The inline error of a form: the server's reason, its message and its hint.
+export function FormError({ error }: { error: ApiError }) {
+  return (
+    <div className="form-error" role="alert">
+      <strong className="mono">{error.reason}</strong>
+      <p>{error.message}</p>
+      {error.hint ? <p className="small">{error.hint}</p> : null}
+    </div>
+  );
+}
+
 export function Empty({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return <div className="empty">{icon ?? <Inbox size={22} aria-hidden="true" />}<div>{children}</div></div>;
 }

@@ -44,7 +44,8 @@ export const isReadOnly = (): boolean => readOnlySeen;
 
 export type RequestOptions = { method?: 'GET' | 'POST'; body?: unknown; agent?: string | null; signal?: AbortSignal; idempotencyKey?: string };
 
-function newKey(): string {
+// A new Idempotency-Key: ui- and 32 random hex digits.
+export function newKey(): string {
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);
   return `ui-${Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')}`;
