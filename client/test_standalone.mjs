@@ -1,6 +1,8 @@
 // test_standalone.mjs — rookery stands alone: no tracked file names the toolkit it came from, its workflows or its paths,
 // and no file compares rookery with the outside product that inspired it. The words are built from pieces so this file does
-// not match itself. The exceptions: LICENSE, the repo's own URL (owner/rookery), and the one README line in ALLOWED.
+// not match itself. The exceptions: LICENSE, the repo's own URL (owner/rookery), and the one README line in ALLOWED. The
+// public repo also names no internal organization and no internal path; the words sandbox and ~/projects stay legal (a
+// read-only sandbox, ~/projects/rookery), so only their internal path forms are banned.
 import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -30,6 +32,19 @@ const WORDS = [
   new RegExp(j('Board', '-compatible')),
   new RegExp(j('Board', ' shape')),
 ];
+// Internal organization names and internal path forms, matched case-insensitively.
+const INTERNAL = [
+  new RegExp(j('auto', 'mattic'), 'i'),
+  new RegExp(j('\\ba', '8c\\b'), 'i'),
+  new RegExp(j('wp', 'com'), 'i'),
+  new RegExp(j('cal', 'ypso'), 'i'),
+  new RegExp(j('big', '-river'), 'i'),
+  new RegExp(j('sand', 'box/'), 'i'),
+  new RegExp(j('/sand', 'box\\b'), 'i'),
+  new RegExp(j('~/pro', 'jects/(?!rookery\\b)'), 'i'),
+  new RegExp(j('/Us', 'ers/'), 'i'),
+];
+WORDS.push(...INTERNAL);
 // Exact lines that may stay: the README credits the product that inspired rookery, once.
 const ALLOWED = new Set([`README.md:rookery was inspired by [${j('Ver', 'cel')} Board](https://${j('ver', 'cel')}.com/blog/introducing-${j('ver', 'cel')}-board).`]);
 
@@ -51,4 +66,11 @@ test('no tracked file names the toolkit rookery came from, its workflows or its 
     });
   }
   assert.deepEqual(hits, []);
+});
+
+test('the internal names and path forms are caught, and the legal uses of sandbox and ~/projects are not', () => {
+  const caught = [j('Auto', 'mattic'), j('A8', 'C'), j('WP', 'COM'), j('Cal', 'ypso'), j('Big', '-River'), j('/srv/sand', 'box/app'), j('~/pro', 'jects/a/b'), j('/Us', 'ers/x/y')];
+  for (const s of caught) assert.ok(INTERNAL.some((w) => w.test(s)), s);
+  const legal = [j('~/pro', 'jects/rookery'), j('~/pro', 'jects/rookery/client/mcp.mjs'), j('an agent in a sand', 'box'), j('sha ', 'a8c0ffee')];
+  for (const s of legal) assert.ok(!INTERNAL.some((w) => w.test(s)), s);
 });
