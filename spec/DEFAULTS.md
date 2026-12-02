@@ -652,18 +652,56 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 - **Alternative:** Sanitize rendered HTML with a denylist; load remote images.
 - **Why:** An allowlist read after decoding defeats the usual tricks (`JaVaScRiPt:`, `&#106;avascript:`, a leading space, a percent-encoded newline), where a denylist misses new ones. A remote image would tell its host who read a message and when, so the reader decides.
 
+### D-105 The remote key keeps the path's case
+
+- **Question:** Overview Q4: is the remote key's path case-folded for every host, or only for hosts known to be case-insensitive?
+- **Default:** Never. The host is lower-cased and the path keeps its case, so `github.com/Org/Repo` and `github.com/org/repo` are two keys (R-ROUTE-C1). A person whose machines clone one repo with two spellings lists both keys in the project's `remotes`.
+- **Alternative:** Fold the path for every host, or only for a list of hosts known to ignore case.
+- **Why:** A mismatch fails closed: the write stays local and `brief` shows the key, so the person sees it and adds the key. Folding fails open: on a host whose paths are case-sensitive, two repos would share a key and one's work would reach the other's server. A list of hosts would have to be kept the same on every machine, which is what the key exists to avoid.
+
+### D-106 Only `origin` sets the remote key
+
+- **Question:** Overview Q5: is `origin` always the remote to read, or can a project entry name a different remote?
+- **Default:** Only `origin`. A checkout whose `origin` does not name the project uses a pin (R-ROUTE-C2, R-ROUTE-C4).
+- **Alternative:** A project entry names its remote, for example `upstream` for a fork.
+- **Why:** The client needs the key to find the project, so a remote name in the project entry would have to be tried for every project before the project is known, and two projects could then claim one checkout through two remotes. Forks already have a rule: the person adds the fork's key to the upstream project's `remotes`.
+
+### D-107 The client reads the remote URL after git's `insteadOf` rewrite
+
+- **Question:** The 0.2.0 deep review: does the client read the raw `remote.origin.url`, or the URL after `url.<base>.insteadOf` rewriting?
+- **Default:** The rewritten fetch URL, as `git remote get-url origin` prints it; never `pushurl` or `pushInsteadOf` (R-ROUTE-C2). `vectors/remote-keys.json` has the cases.
+- **Alternative:** The raw config value.
+- **Why:** The rewritten URL is the one git fetches from, so a short alias such as `gh:org/repo` gives the real host's key; the raw value would give the key `gh/org/repo` on one machine and a real key on another. A rewrite to a mirror gives the mirror's key, which fails closed until the person lists it.
+
+### D-108 The checkout's board setting is the git config value `rookery.board`
+
+- **Question:** Overview Q6: what form does the board setting in the checkout take: an uncommitted git config value, a committed file for single-team repos, or both?
+- **Default:** Only the uncommitted git config value `rookery.board`, from the worktree config, else the repository config; the global and system configs are never read (R-ROUTE-C6). A single-team repo sets the board as the project's `board` in each person's routing config.
+- **Alternative:** Also a committed file in the repo that names a default board for every checkout.
+- **Why:** A committed file would let a repo choose a board for every person who clones it, and a mistake in it would send one team's cards to another team's board on many machines at once. The worktree config lets two worktrees of one repo work for two teams. A global value would apply to every repo on the machine.
+
+### D-109 No repo suggestion file in this version
+
+- **Question:** Overview Q8: does a repo suggestion file belong in the first version, or only the personal config?
+- **Default:** Only the personal routing config. The client reads no file in a repo for routing (R-ROUTE-C5).
+- **Alternative:** A committed file that suggests a project entry, which the client offers to add after the person confirms.
+- **Why:** "A repo cannot pick a server" is a design decision, and a suggestion flow needs a trust prompt, a way to show what changes, and a way to refuse it for good. It can come in a later minor as a client feature without a contract change.
+
+### D-110 A remote key exists only for network URLs, and a pin matches one checkout
+
+- **Question:** The 0.2.0 deep review: which URLs have no key, and how does a pin match a checkout?
+- **Default:** Only `https`, `http`, `ssh`, `git`, `git+ssh` and `ssh+git` URLs and the scp-like form have a key. URLs with the `file` scheme, local paths, drive letters, remote helpers (`<transport>::`) and every other scheme have none, so their writes stay local unless a pin matches. A pin matches when the real path of the checkout's top level equals the pin's real path (R-ROUTE-C1, R-ROUTE-C4).
+- **Alternative:** Derive a key from a local path, or match a pin on any path inside it, including other worktrees.
+- **Why:** A local path differs between machines, so a key made from it would not identify the repo anywhere else. One pin for one checkout keeps a pin from catching a nested repo or a worktree that a person meant to keep personal.
+
 ## Open questions outside the contract
 
-These open questions do not change the wire contract. They belong to deployment or to the local client's routing spec.
+These open questions do not change the wire contract. They belong to deployment or to the local client. The routing questions Q4, Q5, Q6 and Q8, listed here before 0.3.0, are answered by D-105 to D-109.
 
 | Question | Why the contract does not answer it |
 | --- | --- |
 | Q1. Where an organization's server runs and who operates it | Deployment. The contract only requires that a server pass the suite. |
 | Q2. Which login issues tokens, and how an agent gets one unattended | Deployment. The contract requires a bearer token (R-AUTH-1) and a person handle (D-39), not how they are issued. |
-| Q4. Whether the remote key's path is case-folded | Client routing. Remote keys never reach a server in this version. |
-| Q5. Whether a project may name a remote other than `origin` | Client routing. |
-| Q6. The form of the board setting in the checkout | Client routing. The server only sees the board name. |
-| Q8. Whether a repo suggestion file is in the first version | Client routing. |
 | Q12. Whether a data-classification review applies before text reaches a server | Policy. If it applies, the client enforces it before the outbox. |
 | Q14. Token storage on machines without a system keychain | Client. |
 | Q17. Which language the second server uses | Implementation. The contract is language-neutral by construction. |

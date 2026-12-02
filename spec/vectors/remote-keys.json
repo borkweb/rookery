@@ -1,0 +1,317 @@
+{
+  "rule": "R-ROUTE-C1",
+  "cases": [
+    {
+      "name": "https",
+      "url": "https://github.com/Org/Repo",
+      "key": "github.com/Org/Repo"
+    },
+    {
+      "name": "https-dot-git",
+      "url": "https://github.com/Org/Repo.git",
+      "key": "github.com/Org/Repo"
+    },
+    {
+      "name": "https-trailing-slash",
+      "url": "https://github.com/Org/Repo.git/",
+      "key": "github.com/Org/Repo"
+    },
+    {
+      "name": "scp-like",
+      "url": "git@github.com:Org/Repo.git",
+      "key": "github.com/Org/Repo",
+      "note": "The scp-like form and the https form of one repo give one key."
+    },
+    {
+      "name": "scp-like-leading-slash",
+      "url": "git@github.com:/Org/Repo.git",
+      "key": "github.com/Org/Repo"
+    },
+    {
+      "name": "scp-like-no-user",
+      "url": "github.com:Org/Repo",
+      "key": "github.com/Org/Repo"
+    },
+    {
+      "name": "ssh-url",
+      "url": "ssh://git@github.com/Org/Repo.git",
+      "key": "github.com/Org/Repo"
+    },
+    {
+      "name": "git-plus-ssh",
+      "url": "git+ssh://git@git.example.test/team/app.git",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "git-protocol",
+      "url": "git://git.example.test/team/app.git",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "http-and-https-agree",
+      "url": "http://git.example.test/team/app",
+      "key": "git.example.test/team/app",
+      "note": "The scheme is not part of the key."
+    },
+    {
+      "name": "credentials-user-password",
+      "url": "https://alice:s3cret@git.example.test/team/app.git",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "credentials-token",
+      "url": "https://x-access-token:ghp_0000000000000000000000000000000000@github.com/org/repo.git",
+      "key": "github.com/org/repo"
+    },
+    {
+      "name": "credentials-encoded-at",
+      "url": "https://alice:p%40ss@git.example.test/team/app",
+      "key": "git.example.test/team/app",
+      "note": "Everything up to the last @ of the authority goes."
+    },
+    {
+      "name": "token-in-query",
+      "url": "https://git.example.test/team/app.git?private_token=abc#readme",
+      "key": "git.example.test/team/app",
+      "note": "The query and the fragment go."
+    },
+    {
+      "name": "default-port-https",
+      "url": "https://git.example.test:443/team/app",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "other-port-https",
+      "url": "https://git.example.test:8443/team/app",
+      "key": "git.example.test:8443/team/app"
+    },
+    {
+      "name": "default-port-http",
+      "url": "http://git.example.test:80/team/app",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "https-port-on-http",
+      "url": "http://git.example.test:443/team/app",
+      "key": "git.example.test:443/team/app",
+      "note": "443 is the default for https, not for http."
+    },
+    {
+      "name": "default-port-ssh",
+      "url": "ssh://git@git.example.test:22/team/app.git",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "other-port-ssh",
+      "url": "ssh://git@git.example.test:2222/team/app.git",
+      "key": "git.example.test:2222/team/app"
+    },
+    {
+      "name": "default-port-git",
+      "url": "git://git.example.test:9418/team/app",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "port-leading-zeros",
+      "url": "https://git.example.test:0443/team/app",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "empty-port",
+      "url": "https://git.example.test:/team/app",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "bad-port",
+      "url": "https://git.example.test:http/team/app",
+      "key": null
+    },
+    {
+      "name": "ssh-url-with-scp-colon",
+      "url": "ssh://git@github.com:Org/Repo.git",
+      "key": null,
+      "note": "Not a valid URL: the text after the host's colon is not a port. git refuses it too."
+    },
+    {
+      "name": "ipv6-ssh",
+      "url": "ssh://git@[2001:DB8::1]:2222/team/app.git",
+      "key": "[2001:db8::1]:2222/team/app"
+    },
+    {
+      "name": "ipv6-https-default-port",
+      "url": "https://[::1]:443/team/app.git",
+      "key": "[::1]/team/app"
+    },
+    {
+      "name": "ipv6-scp-like",
+      "url": "git@[2001:db8::1]:team/app.git",
+      "key": "[2001:db8::1]/team/app"
+    },
+    {
+      "name": "mixed-case-host-and-scheme",
+      "url": "HTTPS://GitHub.COM/Org/Repo",
+      "key": "github.com/Org/Repo"
+    },
+    {
+      "name": "path-case-kept",
+      "url": "https://github.com/org/repo",
+      "key": "github.com/org/repo",
+      "note": "A different key from github.com/Org/Repo: the path keeps its case (DEFAULT D-105)."
+    },
+    {
+      "name": "upper-case-dot-git-kept",
+      "url": "https://git.example.test/team/App.GIT",
+      "key": "git.example.test/team/App.GIT",
+      "note": "Only a lower-case .git is removed, because the path keeps its case."
+    },
+    {
+      "name": "double-slashes",
+      "url": "https://git.example.test//team///app.git",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "percent-escape-kept",
+      "url": "https://git.example.test/team/my%20app.git",
+      "key": "git.example.test/team/my%20app"
+    },
+    {
+      "name": "surrounding-whitespace",
+      "url": "  https://git.example.test/team/app.git\n",
+      "key": "git.example.test/team/app"
+    },
+    {
+      "name": "inner-whitespace",
+      "url": "https://git.example.test/team/my app.git",
+      "key": null
+    },
+    {
+      "name": "empty",
+      "url": "",
+      "key": null
+    },
+    {
+      "name": "host-only",
+      "url": "https://git.example.test/",
+      "key": null,
+      "note": "No path."
+    },
+    {
+      "name": "scp-like-empty-path",
+      "url": "git@git.example.test:",
+      "key": null
+    },
+    {
+      "name": "file-url",
+      "url": "file:///srv/git/app.git",
+      "key": null
+    },
+    {
+      "name": "file-url-upper-case",
+      "url": "FILE:///srv/git/app.git",
+      "key": null
+    },
+    {
+      "name": "absolute-path",
+      "url": "/srv/git/app.git",
+      "key": null
+    },
+    {
+      "name": "relative-path",
+      "url": "../app.git",
+      "key": null
+    },
+    {
+      "name": "relative-path-with-colon",
+      "url": "./team:app",
+      "key": null,
+      "note": "A / before the first colon makes it a path."
+    },
+    {
+      "name": "home-path",
+      "url": "~/src/app",
+      "key": null
+    },
+    {
+      "name": "bare-name",
+      "url": "app",
+      "key": null
+    },
+    {
+      "name": "windows-drive-slash",
+      "url": "C:/repos/app",
+      "key": null,
+      "note": "A one-character host is a drive letter."
+    },
+    {
+      "name": "windows-drive-backslash",
+      "url": "C:\\repos\\app",
+      "key": null
+    },
+    {
+      "name": "other-scheme",
+      "url": "ftp://git.example.test/team/app.git",
+      "key": null
+    },
+    {
+      "name": "remote-helper",
+      "url": "ext::ssh -i key git.example.test %S team/app",
+      "key": null
+    },
+    {
+      "name": "remote-helper-https",
+      "url": "persistent-https::https://git.example.test/team/app",
+      "key": null
+    },
+    {
+      "name": "insteadof-alias",
+      "url": "gh:org/repo",
+      "insteadOf": {
+        "https://github.com/": [
+          "gh:"
+        ]
+      },
+      "key": "github.com/org/repo",
+      "note": "The alias resolves to the real host."
+    },
+    {
+      "name": "alias-without-insteadof",
+      "url": "gh:org/repo",
+      "key": "gh/org/repo",
+      "note": "Without the rewrite, the alias is an scp-like URL for the host gh: a key that matches no project, so the write stays local."
+    },
+    {
+      "name": "insteadof-mirror",
+      "url": "https://github.com/org/repo",
+      "insteadOf": {
+        "https://mirror.example.test/github/": [
+          "https://github.com/"
+        ]
+      },
+      "key": "mirror.example.test/github/org/repo",
+      "note": "A mirror rewrite gives the mirror's key; the person adds it to the project's remotes or uses a pin."
+    },
+    {
+      "name": "insteadof-longest-match",
+      "url": "https://github.com/org/repo",
+      "insteadOf": {
+        "https://a.example.test/": [
+          "https://github.com/"
+        ],
+        "https://b.example.test/": [
+          "https://github.com/org/"
+        ]
+      },
+      "key": "b.example.test/repo"
+    },
+    {
+      "name": "insteadof-no-match",
+      "url": "git@github.com:org/repo.git",
+      "insteadOf": {
+        "https://github.com/": [
+          "gh:"
+        ]
+      },
+      "key": "github.com/org/repo"
+    }
+  ]
+}

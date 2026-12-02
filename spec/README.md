@@ -28,7 +28,9 @@ spec/
   profiles/
     local.md             the local profile: the subset of the API that the local client serves to the web UI
   vectors/
-    markdown.json        test vectors for client rules, each checked against its own schema in schemas/
+    markdown.json        Markdown rendering cases for R-UI-C8
+    remote-keys.json     remote key cases for R-ROUTE-C1
+                         (each vectors file has its own schema in schemas/ and its own check-spec section)
 ```
 
 Every operation in the two OpenAPI documents names the profiles that serve it in `x-rookery-profiles`: `server`, the whole contract that a central server implements, and `local`, the subset in `profiles/local.md`. The conformance suite runs only against the server profile.
@@ -213,6 +215,7 @@ The local client does not sync with a server yet. These parts of the contract ha
 | Shared tasks: R-SHARE-1 to R-SHARE-16, and the shared-task sentence of R-VER-C8 | spec only, ahead of the client and of every server | No client and no server implements shared tasks. Their five fixtures are written by hand from the rules, not recorded from a server, so the first server to implement them checks the fixtures as well as itself. The local client has only single tasks, and gains shared ones with its sync phase or before. |
 | Search and the UI views: R-SEARCH-1 to R-SEARCH-3, R-VIEW-1 to R-VIEW-4 | spec only, ahead of the client and of every server | No server implements them yet, and their four fixtures, with the search steps of `shared-blind`, are written by hand from the rules. The local client serves them when it serves the local profile. |
 | The web UI and the local profile: R-UI-C1 to R-UI-C10, `profiles/local.md`, `vectors/markdown.json` | spec only | The client has no `rookery ui` command and no web app yet. The conformance suite never runs these rules: the local profile has no test mode, so the client's own tests will check them. |
+| Routing: R-ROUTE-C1 to R-ROUTE-C9, `vectors/remote-keys.json` | spec only | The client has no routing config, remote key or per-server outbox yet. Routing happens on the machine, so the conformance suite never runs these rules; the client's own tests will, with the vectors. `tools/check-spec.py` already checks the vectors against a reference normalizer. |
 
 ## Where the design overview and the local code disagree
 

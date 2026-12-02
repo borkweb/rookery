@@ -3,7 +3,7 @@ schemas they name, the OpenAPI documents validate, every error code the client e
 ID and DEFAULT marker is defined, fixtures are replayable, a set of invalid documents is still refused, every rule has a
 Test line, every server error code is in the precedence list, no spec file cites a path outside the repo, CHANGES.md has a
 section for the version in VERSION, every OpenAPI operation names its profiles and the local profile's table matches them, and
-the vectors in spec/vectors validate and pass their own checks.
+the vectors in spec/vectors validate and pass their own checks (the remote keys against a reference normalizer).
 
 Usage: uv run --with jsonschema --with openapi-spec-validator --with pyyaml python tools/check-spec.py [spec-dir]
 The spec directory defaults to spec/ beside the repo root. Exit 0 when every check passes, 1 otherwise.
@@ -484,7 +484,70 @@ def check_markdown(d, name):
     return len(d["cases"])
 
 
-VECTORS = {"markdown.json": ("markdown-vectors.schema.json", check_markdown)}
+DEFAULT_PORTS = {"http": 80, "https": 443, "ssh": 22, "git+ssh": 22, "ssh+git": 22, "git": 9418}
+
+
+def remote_key(url, instead_of=None):
+    """The reference normalizer of R-ROUTE-C1, after the insteadOf rewrite of R-ROUTE-C2. None means no key."""
+    url = url.strip(" \t\n\r\f\v")
+    best = ("", "")
+    for base, prefixes in (instead_of or {}).items():
+        for pre in prefixes:
+            if url.startswith(pre) and len(pre) > len(best[0]):
+                best = (pre, base)
+    if best[0]:
+        url = best[1] + url[len(best[0]):]
+    if not url or re.search(r"[\s\x00-\x1f\x7f]", url) or re.match(r"[A-Za-z][A-Za-z0-9+.-]*::", url):
+        return None
+    m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*)://(.*)$", url, re.S)
+    port = ""
+    if m:
+        scheme = m.group(1).lower()
+        if scheme not in DEFAULT_PORTS:
+            return None
+        rest = m.group(2)
+        cut = re.search(r"[/?#]", rest)
+        auth, path = (rest[:cut.start()], rest[cut.start():]) if cut else (rest, "")
+        path = re.split(r"[?#]", path, maxsplit=1)[0]
+        auth = auth.rsplit("@", 1)[-1]
+        hm = re.match(r"(\[[^\]]*\])(?::(.*))?$", auth) if auth.startswith("[") else re.match(r"([^:]*)(?::(.*))?$", auth)
+        if not hm:
+            return None
+        host, p = hm.group(1), hm.group(2)
+        if p:
+            if not re.fullmatch(r"[0-9]{1,5}", p):
+                return None
+            if int(p) != DEFAULT_PORTS[scheme]:
+                port = f":{int(p)}"
+    else:
+        sm = re.match(r"(?:[^@/:\[\]]*@)?(\[[^\]/]*\]|[^:/@\[\]]+):(.*)$", url, re.S)
+        if not sm or len(sm.group(1)) == 1:
+            return None
+        host, path = sm.group(1), sm.group(2)
+    if not host or host == "[]":
+        return None
+    path = re.sub(r"/+", "/", path).strip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    path = path.strip("/")
+    if not path:
+        return None
+    return f"{host.lower()}{port}/{path}"
+
+
+def check_remote_keys(d, name):
+    names = [c["name"] for c in d["cases"]]
+    if len(names) != len(set(names)):
+        bad(f"{name}: duplicate case names")
+    for c in d["cases"]:
+        got = remote_key(c["url"], c.get("insteadOf"))
+        if got != c["key"]:
+            bad(f"{name} {c['name']}: the reference normalizer gives {got!r}, the case says {c['key']!r}")
+    return len(d["cases"])
+
+
+VECTORS = {"markdown.json": ("markdown-vectors.schema.json", check_markdown),
+           "remote-keys.json": ("remote-key-vectors.schema.json", check_remote_keys)}
 nvec = 0
 for p in sorted(glob.glob(f"{SPEC}/vectors/*")):
     name = os.path.basename(p)

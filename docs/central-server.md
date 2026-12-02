@@ -56,7 +56,7 @@ One server holds many boards. Each board belongs to one team. A team does not ru
 The git remote picks the server (see [Which work goes to a server](#which-work-goes-to-a-server)). The board on that server comes from the first of these that is set:
 
 1. **A label on the card**, for example `board=team-web`. An agent or a person sets it for one card.
-2. **A project setting in the checkout**, the default for every card from that checkout. On a shared repo, each person sets their own team's board. On a single-team repo, the team's board can be the default for everyone.
+2. **A project setting in the checkout**, the default for every card from that checkout: the git config value `rookery.board`, which is never committed (Q6). On a shared repo, each person sets their own team's board. On a single-team repo, each person's config can name the team's board as the project's default.
 3. **A default board in the person's config** for that project.
 
 If none of these is set, rookery does not guess. The card stays local, and `brief` says which setting is missing.
@@ -133,13 +133,13 @@ rookery turns a git remote URL into a remote key, so that the same repo gives th
 3. Write the host in lowercase. Remove a port that is the default for the scheme.
 4. Remove a trailing `.git` and a trailing `/`.
 
-So `git@github.com:Org/Repo.git` and `https://github.com/Org/Repo` both give `github.com/Org/Repo`. Whether the path is also case-folded is an open question (Q4).
+So `git@github.com:Org/Repo.git` and `https://github.com/Org/Repo` both give `github.com/Org/Repo`. The path keeps its case, so `github.com/org/repo` is a different key; a person whose machines spell one repo two ways lists both keys (Q4). A local path or a `file` URL has no key, because it differs between machines. R-ROUTE-C1 gives every step, and `spec/vectors/remote-keys.json` gives the cases, credentials, ports, IPv6 hosts and the scp-like form included.
 
 ### How the client finds the remote key for a write
 
 1. rookery finds the checkout of the write: the current directory, or the checkout that the writing tool names.
 2. If a pin matches that checkout path, rookery uses the pin's remote key.
-3. Otherwise, rookery reads the URL of the remote named `origin` from the main checkout's git config. All worktrees of a repo share that config, so they get the same key.
+3. Otherwise, rookery reads the URL of the remote named `origin` from the main checkout's git config, after git's `url.<base>.insteadOf` rewrites, as `git remote get-url origin` prints it. All worktrees of a repo share that config, so they get the same key. No other remote is read (Q5): a checkout whose `origin` does not name the project uses a pin.
 4. If the checkout has no `origin` and no pin, the write has no remote key.
 
 Only these sources set the remote key. An environment variable, a flag or a file in the repo cannot change it. `ROOKERY_REPO` still changes only the display slug (the `repo` label).
@@ -168,7 +168,9 @@ Only these sources set the remote key. An environment variable, a flag or a file
 
 ### Repos without a usable remote
 
-Some checkouts have no remote that names the real project, for example a working copy synced from another machine with no upstream. A pin in the person's config gives such a checkout its remote key. Without a pin, its work stays local.
+Some checkouts have no remote that names the real project, for example a working copy synced from another machine with no upstream. A pin in the person's config gives such a checkout its remote key. A pin names one checkout's top-level directory; it does not cover other worktrees of the same repo. Without a pin, its work stays local.
+
+The routing rules are R-ROUTE-C1 to R-ROUTE-C9 in `spec/rules/behavior.md`. Routing happens on the machine, so a server never sees a remote key, and the conformance suite does not test it. No repo file takes part in routing in this version (Q8).
 
 ## Multiple servers
 
@@ -453,7 +455,7 @@ The contract answers or sets aside each of these in [spec/DEFAULTS.md](../spec/D
 | `spec/rules/errors.md` | The server's error code registry, HTTP statuses and precedence. |
 | `spec/fixtures/` | Golden fixtures: recorded request and response pairs. |
 | `spec/profiles/local.md` | The local profile: the subset of the API that the local client serves to the web UI, and how the local store maps onto it. |
-| `spec/vectors/` | Test vectors for client rules, such as Markdown rendering, each with its own schema. |
+| `spec/vectors/` | Test vectors for client rules, Markdown rendering and remote keys, each with its own schema. |
 
 The contract follows the local code where the two differ, and lists each place where it departs on purpose, with the reason.
 

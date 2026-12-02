@@ -92,6 +92,35 @@ Deep-review change 7 and open decision 3, item by item:
 | Q25: the UI's JavaScript framework | Outside the contract (DEFAULTS, "Open questions outside the contract"). |
 | Open decision 3: the local profile inside the contract | A named profile in `profiles/local.md`, `x-rookery-profiles` on every operation, checked by `check-spec.py`, and the client area R-UI-C (R-UI-C7). |
 
+### Routing
+
+Client rules only: routing happens on the machine, and nothing changes on the wire. The rules are spec only until the client has a routing config (README, "Contract ahead of the client").
+
+New rules R-ROUTE-C1 to R-ROUTE-C9, in their own area. New defaults D-105 to D-110; Q4, Q5, Q6 and Q8 leave the table of questions outside the contract. New vectors `vectors/remote-keys.json`, 55 cases, with `schemas/remote-key-vectors.schema.json`; `tools/check-spec.py` checks each case against a reference normalizer. The `insteadOf` cases were also checked against `git ls-remote --get-url`.
+
+Deep-review change 6, item by item:
+
+| Item | Resolved by |
+| --- | --- |
+| Vectors in their own file, with their own schema and check-spec section | `vectors/remote-keys.json`, `remote-key-vectors.schema.json`, and check-spec section 14. |
+| Q4: is the path case-folded? | No: the host is lower-cased, the path keeps its case (R-ROUTE-C1, D-105). |
+| Q5: is `origin` the only remote read? | Yes; pins cover the rest (R-ROUTE-C2, D-106). |
+| Q6: the form of the checkout's board setting | The uncommitted git config value `rookery.board`, worktree config first, never global (R-ROUTE-C6, D-108). |
+| Q8: a repo suggestion file in the first version? | No; deferred to a later client feature (R-ROUTE-C5, D-109). |
+| The URL source: raw config or after `insteadOf` | After `insteadOf`, as `git remote get-url origin` prints it; push rewrites never (R-ROUTE-C2, D-107). |
+| Remote-key normalization | R-ROUTE-C1, step by step. |
+| Pins | Matched on the real path of the checkout's top level, before git is read (R-ROUTE-C4, D-110). |
+| One project to one server | A key in two projects makes the whole config not valid, and everything stays local (R-ROUTE-C3). |
+| The board choice, failing closed | Card label, then checkout setting, then project default; a wrong or missing value keeps the write local and `brief` says why (R-ROUTE-C6). |
+| Qualified IDs on every source | R-ROUTE-C8. |
+| An outbox and a cursor per server | R-ROUTE-C9. |
+| Vectors: credentials | `credentials-user-password`, `credentials-token`, `credentials-encoded-at`, `token-in-query`. |
+| Vectors: default ports | `default-port-https`, `default-port-http`, `default-port-ssh`, `default-port-git`, `https-port-on-http`, `other-port-https`, `other-port-ssh`. |
+| Vectors: IPv6 | `ipv6-ssh`, `ipv6-https-default-port`, `ipv6-scp-like`. |
+| Vectors: the scp-like form | `scp-like`, `scp-like-leading-slash`, `scp-like-no-user`, `scp-like-empty-path`. |
+| Vectors: `file` URLs and local paths, no key | `file-url`, `file-url-upper-case`, `absolute-path`, `relative-path`, `relative-path-with-colon`, `home-path`, `windows-drive-slash`, `windows-drive-backslash`. |
+| Vectors: mixed case | `mixed-case-host-and-scheme`, `path-case-kept`, `upper-case-dot-git-kept`. |
+
 ## 0.2.0
 
 0.2.0 is the first version a server implements. 0.1.0 is withdrawn: it was a draft with no implementation, and no server may list it in its range (DEFAULT D-50). So 0.2.0 may tighten 0.1.0's rules; from 0.2.0 on, a minor only adds (R-VER-10).
