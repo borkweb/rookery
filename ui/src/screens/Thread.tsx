@@ -7,6 +7,7 @@ import { Attachments, Blocks } from '../components/Blocks';
 import { ReplyComposer } from '../components/Composer';
 import { LabelEditor } from '../components/LabelEditor';
 import { Markdown } from '../components/Markdown';
+import { Reactions } from '../components/Reactions';
 import { askOf, ResolveForm, resolvableRoot } from '../components/Resolve';
 import { TaskActions } from '../components/TaskActions';
 import { Actor, CardPill, Empty, ErrorBanner, Labels, Loading, Section, StatePill } from '../components/ui';
@@ -36,11 +37,7 @@ function MessageView({ m, root, result, edit }: { m: Message; root?: boolean; re
       <Blocks blocks={m.blocks} />
       <Attachments list={m.attachments} />
       {edit && !m.deleted ? <LabelEditor board={edit.board} m={m} skip={HIDDEN_LABELS} onDone={edit.onDone} /> : <Labels labels={m.labels} skip={HIDDEN_LABELS} />}
-      {Object.keys(m.reactions).length ? (
-        <ul className="reactions" aria-label="Reactions">
-          {Object.entries(m.reactions).map(([e, who]) => <li key={e} title={who.join(', ')}>{e} <span className="mono">{who.length}</span></li>)}
-        </ul>
-      ) : null}
+      <Reactions m={m} edit={m.deleted ? null : edit} />
     </article>
   );
 }

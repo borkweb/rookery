@@ -472,3 +472,11 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .chip-add:hover { color: var(--text); border-color: var(--text-2); }
 .inline-form { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .label-editor .form-error, .reaction-editor .form-error { margin-top: 8px; }
+.reaction-editor .reactions { flex-wrap: wrap; align-items: center; }
+.reaction-editor .reactions li { padding: 0; border: 0; background: none; }
+.reaction { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; cursor: pointer; color: var(--text-2); }
+.reaction:hover:not(:disabled) { border-color: var(--line-strong); }
+.reaction.mine { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); }
+.emoji-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.emoji-picks .reaction { font-size: 15px; padding: 2px 9px; }
+.row2 .btn { align-self: flex-end; }
