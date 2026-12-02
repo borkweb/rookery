@@ -81,7 +81,7 @@ Deep-review change 7 and open decision 3, item by item:
 | Backreferences from an unreadable board | `link: null` and the R-LINK-4 stub as the source (R-VIEW-3). |
 | Markdown: CommonMark, raw HTML off | CommonMark 0.31.2, raw HTML shown as text (R-UI-C8, D-96). |
 | Markdown: a URL-scheme allowlist for links and images | `http`, `https` and `mailto` for links; `http` and `https` for images; read after decoding (R-UI-C8, D-96). |
-| Markdown: no remote image loaded on its own | An image shows as a link (R-UI-C8, D-96); 25 cases in `vectors/markdown.json`. |
+| Markdown: no remote image loaded on its own | An image shows as a link (R-UI-C8, D-96); 30 cases in `vectors/markdown.json`, each checked with a CommonMark renderer. |
 | Local profile: server name in qualified IDs | `local` (R-UI-C5, D-93). |
 | Local profile: the person | `user`, and the actor `user/<profile>` (R-UI-C4, D-93). |
 | Local profile: the handshake header | Required, as on a server (R-UI-C6, D-94). |
@@ -96,7 +96,7 @@ Deep-review change 7 and open decision 3, item by item:
 
 Client rules only: routing happens on the machine, and nothing changes on the wire. The rules are spec only until the client has a routing config (README, "Contract ahead of the client").
 
-New rules R-ROUTE-C1 to R-ROUTE-C9, in their own area. New defaults D-105 to D-110; Q4, Q5, Q6 and Q8 leave the table of questions outside the contract. New vectors `vectors/remote-keys.json`, 55 cases, with `schemas/remote-key-vectors.schema.json`; `tools/check-spec.py` checks each case against a reference normalizer. The `insteadOf` cases were also checked against `git ls-remote --get-url`.
+New rules R-ROUTE-C1 to R-ROUTE-C10, in their own area. New defaults D-105 to D-110; Q4, Q5, Q6 and Q8 leave the table of questions outside the contract. New vectors `vectors/remote-keys.json`, 70 cases, with `schemas/remote-key-vectors.schema.json`; `tools/check-spec.py` checks each case against a reference normalizer. The `insteadOf` cases were also checked against `git ls-remote --get-url`.
 
 Deep-review change 6, item by item:
 

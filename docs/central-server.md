@@ -170,7 +170,7 @@ Only these sources set the remote key. An environment variable, a flag or a file
 
 Some checkouts have no remote that names the real project, for example a working copy synced from another machine with no upstream. A pin in the person's config gives such a checkout its remote key. A pin names one checkout's top-level directory; it does not cover other worktrees of the same repo. Without a pin, its work stays local.
 
-The routing rules are R-ROUTE-C1 to R-ROUTE-C9 in `spec/rules/behavior.md`. Routing happens on the machine, so a server never sees a remote key, and the conformance suite does not test it. No repo file takes part in routing in this version (Q8).
+The routing rules are R-ROUTE-C1 to R-ROUTE-C10 in `spec/rules/behavior.md`. Routing happens on the machine, so a server never sees a remote key, and the conformance suite does not test it. No repo file takes part in routing in this version (Q8).
 
 ## Multiple servers
 

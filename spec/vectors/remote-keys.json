@@ -312,6 +312,90 @@
         ]
       },
       "key": "github.com/org/repo"
+    },
+    {
+      "name": "scp-like-bracket-port",
+      "url": "[myhost:123]:team/app",
+      "key": null,
+      "note": "git reads this as SSH to port 123; a bracket that is not an IPv6 literal gets no key."
+    },
+    {
+      "name": "scp-like-bracket-user-port",
+      "url": "[git@myhost:123]:team/app",
+      "key": null,
+      "note": "A user name inside the brackets would otherwise reach the key."
+    },
+    {
+      "name": "scp-like-bracket-token",
+      "url": "[user:tok@myhost]:team/app",
+      "key": null
+    },
+    {
+      "name": "https-bracket-not-ipv6",
+      "url": "https://[github.com]/org/repo",
+      "key": null
+    },
+    {
+      "name": "ipv6-zone-id",
+      "url": "ssh://git@[fe80::1%25eth0]/team/app",
+      "key": null,
+      "note": "A zone ID is not part of an IPv6 literal here."
+    },
+    {
+      "name": "port-zero",
+      "url": "https://git.example.test:0/team/app",
+      "key": null
+    },
+    {
+      "name": "port-all-zeros",
+      "url": "https://git.example.test:00000/team/app",
+      "key": null
+    },
+    {
+      "name": "port-too-large",
+      "url": "https://git.example.test:99999/team/app",
+      "key": null
+    },
+    {
+      "name": "port-largest",
+      "url": "https://git.example.test:65535/team/app",
+      "key": "git.example.test:65535/team/app"
+    },
+    {
+      "name": "non-ascii-host",
+      "url": "https://GİTHUB.com/org/repo",
+      "key": null,
+      "note": "Only ASCII letters are lower-cased; the dotted capital I stays and is not a host character."
+    },
+    {
+      "name": "no-break-space-kept",
+      "url": "https://git.example.test/team/my app",
+      "key": "git.example.test/team/my app",
+      "note": "U+00A0 is neither ASCII whitespace nor a control character, so it stays in the path as it is."
+    },
+    {
+      "name": "c1-control",
+      "url": "https://git.example.test/team/app",
+      "key": null,
+      "note": "U+0085 is a C1 control."
+    },
+    {
+      "name": "vertical-tab-not-trimmed",
+      "url": "\u000bhttps://git.example.test/team/app",
+      "key": null,
+      "note": "U+000B is not ASCII whitespace, so it is not trimmed, and it is a control character."
+    },
+    {
+      "name": "scp-home-relative-and-absolute-agree",
+      "url": "git@git.example.test:repo.git",
+      "key": "git.example.test/repo",
+      "note": "ssh://git@git.example.test/repo.git gives the same key (DEFAULT D-110)."
+    },
+    {
+      "name": "double-dot-git",
+      "url": "https://git.example.test/team/app.git.git",
+      "key": "git.example.test/team/app.git",
+      "note": "Only one trailing .git is removed."
     }
   ]
 }

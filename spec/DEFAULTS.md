@@ -692,6 +692,7 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 
 - **Question:** The 0.2.0 deep review: which URLs have no key, and how does a pin match a checkout?
 - **Default:** Only `https`, `http`, `ssh`, `git`, `git+ssh` and `ssh+git` URLs and the scp-like form have a key. URLs with the `file` scheme, local paths, drive letters, remote helpers (`<transport>::`) and every other scheme have none, so their writes stay local unless a pin matches. A pin matches when the real path of the checkout's top level equals the pin's real path (R-ROUTE-C1, R-ROUTE-C4).
+  A bracketed host gets a key only when it is an IPv6 literal: git's own `[<user>@<host>:<port>]:<path>` form gets none, so a user name or token inside the brackets never reaches a key. The key also drops the difference between an scp-like path relative to the login's home (`host:repo.git`) and an absolute SSH path (`ssh://host/repo.git`): both give `host/repo`. On a self-hosted SSH server these can be two repositories, which would then share a key; a person who has both lists only one of them, or pins the other.
 - **Alternative:** Derive a key from a local path, or match a pin on any path inside it, including other worktrees.
 - **Why:** A local path differs between machines, so a key made from it would not identify the repo anywhere else. One pin for one checkout keeps a pin from catching a nested repo or a worktree that a person meant to keep personal.
 

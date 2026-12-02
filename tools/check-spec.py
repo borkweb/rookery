@@ -554,7 +554,7 @@ DEFAULT_PORTS = {"http": 80, "https": 443, "ssh": 22, "git+ssh": 22, "ssh+git": 
 
 def remote_key(url, instead_of=None):
     """The reference normalizer of R-ROUTE-C1, after the insteadOf rewrite of R-ROUTE-C2. None means no key."""
-    url = url.strip(" \t\n\r\f\v")
+    url = url.strip(" \t\n\r\f")
     best = ("", "")
     for base, prefixes in (instead_of or {}).items():
         for pre in prefixes:
@@ -562,7 +562,7 @@ def remote_key(url, instead_of=None):
                 best = (pre, base)
     if best[0]:
         url = best[1] + url[len(best[0]):]
-    if not url or re.search(r"[\s\x00-\x1f\x7f]", url) or re.match(r"[A-Za-z][A-Za-z0-9+.-]*::", url):
+    if not url or re.search(r"[\x00-\x20\x7f-\x9f]", url) or re.match(r"[A-Za-z][A-Za-z0-9+.-]*::", url):
         return None
     m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*)://(.*)$", url, re.S)
     port = ""
@@ -580,7 +580,7 @@ def remote_key(url, instead_of=None):
             return None
         host, p = hm.group(1), hm.group(2)
         if p:
-            if not re.fullmatch(r"[0-9]{1,5}", p):
+            if not re.fullmatch(r"[0-9]{1,5}", p) or not 1 <= int(p) <= 65535:
                 return None
             if int(p) != DEFAULT_PORTS[scheme]:
                 port = f":{int(p)}"
@@ -589,7 +589,8 @@ def remote_key(url, instead_of=None):
         if not sm or len(sm.group(1)) == 1:
             return None
         host, path = sm.group(1), sm.group(2)
-    if not host or host == "[]":
+    host = "".join(ch.lower() if "A" <= ch <= "Z" else ch for ch in host)
+    if not (re.fullmatch(r"\[[0-9a-f:.]+\]", host) or re.fullmatch(r"[a-z0-9._~-]+", host)):
         return None
     path = re.sub(r"/+", "/", path).strip("/")
     if path.endswith(".git"):
@@ -597,7 +598,10 @@ def remote_key(url, instead_of=None):
     path = path.strip("/")
     if not path:
         return None
-    return f"{host.lower()}{port}/{path}"
+    return f"{host}{port}/{path}"
+
+
+KEY_GRAMMAR = by_id[BASE + "remote-key-vectors.schema.json"]["$defs"]["remoteKey"]["pattern"].lstrip("^").rstrip("$")
 
 
 def check_remote_keys(d, name):
@@ -608,6 +612,8 @@ def check_remote_keys(d, name):
         got = remote_key(c["url"], c.get("insteadOf"))
         if got != c["key"]:
             bad(f"{name} {c['name']}: the reference normalizer gives {got!r}, the case says {c['key']!r}")
+        if got is not None and not re.fullmatch(KEY_GRAMMAR, got):
+            bad(f"{name} {c['name']}: the key {got!r} breaks the remote-key grammar")
     return len(d["cases"])
 
 
