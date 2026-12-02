@@ -10,17 +10,35 @@ import type { Board, SearchPage } from '../types';
 
 const PAGE = 25;
 
-// The text around the first match, with the match marked.
-function Snippet({ text, q }: { text: string; q: string }) {
-  const at = text.toLowerCase().indexOf(q.toLowerCase());
-  if (at < 0 || !q) return <span>{firstLine(text)}</span>;
-  const from = Math.max(0, at - 60);
-  const to = Math.min(text.length, at + q.length + 100);
+// A code point folded as the server folds it for search (simple case folding, one code point to one): lower case when
+// that is a single code point, else the code point itself. So a match found here lines up with the original text.
+const fold = (c: string): string => { const l = c.toLowerCase(); return Array.from(l).length === 1 ? l : c; };
+
+// Where q first matches text, in code points, or null.
+export function matchAt(text: string, q: string): { start: number; end: number } | null {
+  const t = Array.from(text, fold);
+  const n = Array.from(q, fold);
+  if (!n.length) return null;
+  outer: for (let i = 0; i + n.length <= t.length; i++) {
+    for (let j = 0; j < n.length; j++) if (t[i + j] !== n[j]) continue outer;
+    return { start: i, end: i + n.length };
+  }
+  return null;
+}
+
+// The text around the first match, with the match marked; the first line when the page cannot place the match.
+export function Snippet({ text, q }: { text: string; q: string }) {
+  const at = matchAt(text, q);
+  if (!at) return <span>{firstLine(text)}</span>;
+  const cps = Array.from(text);
+  const from = Math.max(0, at.start - 60);
+  const to = Math.min(cps.length, at.end + 100);
+  const part = (a: number, b: number) => cps.slice(a, b).join('').replace(/\s+/g, ' ');
   return (
     <span>
-      {from > 0 ? '…' : ''}{text.slice(from, at).replace(/\s+/g, ' ')}
-      <mark>{text.slice(at, at + q.length)}</mark>
-      {text.slice(at + q.length, to).replace(/\s+/g, ' ')}{to < text.length ? '…' : ''}
+      {from > 0 ? '…' : ''}{part(from, at.start)}
+      <mark>{cps.slice(at.start, at.end).join('')}</mark>
+      {part(at.end, to)}{to < cps.length ? '…' : ''}
     </span>
   );
 }

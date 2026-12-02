@@ -2,7 +2,7 @@
 // new query starts again at the first page.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { SearchScreen } from '../src/screens/Search';
+import { matchAt, SearchScreen, Snippet } from '../src/screens/Search';
 import { forgetToken, takeLaunch } from '../src/token';
 
 const msg = (id: string, text: string) => ({ id, channel: 'notes', text, re: null, replyTo: null, by: 'user', labels: {}, reactions: {}, attachments: [], blocks: [], revision: 1, createdAt: '2026-12-01T00:00:00.000Z' });
@@ -46,4 +46,11 @@ it('pages with the server token and the same query, and goes back without one', 
   await vi.waitFor(() => expect(searches.at(-1)!.get('boards')).toBe('alpha'));
   expect(searches.at(-1)!.get('page')).toBeNull();
   expect(searches.filter((s) => s.get('boards') === 'alpha' && s.get('page') !== null)).toEqual([]);
+});
+
+it('marks the match where the server found it, even when lower case changes the length of the text before it', () => {
+  const { container } = render(<Snippet text={'İstanbul and Ankara'} q="AND" />);
+  expect(container.querySelector('mark')?.textContent).toBe('and');
+  expect(matchAt('😀 Hello', 'hello')).toEqual({ start: 2, end: 7 });
+  expect(matchAt('abc', 'x')).toBeNull();
 });
