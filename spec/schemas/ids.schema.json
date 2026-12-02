@@ -131,11 +131,11 @@
       "minimum": 0
     },
     "emoji": {
-      "description": "1 to 64 bytes with no whitespace.",
+      "description": "1 to 64 bytes of UTF-8 with no whitespace character (R-MSG-9). JSON Schema cannot count bytes, so maxLength is only an upper bound; the whitespace set is spelled out because \\s differs between engines.",
       "type": "string",
       "minLength": 1,
       "maxLength": 64,
-      "pattern": "^\\S+$"
+      "pattern": "^[^\\t\\n\\u000b\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+$"
     },
     "repoSlug": {
       "description": "The display slug that the repo label carries: one channel segment.",

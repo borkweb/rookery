@@ -258,7 +258,7 @@ A person can stop following a board. The copy then drops that board's cards, exc
 1. A local write for a shared project goes into that project's server outbox, with its idempotency key. This includes card creation and updates made offline.
 2. When the server is reachable, the outbox sends each write to it in order.
 3. The server applies the write, gives it a server cursor and returns the stored message.
-4. If the server already has that idempotency key, it returns the original. No duplicate is made.
+4. If the server already has that idempotency key, it returns the stored result instead of writing again (a create returns the object as it is stored now). No duplicate is made.
 5. If an edit has a stale revision, the server returns a revision conflict. The local copy shows the conflict. Nothing is overwritten.
 6. If the board does not exist on the server, or the person cannot write to it, the server refuses the write. The write stays in the outbox, marked as refused, and `brief` shows it with the reason.
 
@@ -314,7 +314,7 @@ The contract and the servers live in one repo, so that a change to the contract 
 
 One suite tests every server. It talks to a server only over HTTP and never reads a server's code or database. CI starts each server in the repo with a clean store and runs the same suite against each one. A server passes only when every test passes. The suite puts most weight on the rules where implementations drift:
 
-- **Idempotency keys:** many concurrent requests with one key make one message, and a replay returns the original.
+- **Idempotency keys:** many concurrent requests with one key make one message, and a replay returns the stored result.
 - **Revisions:** a stale edit gets a revision conflict and changes nothing.
 - **Event cursors:** events come in cursor order, with no gap and no repeat, while other requests write at the same time.
 - **Claim races:** many concurrent claims on one task give exactly one winner, and every other request gets a refusal.

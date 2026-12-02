@@ -26,7 +26,7 @@
       "type": "string"
     },
     "idempotencyKey": {
-      "description": "Every op but create and list: an optional idempotency key, so a retry is safe (R-MCP-12, R-IDEM-3).",
+      "description": "Every op but create and list: an optional idempotency key, so a retry is safe (R-MCP-12, R-IDEM-3). On create it is ignored; id is the key.",
       "$ref": "../ids.schema.json#/$defs/idempotencyKey"
     },
     "root": {

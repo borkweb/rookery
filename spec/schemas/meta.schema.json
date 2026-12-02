@@ -38,7 +38,7 @@
       }
     },
     "capabilities": {
-      "description": "Feature names. The names in $defs/capability are the 0.2.0 baseline, and every 0.2.0 server lists them all. A later minor adds a name for each optional field, parameter or endpoint whose effect a client depends on (R-VER-13); a client sends such an addition only to a server that lists its name (R-VER-C8), and ignores names it does not know (R-VER-7).",
+      "description": "Feature names. The names in $defs/capability are the 0.2.0 baseline, and every 0.2.0 server lists them all. A later minor adds a name for each optional field, parameter or endpoint whose effect a client depends on (R-VER-13); a client sends such an addition only to a server that lists its name (R-VER-C8), and ignores names it does not know (R-VER-7). `test-mode` means the server can be started in test mode; whether it is in test mode now is `testMode`.",
       "type": "array",
       "uniqueItems": true,
       "items": {

@@ -97,7 +97,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-13 Clients may propose message IDs
 
 - **Question:** None in the design overview. How do offline writes refer to a card that was also created offline?
-- **Default:** A create may carry `id`, a message ID that the client made. The server uses it when it is free. A replay by the same person and key returns the original. Otherwise the server refuses with `409 message_exists` (R-ID-2).
+- **Default:** A create may carry `id`, a message ID that the client made. The server uses it when it is free. A replay by the same actor and key returns the original. Otherwise the server refuses with `409 message_exists` (R-ID-2).
 - **Alternative:** The server assigns every ID, and an outbox op refers to an earlier op by its idempotency key.
 - **Why:** The local copy keeps one ID per message, before and after sync, so nothing has to be renamed, and replies, needs and links queued offline already point at the right ID. The local ID format has 40 bits of randomness on top of a millisecond timestamp, so collisions are negligible, and the ID is not public before the write reaches the server.
 
@@ -364,7 +364,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-50 0.1.0 is a withdrawn draft
 
 - **Question:** None in the design overview. The 0.1.0 draft was public before its review. Its fixes tighten rules that a 0.1.0 client could rely on, which R-VER-10 does not allow in a minor.
-- **Default:** 0.1.0 is withdrawn: a draft with no implementation, which no server may list in its range. 0.2.0 is the first version a server implements, and R-VER-10 binds strictly from 0.2.0 on: a minor only adds (R-VER-10).
+- **Default:** 0.1.0 is withdrawn: a draft with no implementation, which a server must not list in its range. 0.2.0 is the first version a server implements, and R-VER-10 binds strictly from 0.2.0 on: a minor only adds (R-VER-10).
 - **Alternative:** Call the fixes a major bump to 1.0.0, or keep 0.1.0 listable and accept the tightening as an exception.
 - **Why:** No server or client implemented 0.1.0, so withdrawing it strands nobody. A 1.0.0 would promise a stability the contract has not earned yet, and an exception would make R-VER-10 mean less from its first use.
 
@@ -441,7 +441,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-61 Who may remove a link
 
 - **Question:** None in the design overview. Edit and delete need ownership (R-OWN-1). Does removing a link?
-- **Default:** The link's creator, the source message's author, either one's person acting directly, or a person with `manage` on the source board. Anyone else gets `403 message_not_owned` (R-LINK-8).
+- **Default:** The link's creator, the creator's person acting directly, or a person with `manage` on the source board. Anyone else, the source message's author included, gets `403 message_not_owned` (R-LINK-8). Changed after the 0.2.0 review: the source message's author could remove another person's link, which links per person (D-65) made wrong.
 - **Alternative:** Anyone with `write` on the board, as for labels.
 - **Why:** A link drives notices and shows a dependency that a team relies on. Letting any writer remove another person's link would silently stop that person's notices.
 
@@ -476,7 +476,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-66 Batch ops name the ops they depend on
 
 - **Question:** None in the design overview. A batch goes on after a failed op (D-30). How does an op that needs an earlier op's result avoid running against the wrong target?
-- **Default:** An op may carry `dependsOn`, the indexes of earlier ops in the batch. When one of them failed or was skipped, the server skips the op with status 424 (R-BATCH-9). The client also holds queued ops that reference a proposed ID that was taken (R-SYNC-C6).
+- **Default:** An op may carry `dependsOn`, the indexes of earlier ops in the batch. When one of them failed or was skipped, the server skips the op with status 424 and `dependency_failed`, a code of its own so that a client does not read it as a malformed op (R-BATCH-9). The client also holds queued ops that reference a proposed ID that was taken (R-SYNC-C6).
 - **Alternative:** Stop the whole batch at the first failure, or refer to an earlier op by its idempotency key instead of an ID.
 - **Why:** Proposed IDs (D-13) let offline replies point at an offline card, but an ID can be taken by the time the outbox drains. `dependsOn` keeps independent ops going and stops only the ones that would act on someone else's message. It needs no change to IDs or keys.
 

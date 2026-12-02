@@ -221,7 +221,7 @@
               "status": 424,
               "skipped": true,
               "error": {
-                "reason": "usage",
+                "reason": "dependency_failed",
                 "message": "op 1 depends on op 0, which failed",
                 "hint": "fix op 0 and send the batch again",
                 "next": [

@@ -61,7 +61,7 @@
           "minimum": 1
         },
         "token": {
-          "description": "The claim token. null only in an idempotent replay after the claim ended (R-IDEM-9).",
+          "description": "The claim token. null only in an idempotent replay (replayed: true) after the claim ended (R-IDEM-9); a fresh claim always carries one.",
           "anyOf": [
             {
               "$ref": "#/$defs/token"
@@ -85,6 +85,25 @@
         },
         "replayed": {
           "type": "boolean"
+        }
+      },
+      "if": {
+        "not": {
+          "required": [
+            "replayed"
+          ],
+          "properties": {
+            "replayed": {
+              "const": true
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "token": {
+            "$ref": "#/$defs/token"
+          }
         }
       }
     },

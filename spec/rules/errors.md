@@ -41,6 +41,7 @@ The order for each operation family, from the local code:
 | Label | `message_deleted`, `label_conflict`, then the source card guard (`message_not_owned`) | R-PREC-4 |
 | Resolve | `message_deleted`, `source_card`, `invalid_card` (not waiting), `forbidden` (not for you), then the task order for a task item | R-PREC-5 |
 | Post, reply, card | `message_deleted` (reply target, or a source card update), `message_not_owned` (a source card update by another actor), `schema_not_found`, `invalid_block`, `proof_missing_file`, `proof_required`, `proof_failed`, `message_exists` | R-PREC-1, R-SOURCE-2 |
+| Batch op | `dependency_failed` (424) for an op whose `dependsOn` names an op that failed or was skipped, before the op's own checks | R-BATCH-9 |
 | Card close | `message_not_found` (unknown key), `message_deleted`, `message_not_owned`, then a replay when the card is already closed | R-SOURCE-5 |
 | Link remove | `link_not_found`, then `message_not_owned` | R-LINK-8 |
 | Link notice resolve | `as_required` with the arguments; then `link_not_found`, then `forbidden` (the notice is not for you) | R-INBOX-10 |
@@ -81,7 +82,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
-| `usage` | 400 | A malformed request, or a body that is not I-JSON (R-MSG-14) (and, with status 424, the error of a batch op that `stopOnError` or `dependsOn` skipped): bad JSON, a missing or wrongly typed field, an invalid idempotency key, more than 10 attachments, a message with no text, block or attachment, a `resolve` with neither answer nor dismiss, `source` without `sourceRef` or the reverse, a card close with both `answer` and `note`, `rookery_card` with both `source` and `as`, or an MCP `rookery_tasks` op that lacks arguments (the message names them). | R-MSG-5, R-MSG-14, R-FILE-4, R-IDEM-1, R-MCP-10, R-SOURCE-1, R-SOURCE-3, R-SOURCE-5, R-BATCH-3, R-BATCH-9 |
+| `usage` | 400 | A malformed request, or a body that is not I-JSON (R-MSG-14) (and, with status 424, the error of a batch op that `stopOnError` skipped): bad JSON, a missing or wrongly typed field, an invalid idempotency key, more than 10 attachments, a message with no text, block or attachment, a `resolve` with neither answer nor dismiss, `source` without `sourceRef` or the reverse, a card close with both `answer` and `note`, `rookery_card` with both `source` and `as`, or an MCP `rookery_tasks` op that lacks arguments (the message names them). | R-MSG-5, R-MSG-14, R-FILE-4, R-IDEM-1, R-MCP-10, R-SOURCE-1, R-SOURCE-3, R-SOURCE-5, R-BATCH-3, R-BATCH-9 |
 | `invalid_channel` | 400 | A channel that breaks the segment grammar or has more than 8 segments. | R-MSG-3 |
 | `invalid_label` | 400 | A label key that breaks its grammar, a value over 256 bytes or with a control character, or a source name or source ref that breaks its grammar. | R-LABEL-1, R-SOURCE-1 |
 | `reserved_label` | 400 | A caller label under `board.` or `rookery.`. | R-LABEL-2 |
@@ -107,6 +108,12 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | `no_repo` | 400 | A card with neither a channel nor a repo slug. Locally: no step of the slug order found one (DEFAULT D-47). | R-CARD-3, R-LOCAL-C3 |
 | `source_card` | 409 | `resolve` on a source card. The item is answered in the source tool, which closes the card (DEFAULT D-43). | R-SOURCE-6, R-PREC-5 |
 | `link_not_found` | 404 | No link with this ID from this message. | R-LINK-8, R-LINK-7 |
+
+### Outbox
+
+| Code | HTTP | Meaning | Rules |
+| --- | --- | --- | --- |
+| `dependency_failed` | 424 | A batch op was not applied because an op it names in `dependsOn` failed or was skipped. Only in a batch op result (DEFAULT D-66). | R-BATCH-9, R-SYNC-C3 |
 
 ### Events
 

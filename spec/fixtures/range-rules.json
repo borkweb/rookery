@@ -400,7 +400,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0, deprecated-below=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0, deprecated-below=0.3.0",
+          "Deprecation": "@1796083200",
+          "Sunset": "Mon, 01 Mar 2027 00:00:00 GMT"
         },
         "body": {
           "reset": true,
@@ -410,7 +412,11 @@
       "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
       "variable": [
         "/cursor"
-      ]
+      ],
+      "matchHeaders": {
+        "Link": "rel=\"deprecation\""
+      },
+      "note": "The reset answers under the range it sets, so its own request, which sent 0.2.0, already gets the deprecation headers (R-TEST-4, R-VER-8)."
     }
   ]
 }

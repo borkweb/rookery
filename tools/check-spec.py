@@ -299,6 +299,7 @@ if post_fx is None:
     bad("negative cases need fixtures/post.json")
 else:
     m = post_fx["steps"][1]["response"]["body"]["message"]
+    fresh_claim = docs[f"{SPEC}/fixtures/claim-and-lose.json"]["steps"][2]["response"]["body"]
     negative = [
         ("a message with a 15th key", "message.schema.json", {**m, "extra": 1}, True),
         ("a message without noSync", "message.schema.json", {k: x for k, x in m.items() if k != "noSync"}, True),
@@ -310,6 +311,8 @@ else:
         ("a link stub with a message", "link.schema.json#/$defs/stub", {"ref": "s:b:msg_aaaaaaaa", "board": "b", "id": "msg_aaaaaaaa", "status": "ready", "stub": True, "message": {}}, True),
         ("contract version 01.0.0", "contract-version.schema.json", "01.0.0", True),
         ("a proof item with an origin field", "proof-item.schema.json", {"kind": "note", "summary": "s", "origin": "x"}, True),
+        ("a fresh claim result with token null", "claim.schema.json#/$defs/result", {**fresh_claim, "token": None}, True),
+        ("a replayed claim result with token null (accepted)", "claim.schema.json#/$defs/result", {**fresh_claim, "token": None, "replayed": True}, False),
     ]
     for name, sid, inst, refused in negative:
         n = len(list(validator_for(sid).iter_errors(inst)))
