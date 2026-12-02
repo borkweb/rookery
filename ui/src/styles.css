@@ -459,3 +459,8 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .ask-q { margin: 0 0 10px; font-weight: 550; }
 .inbox-item .resolve-form { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .inbox-item .notice { margin: 8px 0 0; }
+.composer { margin-top: 4px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.composer-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.composer textarea { width: 100%; min-height: 96px; }
+.composer .sr-label { gap: 0; }
+.composer-preview { min-height: 96px; padding: 8px 10px; border-radius: 8px; border: 1px dashed var(--line-strong); }

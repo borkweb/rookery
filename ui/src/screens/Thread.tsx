@@ -4,6 +4,7 @@ import { ArrowLeft, History as HistoryIcon, Inbox, Link as LinkIcon, ListTodo, M
 import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { api, ApiError, seg } from '../api';
 import { Attachments, Blocks } from '../components/Blocks';
+import { ReplyComposer } from '../components/Composer';
 import { Markdown } from '../components/Markdown';
 import { askOf, ResolveForm, resolvableRoot } from '../components/Resolve';
 import { TaskActions } from '../components/TaskActions';
@@ -192,6 +193,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
           <MessageView m={m} root />
           <Section title="Replies" icon={<MessageSquare size={15} aria-hidden="true" />} count={t.replies.length}>
             {t.replies.length ? t.replies.map((r) => <MessageView key={r.id} m={r} result={t.task?.result === r.id} />) : <Empty icon={<MessageSquare size={22} aria-hidden="true" />}>No replies yet.</Empty>}
+            {perms.write && !m.deleted ? <ReplyComposer key={rootId} board={board} id={rootId} onDone={() => { setNotice('Reply posted.'); thread.reload(); }} /> : null}
           </Section>
         </div>
         <aside className="thread-side">
