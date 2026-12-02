@@ -16,7 +16,7 @@ import { callerItem } from './proof.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { openStore, rookeryHome } from './store.mjs';
 import { cancelTask, completeTask, listTasks, releaseTask } from './tasks.mjs';
-import { BOARD_RE, checkChannel, checkIdemKey, checkLabelKey, checkProfile, checkText, jparse, MAX_ATTACHMENTS, PROFILE_RE } from './util.mjs';
+import { BOARD_RE, checkChannel, checkIdemKey, checkLabelKey, checkLabels, checkLabelValue, checkProfile, checkText, jparse, MAX_ATTACHMENTS, PROFILE_RE } from './util.mjs';
 import { versions } from './version.mjs';
 
 export const SERVER_NAME = 'local';
@@ -36,6 +36,8 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 const FILE_ID_RE = /^file_[0-9a-f]{64}$/;
 const LINK_ID_RE = /^lnk_[0-9a-z]{8,64}$/;
 const FILE_KINDS = ['diff', 'screenshot', 'log', 'report'];
+export const REPLAY_MS = 3_600_000;
+export const MAX_REPLAYS = 5000;
 const PROOF = BUILTIN['rookery-proof@1'];
 
 // A response with a status other than 200.
@@ -143,12 +145,14 @@ function parseRef(raw, board) {
 // `links` lists the links of the server as [{ link, sourceStatus }], link in contract form (link.schema.json). The local store
 // keeps no links, so it is empty; a test passes its own to check the backlinks view (R-VIEW-3). sourceStatus is the status
 // a stub shows for a source on a board that is not one of this home's boards.
-export function createProfile({ env, links = () => [] }) {
+export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, maxReplays = MAX_REPLAYS }) {
   const home = rookeryHome(env);
   const stores = new Map();
   const waits = new Set();
   const pending = new Map(); // idempotency scope -> the promise of the request that runs with it (R-IDEM-6)
-  const replays = new Map(); // idempotency scope -> { httpStatus, body } of its first success (R-IDEM-4)
+  // idempotency scope -> { at, out } of its first success (R-IDEM-4), oldest first. A record lives replayMs (an hour), and
+  // the map keeps at most maxReplays (5,000), so a long run cannot grow it without bound.
+  const replays = new Map();
   const pageKey = randomBytes(32); // signs page tokens, so a token this start did not issue is refused (R-SEARCH-2)
 
   // A page token: where the last page ended, bound to its query by an HMAC. Only this start of rookery ui can make one.
@@ -527,6 +531,8 @@ export function createProfile({ env, links = () => [] }) {
     },
 
     // ---- writes: each as the request's actor, with the store's own rules and errors ---------------------------------
+    // A write checks its arguments when it is called (step 7 of R-PREC-1) and returns the function that applies it, so run()
+    // looks up the idempotency key (step 8) between the two.
 
     // A reply. The idempotency key is kept in the store, scoped to the actor (R-IDEM-2, R-IDEM-3).
     replyMessage: (r) => {
@@ -537,36 +543,47 @@ export function createProfile({ env, links = () => [] }) {
       const shapes = attachmentShapes(b.attachments);
       if (b.id !== undefined && (typeof b.id !== 'string' || !MSG_RE.test(b.id))) usage('a proposed id matches ^msg_[0-9a-z]{8,64}$');
       const id = targetId(r.board, r.params.id);
-      const ctx = ctxOf(r.store, r.profile);
-      const idem = r.idem ? `ui.${createHash('sha256').update(`${r.profile}\0${r.idem}`).digest('hex').slice(0, 40)}` : null;
-      const replay = idem && ctx.store.get('SELECT 1 AS x FROM messages WHERE idem_key = ?', idem);
-      // The target before the files, as R-PREC-1 orders them; a replay looks at neither.
-      if (!replay && !messageRow(ctx.store, id)) fail('message_not_found', `no message ${id} on ${r.board}`, 'list a channel with GET /boards/{board}/threads');
-      const out = createMessage(ctx, { replyTo: id, text, labels, userBlocks: blocks, attachments: replay ? [] : attachmentsOf(shapes), idem, id: b.id });
-      return withStatus(out.replayed ? 200 : 201, writeResult(r.board, ctx, out));
+      return () => {
+        const ctx = ctxOf(r.store, r.profile);
+        const idem = r.idem ? `ui.${createHash('sha256').update(`${r.profile}\0${r.idem}`).digest('hex').slice(0, 40)}` : null;
+        const replay = idem && ctx.store.get('SELECT 1 AS x FROM messages WHERE idem_key = ?', idem);
+        // The target before the files, as R-PREC-1 orders them; a replay looks at neither.
+        if (!replay && !messageRow(ctx.store, id)) fail('message_not_found', `no message ${id} on ${r.board}`, 'list a channel with GET /boards/{board}/threads');
+        const out = createMessage(ctx, { replyTo: id, text, labels, userBlocks: blocks, attachments: replay ? [] : attachmentsOf(shapes), idem, id: b.id });
+        return withStatus(out.replayed ? 200 : 201, writeResult(r.board, ctx, out));
+      };
     },
 
     reactMessage: (r) => {
       const emoji = optStr(r.body.emoji, 'emoji') ?? usage('emoji is required');
+      if (!emoji || /\s/.test(emoji) || Buffer.byteLength(emoji) > 64) usage('an emoji is 1 to 64 bytes with no spaces');
       const remove = optBool(r.body.remove, 'remove') ?? false;
-      const ctx = ctxOf(r.store, r.profile);
-      return writeResult(r.board, ctx, reactMessage(ctx, targetId(r.board, r.params.id), emoji, { remove }));
+      const id = targetId(r.board, r.params.id);
+      return () => { const ctx = ctxOf(r.store, r.profile); return writeResult(r.board, ctx, reactMessage(ctx, id, emoji, { remove })); };
     },
 
     labelMessage: (r) => {
       const b = r.body;
-      const o = { set: optObj(b.set, 'set') ?? {}, unset: strList(b.unset, 'unset'), ifEq: optObj(b.if, 'if') ?? {}, ifUnset: strList(b.ifUnset, 'ifUnset') };
-      const ctx = ctxOf(r.store, r.profile);
-      return writeResult(r.board, ctx, labelMessage(ctx, targetId(r.board, r.params.id), o));
+      const o = { set: checkLabels(optObj(b.set, 'set') ?? {}), unset: strList(b.unset, 'unset'), ifEq: optObj(b.if, 'if') ?? {}, ifUnset: strList(b.ifUnset, 'ifUnset') };
+      for (const k of o.unset) checkLabelKey(k);
+      for (const k of o.ifUnset) checkLabelKey(k, { internal: true });
+      for (const [k, v] of Object.entries(o.ifEq)) { checkLabelKey(k, { internal: true }); checkLabelValue(v); }
+      const id = targetId(r.board, r.params.id);
+      return () => { const ctx = ctxOf(r.store, r.profile); return writeResult(r.board, ctx, labelMessage(ctx, id, o)); };
     },
 
-    // Resolve: only the person acting directly (R-INBOX-8); the store checks as_required first (R-PREC-5).
+    // Resolve: only the person acting directly (R-INBOX-8); as_required comes first, with the arguments (R-PREC-5).
     resolveItem: (r) => {
+      if (r.profile !== 'user') fail('as_required', `${actorOf(r.profile)} cannot resolve an item`, 'the person resolves it, acting directly');
       const b = r.body;
       const o = { answer: optStr(b.answer, 'answer'), dismiss: optBool(b.dismiss, 'dismiss') ?? false, note: optStr(b.note, 'note') };
-      const ctx = ctxOf(r.store, r.profile);
-      const out = resolveItem(ctx, targetId(r.board, r.params.id), o);
-      return writeResult(r.board, ctx, out, { extra: { item: qid(r.board, out.item) } });
+      if (o.dismiss) checkText(o.note ?? 'no reason given'); else checkText(o.answer, { required: true });
+      const id = targetId(r.board, r.params.id);
+      return () => {
+        const ctx = ctxOf(r.store, r.profile);
+        const out = resolveItem(ctx, id, o);
+        return writeResult(r.board, ctx, out, { extra: { item: qid(r.board, out.item) } });
+      };
     },
 
     // The local store keeps no links, so no link notice exists to resolve (R-INBOX-10).
@@ -576,34 +593,36 @@ export function createProfile({ env, links = () => [] }) {
       const dismiss = optBool(b.dismiss, 'dismiss') ?? false;
       if (dismiss) checkText(optStr(b.note, 'note') ?? ''); else checkText(optStr(b.answer, 'answer'), { required: true });
       if (!LINK_ID_RE.test(r.params.linkId)) usage('a link id matches ^lnk_[0-9a-z]{8,64}$');
-      return fail('link_not_found', `no link ${r.params.linkId} on ${r.board}`, 'the local store keeps no links');
+      return () => fail('link_not_found', `no link ${r.params.linkId} on ${r.board}`, 'the local store keeps no links');
     },
 
     // Release and complete are holder operations of the request's actor, with its held-claim record (R-UI-C7, DEFAULT D-93).
     releaseTask: (r) => {
       const creds = credsOf(r.body);
-      const ctx = ctxOf(r.store, r.profile);
-      return writeResult(r.board, ctx, releaseTask(ctx, targetId(r.board, r.params.id), creds));
+      const id = targetId(r.board, r.params.id);
+      return () => { const ctx = ctxOf(r.store, r.profile); return writeResult(r.board, ctx, releaseTask(ctx, id, creds)); };
     },
 
     completeTask: (r) => {
       const b = r.body;
-      const text = optStr(b.result, 'result') ?? '';
+      const text = checkText(optStr(b.result, 'result') ?? '');
       if (!Array.isArray(b.proof)) usage('proof is required: a list of proof items', 'a url, file or command item; a note alone is not proof');
       const proof = proofShapes(b.proof);
       const shapes = attachmentShapes(b.attachments);
       completionFiles(shapes, proof);
       const creds = credsOf(b);
-      const ctx = ctxOf(r.store, r.profile);
-      const prepare = () => proofItems(proof, shapes);
-      const out = completeTask(ctx, targetId(r.board, r.params.id), { text, prepare, ...creds });
-      return writeResult(r.board, ctx, out, { extra: { result: out.result } });
+      const id = targetId(r.board, r.params.id);
+      return () => {
+        const ctx = ctxOf(r.store, r.profile);
+        const out = completeTask(ctx, id, { text, prepare: () => proofItems(proof, shapes), ...creds });
+        return writeResult(r.board, ctx, out, { extra: { result: out.result } });
+      };
     },
 
     cancelTask: (r) => {
-      const reason = optStr(r.body.reason, 'reason') ?? usage('reason is required');
-      const ctx = ctxOf(r.store, r.profile);
-      return writeResult(r.board, ctx, cancelTask(ctx, targetId(r.board, r.params.id), reason));
+      const reason = checkText(optStr(r.body.reason, 'reason') ?? usage('reason is required'), { required: true });
+      const id = targetId(r.board, r.params.id);
+      return () => { const ctx = ctxOf(r.store, r.profile); return writeResult(r.board, ctx, cancelTask(ctx, id, reason)); };
     },
 
     pullEvents: (r) => pull(r),
@@ -761,19 +780,33 @@ export function createProfile({ env, links = () => [] }) {
     if (!rt.write) return ops[rt.op](r);
     const key = req.headers['idempotency-key'];
     r.idem = key === undefined ? null : checkIdemKey(key);
+    const apply = ops[rt.op](r); // every argument is checked here, before any key is looked up (R-PREC-1)
     // A reply keeps its key in the store (R-IDEM-2). Every other write replays from this process's own record (R-IDEM-4).
-    if (!r.idem || rt.op === 'replyMessage') return ops[rt.op](r);
+    if (!r.idem || rt.op === 'replyMessage') return apply();
     const scope = [r.profile, r.board, rt.op, rt.params.id ?? rt.params.linkId, r.idem].join('\0');
     while (pending.has(scope)) await pending.get(scope);
-    const prior = replays.get(scope);
+    const prior = replayOf(scope);
     if (prior) return withStatus(prior.httpStatus, { ...prior.body, replayed: true });
     let done;
     pending.set(scope, new Promise((res) => { done = res; }));
     try {
-      const out = await ops[rt.op](r);
-      replays.set(scope, out?.httpStatus ? out : withStatus(200, out));
+      const out = apply();
+      remember(scope, out?.httpStatus ? out : withStatus(200, out));
       return out;
     } finally { pending.delete(scope); done(); }
+  }
+
+  function prune(now) {
+    for (const [k, v] of replays) { if (now - v.at < replayMs && replays.size <= maxReplays) break; replays.delete(k); }
+  }
+  function replayOf(scope) {
+    prune(Date.now());
+    return replays.get(scope)?.out ?? null;
+  }
+  function remember(scope, out) {
+    replays.delete(scope);
+    replays.set(scope, { at: Date.now(), out });
+    prune(Date.now());
   }
 
   async function close() {

@@ -404,3 +404,31 @@ test('a waiting pull records a lapsed claim before it reads (R-LEASE-5)', async 
   assert.deepEqual(types.slice(-2), ['task.expired', 'task.ready'], types.join(','));
   assert.equal(page.events.find((e) => e.type === 'task.expired').actor, 'user/claude');
 });
+
+test('arguments are checked before the idempotency lookup, and the in-memory record is bounded (R-PREC-1, R-IDEM-4)', async () => {
+  const path = `/boards/general/messages/${seed.root}/reactions`;
+  const first = await post(path, { emoji: '🧪' }, { headers: { 'Idempotency-Key': 'args-first' } });
+  assert.equal(first.status, 200);
+  for (const body of [{ emoji: 7 }, { emoji: 'two words' }, {}]) {
+    const r = await post(path, body, { headers: { 'Idempotency-Key': 'args-first' } });
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(r.json.reason, 'usage');
+  }
+  assert.equal((await post(path, { emoji: '🧪' }, { headers: { 'Idempotency-Key': 'args-first' } })).json.replayed, true);
+  const { createProfile } = await import('./lib/profile.mjs');
+  const p = createProfile({ env: env(b), maxReplays: 2 });
+  await p.openBoards();
+  const label = (key, v) => p.run(p.route('POST', `/boards/general/messages/${seed.root}/labels`), { headers: { 'idempotency-key': key }, body: { set: { bounded: v } }, q: new URLSearchParams() });
+  for (const [i, key] of ['a', 'b', 'c'].entries()) await label(key, String(i));
+  assert.equal((await label('c', 'x')).body.replayed, true, 'a recent key replays');
+  const evicted = await label('a', '9');
+  assert.equal(evicted.replayed, undefined, 'the oldest record was dropped at the cap, so the write runs again');
+  assert.equal(evicted.message.labels.bounded, '9');
+  await p.close();
+  const q = createProfile({ env: env(b), replayMs: 0 });
+  await q.openBoards();
+  const lbl = (v) => q.run(q.route('POST', `/boards/general/messages/${seed.root}/labels`), { headers: { 'idempotency-key': 'old' }, body: { set: { aged: v } }, q: new URLSearchParams() });
+  await lbl('1');
+  assert.equal((await lbl('2')).message.labels.aged, '2', 'an expired record does not replay');
+  await q.close();
+});
