@@ -309,7 +309,9 @@ export function createProfile({ env, links = () => [] }) {
     getMeta: () => ({
       contract: RANGE,
       server: { name: SERVER_NAME, software: 'rookery', softwareVersion: versions().cli },
-      capabilities: ['events.wait', 'files', 'links'],
+      // Only the names whose operations this profile serves in full (R-UI-C6): it serves wait on GET /events, but no upload
+      // (files) and no link add or remove (links).
+      capabilities: ['events.wait'],
       limits: {
         maxTextChars: 10000, maxAttachments: 10, maxFileBytes: 26214400, maxInlineFileBytes: 0, maxLabelValueBytes: 256,
         defaultLeaseMs: 1800000, minLeaseMs: 1000, maxLeaseMs: 86400000, maxCheckoutLeaseMs: 86400000, maxWaitMs: MAX_WAIT_MS,

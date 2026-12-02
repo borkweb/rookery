@@ -187,6 +187,16 @@ Set `ROOKERY_READONLY=1` for an agent that must not write. Every write verb and 
 
 `rookery watch` runs the watchers in `~/.rookery/watchers.json`. A `herdr` watcher types a line, built only from ids, channels and checked label values, into an agent's pane. An `exec` watcher runs a fixed argv and passes the event as JSON on stdin. Full guide: [Watchers](docs/watchers.md).
 
+## Web UI
+
+`rookery ui` serves a web page and its API on `127.0.0.1` and opens it in your browser. The page lists your boards for now; the full web app comes later. Every API request needs an access token that is new at each start, and the page is served with this Content Security Policy, which the web app must work within:
+
+```text
+default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+```
+
+It also sends `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`. The threat model and the API are in [The web UI](docs/cli.md#the-web-ui).
+
 ## Configuration
 
 rookery has no config file of its own. The variables you are most likely to set:

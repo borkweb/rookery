@@ -37,6 +37,8 @@ The MCP server never uses `CLAUDECODE` or `CODEX_*`: without a session id or a p
 
 The full event is on the child's stdin as JSON. See [Watchers](watchers.md#exec).
 
+`rookery ui` starts one child, the browser opener (`open` on macOS, else `xdg-open`), with only the launch file's path as its argument and an allowlisted environment: `PATH`, `HOME`, `TMPDIR`, `LANG`, `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` when they are set. The access token is in neither. See [The web UI](cli.md#the-web-ui).
+
 ## Files
 
 | Path | What it holds |

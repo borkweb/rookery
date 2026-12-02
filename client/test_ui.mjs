@@ -130,7 +130,7 @@ test('meta is the local profile: server local, no test mode, no shared tasks, th
   const { json: m } = await uiRequest(ui, { path: '/meta' });
   assert.equal(m.server.name, 'local');
   assert.equal(m.testMode, false);
-  assert.ok(!m.capabilities.includes('shared-tasks'));
+  assert.deepEqual(m.capabilities, ['events.wait'], 'no shared-tasks, and no files or links: no upload, no link writes');
   assert.deepEqual(m.proofPolicy.origins, ['server']);
   for (const path of ['/test/reset', '/test/clock', '/batch', '/mcp', '/boards/general/members']) {
     const r = await uiRequest(ui, { method: path.startsWith('/test') ? 'POST' : 'GET', path, body: path.startsWith('/test') ? {} : undefined });
