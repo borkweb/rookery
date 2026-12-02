@@ -193,6 +193,7 @@ The local client does not sync with a server yet. These parts of the contract ha
 | R-AUTH-6 (profile to `Rookery-Agent`) | spec only | The client sends no requests to a server yet. |
 | R-TEST-8 (refuse a test-mode server) | spec only | The client has no server config yet. |
 | R-IDEM-2: a create with `claim: true` replays as the claim, token included | the replay returns the task, with no epoch or token | The local held-claim record (`local_claims`) lets the same profile finish the claim without the token, and no response is lost on one machine. The client adopts the rule with its sync phase. |
+| R-MCP-13: the `rookery_tasks` description tells agents to keep `epoch` and `token` | the local description says that a later call by the same actor needs neither | A local stdio session lasts as long as its process and its actor never changes, so the local description is true locally. |
 | R-MCP-12: `idempotencyKey` on `rookery_tasks` ops other than create, and on `rookery_resolve` | the local MCP tools take no such argument | The local stdio server writes to one store in one process, so a tool call has no lost response to retry. |
 
 ## Where the design overview and the local code disagree

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://rookery.invalid/contract/schemas/mcp-tools/rookery_tasks.schema.json",
   "title": "rookery_tasks",
-  "description": "Tasks. op: create | list | claim | renew | release | complete | fail | block. Each op names its missing arguments. A claim stays with your actor, so a later call by the same actor needs no epoch or token. The actor is per MCP session (mcp:<client>:<session>) unless you pass as: pass the same as on a claim you will finish elsewhere (for example through the CLI with --as).",
+  "description": "Tasks. op: create | list | claim | renew | release | complete | fail | block. Each op names its missing arguments. Keep epoch and token from a claim result and pass them to later ops on that task. Within one MCP session your actor's claim record fills them in, but a session can end, and a new session is a new actor (mcp:<client>:<session>) with no record. To continue a claim in another session or through the CLI, pass the epoch and token, or the same as that you claimed with (R-MCP-13).",
   "type": "object",
   "properties": {
     "op": {

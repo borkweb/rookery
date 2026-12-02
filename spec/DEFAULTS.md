@@ -122,7 +122,7 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Question:** None in the design overview. Locally, `local_claims` lets the same profile finish a claim without the epoch and token.
 - **Default:** The server remembers, for each actor and task, the last claim it granted that actor. A holder operation with a missing epoch or token fills it from the requesting actor's record. With neither and no record: `claim_not_held` (R-CLAIM-6).
 - **Alternative:** Always require epoch and token on the server.
-- **Why:** An MCP session claims and later finishes without carrying the token through its context, exactly as the local MCP server allows (`test_mcp.mjs`). The trust is the same as locally: any process with the person's token can name the same agent.
+- **Why:** An MCP session claims and later finishes without carrying the token through its context, exactly as the local MCP server allows (`test_mcp.mjs`). The trust is the same as locally: any process with the person's token can name the same agent. The record is per actor, and a new MCP session is a new actor, so across sessions an agent passes the epoch and token, or the same `as` (D-67).
 
 ### D-17 `for` names a person or an actor
 
@@ -479,6 +479,13 @@ Contract version 0.1.0. The design overview (`docs/central-server.md`) leaves so
 - **Default:** An op may carry `dependsOn`, the indexes of earlier ops in the batch. When one of them failed or was skipped, the server skips the op with status 424 (R-BATCH-9). The client also holds queued ops that reference a proposed ID that was taken (R-SYNC-C6).
 - **Alternative:** Stop the whole batch at the first failure, or refer to an earlier op by its idempotency key instead of an ID.
 - **Why:** Proposed IDs (D-13) let offline replies point at an offline card, but an ID can be taken by the time the outbox drains. `dependsOn` keeps independent ops going and stops only the ones that would act on someone else's message. It needs no change to IDs or keys.
+
+### D-67 MCP sessions outlive a plain claim, and agents keep their tokens
+
+- **Question:** None in the design overview. A claim made in an MCP session is held by that session's actor. What happens when the session expires before the work ends?
+- **Default:** An idle session stays valid for at least `maxLeaseMs` (24 hours). The `rookery_tasks` description tells agents to keep `epoch` and `token` and pass them, and that a new session continues a claim only with those or with the same `as` (R-MCP-13).
+- **Alternative:** Sessions that last as long as the longest checkout lease, or a held-claim record per person instead of per actor.
+- **Why:** A session that ends mid-claim leaves the task reserved by an actor nobody can name, until the lease lapses. A day covers every plain lease, and a session row costs a server little. Checkouts last days, and their holders are expected to keep the token. A record per person would let any of a person's agents finish another's claim, which the actor separation exists to prevent (D-15).
 
 ## Open questions outside the contract
 
