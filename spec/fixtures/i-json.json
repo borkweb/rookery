@@ -1,0 +1,294 @@
+{
+  "id": "i-json",
+  "title": "Request bodies are I-JSON: a lone surrogate or an out-of-range number is refused; -0 and 1.0 are written back as 0 and 1",
+  "rules": [
+    "R-MSG-14",
+    "R-MSG-5",
+    "R-SCHEMA-5"
+  ],
+  "transport": "sync",
+  "steps": [
+    {
+      "name": "reset",
+      "request": {
+        "method": "POST",
+        "path": "/test/reset",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer test-control-token-0000000000001"
+        },
+        "body": {
+          "serverName": "test",
+          "persons": [
+            {
+              "person": "alice",
+              "token": "alice-token-000000000001"
+            },
+            {
+              "person": "bob",
+              "token": "bob-token-000000000001"
+            },
+            {
+              "person": "carol",
+              "token": "carol-token-000000000001"
+            },
+            {
+              "person": "dave",
+              "token": "dave-token-000000000001"
+            }
+          ],
+          "boards": [
+            {
+              "name": "alpha",
+              "title": "Alpha",
+              "team": "a",
+              "grants": {
+                "alice": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "bob": [
+                  "read",
+                  "write",
+                  "claim"
+                ],
+                "dave": [
+                  "read",
+                  "write",
+                  "claim",
+                  "resolve",
+                  "manage"
+                ]
+              }
+            },
+            {
+              "name": "beta",
+              "title": "Beta",
+              "team": "b",
+              "grants": {
+                "*": [
+                  "read",
+                  "write"
+                ],
+                "carol": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "proofPolicy": {
+            "origins": [
+              "server"
+            ]
+          },
+          "clock": "2030-01-01T00:00:00.000Z"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reset": true,
+          "cursor": "c0000000000"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "a lone surrogate in text",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "j",
+          "text": "\ud800"
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 400,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "usage",
+          "message": "the request body is not I-JSON",
+          "hint": "send UTF-8 with no lone surrogate",
+          "next": [
+            "send UTF-8 with no lone surrogate"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "a schema for numbers",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/schemas",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "schema": "nums@1",
+          "definition": {
+            "type": "object"
+          }
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/user-schema.schema.json#/$defs/createRequest",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "schema": {
+            "name": "nums",
+            "version": 1,
+            "description": "",
+            "definition": {
+              "type": "object"
+            }
+          },
+          "created": true,
+          "cursor": "c0000001901"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/user-schema.schema.json#/$defs/createResult",
+      "variable": [
+        "/cursor"
+      ]
+    },
+    {
+      "name": "an integer beyond 2^53 - 1",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "j",
+          "blocks": [
+            {
+              "schema": "nums@1",
+              "data": {
+                "big": 12345678901234567890
+              }
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 400,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "reason": "usage",
+          "message": "12345678901234567890 is outside the I-JSON number range",
+          "hint": "send numbers within 2^53 - 1",
+          "next": [
+            "send numbers within 2^53 - 1"
+          ]
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "variable": [
+        "/message",
+        "/hint",
+        "/next"
+      ]
+    },
+    {
+      "name": "-0, 1.0 and U+2028",
+      "request": {
+        "method": "POST",
+        "path": "/boards/alpha/messages",
+        "headers": {
+          "Rookery-Contract": "0.2.0",
+          "Authorization": "Bearer alice-token-000000000001"
+        },
+        "body": {
+          "channel": "j",
+          "blocks": [
+            {
+              "schema": "nums@1",
+              "data": {
+                "z": -0.0,
+                "f": 1.0,
+                "u": "a\u2028b"
+              }
+            }
+          ]
+        }
+      },
+      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.2.0"
+        },
+        "body": {
+          "ref": "test:alpha:msg_0mx5ab0120b2b2b2b2b2",
+          "message": {
+            "id": "msg_0mx5ab0120b2b2b2b2b2",
+            "channel": "j",
+            "text": "nums@1: {\"z\":0,\"f\":1,\"u\":\"a\u2028b\"}",
+            "re": null,
+            "replyTo": null,
+            "by": "alice",
+            "labels": {},
+            "reactions": {},
+            "attachments": [],
+            "blocks": [
+              {
+                "schema": "nums",
+                "version": 1,
+                "data": {
+                  "z": 0,
+                  "f": 1,
+                  "u": "a\u2028b"
+                }
+              }
+            ],
+            "from": null,
+            "noSync": true,
+            "revision": 1,
+            "createdAt": "2030-01-01T00:00:00.000Z"
+          },
+          "cursor": "c0000001902"
+        }
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "variable": [
+        "/message/id",
+        "/cursor"
+      ],
+      "capture": {
+        "ij": "/message/id"
+      },
+      "note": "Stored numbers are the doubles they parse to, written back as ECMA-262 writes them (R-MSG-14)."
+    }
+  ]
+}

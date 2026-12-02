@@ -420,7 +420,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-58 A plain claim uses the task's lease; a checkout lease stays with its claim
 
 - **Question:** None in the design overview. What lease does a claim without `leaseMs` get after an earlier claim set one, including a multi-day checkout?
-- **Default:** The task's stored `leaseMs` (30 minutes until a plain claim sets another), clamped to the new claim's own bound. A checkout's lease is not stored on the task; a renew uses the lease of the claim it renews (R-LEASE-4).
+- **Default:** The task's stored `leaseMs` (30 minutes until a plain claim or a plain renew sets another), clamped to the new claim's own bound. A checkout's lease is not stored on the task; a checkout without `leaseMs` gets `maxCheckoutLeaseMs`; a renew uses the lease of the claim it renews; and the task view always shows the stored task lease (R-LEASE-4). Changed after the 0.2.0 review: the renew with `leaseMs`, the task view and the checkout default were open.
 - **Alternative:** Every claim without `leaseMs` gets the 30-minute default.
 - **Why:** It keeps the local behavior, where a task remembers the lease its work needs, and it stops a checkout of several days from becoming the lease of the next ordinary claim.
 
@@ -497,9 +497,16 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-69 Characters, JSON text, integers and patterns mean one thing in every language
 
 - **Question:** None in the design overview. The local client's limits, cuts, block summaries and schema checks used JavaScript's own meanings, which PHP, Rust and other languages do not share.
-- **Default:** A character is one Unicode code point; limits count code points and cuts keep whole ones. A block summary's JSON is what ECMA-262 `JSON.stringify` writes for the parsed data: compact, array-index keys first and then the order sent, only the escapes JSON requires, and numbers as ECMA-262 writes them. An `integer` is a number whose value is an integer, as JSON Schema 2020-12 says. A `pattern` is an I-Regexp (RFC 9485) with optional `^` and `$` anchors, and every server refuses any other pattern at create (R-MSG-4, R-MSG-5, R-SCHEMA-1, R-SCHEMA-7).
+- **Default:** A character is one Unicode code point; limits count code points and cuts keep whole ones. A block summary's JSON is what ECMA-262 `JSON.stringify` writes for the parsed data: compact, array-index keys first and then the order sent, only the escapes JSON requires, and numbers as ECMA-262 writes them. An `integer` is a number whose value is an integer, as JSON Schema 2020-12 says. A `pattern` is an I-Regexp (RFC 9485) with optional `^` and `$` anchors that apply to the whole pattern, matching on code points, and every server refuses any other pattern at create (R-MSG-4, R-MSG-5, R-SCHEMA-1, R-SCHEMA-7).
 - **Alternative:** UTF-16 units as JavaScript counts them; "integer" as a number written without a fraction; ECMA-262 patterns, with each server refusing what it cannot run.
 - **Why:** Code points are what PHP's `mb_strlen` and Rust's `chars()` count, and they never split a character. JavaScript cannot tell `1.0` from `1` after parsing, so an integer rule based on how the number was written could not be met by a JavaScript server; for the same reason the summary follows the JavaScript form of the parsed data, which other languages can produce, rather than the text the client sent. A pattern subset that every engine evaluates alike means a schema exists on every server or on none, and the anchors keep the common `^...$` form working the same everywhere.
+
+### D-70 Request bodies are I-JSON
+
+- **Question:** None in the design overview. JSON parsers differ on lone surrogates, duplicate keys and large numbers: PHP and Rust refuse an escaped lone surrogate that JavaScript and Python accept, and JavaScript rounds `12345678901234567890` where Python keeps it.
+- **Default:** Every request body is I-JSON (RFC 7493): no lone surrogate, no duplicate key, and every number finite and within 2^53 - 1; anything else is `400 usage`. Numbers are stored as doubles and written back as ECMA-262 writes them (R-MSG-14).
+- **Alternative:** Accept whatever each parser accepts, or keep numbers as the text the client sent.
+- **Why:** I-JSON is the subset that every common parser reads the same way, so one request gets one answer on every server. Keeping numbers as text would need a custom parser in JavaScript, and a JavaScript server must be able to conform.
 
 ## Open questions outside the contract
 

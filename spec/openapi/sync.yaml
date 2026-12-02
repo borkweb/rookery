@@ -7,7 +7,7 @@ info:
   description: |-
     Contract version 0.2.0 (see `spec/VERSION`). The behavior rules are in `spec/rules/behavior.md` and the error codes in `spec/rules/errors.md`; each operation lists the rule IDs it must follow. Every schema is a `$ref` into `spec/schemas/`.
 
-    Conventions: times are RFC 3339 UTC strings (R-TIME-1); durations are integer milliseconds (R-TIME-2); cursors are opaque strings (R-TIME-3). Every request except `GET /meta` sends `Rookery-Contract` and a bearer token. Every response carries `Rookery-Contract-Supported` (R-VER-1). Every write except `PUT /files` and `POST /batch` takes `Idempotency-Key` (R-IDEM-1, R-IDEM-3). The person comes from the token; `Rookery-Agent` names the agent under the person (R-AUTH-3).
+    Conventions: times are RFC 3339 UTC strings (R-TIME-1); durations are integer milliseconds (R-TIME-2); cursors are opaque strings (R-TIME-3). Every request except `GET /meta` sends `Rookery-Contract` and a bearer token. Every response carries `Rookery-Contract-Supported` (R-VER-1). Every write except `PUT /files` and `POST /batch` takes `Idempotency-Key` (R-IDEM-1, R-IDEM-3). Every request body is I-JSON (R-MSG-14). The person comes from the token; `Rookery-Agent` names the agent under the person (R-AUTH-3).
   license:
     name: To be chosen with the contract repo (DEFAULT D-1)
     identifier: LicenseRef-TBD
