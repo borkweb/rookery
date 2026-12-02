@@ -406,7 +406,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-56 Requests with one key wait for each other
 
 - **Question:** None in the design overview. What do concurrent requests with one key get when the operation can fail, such as a claim that loses a race?
-- **Default:** They are serialized. A later request waits for the first, at most 10 seconds, then replays its success, or runs again after its failure; after 10 seconds it gets `503 unavailable` with `Retry-After`. A pending key whose request died counts as failed (R-IDEM-6). Changed after the 0.2.0 review: the wait had no bound.
+- **Default:** They are serialized. A later request waits for the first, at most 10 seconds, then replays its success, or runs again after its failure; after 10 seconds it gets `503 unavailable` with `Retry-After`. A pending key is released only when its request ended without committing, never because the client's connection closed (R-IDEM-6). Changed after the 0.2.0 review: the wait had no bound.
 - **Alternative:** A later request that arrives while the first runs gets a `409` that says the key is in use.
 - **Why:** A client that retries after a timeout must get the first request's result, not an error that it has to retry again. A failed first request recorded nothing (R-IDEM-5), so running the next one again is what a retry means.
 
