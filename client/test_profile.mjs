@@ -375,3 +375,19 @@ test('a completion holds each file once and at most 10 in all, across attachment
   assert.equal(reply.attachments[0].name, 'build.log', 'the request\'s own attachment names the file');
   assert.equal(reply.blocks.length, 3);
 });
+
+test('a stored file that cannot be read is a 500 internal, and the server keeps answering (R-PREC-6)', async () => {
+  const { chmodSync } = await import('node:fs');
+  const { stored } = await import('./lib/files.mjs');
+  const f = storeBuffer(b.rk, Buffer.from('locked away\n'), 'locked.txt');
+  const path = stored(b.rk, f.id);
+  chmodSync(path, 0o000);
+  try {
+    const r = await get(`/files/${f.sha256}`);
+    assert.equal(r.status, 500, r.text);
+    assert.equal(r.json.reason, 'internal');
+    assert.equal(r.headers['content-disposition'], undefined, 'no download headers before the error');
+  } finally { chmodSync(path, 0o600); }
+  assert.equal((await get('/meta')).status, 200);
+  assert.equal((await get(`/files/${f.sha256}`)).text, 'locked away\n');
+});

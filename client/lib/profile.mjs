@@ -611,14 +611,11 @@ export function createProfile({ env, links = () => [] }) {
     fileExists: (r) => fileOf(r, false),
   };
 
+  // A stored file, by its SHA-256. ui.mjs opens it: a file that is not stored gets the answer of an unknown path (R-FILE-5).
   function fileOf(r, body) {
     const sha = r.params.sha256;
-    const path = SHA_RE.test(sha) ? stored(home, `file_${sha}`) : null;
-    let st = null;
-    try { st = path ? statSync(path) : null; } catch { /* not held */ }
-    // A file the person may not read gets the answer of an unknown path (R-FILE-5). Every stored file is the person's own.
-    if (!st?.isFile()) fail('route_not_found', 'no such file', null);
-    return { file: path, size: st.size, body };
+    if (!SHA_RE.test(sha)) fail('route_not_found', 'no such file', null);
+    return { file: stored(home, `file_${sha}`), body };
   }
 
   // One page of events after the position `from`: at most `limit` that match, the cursor of the last one when more follow,

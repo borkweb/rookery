@@ -5,9 +5,11 @@
 // write (R-UI-C3) and the route (R-UI-C7). There is no flag that skips a check.
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, sep } from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { RookeryError, fail, usage } from './errors.mjs';
 import { CONTRACT, RANGE, createProfile } from './profile.mjs';
@@ -127,6 +129,25 @@ function serveStatic(req, res, root, path) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
+// A stored file: opened and measured before any header is sent, so a file that is gone is route_not_found (R-FILE-5) and any
+// other error is a 500 internal, never a crash. The stream is piped with pipeline, so an aborted download closes the file.
+async function sendFile(req, res, out) {
+  let fh;
+  try { fh = await open(out.file, 'r'); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') fail('route_not_found', 'no such file', null);
+    throw e;
+  }
+  let size;
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) fail('route_not_found', 'no such file', null);
+    size = st.size;
+  } catch (e) { await fh.close(); throw e; }
+  res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': 'application/octet-stream', 'Content-Length': size, 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+  if (!out.body || req.method === 'HEAD') { await fh.close(); res.end(); return; }
+  pipeline(fh.createReadStream(), res, (e) => { if (e) res.destroy(); });
+}
+
 // ---- the request ---------------------------------------------------------------------------------------------------
 
 async function readBody(req) {
@@ -170,12 +191,7 @@ async function handle(req, res, s) {
   res.on('close', () => ac.abort());
   const body = write ? await readBody(req) : null;
   const out = await s.profile.run(rt, { method: req.method, q: new URLSearchParams(qi < 0 ? '' : raw.slice(qi + 1)), headers: req.headers, body, signal: ac.signal });
-  if (out?.file) {
-    res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': 'application/octet-stream', 'Content-Length': out.size, 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" });
-    if (!out.body || req.method === 'HEAD') { res.end(); return undefined; }
-    createReadStream(out.file).pipe(res);
-    return undefined;
-  }
+  if (out?.file) return sendFile(req, res, out);
   return sendJson(res, out?.httpStatus ?? 200, out?.httpStatus ? out.body : out);
 }
 
