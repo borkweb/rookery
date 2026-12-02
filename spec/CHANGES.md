@@ -16,7 +16,7 @@ Each contract version has a section here: what changed on the wire, which rules 
 
 ### Defaults
 
-New in 0.2.0: D-50 to D-70. Changed in 0.2.0, each with a "Changed" note in its entry or its row below: D-10 (the title and the wake rule), D-12 (the scope is the actor), D-16 (claims across MCP sessions), D-22 (the reason), D-26 (source card edit and delete), D-28 (moves of threads with other people's messages), D-30 (dependent ops), D-37 (the store marker and the control token) and D-42 (the read check at attach). D-9 gains a note on its throughput cost. After the 0.2.0 review and its delta review, these new defaults changed again before release: D-25, D-53, D-54, D-56, D-58, D-61, D-63, D-66, D-67 and D-70.
+New in 0.2.0: D-50 to D-71. Changed in 0.2.0, each with a "Changed" note in its entry or its row below: D-10 (the title and the wake rule), D-12 (the scope is the actor), D-16 (claims across MCP sessions), D-22 (the reason), D-26 (source card edit and delete), D-28 (moves of threads with other people's messages), D-30 (dependent ops), D-37 (the store marker and the control token) and D-42 (the read check at attach). D-9 gains a note on its throughput cost. After the 0.2.0 review and its delta review, these new defaults changed again before release: D-25, D-53, D-54, D-56, D-58, D-61, D-63, D-66, D-67 and D-70.
 
 ### Wire changes from the 0.1.0 draft
 
@@ -57,6 +57,7 @@ These 0.2.0 rules cannot be shown as a recorded request and response, so their `
 
 - The timing parts of R-TEST-9: the write probe's 3-second bound and the long-poll probe, which holds 15 long-polls open while a different request runs. A fixture records responses, not times, and `parallel` repeats one request; `test-hold` shows the endpoint and the 16 parallel holds.
 - R-TEST-10: the store marker and the control-token length are checked when the server starts, before any request.
+- R-IDEM-6's 30-second rollback of a write that does not commit: no request can be made to hang on purpose.
 - The concurrent parts of R-LEASE-2 (16 different actors find one lapse, and it is recorded once) and R-EVT-10 (a read interleaved with concurrent writers). Both need several different requests in flight at once, which `parallel` cannot express. `same-key-claims` covers the one race that a single repeated request can show.
 - The deprecation window of R-VER-14, and the contract-review part of R-VER-10 and R-VER-13: they bind operators and releases, not a request. `range-rules` shows R-VER-14's shape rules, and `meta` lists the capabilities of R-VER-13.
 - R-VER-12: every fixture shows its server part, because each closed record validates with no extra key. Its client part is a client rule.

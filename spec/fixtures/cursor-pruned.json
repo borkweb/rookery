@@ -302,10 +302,7 @@
         }
       },
       "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testPruneResult",
-      "variable": [
-        "/pruned"
-      ],
-      "note": "The two posts older than the retention are deleted; B's position is the watermark."
+      "note": "The reset leaves no events, so exactly A and B are older than the retention and form the prefix to delete; B's position is the watermark."
     },
     {
       "name": "below the watermark",
