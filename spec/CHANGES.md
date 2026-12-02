@@ -73,7 +73,7 @@ An independent review of the 0.1.0 draft found 2 BLOCKER, 34 IMPORTANT and 17 NI
 | I-1 | D-10's title said only a waiting pull records lapsed leases, against the write sweep | R-LEASE-2, R-LEASE-5 | fixed | D-10 is retitled "Among reads, only a waiting event pull records lapsed leases", and its body and the events endpoint's description start from the rule that every write records them first (D-10 changed). |
 | I-2 | Two concurrent sweeps could record one expiry twice | R-LEASE-2, R-CLAIM-8 | fixed | Each lapse is recorded exactly once: the expiry write takes effect only while the claim's epoch is current and its lease lapsed. The test sends 16 concurrent claims at a lapsed task and expects one `task.expired`. |
 | I-3 | The actor of an expiry event was unspecified | R-LEASE-2, R-EVT-11 | fixed | `task.expired` and its `task.ready` carry the expired holder as actor (D-59). The fixture no longer marks the actor variable. The local client now does the same, with a test. |
-| I-4 | A claim without `leaseMs` inherited the previous claimer's lease, a checkout's included | R-LEASE-4, R-LEASE-6 | fixed | A claim without `leaseMs` uses the task's stored lease, clamped to its own bound; a checkout's lease is never stored on the task, and a renew uses the lease of the claim it renews (D-58). The local client has no checkout, so it already conforms. |
+| I-4 | A claim without `leaseMs` inherited the previous claimer's lease, a checkout's included | R-LEASE-4, R-LEASE-6 | fixed | A claim without `leaseMs` uses the task's stored lease, clamped to its own bound; a checkout's lease is never stored on the task, and a renew uses the lease of the claim it renews (D-58). The local client has no checkout, so it already conforms. After the delta review, the plain-claim sentence no longer contradicts the checkout default, and the test runs in a possible order. |
 | I-5 | Whether a waiting pull returns at a lapse its filter does not match was unclear | R-LEASE-5, R-EVT-7 | fixed | A waiting pull wakes at the earliest lapse on its boards, records it, and returns only an event that matches its filter, else waits on. Its boards are `boards` plus the readable boards of `ids` (D-10 changed). This is the local behavior. |
 | I-6 | Any agent could claim the bridge identity by header | R-AUTH-3, R-SOURCE-3, R-SOURCE-6, R-INBOX-8 | superseded | The finding named the bridge identity, which source cards replaced before this release. Any agent may write as `source:<name>` by design: the source identity is not access control (D-44). No source actor is exempt from `as_required` (R-INBOX-8), and resolve refuses a source card for every actor (R-SOURCE-6), so the identity grants nothing that the person's token does not already grant. Token scopes would need a way to issue tokens, which the contract keeps outside the API (D-19). |
 | I-7 | `rookery_tasks`' `id` would become the idempotency key of claims | R-MCP-12 | fixed | `id` is the idempotency key only for `rookery_post`, `rookery_card` and `rookery_tasks` op `create`; on other `rookery_tasks` ops it is the task ID. Those ops and `rookery_resolve` take an optional `idempotencyKey` argument. The local MCP tools lack it (README, "Contract ahead of the client"). |
@@ -135,7 +135,7 @@ An independent review of this version before its release found 1 BLOCKER, 15 IMP
 | F-5 | The MCP actor suffix had no charset or randomness | fixed | A session ID's first 8 characters are lower-case hex from at least 32 random bits, and a server never gives two sessions of one person and client name, opened within `maxCheckoutLeaseMs`, the same 8. The `Mcp-Session-Id` pattern in mcp.yaml and R-MCP-3's test check it (D-25 changed). |
 | F-6 | The session-lifetime test could not fail a real-time expiry | fixed | Meta publishes `limits.mcpSessionIdleMs` (at least `maxLeaseMs`), measured on the test clock in test mode, and a session idle longer gets 404. `mcp-session-lifetime` ends with that 404, and shows that bob's `DELETE /mcp` with alice's session gets 404 and leaves it alive (D-67 changed). |
 | F-7 | `cursor_expired` could expire a cursor the server had just issued | fixed | `cursor_expired` now depends on the first event after `after`, whatever the filters, so a position with nothing after it, such as a fresh read cursor, never expires; the rule is also defined for the reset cursor (D-63 changed). |
-| F-8 | The renew lease and the task view's lease were open | fixed | A renew of a plain claim with `leaseMs` stores it as the task's lease, a checkout's renew changes only that checkout, a checkout without `leaseMs` gets `maxCheckoutLeaseMs`, and the task view always shows the stored task lease; R-LEASE-4's test has both vectors (D-58 changed). The local client already stores a plain renew's lease. |
+| F-8 | The renew lease and the task view's lease were open | fixed | A renew of a plain claim with `leaseMs` stores it as the task's lease, a checkout's renew changes only that checkout, a checkout without `leaseMs` gets `maxCheckoutLeaseMs`, and the task view always shows the stored task lease; R-LEASE-4's test has both vectors (D-58 changed). The local client already stores a plain renew's lease. After the delta review, R-LEASE-4's general sentence covers only a plain claim, so the checkout default no longer contradicts it. |
 | F-9 | A same-key wait had no bound | fixed | A request waits behind the same key at most 10 seconds, then gets `503 unavailable` with `Retry-After`, and a pending key whose request died counts as failed; R-IDEM-6's test aborts a request and retries it (D-56 changed). |
 | F-10 | Request JSON parsing and number round-trip were undefined | fixed | R-MSG-14: request bodies are I-JSON (no lone surrogate, no duplicate key, numbers finite and within 2^53 - 1), else `400 usage`; numbers are stored as doubles and written back as ECMA-262 writes them, and U+2028 is kept. R-MSG-5 drops its lone-surrogate clause. Fixture `i-json` shows the vectors (D-70). |
 | F-11 | Pattern anchors with alternation, and `.`, were undefined | fixed | R-SCHEMA-7: an anchor applies to the whole I-Regexp, `.` matches one code point except CR and LF, and the rule names the ECMA-262 `u`, PCRE2 and Rust mappings, with the vectors `^a|b$` and `^.$`. The local client's pattern check stays in the contract-ahead table. |
@@ -161,3 +161,31 @@ An independent review of this version before its release found 1 BLOCKER, 15 IMP
 | M-15 | The `test-mode` capability on a production server | fixed | A capability says what a server supports: `test-mode` means it can start in test mode, and `testMode` says whether it is in it. |
 | M-16 | The design overview's replay wording | fixed | The design overview says a replay returns the stored result, and a create the object as stored now. |
 | M-17 | A replayed write result is history | fixed | R-SYNC-C7: a replayed write result is history, and a client never applies its `message` or `task` to its copy. |
+
+### Findings of the 0.2.0 delta review
+
+A second independent review checked the fixes above and found no BLOCKER, 8 IMPORTANT and 13 NIT findings. Each is fixed, declined with a reason, or deferred to 0.3.0 with a reason.
+
+| Finding | Subject | Status | Resolution |
+| --- | --- | --- | --- |
+| R2-I1 | R-LEASE-4 contradicted itself on a checkout without `leaseMs` | fixed | R-LEASE-4's first sentence now covers only a plain claim ("clamped to `maxLeaseMs`"), so a checkout without `leaseMs` gets `maxCheckoutLeaseMs` with no contradiction; the Test line runs in a possible order, with each holder releasing first. |
+| R2-I2 | A source card could still be moved by its person or a manager | fixed | R-SOURCE-4 and R-MOVE-2: only a source card's exact source actor moves it, else `403 message_not_owned`; R-MOVE-2's test covers the person, a manager and the source actor (D-26). The local client has no move verb. |
+| R2-I3 | The `Mcp-Session-Id` request pattern contradicted R-MCP-3's 404 | open | |
+| R2-I4 | `cursor_expired` could not be computed after pruning | open | |
+| R2-I5 | What an MCP request that is not I-JSON gets was unstated | open | |
+| R2-I6 | A closed connection released a pending key, which can apply a write twice | open | |
+| R2-I7 | The local client could no longer edit or delete a source card | open | |
+| R2-I8 | D-70's reason contradicted its duplicate-key refusal | open | |
+| R2-N1 | errors.md's link-removal wording | fixed | errors.md's `message_not_owned` row now matches R-LINK-8: the source message's author may not remove another person's link. |
+| R2-N2 | The regular-expression dialect of fixture matchers | open | |
+| R2-N3 | A case-sensitive `Bearer` match | open | |
+| R2-N4 | "Both or neither" for a header in the fence pairs | open | |
+| R2-N5 | Parallel step headers and `derive`'s end | open | |
+| R2-N6 | Fixture bodies cannot carry raw JSON | open | |
+| R2-N7 | `/test/hold` touched no store connection | open | |
+| R2-N8 | The session-prefix uniqueness window and name | open | |
+| R2-N9 | R-MSG-14 was stricter than I-JSON and covered uploads | open | |
+| R2-N10 | Final_Sigma in the text filter | open | |
+| R2-N11 | What counts as another person's message in a move | fixed | R-MOVE-2 counts another person's reply or link, and not a soft-deleted reply, which holds nothing; the test covers both. |
+| R2-N12 | An unreached cursor had no precedence step | open | |
+| R2-N13 | `dependsOn` bounds, the stop-and-depend overlap, and the reset's session minimum | open | |

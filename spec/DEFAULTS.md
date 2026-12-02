@@ -190,7 +190,7 @@ Contract version 0.2.0. The design overview (`docs/central-server.md`) leaves so
 ### D-26 The source card guard applies on servers
 
 - **Question:** None in the design overview. Does the guard on source cards apply on a server, where no client runs the source tool?
-- **Default:** Yes. On a server the source is the agent `source:<name>` under the authenticated person. Only the card's exact `by` actor updates it, edits or deletes it, changes its caller labels or closes it; neither its person nor a manager may (R-OWN-1, R-SOURCE-4). Resolve on a source card is refused with `source_card` for everyone (R-SOURCE-3 to R-SOURCE-6).
+- **Default:** Yes. On a server the source is the agent `source:<name>` under the authenticated person. Only the card's exact `by` actor updates it, edits, deletes or moves it, changes its caller labels or closes it; neither its person nor a manager may (R-OWN-1, R-SOURCE-4, R-MOVE-2). Resolve on a source card is refused with `source_card` for everyone (R-SOURCE-3 to R-SOURCE-6).
 - **Alternative:** Drop the guard on servers, or let the person acting directly change a source card.
 - **Why:** A source card mirrors state that lives in the tool. A change made in rookery would be lost or contradicted at the tool's next update, so every change goes through the tool. The token still names the person, so on a server the source identity is tied to an authenticated agent, not only to a name.
 
