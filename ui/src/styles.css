@@ -451,3 +451,4 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .dl { margin-left: 8px; font-family: var(--font); }
 .dl:disabled { opacity: .55; cursor: wait; }
 .dl-error { margin-left: 8px; color: var(--bad); font-family: var(--font); }
+.read-only-note { margin: 0 0 14px; padding: 8px 14px; border-radius: 10px; font-size: 13px; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); }

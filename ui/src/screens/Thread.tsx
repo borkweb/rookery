@@ -2,13 +2,14 @@
 // (R-VIEW-2), the backlinks (R-VIEW-3) and the actions the profile allows.
 import { ArrowLeft, History as HistoryIcon, Link as LinkIcon, ListTodo, MessageSquare } from 'lucide-react';
 import { type ReactNode, useContext, useEffect, useState } from 'react';
-import { api, ApiError, isReadOnly, onReadOnly, seg } from '../api';
+import { api, ApiError, seg } from '../api';
 import { Attachments, Blocks } from '../components/Blocks';
 import { Markdown } from '../components/Markdown';
 import { TaskActions } from '../components/TaskActions';
 import { Actor, CardPill, Empty, ErrorBanner, Labels, Loading, Section, StatePill } from '../components/ui';
 import { ago, fullTime, shortRef } from '../format';
 import { RefreshContext, useApi } from '../hooks';
+import { permsOf, useRefusedWrites } from '../perm';
 import { href, refHref } from '../router';
 import type { Backlinks, Board, Event, History, Message, Task, Thread } from '../types';
 
@@ -154,9 +155,8 @@ function BacklinksView({ board, id }: { board: string; id: string }) {
 export function ThreadScreen({ board, id, onChanged }: { board: string; id: string; onChanged: () => void }) {
   const thread = useApi<Thread>(`/boards/${seg(board)}/messages/${seg(id)}`);
   const boardInfo = useApi<Board>(`/boards/${seg(board)}`);
-  const [readOnly, setReadOnly] = useState(isReadOnly);
+  const refused = useRefusedWrites();
   const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => onReadOnly(() => setReadOnly(true)), []);
   useEffect(() => setNotice(null), [id]);
 
   if (thread.error) {
@@ -171,7 +171,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
   const t = thread.data;
   const m = t.message;
   const card = m.labels['rookery.card'];
-  const canWrite = !readOnly && boardInfo.data?.permissions.write !== false;
+  const perms = permsOf(boardInfo.data, refused);
   const rootId = m.id;
 
   return (
@@ -185,6 +185,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
         </div>
       </div>
       {notice ? <div className="notice" role="status">{notice}</div> : null}
+      {perms.readOnly ? <p className="read-only-note" role="note">This board is read-only here: rookery ui runs with ROOKERY_READONLY, so the page offers no writes.</p> : null}
       <div className="thread-layout">
         <div className="thread-main">
           <MessageView m={m} root />
@@ -197,10 +198,10 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
             <Section title="Task" icon={<ListTodo size={15} aria-hidden="true" />}>
               <div className="card-box">
                 <TaskPanel board={board} task={t.task} result={t.task.result} />
-                {canWrite ? (
+                {perms.write ? (
                   <TaskActions key={`${rootId}-${t.task.state}-${t.task.claim?.by ?? ''}`} board={board} id={rootId} task={t.task}
                     onDone={(what) => { setNotice(`Task ${what}.`); thread.reload(); onChanged(); }} />
-                ) : readOnly ? <p className="muted small">rookery ui runs read-only (ROOKERY_READONLY), so the page offers no writes.</p> : null}
+                ) : null}
               </div>
             </Section>
           ) : null}
