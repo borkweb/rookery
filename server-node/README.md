@@ -246,7 +246,11 @@ therefore runs writes one after another, and each write's checks and changes are
   `lib/ops.mjs`). A completion does the same for each board of the waiting tasks that it can ready (R-NEEDS-3), so
   that board's older lapses come before its `task.ready`. Tests: `test_tasks.mjs`, "a lease that lapses after the
   lapse check, before the write reads its clock, is recorded first, and a claim gets the task", and "a completion
-  that readies a waiter on another board records that board's lapses first".
+  that readies a waiter on another board records that board's lapses first". A sweep does it too: a lapsed
+  participation can complete its shared task under `all` (R-SHARE-11) and ready waiters on other boards, so before each
+  chunk `recordLapses` records the lapses of those boards first (`lapseWaiterBoards` in `lib/tasks.mjs`; a cycle of
+  needs between boards ends at a board already taken up). Test: `test_shared.mjs`, "a sweep's lapse that completes an
+  all task records the lapses of its waiters' boards first".
 
 The HTTP server takes requests concurrently, so `POST /test/hold` and long-polls wait without holding the store
 (R-TEST-9): 16 holds of 2 s answer together. A long-poll is woken right after a commit that emitted events.
@@ -612,6 +616,9 @@ Each grows linearly with the number of views it carries (about 9 to 11 times at 
 row on one task take 51 ms for joins 1 to 10 and 51 ms for joins 91 to 100: a join reads its own task's
 participations and results once, so a run of joins is linear.
 
+A thread read of 1,000 worst link targets (22.6 MiB) is past the 20 MiB that the reference client reads of a reply,
+so the client takes its path for an oversized thread (R2-1), which is acceptable.
+
 Before the reasons left these surfaces, the same task list and `GET /refs` were about 312 MB, a thread read with 100
 links 62 MB (1,000 links would have passed what one JavaScript string holds), and the `/batch` of 100 joins 62 MB.
 Now a shared task adds at most about 23 KB to a view. A single task's view could already carry about 120 KB before
@@ -667,7 +674,6 @@ change.
 | A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
 | The body size of a task-list page, `GET /refs` and a thread read's link targets. Only the snapshot has a byte bound (R-SNAP-7). Since D-112 keeps the reasons of `results` to the thread read and the snapshot, a shared task adds at most about 23 KB to a view, less than a single task's own text and reason can carry. | No byte bound, as before 0.4.0. At their counts the worst shared tasks give about 11.2 MiB (a list or `/refs` of 500) and 22.6 MiB (1,000 link targets), and single tasks with the longest text and reason about 60 MB and 120 MB (worked out). Parked: a contract question whether these reads need a byte budget, as the snapshot has. |
-| R-LEASE-2 records every lapse of a board first. A lapse that a sweep records can complete a shared task under `all` (R-SHARE-11), and the completion readies its waiters on other boards. | The waiters are readied in the sweep's own step; a lapse on a waiter's board is recorded by that board's next write or waiting pull, not before. A finish, a holder operation, a break and a complete on a shared task record their waiters' boards first, as a completion does (`lapseBoards`). |
 | A link whose source is a hidden reply (R-SHARE-15). The rule hides the reply, and says nothing of backlinks or snapshot links from it. | Ruled (brief ruling 10): such a link is left out of backlinks and snapshot `links` for a reader who cannot see the reply. server-node makes links from thread roots only (R-LINK-1), so no such link exists, and nothing is filtered. |
 | A link add whose target is a reply hidden from the person (R-SHARE-15). | Ruled (brief ruling 11): `404 message_not_found`, as item (3) answers for the reply's own `{id}`. `GET /refs` of it gives the stub (item (5)). |
 | How a reply hidden from a person shows in `GET .../channels` and a channel page. | The channel count and `replyCount` leave it out, and `lastReplyAt` is the newest visible reply's (or `null`). The channel list reads the board's `hidden_replies` rows; a channel page reads each root's replies, as before. |
@@ -846,7 +852,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-SHARE-8 | W4 | test_shared.mjs; fixture `shared-finish` |
 | R-SHARE-9 | W4 | test_shared.mjs, test_tasks.mjs; fixture `shared-finish` |
 | R-SHARE-10 | W4 | test_shared.mjs |
-| R-SHARE-11 | W4 | test_shared.mjs; fixture `shared-lapse` |
+| R-SHARE-11 | W4 | test_shared.mjs (a sweep's lapse records its waiters' boards first, R-LEASE-2); fixture `shared-lapse` |
 | R-SHARE-12 | W4 | test_races.mjs |
 | R-SHARE-13 | W4 | test_shared.mjs |
 | R-SHARE-14 | W4 | test_shared.mjs |

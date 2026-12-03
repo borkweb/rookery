@@ -196,11 +196,18 @@ export const hasLapse = (store, board, now) => !!store.get("SELECT 1 FROM tasks 
 // R-LEASE-2, R-LEASE-5: records every lapsed claim on these boards before a write's idempotency lookup, or before a
 // waiting pull reads. Each chunk of SWEEP_CHUNK lapses is its own transaction, so it stays recorded when the write
 // then fails, and the server answers other requests between chunks. A chunk re-reads the lapses inside its
-// transaction, so concurrent requests record each lapse once between them.
-export async function recordLapses(ctx, boards) {
+// transaction, so concurrent requests record each lapse once between them. A lapsed participation can finish its
+// shared task (R-SHARE-11) and ready waiters on other boards, so before each chunk the lapses of those boards are
+// recorded first, as a finish records them (lapseBoards). `seen` holds the boards this call has taken up, so a cycle
+// of needs between boards ends.
+export async function recordLapses(ctx, boards, seen = new Set()) {
   for (const b of boards) {
+    if (seen.has(b)) continue;
+    seen.add(b);
     for (let first = true; hasLapse(ctx.store, b, ctx.clock.now()); first = false) {
       if (!first) await new Promise((r) => setImmediate(r));
+      const others = lapseWaiterBoards(ctx.store, b, ctx.clock.now()).filter((w) => !seen.has(w));
+      if (others.length) await recordLapses(ctx, others, seen);
       ctx.emitted = false;
       ctx.store.write(() => {
         ctx.now = ctx.clock.now();
@@ -211,6 +218,14 @@ export async function recordLapses(ctx, boards) {
     }
   }
 }
+
+// The boards other than `board` with a task waiting on a shared task of `board` that has a lapsed participation: the
+// boards whose waiters recording those lapses can ready. One range read of the board's lapsed participations
+// (participations_lapse), then the waiters of each one's task (task_needs_need).
+export const lapseWaiterBoards = (store, board, now) => store.all(
+  `SELECT DISTINCT w.board FROM participations p JOIN task_needs n ON n.need = p.task JOIN tasks w ON w.id = n.task
+   WHERE p.board = ? AND p.active = 1 AND p.until < ? AND w.state = 'waiting' AND w.board != ?`, board, now, board,
+).map((r) => r.board);
 
 // The earliest unrecorded lapse on these boards, as a clock value, or null.
 export function nextLapse(store, boards) {

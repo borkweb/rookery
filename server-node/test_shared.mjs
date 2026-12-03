@@ -465,6 +465,25 @@ describe('lapses (R-SHARE-11, R-SHARE-3)', () => {
     assert.equal((await task(w, 'alice', 'beta')).state, 'ready');
   });
 
+  test('R-SHARE-11, R-LEASE-2: a sweep\'s lapse that completes an all task records the lapses of its waiters\' boards first', async () => {
+    const id = await mk({ completion: 'all' });
+    await op('bob', id, 'join', {}, { agent: 'a' });
+    await op('bob', id, 'join', { leaseMs: 90000 }, { agent: 'b' });
+    await complete('bob', id, { agent: 'a' });
+    const w = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 'w', text: 'waits', needs: [`alpha:${id}`] })).body.message.id;
+    const held = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 'w', text: 'held' })).body.message.id;
+    assert.equal((await op('carol', held, 'claim', { leaseMs: 60000 }, { board: 'beta' })).status, 200);
+    await advance(100000);
+    const h = await head();
+    assert.equal((await as('alice', 'POST', '/boards/alpha/messages', { channel: 'chat', text: 'hi' })).status, 201);
+    assert.deepEqual((await pull(h, 'alpha,beta')).map((e) => [e.type, e.board, e.actor]), [
+      ['task.expired', 'beta', 'carol'], ['task.ready', 'beta', 'carol'],
+      ['task.expired', 'alpha', 'bob/b'], ['task.completed', 'alpha', 'bob/b'], ['task.ready', 'beta', 'bob/b'],
+      ['message.posted', 'alpha', 'alice'],
+    ]);
+    assert.equal((await task(w, 'alice', 'beta')).state, 'ready');
+  });
+
   test('R-SHARE-3: under all, a lapse with no result in the round reads ready, not finished; a lapse after a failed result reads failed with its reason', async () => {
     const id = await mk({ completion: 'all' });
     await op('bob', id, 'join', { leaseMs: 60000 });
