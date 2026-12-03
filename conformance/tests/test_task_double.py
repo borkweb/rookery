@@ -10,7 +10,8 @@ from rookery_conformance.replay import Replayer
 
 FIXTURES = ["claim-and-lose", "claim-lost-after-lapse", "claim-replay-after-end", "same-key-claims",
             "create-claim-replay", "person-matches-actors", "task-history", "link-stub", "post", "events-page",
-            "idempotent-replay", "backlinks-stub", "board-counts", "cursor-pruned"]
+            "idempotent-replay", "backlinks-stub", "board-counts", "cursor-pruned",
+            "search-text"]
 
 
 class FixturesOnTheDouble(unittest.TestCase):

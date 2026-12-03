@@ -1274,20 +1274,20 @@
   {
    "rule": "R-SEARCH-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-SEARCH-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-SEARCH-3",
    "part": "deleted messages and unreadable boards",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {

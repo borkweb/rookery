@@ -4,12 +4,12 @@ the rule tests.
 It stands in for `Client` under `kit.Run` and the replayer: `send(method, path, headers, body, timeout)` returns a
 `Response`. It serves posts, replies, edits, deletes, reactions, labels, channels and user schemas; files; tasks and
 their operations, claims, leases on the test clock and lapses; needs; proof; cards and source cards; the inbox and
-resolve; links, their removal, `/refs` and backlinks; board counts and task history; idempotency keys; events (with a
-long-poll wait and pruning), the head and `/meta`. Every answer passes through the kit's schema and record checks, as
-a server's does.
+resolve; links, their removal, `/refs` and backlinks; board counts, task history and search; idempotency keys;
+events (with a long-poll wait and pruning), the head and `/meta`. Every answer passes through the kit's schema and
+record checks, as a server's does.
 
 It is built from behavior.md and the schemas, and checked against the recorded fixtures that test_task_double.py
-replays. It is not a server: it has no moves, batches, search, MCP or shared tasks, it checks few arguments, and it
+replays. It is not a server: it has no moves, batches, MCP or shared tasks, it checks few arguments, and it
 answers 404 route_not_found for every route it does not serve.
 
 `bugs` names deliberate faults, one behavior each, so that a rule test can be shown to fail against it (see BUGS).
@@ -22,6 +22,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 import urllib.parse
 
 from live_double import CAPABILITIES, meta
@@ -37,6 +38,7 @@ DEFAULT_LEASE, MIN_LEASE, MAX_LEASE, MAX_CHECKOUT = 1800000, 1000, 86400000, 259
 AGENT = re.compile(r"^[a-z][a-z0-9:._-]{0,63}$")
 SOURCE_NAME = re.compile(r"^[a-z][a-z0-9._-]{0,47}$")
 SOURCE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,127}$")
+CHANNEL_FILTER = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63}){0,7}/?$")
 REF = re.compile(r"^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,63}):)?(msg_[0-9a-z]{8,64})$")
 
 # Each fault breaks one behavior; the rule test that checks that behavior must fail against it.
@@ -174,6 +176,20 @@ BUGS = {
     "backlinks_link_unreadable": "a backlink from a board the person cannot read shows the link (R-VIEW-3)",
     "backlinks_newest_first": "backlinks are listed newest first (R-VIEW-3)",
     "backlinks_any_token": "backlinks take a page token that the server never issued, as the first page (R-VIEW-3)",
+    "search_full_fold": "search folds case fully, so strasse finds Straße (R-SEARCH-1)",
+    "search_normalized": "search compares text in NFC, so a decomposed é finds a precomposed one (R-SEARCH-1)",
+    "search_labels": "search also matches label values (R-SEARCH-1)",
+    "search_wide_any": "search takes any value of wide (R-SEARCH-1)",
+    "search_offset_pages": "a search page token is an offset into the hits as they are now, so a hit written between "
+                           "pages repeats one (R-SEARCH-2)",
+    "search_any_query_token": "a search page token works with another query (R-SEARCH-2)",
+    "search_boards_404": "search answers 404 board_not_found for a boards entry that does not exist (R-SEARCH-2)",
+    "search_q_first": "search checks q before boards (R-SEARCH-2)",
+    "search_page_first": "search checks page before channel (R-SEARCH-2)",
+    "search_deleted": "search finds a deleted message by its text before the delete (R-SEARCH-3)",
+    "search_unreadable": "search finds messages on boards the person cannot read (R-SEARCH-3)",
+    "search_next_counts_hidden": "a search's next counts hits on boards the person cannot read (R-SEARCH-3)",
+    "search_sweeps": "a search records the lapses on the boards it reads (R-SEARCH-3)",
     "link_remove_owner_first": "a link removal checks the remover before the link, so an unknown link gets 403 "
                                "(R-LINK-8)",
 }
@@ -367,6 +383,8 @@ class TaskDouble:
             return 200, self.inbox(person_of(actor), q)
         if m == "GET" and p == "/refs":
             return 200, self.refs(actor, q)
+        if m == "GET" and p == "/search":
+            return 200, self.search(actor, q)
         if m == "GET" and "counts_forbidden_tells" in self.bugs and p.endswith("/counts"):
             name = p.split("/")[2]
             if name in self.boards and not self.can_read(person_of(actor), name):
@@ -615,6 +633,7 @@ class TaskDouble:
         rec = self.find(b, mid)
         self.guard_author(actor, rec)
         rec["deleted"] = True
+        rec["first_text"] = rec["m"]["text"]
         rec["m"].update(text="", blocks=[], attachments=[], revision=rec["m"]["revision"] + 1)
         rec["m"]["labels"].update({"rookery.deleted": "true", "rookery.inbox": "done"})
         cursor = self.emit(b, "message.deleted", actor, {}, rec)
@@ -764,6 +783,8 @@ class TaskDouble:
         if token is None:
             return None
         known = self.pages.get(token)
+        if known is not None and known[0] == kind and known[1] is None:
+            return known[2]
         if known is None or known[:2] != (kind, query):
             if "backlinks_any_token" in self.bugs and kind == "backlinks":
                 return None
@@ -793,6 +814,87 @@ class TaskDouble:
         more = len(found) > limit
         return {"backlinks": items, "next": self.page_token("backlinks", rec["id"], page[-1]["seq"]) if more else None,
                 "cursor": self.head()}
+
+    def fold(self, text):
+        """R-MSG-10's comparison: simple case folding, U+0130 to i, and no normalization."""
+        if "search_normalized" in self.bugs:
+            text = unicodedata.normalize("NFC", text)
+        if "search_full_fold" in self.bugs:
+            return text.casefold()
+        out = []
+        for c in text:
+            f = "i" if c == "\u0130" else c.casefold()
+            if len(f) != 1:
+                f = c.lower() if len(c.lower()) == 1 else c
+            out.append(f)
+        return "".join(out)
+
+    def search(self, actor, q):
+        """R-SEARCH-1 to R-SEARCH-3, checked in the order of R-PREC-1: boards, then q, wide, limit and channel, then
+        page."""
+        person = person_of(actor)
+        text = q.get("q")
+
+        def check_q():
+            if text is None or not 1 <= len(text) <= 200:
+                raise Err(400, "usage", message="q must be 1 to 200 characters")
+        if "search_q_first" in self.bugs:
+            check_q()
+        names = [x for x in (q.get("boards") or "").split(",") if x]
+        for x in names:
+            if x not in self.boards and "search_boards_404" in self.bugs:
+                raise Err(404, "board_not_found")
+            if x not in self.boards or not self.can_read(person, x):
+                raise Err(403, "forbidden")
+        check_q()
+        if q.get("wide", "false") not in ("true", "false") and "search_wide_any" not in self.bugs:
+            raise Err(400, "usage", message="wide must be true or false")
+        limit = self.page_size(q, 20)
+        channel = q.get("channel")
+        query = (text, q.get("boards"), channel, q.get("wide", "false"))
+        if "search_page_first" in self.bugs:
+            start = self.page_start("search", query, q)
+        if channel is not None and not CHANNEL_FILTER.match(channel):
+            raise Err(400, "invalid_channel")
+        if "search_page_first" not in self.bugs:
+            start = self.page_start("search", query, q)
+        readable = names or [x for x in self.boards if self.can_read(person, x)]
+        if "search_sweeps" in self.bugs:
+            for x in readable:
+                self.sweep(x)
+        want = self.fold(text)
+        hits = []
+        for i in reversed(self.order):
+            rec = self.msgs[i]
+            if not self.in_channel(rec["m"]["channel"], channel):
+                continue
+            if rec["deleted"] and "search_deleted" not in self.bugs:
+                continue
+            said = rec.get("first_text", rec["m"]["text"]) if "search_deleted" in self.bugs else rec["m"]["text"]
+            if "search_labels" in self.bugs:
+                said += " " + " ".join(str(v) for v in rec["m"]["labels"].values())
+            if want not in self.fold(said):
+                continue
+            if rec["board"] in readable or "search_unreadable" in self.bugs:
+                hits.append(rec)
+            elif "search_next_counts_hidden" in self.bugs and not names:
+                hits.append(None)
+        if start is not None:
+            if "search_offset_pages" in self.bugs:
+                hits = hits[start:]
+            else:
+                hits = [h for h in hits if h is None or h["seq"] < start]
+        page = hits[:limit]
+        more = len(hits) > limit
+        shown = [h for h in page if h is not None]
+        token = None
+        if more:
+            if "search_any_query_token" in self.bugs:
+                query = None
+            at = (start or 0) + limit if "search_offset_pages" in self.bugs else (shown[-1]["seq"] if shown else 0)
+            token = self.page_token("search", query, at)
+        return {"hits": [{"ref": self.qid(h["board"], h["id"]), "board": h["board"], "message": self.view_message(h)}
+                         for h in shown], "next": token, "cursor": self.head()}
 
     def in_channel(self, channel, want):
         if want is None:
