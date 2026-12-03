@@ -166,3 +166,53 @@ class ParallelLive(unittest.TestCase):
         live = r.parallel_step(st, Stub(), ("POST", "/test/hold", {}, b"{}"), R.Substitution(), {}, [], "")
         self.assertEqual(live.resp.status, 200)
         self.assertEqual(live.body, {"held": 2000})
+
+
+class McpReadsAndWrites(unittest.TestCase):
+    """An MCP read's cursor is a position, as a GET's is; an MCP write's names its event (R-MCP-5, R-EVT-9)."""
+
+    POINTER = "/result/content/0/text/cursor"
+
+    @staticmethod
+    def call(name, **arguments):
+        return {"request": {"method": "POST", "path": "/mcp",
+                            "body": {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                     "params": {"name": name, "arguments": arguments}}},
+                "variable": [McpReadsAndWrites.POINTER]}
+
+    @staticmethod
+    def answer(cursor):
+        return {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": {"cursor": cursor}}]}}
+
+    def two_calls(self, first, second):
+        """Both calls answer one live cursor, where the recording numbers them apart."""
+        subst, issues = R.Substitution(), []
+        R.Replayer.check_aliases(first, self.answer("c0000000500"), self.answer("7f3a-0001"), subst, issues, "")
+        R.Replayer.check_aliases(second, self.answer("c0000000501"), self.answer("7f3a-0001"), subst, issues, "")
+        return issues
+
+    def test_two_reads_with_nothing_written_between_may_share_a_cursor(self):
+        for first, second in [(self.call("rookery_events", boards=["alpha"]), self.call("rookery_events", boards=["alpha"])),
+                              (self.call("rookery_read", board="alpha", channel="ci"),
+                               self.call("rookery_tasks", op="list", board="alpha")),
+                              (self.call("rookery_brief", repo="r"), self.call("rookery_inbox"))]:
+            with self.subTest(first=first["request"]["body"]["params"]["name"]):
+                self.assertEqual(self.two_calls(first, second), [])
+
+    def test_two_writes_may_not_share_a_cursor(self):
+        issues = self.two_calls(self.call("rookery_post", board="alpha", channel="ci", text="a"),
+                                self.call("rookery_tasks", op="claim", board="alpha", id="msg_x"))
+        self.assertEqual(issues, [f"variable {self.POINTER}: '7f3a-0001' again, where the recording has 'c0000000501'; "
+                                  "it stood for 'c0000000500' before"])
+
+    def test_the_tool_lists_match_the_contract(self):
+        import json
+        import os
+        import yaml
+        with open(os.path.join(SPEC.dir, "openapi", "mcp.yaml")) as f:
+            tools = yaml.safe_load(f)["x-rookery-tools"]
+        self.assertEqual(R.MCP_READ_TOOLS | R.MCP_WRITE_TOOLS, {t["name"] for t in tools})
+        self.assertEqual(R.MCP_READ_TOOLS & R.MCP_WRITE_TOOLS, set())
+        with open(os.path.join(SPEC.dir, "schemas", "mcp-tools", "rookery_tasks.schema.json")) as f:
+            ops = json.load(f)
+        self.assertLessEqual(R.MCP_READ_OPS["rookery_tasks"], set(ops["properties"]["op"]["enum"]))

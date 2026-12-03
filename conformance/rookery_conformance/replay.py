@@ -33,6 +33,11 @@ SHARED = "shared-tasks"
 # The keys whose values are server-made IDs, cursors or tokens: two different recorded values there must stay different.
 # Only these keys are checked, and only as whole values: a message or hint may name any value in any words.
 ID_KEYS = {"id", "cursor", "ref", "token"}
+# MCP tools (mcp.yaml x-rookery-tools) by what a call does. A read's cursor is a position, a write's names its event
+# (R-MCP-5: a tool result is the JSON that the sync API returns). rookery_tasks writes except for op list.
+MCP_READ_TOOLS = {"rookery_brief", "rookery_inbox", "rookery_read", "rookery_events"}
+MCP_WRITE_TOOLS = {"rookery_post", "rookery_card", "rookery_resolve", "rookery_tasks"}
+MCP_READ_OPS = {"rookery_tasks": {"list"}}
 
 
 class FixtureError(Exception):
@@ -377,8 +382,8 @@ class Replayer:
         """Whether the value at `path` of this step's answer names one new thing, so that two different recorded values
         there must be two different live values. IDs, refs and tokens are fresh by rule. A cursor names one event in an
         event list or in the answer to a write, and the reset's cursor has no event before it (R-TEST-4), so no event or
-        write may answer it. A head or a read gives a position instead: two positions with nothing written between them
-        are one live value, however the recording numbers them."""
+        write may answer it. A head or a read, MCP reads included, gives a position instead: two positions with nothing
+        written between them are one live value, however the recording numbers them."""
         key = path[-1] if path else None
         if not isinstance(key, str):
             return False
@@ -386,9 +391,25 @@ class Replayer:
             if len(path) >= 3 and path[-3] == "events":
                 return True
             req = st["request"]
+            if req["path"] == "/mcp":
+                return Replayer.mcp_writes(req.get("body"), path)
             return req["path"] == "/test/reset" or (req["method"] not in ("GET", "HEAD")
                                                     and not req["path"].startswith("/test/"))
         return key in ID_KEYS or key.endswith("Id")
+
+    @staticmethod
+    def mcp_writes(body, path):
+        """Whether the MCP call whose answer holds `path` is a write: a tools/call of a write tool, or of rookery_tasks
+        with an op other than list. Any other call (initialize, tools/list, a read tool, a tool the contract does not
+        name) answers no write cursor. The contract names no JSON-RPC batch, so a list body is not matched to its calls."""
+        if not isinstance(body, dict) or body.get("method") != "tools/call":
+            return False
+        params = body.get("params") if isinstance(body.get("params"), dict) else {}
+        name = params.get("name")
+        args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        if name not in MCP_WRITE_TOOLS:
+            return False
+        return args.get("op") not in MCP_READ_OPS.get(name, set())
 
     @classmethod
     def check_aliases(cls, st, rec_body, live, subst, issues, label):
