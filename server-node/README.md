@@ -51,7 +51,7 @@ with the start-up checks and the probes. Each part adds its own; `rules.txt` nam
 waits for. Set `CONFORMANCE_DIR` to run the suite from another checkout.
 
 The Node tests are smoke and unit tests: `npm run test:server`. The timed resource bounds are not in that glob: `npm
-run test:bounds` runs `bounds_tasks.mjs` and then `bounds_cross.mjs`, one at a time (see "Resource bounds"). The acceptance gate is the conformance suite.
+run test:bounds` runs `bounds_tasks.mjs`, `bounds_cross.mjs`, `bounds_mcp.mjs` and `bounds_shared.mjs`, one at a time (see "Resource bounds"). The acceptance gate is the conformance suite.
 `test_fixtures_smoke.mjs` replays the B1 fixtures with a small Node replayer that checks no JSON Schema; it is not
 acceptance evidence.
 
@@ -570,6 +570,53 @@ of `messages` by the page's own read (so sizes count after hiding), a task recor
 `{by, epoch, at, hidden: true}`, and a slim target that names a hidden reply is its stub. A page writes nothing, and
 records no lapse (R-MSG-13).
 
+## Shared tasks (B7)
+
+A shared task's view lists its active participations and the results of its round, so its size has a bound of its
+own (DEFAULT D-112, the contract amendment of this wave):
+
+- **Participations and results.** At most 100 active participations plus results in one round (`CAP` in
+  `lib/shared.mjs`), whether or not `max` is set; `max` (1 to 100) only lowers it. The next join gets
+  `409 task_full`, and a claim on the task `409 task_claimed`. A task at the cap takes no join, so it reads `claimed`
+  and is not in `state=ready`, even with no active participation (R-SHARE-5). A reopen starts a new round with no
+  results.
+- **The bytes of one result.** A failed result's `reason` is at most 1,000 code points (`SHARED_REASON_MAX`), on a
+  participation's fail and on finish `failed`; a longer one gets `400 usage`, checked right after
+  `message_not_found`. As `\u0001` escapes that is 6,000 bytes of JSON. A completed result names its reply by ID; the
+  reply's text is not in the view. An actor is at most 129 characters.
+
+`bounds_shared.mjs` (in `npm run test:bounds`) builds the worst task: 100 failed results, each by a 129-character
+actor with a 16-digit epoch and a reason of 1,000 U+0001 code points. It times each body that carries such views over
+HTTP to a server in its own process, with a `GET /meta` beside each request, against a baseline at a tenth of the size
+(linear growth, within 20 times), under a 15 s hang guard. The numbers below are from one run on an Apple laptop with
+16 cores, Node 22, at a load average of about 8 (other work on the machine):
+
+| Body | Bytes | Time |
+| --- | --- | --- |
+| One worst task view | 624,297 | |
+| The thread read of its root | 624,673 | 5 ms |
+| The first snapshot page of a board of such tasks | 3,747,852 (6 tasks; the 4 MiB page bound ends it, R-SNAP-7) | 15 ms |
+| A task-list page of 50 / 500 (`maxPageSize`) such tasks | 31,231,690 / 312,316,541 | 86 / 828 ms |
+| `GET /refs` of 50 / 500 (`MAX_REFS`) such tasks | 31,236,327 / 312,363,027 | 79 / 918 ms |
+| A thread read whose root links to 10 / 100 such tasks | 6,249,830 / 62,495,238 | 26 / 165 ms |
+| `rookery_brief` over 500 such open tasks | 75,336 (the brief lists each task in one line) | 112 ms |
+| A `/batch` of 10 / 100 (`maxBatchOps`) joins on tasks one short of the cap | 6,187,100 / 61,870,720 | 154 / 1,499 ms |
+
+Each grows linearly with the number of views it carries (about 9 to 10 times at ten times the size). The test process
+peaked at about 2 GB of memory. 100 joins in a row on one task take 50 ms for joins 1 to 10 and 66 ms for joins 91 to
+100: a join reads its own task's participations and results once, so a run of joins is linear.
+
+Three bodies have no byte bound, and the contract names none; see "Spec questions":
+
+- A task-list page and `GET /refs` at their counts reach about 300 MB. A client that reads at most 20 MiB of a reply,
+  as the reference client does, must ask for such a page with a smaller `limit`, and ask `/refs` in parts.
+- A thread read carries one full target for each link from the root (at most `MAX_LINKS`, 1,000). At 100 worst
+  targets it is 60 MB; at 1,000 it would be about 625 MB, more than one JavaScript string holds (about 512 MiB), so
+  such a read would fail with `500 internal` (worked out from the 100-link case, not run). It needs 1,000 distinct
+  tasks, each with 100 failed results.
+- A `/batch` of 100 joins or completes on such tasks answers about 60 MB, over the 20 MiB that the reference client
+  reads of a batch reply. About 30 such ops fit in 20 MiB.
+
 ## Spec questions
 
 server-node takes these choices where the contract is silent or contradicts itself. Each is parked for a contract
@@ -607,6 +654,7 @@ change.
 | A search, backlinks or history `limit` over `maxPageSize`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
 | A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
+| The body size of a task-list page, `GET /refs`, a thread read's link targets and a `/batch` reply, now that a shared task's view can hold 100 results (D-112). Only the snapshot has a byte bound (R-SNAP-7). | No byte bound: they grow linearly, to about 300 MB at their counts (see "Shared tasks (B7)"). Parked for a contract change, such as results without `reason` outside the thread read and the snapshot. |
 | A link whose source is a hidden reply (R-SHARE-15). The rule hides the reply, and says nothing of backlinks or snapshot links from it. | Ruled (brief ruling 10): such a link is left out of backlinks and snapshot `links` for a reader who cannot see the reply. server-node makes links from thread roots only (R-LINK-1), so no such link exists, and nothing is filtered. |
 | A link add whose target is a reply hidden from the person (R-SHARE-15). | Ruled (brief ruling 11): `404 message_not_found`, as item (3) answers for the reply's own `{id}`. `GET /refs` of it gives the stub (item (5)). |
 | How a reply hidden from a person shows in `GET .../channels` and a channel page. | The channel count and `replyCount` leave it out, and `lastReplyAt` is the newest visible reply's (or `null`). The channel list reads the board's `hidden_replies` rows; a channel page reads each root's replies, as before. |
