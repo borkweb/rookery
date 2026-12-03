@@ -12,8 +12,8 @@ messages: reply, edit, delete, reactions, labels, the channel read (`threads`) a
 registry with block validation, and files with attachments. Part B3 adds single tasks (create, the task list,
 claim, claim-ready, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break), leases and
 their expiry, needs, proof, cards and source cards, the inbox and resolve. Part B4 (cross-board) adds links with
-their notices and `GET /refs`, a card's links, moves, search and the board views (counts, history, backlinks); batch
-follows in B4. Part B5 (MCP)
+their notices and `GET /refs`, a card's links, moves, search, the board views (counts, history, backlinks) and
+`POST /batch`. Part B5 (MCP)
 comes later. A route that a later part serves gets `404 route_not_found` today.
 
 server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
@@ -517,7 +517,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VER-6 | B1 | test_handshake.mjs |
 | R-VER-7 | client | Client rule. |
 | R-VER-8 | B1 | test_testmode.mjs; fixture `deprecation-warning` |
-| R-VER-9 | B4 | Not served yet (batch). |
+| R-VER-9 | B4 | test_batch.mjs |
 | R-VER-10 | none | Rule for contract versions, not for a server. |
 | R-VER-11 | B5 | Not served yet (MCP). B1 already lets a `/mcp` request with no version header reach authentication (test_handshake.mjs). |
 | R-VER-12 | B1 | test_messages.mjs (the message object); the claim result and the task view: the fixtures of ci/fixtures.txt, checked by the suite |
@@ -703,15 +703,15 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-FILE-4 | B2 | test_messages.mjs, test_files.mjs; fixture `file-attach-needs-read`. Proof items come with B3. |
 | R-FILE-5 | B2 | test_files.mjs; fixture `file-attach-needs-read` |
 | R-FILE-6 | B2 | test_files.mjs; fixture `file-attach-needs-read` |
-| R-BATCH-1 | B4 | Not served yet. |
-| R-BATCH-2 | B4 | Not served yet. |
-| R-BATCH-3 | B4 | Not served yet. |
-| R-BATCH-4 | B4 | Not served yet. |
-| R-BATCH-5 | B4 | Not served yet. |
-| R-BATCH-6 | B4 | Not served yet. |
-| R-BATCH-7 | B4 | Not served yet. |
-| R-BATCH-8 | B4 | Not served yet. |
-| R-BATCH-9 | B4 | Not served yet. |
+| R-BATCH-1 | B4 | test_batch.mjs |
+| R-BATCH-2 | B4 | test_batch.mjs |
+| R-BATCH-3 | B4 | test_batch.mjs |
+| R-BATCH-4 | B4 | test_batch.mjs |
+| R-BATCH-5 | B4 | test_batch.mjs |
+| R-BATCH-6 | B4 | test_batch.mjs |
+| R-BATCH-7 | B4 | test_batch.mjs |
+| R-BATCH-8 | B4 | test_batch.mjs |
+| R-BATCH-9 | B4 | test_batch.mjs |
 | R-MCP-1 | B5 | Not served yet. |
 | R-MCP-2 | B5 | Not served yet. |
 | R-MCP-3 | B5 | Not served yet. |

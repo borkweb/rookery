@@ -81,7 +81,8 @@ export function createApp(config) {
     limits: { ...config.limits },
     proofPolicy: config.proofPolicy,
   };
-  return { config, store, state, clock: new Clock(), notifier: new Notifier() };
+  // routes: the route table, for a batch's ops (lib/api/batch.mjs).
+  return { config, store, state, clock: new Clock(), notifier: new Notifier(), routes: ROUTES };
 }
 
 // Starts the HTTP server. Resolves to { url, server, app, close }.
