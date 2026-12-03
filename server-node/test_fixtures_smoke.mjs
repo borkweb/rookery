@@ -3,8 +3,7 @@
 // reads fixture regexes as JavaScript regexes. The acceptance gate is the Python conformance suite
 // (server-node/ci/conformance.sh).
 //
-// Like the suite with --without-capability shared-tasks, it expects the 8 baseline capabilities wherever a fixture
-// compares /capabilities: server-node does not serve shared tasks yet (README, "Status").
+// It compares /capabilities as recorded: server-node lists every capability of the fixtures, shared-tasks included.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -148,9 +147,7 @@ export async function replay(fixture, base) {
         if (typeof v !== 'string' || !new RegExp(re).test(v)) errors.push(`match ${p}: ${JSON.stringify(v)} !~ ${re}`);
       }
     }
-    let rec = recorded;
-    if (rec && typeof rec === 'object' && Array.isArray(rec.capabilities) && rec.capabilities.includes('shared-tasks')) rec = { ...rec, capabilities: rec.capabilities.filter((c) => c !== 'shared-tasks') };
-    if (resp.body !== undefined) compare(live.body, rec, skip, [], errors);
+    if (resp.body !== undefined) compare(live.body, recorded, skip, [], errors);
     assert.deepEqual(errors, [], where);
   }
   return captured;
@@ -175,8 +172,8 @@ describe('SMOKE: the B1 golden fixtures replay against server-node (not acceptan
     for (const d of dirs) d.cleanup();
   });
 
-  test('the 8 baseline capabilities are the fixture list without shared-tasks', () => {
-    assert.deepEqual(CAPABILITIES, load('meta').steps.find((x) => x.response.body?.capabilities).response.body.capabilities.filter((c) => c !== 'shared-tasks'));
+  test('R-SHARE-1: the capabilities are the fixture list, in order', () => {
+    assert.deepEqual(CAPABILITIES, load('meta').steps.find((x) => x.response.body?.capabilities).response.body.capabilities);
   });
 
   for (const id of B1_FIXTURES) {

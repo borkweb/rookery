@@ -220,6 +220,59 @@ export const MIGRATIONS = [
   `
   CREATE INDEX messages_board_live ON messages (board, seq) WHERE deleted = 0;
   `,
+  // 9 (W4): shared tasks (R-SHARE). A task keeps its participation, max, completion rule, blind flag and round; each
+  // participation and each result of a round is a row, so a join, a lapse and a result touch one row, and a view reads
+  // at most the cap of 100 of them (D-112). participations_lapse makes the lapses of a board one range read, as
+  // tasks_claims does for claims (R-SHARE-11), and tasks_ready_single gives claim-ready the board's ready single tasks
+  // only, however many shared tasks are ready (R-SHARE-5). hidden_replies holds each reply written as a result of a
+  // blind task, with the two persons who see it (R-SHARE-15); its board and root keep the per-reader counts to index
+  // reads. idem.epoch names the participation of a join's record, so that the end of one participation drops only its
+  // own raw token (R-IDEM-9, R-SHARE-14).
+  `
+  ALTER TABLE tasks ADD COLUMN participation TEXT NOT NULL DEFAULT 'single';
+  ALTER TABLE tasks ADD COLUMN max_part INTEGER;
+  ALTER TABLE tasks ADD COLUMN completion TEXT;
+  ALTER TABLE tasks ADD COLUMN blind INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tasks ADD COLUMN round INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX tasks_ready_single ON tasks (board, seq) WHERE state = 'ready' AND participation = 'single';
+  CREATE TABLE participations (
+    seq INTEGER PRIMARY KEY,
+    task TEXT NOT NULL,
+    board TEXT NOT NULL,
+    epoch INTEGER NOT NULL,
+    by_actor TEXT NOT NULL,
+    until INTEGER NOT NULL,
+    lease_ms INTEGER NOT NULL,
+    checkout INTEGER NOT NULL DEFAULT 0,
+    token_hash TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (task, epoch)
+  );
+  CREATE INDEX participations_active ON participations (task, seq) WHERE active = 1;
+  CREATE INDEX participations_lapse ON participations (board, until) WHERE active = 1;
+  CREATE TABLE results (
+    seq INTEGER PRIMARY KEY,
+    task TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    by_actor TEXT NOT NULL,
+    epoch INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    outcome TEXT NOT NULL,
+    result TEXT,
+    reason TEXT
+  );
+  CREATE INDEX results_round ON results (task, round, seq);
+  CREATE TABLE hidden_replies (
+    id TEXT PRIMARY KEY,
+    root TEXT NOT NULL,
+    board TEXT NOT NULL,
+    author_person TEXT NOT NULL,
+    owner_person TEXT NOT NULL
+  );
+  CREATE INDEX hidden_replies_root ON hidden_replies (root);
+  CREATE INDEX hidden_replies_board ON hidden_replies (board);
+  ALTER TABLE idem ADD COLUMN epoch INTEGER;
+  `,
 ];
 
 // The user_version of a store with every migration applied.
@@ -458,6 +511,9 @@ export class Store {
       this.run(`DELETE FROM links WHERE from_id IN (${gone}) OR to_id IN (${gone})`, name, name);
       this.run(`DELETE FROM moved WHERE board = ? OR id IN (${gone})`, name, name);
       this.run('DELETE FROM task_needs WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
+      // A shared task's participations and results, and the board's hidden replies (R-SHARE).
+      for (const t of ['participations', 'results']) this.run(`DELETE FROM ${t} WHERE task IN (SELECT id FROM tasks WHERE board = ?)`, name);
+      this.run(`DELETE FROM hidden_replies WHERE id IN (${gone})`, name);
       for (const t of ['tasks', 'source_cards']) this.run(`DELETE FROM ${t} WHERE board = ?`, name);
       // The board's idempotency records go, with any raw claim token in them.
       this.dropsToken();

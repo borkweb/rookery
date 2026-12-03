@@ -46,7 +46,7 @@ export function refTarget(ctx, ref, { moved = 'refuse' } = {}) {
 export function statusOf(ctx, row, { recorded = false } = {}) {
   if (row.deleted) return 'deleted';
   const t = row.re ? null : taskRow(ctx.store, row.id);
-  if (t) return recorded ? t.state : stateAt(t, ctx.now);
+  if (t) return recorded ? t.state : stateAt(ctx.store, t, ctx.now);
   return labelOf(ctx.store, row.seq, 'rookery.status') ?? 'message';
 }
 
@@ -66,7 +66,7 @@ export function targetOf(ctx, row, person, opts = {}) {
   // a time before every lapse.
   const at = recorded ? -Infinity : ctx.now;
   out.message = viewMessage(ctx, row, at);
-  if (t) out.task = taskOf(ctx, t, at);
+  if (t) out.task = taskOf(ctx, t, at, person);
   return out;
 }
 

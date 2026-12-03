@@ -9,6 +9,7 @@ import { iso } from './clock.mjs';
 import { fail } from './errors.mjs';
 import { setLabel } from './labels.mjs';
 import { assertNotMoved, emit, messageOf, messageRow, qualify } from './model.mjs';
+import { isShared, lapsePart, sharedStateAt, sharedView } from './shared.mjs';
 
 export const FINISHED = new Set(['completed', 'failed', 'canceled']);
 export const PERSON_RE = /^[a-z][a-z0-9._-]{0,63}$/;
@@ -30,7 +31,12 @@ export const actorMatches = (value, actor) => (value.includes('/') ? actor === v
 
 // A claim whose `until` is before now has lapsed (R-LEASE-1, R-TIME-4).
 export const lapsed = (t, now) => t.claim_by !== null && t.claim_by !== undefined && Number(t.claim_until) < now;
-export const stateAt = (t, now) => (t.state === 'claimed' && lapsed(t, now) ? 'ready' : t.state);
+// The state as a read shows it at now: a lapsed claim reads as ready (R-LEASE-1), and a shared task shows what
+// recording its lapsed participations gives (R-SHARE-3).
+export function stateAt(store, t, now) {
+  if (isShared(t)) return sharedStateAt(store, t, now);
+  return t.state === 'claimed' && lapsed(t, now) ? 'ready' : t.state;
+}
 
 function needsOf(ctx, t) {
   return ctx.store.all('SELECT n.need, m.board FROM task_needs n LEFT JOIN messages m ON m.id = n.need WHERE n.task = ? ORDER BY n.pos', t.id)
@@ -38,22 +44,26 @@ function needsOf(ctx, t) {
 }
 
 // The task view as a read shows it now: a lapsed claim reads as ready with claim null (R-LEASE-1). No token, no hash.
-export function taskOf(ctx, t, now = ctx.now) {
-  const state = stateAt(t, now);
-  const claim = state === 'claimed' && t.claim_by ? { by: t.claim_by, epoch: Number(t.epoch), until: iso(Number(t.claim_until)) } : null;
+// A shared task's view adds the six keys of R-SHARE-3, as `reader` (a person) sees them (R-SHARE-15), and its claim
+// is always null.
+export function taskOf(ctx, t, now = ctx.now, reader = ctx.person) {
+  const shared = isShared(t) ? sharedView(ctx, t, now, reader) : null;
+  const state = shared ? shared.state : stateAt(ctx.store, t, now);
+  const claim = !shared && state === 'claimed' && t.claim_by ? { by: t.claim_by, epoch: Number(t.epoch), until: iso(Number(t.claim_until)) } : null;
   if (claim && t.claim_checkout) claim.checkout = true;
-  return {
+  const view = {
     state,
     owner: t.owner,
     for: t.for_actor ?? null,
     needs: needsOf(ctx, t),
     claim,
     leaseMs: Number(t.lease_ms),
-    result: t.result ?? null,
-    reason: t.reason ?? null,
+    result: shared ? shared.result : t.result ?? null,
+    reason: shared ? shared.reason : t.reason ?? null,
     blockKind: t.block_kind ?? null,
     requireVerified: !!t.require_verified,
   };
+  return shared ? { ...view, ...shared.keys } : view;
 }
 
 // The message of a task root as a read shows it: board.task follows the lazy state (R-TASK-1).
@@ -61,14 +71,14 @@ export function viewMessage(ctx, row, now = ctx.now) {
   const m = messageOf(row);
   if (row.re) return m;
   const t = taskRow(ctx.store, row.id);
-  if (t && Object.hasOwn(m.labels, 'board.task')) m.labels['board.task'] = stateAt(t, now);
+  if (t && Object.hasOwn(m.labels, 'board.task')) m.labels['board.task'] = stateAt(ctx.store, t, now);
   return m;
 }
 
-// { message, task? } for a thread root or a task list entry.
-export function rootView(ctx, row, now = ctx.now) {
+// { message, task? } for a thread root or a task list entry, as `reader` sees it.
+export function rootView(ctx, row, now = ctx.now, reader = ctx.person) {
   const t = row.re ? null : taskRow(ctx.store, row.id);
-  return { message: viewMessage(ctx, row, now), task: t ? taskOf(ctx, t, now) : undefined };
+  return { message: viewMessage(ctx, row, now), task: t ? taskOf(ctx, t, now, reader) : undefined };
 }
 
 // Sets board.task on the root to the stored state, before the event that reports it (R-EVT-12): one label row.
@@ -152,11 +162,23 @@ export function claimInTx(ctx, t, { leaseMs, checkout }) {
 // The most lapses that one transaction records (see the README, "Resource bounds").
 export const SWEEP_CHUNK = 500;
 
-// R-LEASE-2: records the expiry of up to `limit` lapsed claims on a board, each once: task.expired then task.ready,
-// with the expired holder as actor. The claims index makes it one range read. Only a claimed task holds a claim.
+// R-LEASE-2, R-SHARE-11: records the expiry of up to `limit` lapsed claims and participations on a board, each once,
+// in the order of their until. A claim: task.expired then task.ready, with the expired holder as actor. A
+// participation: lapsePart. The claims index and the participations index make each one range read. Only a claimed
+// task holds a claim; only an active participation lapses.
 export function sweepExpired(ctx, board, limit = SWEEP_CHUNK) {
-  const rows = ctx.store.all("SELECT * FROM tasks WHERE board = ? AND claim_by IS NOT NULL AND state = 'claimed' AND claim_until < ? ORDER BY claim_until, seq LIMIT ?", board, ctx.now, limit);
-  for (const t of rows) {
+  const claims = ctx.store.all("SELECT * FROM tasks WHERE board = ? AND claim_by IS NOT NULL AND state = 'claimed' AND claim_until < ? ORDER BY claim_until, seq LIMIT ?", board, ctx.now, limit)
+    .map((t) => ({ at: Number(t.claim_until), t }));
+  const parts = ctx.store.all('SELECT seq, until FROM participations WHERE board = ? AND active = 1 AND until < ? ORDER BY until, seq LIMIT ?', board, ctx.now, limit)
+    .map((p) => ({ at: Number(p.until), seq: p.seq }));
+  // Ruling 12: several lapses in one sweep are recorded one by one in until order, each with its completion rule.
+  const all = [...claims, ...parts].sort((x, y) => x.at - y.at).slice(0, limit);
+  for (const x of all) {
+    if (x.seq !== undefined) {
+      lapsePart(ctx, x.seq);
+      continue;
+    }
+    const t = x.t;
     const by = t.claim_by;
     const epoch = Number(t.epoch);
     dropRawTokens(ctx, t);
@@ -164,10 +186,11 @@ export function sweepExpired(ctx, board, limit = SWEEP_CHUNK) {
     taskEvent(ctx, next, 'task.expired', { by, epoch }, by);
     taskEvent(ctx, next, 'task.ready', {}, by);
   }
-  return rows.length;
+  return all.length;
 }
 
-export const hasLapse = (store, board, now) => !!store.get("SELECT 1 FROM tasks WHERE board = ? AND claim_by IS NOT NULL AND state = 'claimed' AND claim_until < ? LIMIT 1", board, now);
+export const hasLapse = (store, board, now) => !!store.get("SELECT 1 FROM tasks WHERE board = ? AND claim_by IS NOT NULL AND state = 'claimed' AND claim_until < ? LIMIT 1", board, now)
+  || !!store.get('SELECT 1 FROM participations WHERE board = ? AND active = 1 AND until < ? LIMIT 1', board, now);
 
 // R-LEASE-2, R-LEASE-5: records every lapsed claim on these boards before a write's idempotency lookup, or before a
 // waiting pull reads. Each chunk of SWEEP_CHUNK lapses is its own transaction, so it stays recorded when the write
@@ -191,8 +214,12 @@ export async function recordLapses(ctx, boards) {
 // The earliest unrecorded lapse on these boards, as a clock value, or null.
 export function nextLapse(store, boards) {
   if (!boards.length) return null;
-  const r = store.get(`SELECT MIN(claim_until) AS at FROM tasks WHERE claim_by IS NOT NULL AND state = 'claimed' AND board IN (${boards.map(() => '?').join(', ')})`, ...boards);
-  return r?.at === null || r?.at === undefined ? null : Number(r.at);
+  const ph = boards.map(() => '?').join(', ');
+  const ats = [
+    store.get(`SELECT MIN(claim_until) AS at FROM tasks WHERE claim_by IS NOT NULL AND state = 'claimed' AND board IN (${ph})`, ...boards)?.at,
+    store.get(`SELECT MIN(until) AS at FROM participations WHERE active = 1 AND board IN (${ph})`, ...boards)?.at,
+  ].filter((v) => v !== null && v !== undefined).map(Number);
+  return ats.length ? Math.min(...ats) : null;
 }
 
 // Step 9 for a task operation: the message is a task on this board (message_not_found otherwise, R-PREC-2).
@@ -305,8 +332,9 @@ export function readiness(ctx, id) {
 }
 
 // R-NEEDS-3: completing a task readies, in the same step, every waiting task whose needs are now all completed, with
-// task.ready on that task's board. One indexed query finds them.
-export function readyWaiters(ctx, needId) {
+// task.ready on that task's board, in the name of `actor` (a lapse's participant when a lapse completes it, R-SHARE-11).
+// One indexed query finds them.
+export function readyWaiters(ctx, needId, actor = ctx.actor) {
   const rows = ctx.store.all(
     `SELECT w.* FROM task_needs n JOIN tasks w ON w.id = n.task
      WHERE n.need = ? AND w.state = 'waiting'
@@ -314,7 +342,7 @@ export function readyWaiters(ctx, needId) {
      GROUP BY w.id ORDER BY w.seq`,
     needId,
   );
-  for (const w of rows) taskEvent(ctx, setState(ctx, w, 'ready'), 'task.ready');
+  for (const w of rows) taskEvent(ctx, setState(ctx, w, 'ready'), 'task.ready', {}, actor);
   return rows.length;
 }
 

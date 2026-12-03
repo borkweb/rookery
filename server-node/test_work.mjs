@@ -157,9 +157,10 @@ async function measure(need, failing, waiters) {
   const out = {};
   const claim = await work(() => as('bob', 'POST', '/boards/alpha/tasks/claim-ready', { channel: 'scan/', labels: CONDITIONS }));
   assert.deepEqual([claim.res.status, claim.res.body.reason], [409, 'nothing_ready']);
-  // The candidate lists are counted with message_labels_kv and tasks_board_state, and the scan starts from the
-  // shortest, the 64th condition's one message, with one message_labels_kv probe for each other condition.
-  out.claimReady = { ...claim, indexes: ['message_labels_kv', 'tasks_board_state'] };
+  // The candidate lists are counted with message_labels_kv and tasks_ready_single (the ready single tasks, R-SHARE-5),
+  // and the scan starts from the shortest, the 64th condition's one message, with one message_labels_kv probe for each
+  // other condition.
+  out.claimReady = { ...claim, indexes: ['message_labels_kv', 'tasks_ready_single'] };
   // The newest ready task in scan/ gains the 64th pair, so it is the one task that matches all 64, and claim-ready finds
   // and claims it.
   const newest = st.get("SELECT t.id FROM tasks t JOIN messages m ON m.id = t.id WHERE m.channel = 'scan/x' AND t.state = 'ready' ORDER BY t.seq DESC LIMIT 1").id;

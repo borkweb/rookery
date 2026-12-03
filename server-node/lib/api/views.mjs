@@ -6,7 +6,8 @@ import { fail, usage } from '../errors.mjs';
 import { linkOf, targetOf } from '../links.mjs';
 import { assertNotMoved, boardRow, CURSOR_RE, cursorOf, eventOf, messageRow, messageRows, permissionsOf, posOf, qualify } from '../model.mjs';
 import { pageLimit, pageStart, pageToken } from '../pages.mjs';
-import { needTask, viewMessage } from '../tasks.mjs';
+import { sharedStateAt } from '../shared.mjs';
+import { needTask, taskRow, viewMessage } from '../tasks.mjs';
 import { CHANNEL_FILTER_RE, parsePathId } from './messages.mjs';
 
 const STATES = ['waiting', 'ready', 'claimed', 'blocked', 'completed', 'failed', 'canceled'];
@@ -18,8 +19,8 @@ const readableBy = (ctx, cache) => (board) => {
   return cache.get(board);
 };
 
-// R-VIEW-1: the task states as reads show them, so a lapsed claim counts as ready, from three aggregate reads through
-// tasks_board_state, tasks_claims and message_labels_kv.
+// R-VIEW-1: the task states as reads show them, so a lapsed claim counts as ready and a shared task as its lapses give
+// (R-SHARE-3), from aggregate reads through tasks_board_state, tasks_claims, participations_lapse and message_labels_kv.
 function counts(ctx) {
   return ctx.store.read(() => {
     const cursor = cursorOf(ctx.store.head());
@@ -28,6 +29,14 @@ function counts(ctx) {
     const lapsed = Number(ctx.store.get("SELECT COUNT(*) AS n FROM tasks WHERE board = ? AND claim_by IS NOT NULL AND claim_until < ? AND state = 'claimed'", ctx.board, ctx.now).n);
     tasks.claimed -= lapsed;
     tasks.ready += lapsed;
+    // R-SHARE-3: a shared task with a lapsed participation counts in the state that recording its lapses gives. One
+    // range read of participations_lapse finds them; each costs its own participations and results, at most the cap.
+    const shared = ctx.store.all('SELECT DISTINCT task FROM participations WHERE board = ? AND active = 1 AND until < ?', ctx.board, ctx.now);
+    for (const { task } of shared) {
+      const t = taskRow(ctx.store, task);
+      const s = sharedStateAt(ctx.store, t, ctx.now);
+      if (s !== t.state) { tasks[t.state] -= 1; tasks[s] += 1; }
+    }
     const open = Number(ctx.store.get(
       `SELECT COUNT(*) AS n FROM message_labels l JOIN messages m ON m.seq = l.msg
        WHERE l.kv = (SELECT id FROM label_values WHERE key = 'rookery.inbox' AND value = 'open') AND m.board = ? AND m.deleted = 0`,

@@ -1,6 +1,7 @@
 // test_tasks.mjs — tasks, claims, leases, needs and proof over HTTP (R-TASK-1 to R-TASK-8, R-PREC-2, R-CLAIM-1 to
 // R-CLAIM-8, R-LEASE-1 to R-LEASE-8, R-NEEDS-1 to R-NEEDS-6, R-PROOF-1 to R-PROOF-11, R-OWN-2, R-MSG-8 for a task
-// root), and the refusals of shared input (S-1).
+// root), and a single task's answers to the shared-task fields and routes (R-SHARE-2, D-73). The shared tasks
+// themselves are in test_shared.mjs.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -29,15 +30,28 @@ const idOf = async (body = {}, o = {}) => {
 };
 const reason = (r) => [r.status, r.body?.reason];
 
-describe('shared input (S-1)', () => {
+describe('a single task and the shared-task input (R-SHARE-2, D-73)', () => {
   before(() => reset());
-  test('participation: shared gets 400 usage naming shared-tasks; join and finish have no route', async () => {
-    const r = await create({ participation: 'shared' });
-    assert.deepEqual(reason(r), [400, 'usage']);
-    assert.match(r.body.message, /shared-tasks/);
-    const id = await idOf({ max: 2, completion: 'nonsense', blind: 'x' });
-    assert.equal((await read(id)).body.task.participation, undefined, 'without participation: shared, max, completion and blind are ignored (R-SHARE-2)');
-    for (const name of ['join', 'finish']) assert.deepEqual(reason(await op(id, name, {})), [404, 'route_not_found'], name);
+  test('R-SHARE-2: without participation: shared, max, completion and blind are ignored whatever their values; join and finish on the single task get 409 task_not_shared', async () => {
+    const id = await idOf({ max: 0, completion: 'bogus', blind: 'x' });
+    const v = (await read(id)).body.task;
+    assert.deepEqual(Object.keys(v), ['state', 'owner', 'for', 'needs', 'claim', 'leaseMs', 'result', 'reason', 'blockKind', 'requireVerified']);
+    assert.deepEqual(reason(await op(id, 'join', {})), [409, 'task_not_shared']);
+    assert.deepEqual(reason(await op(id, 'finish', { outcome: 'failed', reason: 'no' })), [409, 'task_not_shared']);
+    assert.deepEqual(reason(await op(id, 'finish', { outcome: 'failed' })), [400, 'usage'], 'the arguments first, on a single task too');
+  });
+
+  test('R-MSG-8, R-SHARE-9: the delete of a shared task root cancels it, then stops each active participation, oldest first', async () => {
+    const id = await idOf({ participation: 'shared' });
+    const b = await op(id, 'join', {}, { person: 'bob' });
+    const d = await op(id, 'join', {}, { person: 'dave' });
+    const h = (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
+    assert.equal((await s.req('DELETE', `/boards/alpha/messages/${id}`, { person: 'alice' })).status, 200);
+    const evs = (await s.req('GET', `/events?boards=alpha&after=${h}`, { person: 'alice' })).body.events;
+    assert.deepEqual(evs.filter((e) => e.type.startsWith('task.')).map((e) => [e.type, e.payload.by ?? null, e.payload.epoch ?? null]), [
+      ['task.canceled', null, null], ['task.stopped', 'bob', b.body.epoch], ['task.stopped', 'dave', d.body.epoch],
+    ]);
+    assert.deepEqual(reason(await op(id, 'renew', {}, { person: 'dave' })), [409, 'task_finished']);
   });
 });
 

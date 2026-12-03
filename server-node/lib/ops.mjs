@@ -27,8 +27,9 @@
 //   idem        (ctx, args) => {kind, target, create}: the key's scope (R-IDEM-3)
 //   args        (ctx, input) => args, the argument checks of step 7
 //   run         (ctx, args) => {status, body, raw?, headers?, created?, rawToken?, keep?}; raw is a Buffer sent in place
-//               of a JSON body; created is {objectId, cursor} for a create's record (a claim names its task there, so
-//               that the end of the claim finds the record); rawToken is a claim's token, which the record keeps only
+//               of a JSON body; created is {objectId, cursor, epoch?} for a create's record (a claim names its task there,
+//               and a join its participation's epoch too, so that the end of the claim or of that participation finds the
+//               record); rawToken is a claim's token, which the record keeps only
 //               while the claim lasts and never in its body (R-IDEM-9); keep stores the body of a create too
 //   replay      (ctx, record) => {status, body}, for a create (R-IDEM-2)
 //   lapseBoards (ctx, args) => the other boards whose tasks the write may change, whose lapses it records first too
@@ -141,11 +142,11 @@ function writeStep(ctx, op, args, key, boards) {
   const res = op.run(ctx, args);
   if (scope) {
     ctx.store.run(
-      'INSERT INTO idem (actor, board, kind, target, key, created_at, object_id, cursor, status, body, raw_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO idem (actor, board, kind, target, key, created_at, object_id, cursor, status, body, raw_token, epoch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key, ctx.now,
       res.created?.objectId ?? null, res.created?.cursor ?? null,
       scope.create && !res.keep ? null : res.status, scope.create && !res.keep ? null : JSON.stringify(res.rawToken ? { ...res.body, token: null } : res.body),
-      res.rawToken ?? null,
+      res.rawToken ?? null, res.created?.epoch ?? null,
     );
   }
   return res;

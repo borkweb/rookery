@@ -7,6 +7,7 @@
 import { fail, usage } from '../errors.mjs';
 import { labelOf } from '../labels.mjs';
 import { assertNotMoved, boardRow, cursorOf, emit, messageRow, permissionsOf, qualify } from '../model.mjs';
+import { isShared } from '../shared.mjs';
 import { rootView, stateAt, taskRow } from '../tasks.mjs';
 import { checkIfRevision, checkRevision, parsePathId } from './messages.mjs';
 
@@ -43,11 +44,18 @@ function move(ctx, a) {
     fail('message_exists', `the source card ${source}:${ref} is already on ${a.to}`, 'close or update the card on that board');
   }
   const t = taskRow(ctx.store, row.id);
-  if (t && stateAt(t, ctx.now) === 'claimed') fail('task_claimed', `${row.id} is claimed`, 'release it, or wait until it is not claimed');
+  if (t && stateAt(ctx.store, t, ctx.now) === 'claimed') fail('task_claimed', `${row.id} is claimed`, 'release it, or wait until it is not claimed');
+  // R-SHARE-13: a shared task with an active participation does not move, even while it reads ready.
+  if (isShared(t) && ctx.store.get('SELECT 1 FROM participations WHERE task = ? AND active = 1 LIMIT 1', t.id)) {
+    fail('task_claimed', `${row.id} has an active participation`, 'wait until its participations end, or finish it');
+  }
   checkRevision(row, a.ifRevision);
   ctx.store.run('UPDATE messages SET board = ? WHERE id = ?', a.to, row.id);
   ctx.store.run('UPDATE messages SET board = ? WHERE re = ?', a.to, row.id);
   if (t) ctx.store.run('UPDATE tasks SET board = ? WHERE id = ?', a.to, row.id);
+  // A shared task's ended participations and the thread's hidden replies name the board too (R-SHARE-15).
+  if (isShared(t)) ctx.store.run('UPDATE participations SET board = ? WHERE task = ?', a.to, row.id);
+  ctx.store.run('UPDATE hidden_replies SET board = ? WHERE root = ?', a.to, row.id);
   if (source) ctx.store.run('UPDATE source_cards SET board = ? WHERE board = ? AND source = ? AND ref = ?', a.to, ctx.board, source, ref);
   ctx.store.run('INSERT OR IGNORE INTO moved (id, board) VALUES (?, ?)', row.id, ctx.board);
   const moved = messageRow(ctx.store, row.id);

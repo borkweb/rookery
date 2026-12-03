@@ -1,5 +1,5 @@
-// test_handshake.mjs — meta, the version handshake, the precedence of steps 1 to 6, and the shared-task refusals
-// that B1 can show. Each test names the rules it checks.
+// test_handshake.mjs — meta, the version handshake, the precedence of steps 1 to 6, and the shared-task routes that
+// a 0.4.0 server serves. Each test names the rules it checks.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { connect } from 'node:net';
@@ -22,12 +22,11 @@ describe('meta', () => {
     }
   });
 
-  test('R-VER-1, R-SNAP-5, S-1: meta reports contract 0.2.0 to 0.4.0, the eight baseline capabilities and board-snapshot, without shared-tasks', async () => {
+  test('R-VER-1, R-VER-13, R-SNAP-5, R-SHARE-1: meta reports contract 0.2.0 to 0.4.0 and the fixture list of capabilities, shared-tasks between move and test-mode', async () => {
     const { body } = await s.req('GET', '/meta', { version: null });
     assert.deepEqual(body.contract, { minimum: '0.2.0', current: '0.4.0' });
-    assert.deepEqual(body.capabilities, ['batch', 'board-snapshot', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'test-mode']);
+    assert.deepEqual(body.capabilities, ['batch', 'board-snapshot', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'shared-tasks', 'test-mode']);
     assert.deepEqual(CAPABILITIES, body.capabilities);
-    assert.ok(!body.capabilities.includes('shared-tasks'));
     assert.equal(body.server.name, 'test');
     assert.equal(body.testMode, true);
     assert.equal(body.now, '2030-01-01T00:00:00.000Z');
@@ -127,18 +126,17 @@ describe('precedence', () => {
   });
 });
 
-describe('shared tasks are refused, not served (S-1 point 4)', () => {
-  test('R-SHARE-1 (expected failure): join and finish get 404 route_not_found', async () => {
-    for (const op of ['join', 'finish']) {
-      const r = await s.req('POST', `/boards/alpha/tasks/msg_0000000000aaaaaaaaaa/${op}`, { person: 'alice', body: {} });
-      assert.equal(r.status, 404, op);
-      assert.equal(r.body.reason, 'route_not_found');
+describe('shared tasks are served (R-SHARE-1)', () => {
+  test('R-SHARE-1, R-SHARE-4, R-SHARE-8: join and finish have routes: an unknown task is 404 message_not_found, not route_not_found', async () => {
+    for (const [op, body] of [['join', {}], ['finish', { outcome: 'completed' }]]) {
+      const r = await s.req('POST', `/boards/alpha/tasks/msg_0000000000aaaaaaaaaa/${op}`, { person: 'alice', body });
+      assert.deepEqual([r.status, r.body.reason], [404, 'message_not_found'], op);
     }
   });
 
-  test('R-SHARE-1 (expected failure): a task create with participation shared gets no 2xx', async () => {
+  test('R-SHARE-1, R-SHARE-2: a task create with participation shared gets 201 and a shared task', async () => {
     const r = await s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel: 'q', text: 't', participation: 'shared' } });
-    assert.ok(r.status >= 400, `status ${r.status}`);
+    assert.deepEqual([r.status, r.body.task.participation], [201, 'shared']);
   });
 });
 
