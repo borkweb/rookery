@@ -234,8 +234,10 @@ export async function startServerNode(b, { store = join(b.root, `server-${Date.n
 }
 
 // The routed write's --json result, with its exit code.
-export function write(b, args, extra = {}, cwd) {
-  const r = rk(b, [...args, '--json'], tokenEnv(undefined, extra), { cwd });
+export function write(b, args, extra = {}, cwd, input) {
+  const i = args.indexOf('--');
+  const argv = i < 0 ? [...args, '--json'] : [...args.slice(0, i), '--json', ...args.slice(i)];
+  const r = rk(b, argv, tokenEnv(undefined, extra), { cwd, input });
   let json = null;
   try { json = JSON.parse(r.out); } catch { /* none */ }
   return { ...r, result: json };
@@ -253,3 +255,10 @@ export function briefJson(b, extra = {}, cwd) {
   return JSON.parse(r.out);
 }
 export const serverOf = (brief, name) => (brief.servers ?? []).find((s) => s.name === name);
+
+// A write that stayed local prints today's local result: exit 0, the message, and no destination or state.
+export function assertLocal(w, what) {
+  if (w.code !== 0) throw new Error(`${what}: exit ${w.code}: ${w.err}`);
+  if (!w.result?.message?.id) throw new Error(`${what}: no local result: ${w.out}`);
+  if (w.result.state !== undefined || w.result.where !== undefined) throw new Error(`${what}: a destination on what should be a local result: ${w.out}`);
+}
