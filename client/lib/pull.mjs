@@ -11,7 +11,7 @@ import { BLOCKING, answerStop, clearMark, getMarks, kvGet, kvSet, openServerStor
 import { loadRouting, sha256 } from './routing.mjs';
 import { clock } from './store.mjs';
 import {
-  ckvGet, ckvSet, cleanInboxItem, cleanLink, cleanMessage, cleanTask, copyFile, isDeleted, isMessage, nextGeneration,
+  ckvGet, ckvSet, cleanInboxItem, validInboxItem, cleanLink, cleanMessage, cleanTask, copyFile, isDeleted, isMessage, nextGeneration,
   openCopy, openCopyRead, rootOf, syncedSet, tailId,
 } from './copy.mjs';
 import { BOARD_RE } from './util.mjs';
@@ -24,7 +24,7 @@ const POST_WRITE = { pages: 2, reads: 5 }; // G18
 const CURSOR_RE = /^[A-Za-z0-9._~-]{1,128}$/;
 
 // The statuses of `sync --json` `pulled` (G23).
-export const PULL_STATUSES = ['ok', 'reread', 'pending', 'unsynced', 'forbidden', 'board_not_found', 'capability_missing', 'marked', 'backoff', 'locked', 'unreachable', 'too_large', 'cursor_expired', 'usage', 'snapshot_incomplete'];
+export const PULL_STATUSES = ['ok', 'reread', 'pending', 'unsynced', 'forbidden', 'board_not_found', 'capability_missing', 'marked', 'backoff', 'locked', 'unreachable', 'too_large', 'cursor_expired', 'usage', 'snapshot_incomplete', 'unreadable'];
 
 // A preflight or answer stop, as a pull status (G22).
 const STOP_STATUS = { backoff: 'backoff', unreachable: 'unreachable', token: 'marked', upgrade_required: 'marked', header_stripped: 'marked', name_mismatch: 'marked' };
@@ -108,18 +108,30 @@ function writeThread(copy, board, root, view) {
 // ---- one server's pull ----------------------------------------------------------------------------------------
 
 class Pull {
-  constructor({ name, entry, env, state, copy, tok, timeoutMs, holder, now }) {
-    Object.assign(this, { name, entry, env, state, copy, tok, timeoutMs, holder, now });
+  constructor({ name, entry, env, state, copy, tok, timeoutMs, holder, deadline = null }) {
+    Object.assign(this, { name, entry, env, state, copy, tok, timeoutMs, holder, deadline });
+    // N3: the clock is read again at each use, so a back-off or synced_at set late in a long pull is not stale.
+    this.clock = clock(env);
   }
 
   // One GET. Returns { body }, { tooLarge }, { locked } (the lease was lost: commit nothing more), { stop } (a
   // server-level stop: the back-off, a mark or a 401) or { http, reason } for any other answer.
   async get(path) {
     if (!renewLock(this.copy, this.holder)) return { locked: true };
-    const res = await request(this.entry.url, path, { timeoutMs: this.timeoutMs, headers: { 'Rookery-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
+    // N2: a post-write pull has one deadline for all its requests. Running out of it is not the server's fault, so it
+    // starts no back-off: the rest of the pull waits for the next sync (`pending`).
+    let timeoutMs = this.timeoutMs;
+    let capped = false;
+    if (this.deadline !== null) {
+      const left = this.deadline - Date.now();
+      if (left <= 0) return { stop: 'pending' };
+      if (left < timeoutMs) { timeoutMs = left; capped = true; }
+    }
+    const res = await request(this.entry.url, path, { timeoutMs, headers: { 'Rookery-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
+    if (capped && res.transport === 'timeout') return { stop: 'pending' };
     // G6: a body over the cap is the board's problem, never the server's: no back-off.
     if (res.transport === 'too_large') return { tooLarge: true };
-    const s = answerStop({ store: this.state, name: this.name, env: this.env, now: this.now, res, tokenSource: this.tok.source });
+    const s = answerStop({ store: this.state, name: this.name, env: this.env, now: this.clock(), res, tokenSource: this.tok.source });
     if (s) return { stop: STOP_STATUS[s.reason] ?? 'unreachable' };
     if (res.status === 200 && isObj(res.json)) {
       // A success clears the transport back-off and a 401 token mark, as a batch success does.
@@ -144,7 +156,7 @@ class Pull {
   setStatus(board, gen, status, reason = null, extra = {}) {
     this.txGen(board, gen, () => {
       this.copy.run('UPDATE boards SET status = ?, reason = ? WHERE board = ?', status, reason, board);
-      if (extra.synced) this.copy.run('UPDATE boards SET synced_at = ? WHERE board = ?', this.now, board);
+      if (extra.synced) this.copy.run('UPDATE boards SET synced_at = ? WHERE board = ?', this.clock(), board);
     });
     return { status, reason };
   }
@@ -185,6 +197,9 @@ class Pull {
       const b = r.body;
       if (!Array.isArray(b.messages) || typeof b.cursor !== 'string' || !CURSOR_RE.test(b.cursor)) { unstage(); return this.setStatus(board, gen, 'usage', 'bad_snapshot'); }
       pages++;
+      // N5: a page that fits lets the next one grow again, up to the full page, so one large thread does not hold the
+      // rest of the snapshot at a small limit.
+      limit = Math.min(PAGE, limit * 2);
       if (first === null) first = b.cursor; // R-SNAP: events from the FIRST page's cursor
       this.copy.tx(() => {
         const put = this.copy.stmt('INSERT INTO staging (board, generation, kind, id, root, json, deleted, pos) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
@@ -270,10 +285,20 @@ class Pull {
   // Thread reads of the board's dirty roots, oldest mark first, at most `max` (G7, G14).
   async threads(board, gen, max) {
     const roots = this.copy.all('SELECT root FROM dirty WHERE board = ? ORDER BY rowid LIMIT ?', board, max).map((r) => r.root);
+    let tooLarge = false;
     for (const root of roots) {
       const r = await this.get(`/boards/${enc(board)}/messages/${enc(root)}`);
       if (r.locked) return { stop: 'locked' };
-      if (r.tooLarge) return this.setStatus(board, gen, 'too_large'); // the dirty mark stays
+      if (r.tooLarge) {
+        // I4: the root keeps its dirty mark and moves to the back, and the other roots go on; the board reports
+        // too_large at the end of the round.
+        tooLarge = true;
+        if (!this.txGen(board, gen, () => {
+          this.copy.run('DELETE FROM dirty WHERE board = ? AND root = ?', board, root);
+          this.copy.run('INSERT INTO dirty (board, root) VALUES (?, ?)', board, root);
+        })) return { gone: true };
+        continue;
+      }
       if (r.stop) return { stop: r.stop };
       if (r.http === 404 || r.http === 409) {
         // A blind reply, a purge, or a thread moved away (409 message_moved): it leaves this board's copy.
@@ -284,7 +309,7 @@ class Pull {
       if (r.http) return this.httpStatus(board, gen, r);
       if (!this.txGen(board, gen, () => writeThread(this.copy, board, root, r.body))) return { gone: true };
     }
-    return {};
+    return tooLarge ? this.setStatus(board, gen, 'too_large') : {};
   }
 
   // One board: a snapshot when it has no cursor or needs one, then events, then thread reads. Returns
@@ -299,7 +324,7 @@ class Pull {
     const snap = row.cursor === null || again;
     // G18: a post-write pull never takes a snapshot.
     if (snap && postWrite) return { status: 'pending', reason: null, events: 0, more: false };
-    this.txGen(board, gen, () => this.copy.run('UPDATE boards SET attempted_at = ? WHERE board = ?', this.now, board));
+    this.txGen(board, gen, () => this.copy.run('UPDATE boards SET attempted_at = ? WHERE board = ?', this.clock(), board));
     if (snap) {
       const s = await this.snapshot(board, gen);
       if (s.stop || s.gone || s.status) return { events: 0, more: false, ...s };
@@ -329,7 +354,7 @@ class Pull {
       for (const b of boards) this.copy.run('DELETE FROM inbox WHERE board = ?', b);
       for (const raw of r.body.items) {
         const it = cleanInboxItem(raw);
-        if (it && typeof it.board === 'string' && want.has(it.board)) this.copy.run('INSERT INTO inbox (board, json) VALUES (?, ?)', it.board, JSON.stringify(it));
+        if (validInboxItem(it) && want.has(it.board)) this.copy.run('INSERT INTO inbox (board, json) VALUES (?, ?)', it.board, JSON.stringify(it));
       }
     });
     return 'ok';
@@ -376,7 +401,7 @@ export async function pullServer({ home, name, env = process.env, mode = 'sync',
     copy = openCopy(home, name);
     holder = takeLock(copy);
     if (!holder) return empty('locked');
-    const p = new Pull({ name, entry, env, state, copy, tok: pre.tok, timeoutMs: pre.timeoutMs, holder, now });
+    const p = new Pull({ name, entry, env, state, copy, tok: pre.tok, timeoutMs: pre.timeoutMs, holder, deadline: postWrite ? Date.now() + pre.timeoutMs : null });
 
     copy.tx(() => {
       // A crash left staged rows: a pull starts without them (G7).

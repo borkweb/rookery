@@ -109,6 +109,16 @@ export function cleanInboxItem(i) {
   return out;
 }
 
+// I3: a server inbox item is kept only when its `id` is a qualified ID (ids.schema.json qualifiedId) whose board part is
+// its `board`, and its `type` is one this client knows. The ID goes into the `answer` command, so nothing else may.
+const QUALIFIED_ITEM_ID = /^[a-z0-9][a-z0-9._-]{0,63}:([a-z0-9][a-z0-9._-]{0,63}):(?:msg|lnk)_[0-9a-z]{8,64}$/;
+const INBOX_TYPES = new Set(['card', 'task', 'stuck', 'link']);
+export function validInboxItem(it) {
+  if (!isObj(it) || !INBOX_TYPES.has(it.type) || typeof it.board !== 'string' || !BOARD_RE.test(it.board)) return false;
+  const m = typeof it.id === 'string' ? QUALIFIED_ITEM_ID.exec(it.id) : null;
+  return m !== null && m[1] === it.board;
+}
+
 const MSG_ID = /^msg_[0-9a-z]{8,64}$/;
 export const isMessage = (m) => isObj(m) && typeof m.id === 'string' && MSG_ID.test(m.id);
 export const rootOf = (m) => (typeof m.re === 'string' && MSG_ID.test(m.re) ? m.re : m.id);
@@ -225,15 +235,16 @@ export function readCopy(env, qid) {
   } finally { copy.close(); }
 }
 
-// brief's `copy` of one server: null with no copy.db; else the oldest sync time of its boards that have a copy, and
-// each board's status (G23).
+// brief's `copy` of one server: null with no copy.db; else the oldest sync time of its synced boards that have a copy,
+// and each board's status (G23).
 export function copyView(env, name) {
   const copy = openCopyRead(rookeryHome(env), name);
   if (!copy) return null;
   if (copy.unreadable) return Object.defineProperty({ syncedAt: null, age: null, boards: [] }, 'unreadable', { value: true, enumerable: false });
   try {
     const boards = copy.all('SELECT board, synced_at, status, reason FROM boards ORDER BY board').map((r) => ({ board: r.board, syncedAt: isoOf(r.synced_at), status: r.status, reason: r.reason ?? null }));
-    const times = copy.all('SELECT synced_at FROM boards WHERE synced_at IS NOT NULL').map((r) => Number(r.synced_at));
+    // N4: a board that left the synced set keeps its old synced_at, which says nothing about the copy's age.
+    const times = copy.all("SELECT synced_at FROM boards WHERE synced_at IS NOT NULL AND status != 'unsynced'").map((r) => Number(r.synced_at));
     const syncedAt = times.length ? isoOf(Math.min(...times)) : null;
     return { syncedAt, age: syncedAt ? ageOf(syncedAt, clock(env)()) : null, boards };
   } finally { copy.close(); }
@@ -250,9 +261,8 @@ export function copyInboxItems(env, name) {
   try {
     for (const r of copy.all('SELECT json FROM inbox ORDER BY seq')) {
       const it = jparse(r.json, null);
-      if (!isObj(it) || typeof it.board !== 'string' || !BOARD_RE.test(it.board)) continue;
-      const tail = typeof it.id === 'string' ? it.id.split(':') : [];
-      if (tail.length !== 3) continue;
+      if (!validInboxItem(it)) continue;
+      const tail = it.id.split(':');
       const qid = `${name}:${tail[1]}:${tail[2]}`;
       const created = typeof it.createdAt === 'string' ? it.createdAt : null;
       const item = {

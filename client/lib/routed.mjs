@@ -439,14 +439,23 @@ export async function runSync(c) {
   const mode = c.o.now ? 'now' : 'sync';
   const servers = await Promise.all(todo.map(async (name) => {
     const s = await sendOutbox({ home, server: name, env: c.env, mode });
-    s.pulled = await pullServer({ home, name, env: c.env, mode, sent: s });
+    // I5: an error in one server's pull (a copy.db that is too new, corrupt, busy or on a full disk) costs that server
+    // its pull only. Its send result and every other server's stay.
+    try {
+      s.pulled = await pullServer({ home, name, env: c.env, mode, sent: s });
+    } catch (e) {
+      s.pulled = { boards: [], inbox: 'unreadable' };
+      const why = typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : 'internal';
+      process.stderr.write(`rookery: the local copy of ${name} could not be used (${why}); its pull was skipped\n`);
+    }
     return s;
   }));
   return { servers };
 }
 
-// G23: a pull that could not reach its server fails the sync, as a send does. Board statuses do not.
-export const syncExit = (r) => (r.servers.some((s) => s.error || s.refused > 0 || s.pulled?.inbox === 'unreachable') ? 1 : 0);
+// G23: a pull that could not reach its server, or whose copy could not be used, fails the sync, as a send does. Board
+// statuses do not.
+export const syncExit = (r) => (r.servers.some((s) => s.error || s.refused > 0 || s.pulled?.inbox === 'unreachable' || s.pulled?.inbox === 'unreadable') ? 1 : 0);
 function pulledText(p) {
   if (!p) return '';
   const counts = new Map();
