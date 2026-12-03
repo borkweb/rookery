@@ -124,7 +124,7 @@ test('R-SYNC-C5 a reply to a moved message is retargeted once, with its key; a s
     await syncAsync(b, ['--now'], {}, r);
     const thread = await api(s.url, 'GET', `/boards/${newBoard}/messages/${newId}`);
     assert.deepStrictEqual(thread.json?.replies?.map((x) => x.text), ['after the move'], `the reply is on ${newBoard}: ${thread.text}`);
-    const replay = await api(s.url, 'POST', `/boards/${newBoard}/messages/${newId}/replies`, { key: 'c5-reply', body: { text: 'after the move' } });
+    const replay = await api(s.url, 'POST', `/boards/${newBoard}/messages/${newId}/replies`, { key: 'c5-reply', agent: 'tester', body: { text: 'after the move' } });
     assert.strictEqual(replay.json?.replayed, true, `the retargeted reply kept its key: ${replay.text}`);
     assert.deepStrictEqual(outboxOps(b, {}, r), [], 'the outbox is empty');
   } finally { await s.stop(); }

@@ -186,7 +186,7 @@ test('R-SYNC-C2 outbox is durable before send', async () => {
     assert.strictEqual(entry.sent + entry.replayed, 1, `one first apply or replay: ${JSON.stringify(entry)}`);
     const ev = await api(s.url, 'GET', '/events?boards=team-web&types=message.posted&limit=500');
     assert.deepStrictEqual(ev.json.events.filter((e) => e.message?.channel === 'c15').map((e) => e.message.text), ['held'], 'once on the server');
-    const replay = await api(s.url, 'POST', '/boards/team-web/messages', { key: heldKey, body: f.batches()[0][0].body });
+    const replay = await api(s.url, 'POST', '/boards/team-web/messages', { key: heldKey, agent: 'tester', body: f.batches()[0][0].body });
     assert.strictEqual(replay.json?.replayed, true, `the same key replays: ${replay.text}`);
   } finally { await f.close(); await s?.stop(); }
 });
