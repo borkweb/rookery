@@ -9,7 +9,12 @@ import { join } from 'node:path';
 import { RookeryError, fail } from './errors.mjs';
 import { BOARD_RE } from './util.mjs';
 
+// The schema version of the private stores (the routing state, the copy). A board store has its own version below.
 export const SCHEMA_VERSION = 1;
+// A board store: version 1, and version 2 adds shared tasks (R-SHARE-1 to R-SHARE-16). openStore moves a version 1
+// store to version 2 in one transaction; a rookery that knows only version 1 refuses a version 2 store (store_too_new),
+// so it never runs a single-task operation on a shared task.
+export const BOARD_SCHEMA_VERSION = 2;
 export const DEFAULT_BOARD = 'general';
 
 const SCHEMA_SQL = `
@@ -43,6 +48,39 @@ CREATE TABLE IF NOT EXISTS schemas (
 CREATE TABLE IF NOT EXISTS watchers (id TEXT PRIMARY KEY, cursor INTEGER NOT NULL, failure_card TEXT);
 CREATE TABLE IF NOT EXISTS runner (name TEXT PRIMARY KEY, holder TEXT NOT NULL, until INTEGER NOT NULL);
 `;
+
+// Each entry moves a board store from version i + 1 to i + 2. Version 2: shared tasks. A task row keeps its kind
+// (participation), its max (max_part, null for none), its completion rule, blind and its round; a single task keeps the
+// defaults, so every task of a version 1 store reads as the single task it was. A participation is the held claim of one
+// actor on a shared task (its token only as a hash); a result belongs to a round. participations_lapse finds the lapses
+// of the store in until order.
+const BOARD_MIGRATIONS = [
+  `
+ALTER TABLE tasks ADD COLUMN participation TEXT NOT NULL DEFAULT 'single';
+ALTER TABLE tasks ADD COLUMN max_part INTEGER;
+ALTER TABLE tasks ADD COLUMN completion TEXT;
+ALTER TABLE tasks ADD COLUMN blind INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN round INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS participations (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, by_actor TEXT NOT NULL, epoch INTEGER NOT NULL,
+  token_hash TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL, lease_ms INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS participations_task ON participations(task, active, seq);
+CREATE INDEX IF NOT EXISTS participations_lapse ON participations(until, seq) WHERE active = 1;
+CREATE TABLE IF NOT EXISTS results (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, round INTEGER NOT NULL, by_actor TEXT NOT NULL,
+  epoch INTEGER NOT NULL, at INTEGER NOT NULL, outcome TEXT NOT NULL, result TEXT, reason TEXT
+);
+CREATE INDEX IF NOT EXISTS results_task ON results(task, round, seq);
+`,
+];
+
+// Creates a new board store, or moves an older one to BOARD_SCHEMA_VERSION, inside the caller's transaction.
+function migrateBoard(db, from) {
+  if (from === 0) db.exec(SCHEMA_SQL);
+  for (let v = Math.max(from, 1); v < BOARD_SCHEMA_VERSION; v++) db.exec(BOARD_MIGRATIONS[v - 1]);
+  db.exec(`PRAGMA user_version=${BOARD_SCHEMA_VERSION}`);
+}
 
 // ---- homes, clock ---------------------------------------------------------------------------------------
 
@@ -113,6 +151,7 @@ export class Store {
     this.inTx = false;
     this.busyMs = 5000;
     this.stmts = new Map();
+    this.maxVersion = SCHEMA_VERSION;
   }
 
   stmt(sql) {
@@ -129,7 +168,7 @@ export class Store {
   userVersion() { return this.db.prepare('PRAGMA user_version').get().user_version; }
   assertVersion() {
     const v = this.userVersion();
-    if (v > SCHEMA_VERSION) fail('store_too_new', `the store is schema version ${v}; this rookery knows ${SCHEMA_VERSION}`, 'Update rookery and restart the session');
+    if (v > this.maxVersion) fail('store_too_new', `the store is schema version ${v}; this rookery knows ${this.maxVersion}`, 'Update rookery and restart the session');
   }
 
   // A write for work that has a next chance (the watcher's lease renewal): it never waits on a lock another process holds, so it
@@ -200,11 +239,13 @@ export async function openStore({ env = process.env, board, ensure = false, crea
   }
   const store = new Store(db, file, home, name);
   store.busyMs = busyMs;
+  store.maxVersion = BOARD_SCHEMA_VERSION;
   try {
     store.assertVersion();
-    if (store.userVersion() === 0) {
+    if (store.userVersion() < BOARD_SCHEMA_VERSION) {
       store.tx(() => {
-        if (store.userVersion() === 0) { db.exec(SCHEMA_SQL); db.exec(`PRAGMA user_version=${SCHEMA_VERSION}`); }
+        const v = store.userVersion();
+        if (v < BOARD_SCHEMA_VERSION) migrateBoard(db, v);
       });
     }
   } catch (e) {
