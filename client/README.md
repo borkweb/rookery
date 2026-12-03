@@ -17,7 +17,7 @@
 
 ## Rule table
 
-Each W2-1 and W2-2 rule, with the tests that cover it. The tests are in `client/test_route*`, `test_sync*`, `test_pull*`, `test_read_copy`, `test_e2e_*` and `test_outbox_unit.mjs`.
+Each W2-1 and W2-2 rule, with the tests that cover it. The tests are in `client/test_route*`, `test_sync*`, `test_pull*`, `test_read_copy`, `test_e2e_*`, `test_outbox_unit.mjs` and, for wave 4, `test_shared_tasks.mjs`.
 
 | Rule | Tests |
 | --- | --- |
@@ -45,7 +45,7 @@ Each W2-1 and W2-2 rule, with the tests that cover it. The tests are in `client/
 | R-VER-C5 | `R-VER-C5 an accepted range clears the mark and replays the outbox in order with the original keys` (the server-range branch); `R-VER-C5 a contract range accepts the client, or says which side must update`. The "client was updated" branch is not covered (see Spec questions). |
 | R-VER-C6 | `W2-2 C27 R-VER-C6 read and brief use the copy while marked`; `W2-2 C49 R-VER-C6 brief --json servers copy` |
 | R-VER-C7 | `R-VER-C7 Deprecation and Sunset: the write works, and brief warns with the date`; W2-2: `W2-2 C28 R-VER-C7 a deprecation mark does not stop a pull` |
-| R-VER-C8 | `R-VER-C8 an op whose capability the server does not list stays queued and is not sent`. W2-2: `W2-2 C15 R-VER-C8 no snapshot without board-snapshot`. W4, the `--shared` half: the lane T client test whose name cites R-VER-C8 and `--shared` (a create held with `capability_missing:shared-tasks`, its `--claim` held too, the `brief` warning, and no request with `participation` or to `/join` or `/finish`). |
+| R-VER-C8 | `R-VER-C8 an op whose capability the server does not list stays queued and is not sent`. W2-2: `W2-2 C15 R-VER-C8 no snapshot without board-snapshot`. W4, the `--shared` half (`client/test_shared_tasks.mjs`): `R-VER-C8 tasks create --shared to a 0.2.0 server stays queued with a brief warning that names shared-tasks, and no request carries participation, /join or /finish`. |
 | R-VER-C9 | `R-VER-C9 a response without Rookery-Contract-Supported is a transport error, not a refusal` |
 | R-VER-C10 | `R-VER-C10 the last meta result decides header_stripped, not the refusal body's range (ruling 16)`; `R-VER-C10 a stripped header keeps the mark and sends one probe for each back-off step` |
 | R-VER-12 | `W2-2 C47 R-VER-12 copied records drop unknown keys` |
