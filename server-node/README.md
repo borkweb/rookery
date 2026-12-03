@@ -532,8 +532,11 @@ The times below are from one run on an Apple laptop with Node 24.
   unchanged, which refuses it, so nothing is uploaded. Every inline item is checked before the first upload: first
   its decoded size, from its length alone (over `maxInlineFileBytes` is `proof_too_large`, before any pattern runs),
   then its base64 form, with a length check and one flat character class that cannot backtrack. A grouped pattern
-  overflowed the regex stack from about 4.4 million characters, so a larger item got `internal`; now a configured
-  `maxInlineFileBytes` up to its 25 MiB bound works (`test_mcp.mjs` stores a 4 MiB item). The uploads run after the
+  overflowed the regex stack from about 4.4 million characters, so a larger item got `internal`; now any item the
+  body can carry is checked (`test_mcp.mjs` stores a 4 MiB item). The body cap still bounds an item: base64 adds a
+  third, so one call carries at most about 12.5 MB of inline content (16 MiB x 3/4, less the JSON-RPC envelope; an
+  item of 12 MiB already gets `413 request_too_large`). A configured `maxInlineFileBytes` above that, up to its 25 MiB
+  bound, lets no larger item through; a larger file goes up with `PUT /files/{sha256}`. The uploads run after the
   board and permission steps. 10 files of 1 MiB take about 170 ms, with a turn of the event loop between uploads, and
   a `GET /meta` beside the call answers in about 33 ms.
 - **Waits.** `rookery_events` with `wait` counts against the person's 64 open long-polls (`MAX_WAITS_PER_PERSON`),
@@ -597,7 +600,7 @@ change.
 | R-MCP-3: an `Mcp-Session-Id` "whatever its form (empty, long or not ASCII included)" gets `404`. | Two exceptions. Request headers over 16 KiB in total (Node's default `maxHeaderSize`) get Node's `431` before the router runs, on every route, so an `Mcp-Session-Id` of about 16,000 characters or more gets `431`; shorter IDs get `404`. `GET /mcp` gets `405` with `Allow: POST, DELETE` whatever its session ID (the transport allows 405 on GET), so another person's ID and an unknown ID get the same answer there too. |
 | A body over 16 MiB on `/mcp`. | `413 request_too_large` with the plain error body, as on every route (step 4); not a JSON-RPC error. |
 | `rookery_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |
-| `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: `stub` is the target that `GET /refs` gives for the qualified ID (R-LINK-4), the message's reference, board, ID and status, and nothing else, and `cursor` is that read's. The tool runs the refs op itself, with the board the call named, so an ID from another board gets `404 message_not_found`, as a missing one does (D-42). A message that moved to a board the person reads is followed, as `GET /refs` follows it (R-MOVE-5), and read there. |
+| `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: `stub` is the target that `GET /refs` gives for the qualified ID (R-LINK-4), the message's reference, board, ID and status, and nothing else, and `cursor` is that read's. The tool runs the refs op itself, with the board the call named, so an ID from another board gets `404 message_not_found`, as a missing one does (D-42). A message that moved to a board the person reads is followed, as `GET /refs` follows it (R-MOVE-5), and read there. A person who reads the old board does not take this path: `rookery_read` of the old reference runs the thread read, and gets `409 message_moved` with the new reference, as `GET /boards/{old}/messages/{id}` does (R-MOVE-4). |
 | `rookery_tasks` with op `join` or `finish` while `shared-tasks` is off. | `404 route_not_found`, as their sync routes (S-1). |
 | An unexpected fault inside a tool. | An `isError` result `internal: ...` (R-MCP-5), logged on stderr; not a JSON-RPC error. |
 | R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
