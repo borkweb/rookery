@@ -84,6 +84,38 @@ test("R-ROUTE-C9 a write for one server sends nothing to another server's outbox
   } finally { await a.close(); await other.close(); }
 });
 
+// T-NIT-4: sync asks every server at the same time. Ordering only, never time: when each request arrives, no request to
+// either server has ended yet. A sync that runs the servers one after another asks the second only after the first one's
+// request has timed out and closed.
+test('R-ROUTE-C9 sync asks two hanging servers before either time-out ends', async () => {
+  const b = newRook();
+  const a = await startFake({ name: 'a' });
+  const other = await startFake({ name: 'b' });
+  try {
+    writeRouting(b, {
+      servers: { a: { url: a.url, token: 'env:ROOKERY_TOKEN' }, b: { url: other.url, token: 'env:ROOKERY_TOKEN' } },
+      projects: [{ remotes: ['git.example.test/org/a'], server: 'a', board: 'general' }, { remotes: ['git.example.test/org/b'], server: 'b', board: 'general' }],
+    });
+    const ra = mkRepo(b, 'a', { origin: 'https://git.example.test/org/a.git' });
+    const rb = mkRepo(b, 'b', { origin: 'https://git.example.test/org/b.git' });
+    const HOLD = { ROOKERY_NET_TIMEOUT_MS: '1000' };
+    for (const f of [a, other]) { f.answer = () => HANG; f.metaAnswer = () => HANG; }
+    for (const [r, text] of [[ra, 'for a'], [rb, 'for b']]) {
+      const w = await writeAsync(b, ['post', 'c9', text], HOLD, r);
+      assert.deepStrictEqual([w.code, w.result?.state], [0, 'queued'], `each server has a queued write: ${w.err}`);
+    }
+    const arrivals = [];
+    for (const [f, name] of [[a, 'a'], [other, 'b']]) {
+      f.clear();
+      f.answer = () => { arrivals.push({ name, ended: [...a.log, ...other.log].filter((e) => e.closed).length }); return HANG; };
+      f.metaAnswer = f.answer;
+    }
+    await syncAsync(b, ['--now'], HOLD, ra);
+    assert.deepStrictEqual(arrivals.map((x) => x.name).sort(), ['a', 'b'], `each server gets one request: ${JSON.stringify(arrivals)}`);
+    assert.deepStrictEqual(arrivals.map((x) => x.ended), [0, 0], `both requests arrived before either ended: ${JSON.stringify(arrivals)}`);
+  } finally { await a.close(); await other.close(); }
+});
+
 test('R-ROUTE-C10 a URL change checks the name again', async () => {
   const b = newRook();
   const f = await startFake({ name: 'example' });

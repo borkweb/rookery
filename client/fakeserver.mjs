@@ -7,6 +7,7 @@
 //   const f = await startFake({ name: 'example' });
 //   f.url                      http://127.0.0.1:<port>/
 //   f.log                      [{ method, path, headers (lower-case names), body (parsed JSON, or the raw text) }]
+//                              each entry's `closed` (not enumerable) turns true when it is answered or its connection closes
 //   f.batches()                the ops of each POST /batch, one array per request
 //   f.meta                     the GET /meta body; change it in place (f.meta.contract.minimum = '0.4.0')
 //   f.headers                  headers added to every answer (f.headers.Deprecation = '@1796083200')
@@ -112,6 +113,10 @@ export async function startFake({ name = 'example', meta } = {}) {
       try { body = text ? JSON.parse(text) : null; } catch { /* the raw text */ }
       const entry = { method: req.method, path: req.url, headers: { ...req.headers }, body };
       f.log.push(entry);
+      // Not enumerable, so a test that compares log entries sees the same keys: true once the answer was sent or the
+      // connection closed (a client that gave up on a request it never got an answer to).
+      Object.defineProperty(entry, 'closed', { value: false, writable: true, enumerable: false });
+      res.once('close', () => { entry.closed = true; });
       const isMeta = req.method === 'GET' && req.url.split('?')[0] === '/meta';
       const fn = isMeta ? f.metaAnswer : f.answer;
       let out = fn ? fn(entry) : null;
