@@ -52,7 +52,8 @@ export function statusOf(ctx, row, { recorded = false } = {}) {
 
 // R-LINK-3, R-LINK-4: the full target for a reader of its board, else exactly the five stub keys. opts.readable caches
 // a person's read permission by board; opts.stub gives the stub to anyone (an event's payload, which every reader of
-// the source board reads, R-PERM-5); opts.recorded gives the task's stored state in status, task and message, as a notice shows it (R-LINK-7).
+// the source board reads, R-PERM-5); opts.recorded gives the task's stored state in status, task and message, as a notice shows it (R-LINK-7);
+// opts.slim stops after kind, with no message and no task, as a board snapshot shows a target (R-SNAP-6).
 export function targetOf(ctx, row, person, opts = {}) {
   const { recorded = false, readable = new Map() } = opts;
   const out = { ref: qualify(ctx, row.board, row.id), board: row.board, id: row.id, status: statusOf(ctx, row, { recorded }) };
@@ -60,6 +61,7 @@ export function targetOf(ctx, row, person, opts = {}) {
   const t = row.re ? null : taskRow(ctx.store, row.id);
   out.stub = false;
   out.kind = t ? 'task' : hasLabel(ctx.store, row.seq, 'rookery.card') ? 'card' : 'message';
+  if (opts.slim) return out;
   // A notice is the record of the last recorded transition (R-LINK-7), so its whole snapshot shows the stored state:
   // a time before every lapse.
   const at = recorded ? -Infinity : ctx.now;

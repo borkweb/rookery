@@ -1,4 +1,4 @@
-// test_snapshot.mjs — the board snapshot (R-SNAP-1 to R-SNAP-5): its pages, its position tokens, its cursor and the
+// test_snapshot.mjs — the board snapshot (R-SNAP-1 to R-SNAP-7): its pages, its position tokens, its cursor and the
 // consistency guarantee, its records against the thread read, and its refusals. The conformance suite holds the black-box
 // cases; these pin the parts that would let a wrong server pass them by luck: the order across roots and replies, a
 // token after its message is deleted or moved, a lapsed claim, the claim token, stubs and the check order.
@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { PAGE_BYTES } from './lib/api/snapshot.mjs';
 import { hashToken } from './lib/config.mjs';
 import { CONTROL, HERE, ROOT, testServer } from './testkit.mjs';
 
@@ -35,6 +36,8 @@ async function pages(board = 'alpha', limit = 1, person = 'bob') {
   throw new Error('the snapshot did not end');
 }
 const ids = (ps) => ps.flatMap((p) => p.messages.map((m) => m.id));
+// A thread read's link as a snapshot page shows it: the target without message and task (R-SNAP-6).
+const slim = (l) => { const { message, task, ...target } = l.target; return { ...l, target }; };
 
 // Validates [schema, instance] pairs with ci/check_shapes.py, as test_writes.mjs does. null when uv is not installed;
 // in CI (CI=true) a missing uv fails instead.
@@ -84,7 +87,7 @@ describe('pages (R-SNAP-1, R-SNAP-2)', () => {
     assert.deepEqual(ps.map((p) => p.links.map((l) => l.id)), [[], [link.id], []]);
     const thread = (await as('bob', 'GET', `/boards/alpha/messages/${t}`)).body;
     assert.deepEqual(ps[1].tasks[0].task, thread.task);
-    assert.deepEqual(ps[1].links, thread.links);
+    assert.deepEqual(ps[1].links, thread.links.map(slim));
     assert.deepEqual(ps[1].messages[0], thread.message);
     assert.deepEqual(ps[2].messages[0], thread.replies[0]);
   });
@@ -218,7 +221,7 @@ describe('records (R-SNAP-4)', () => {
     assert.equal(await head(), before, 'the snapshot recorded no lapse');
   });
 
-  test('R-SNAP-4: a link to a board the reader cannot read is the stub that the thread read shows', async () => {
+  test('R-SNAP-4, R-SNAP-6: a link to a board the reader cannot read is the stub that the thread read shows; a reader gets the slim target', async () => {
     const target = await post('secret');
     const src = await post('source', 'beta', 'carol');
     assert.equal((await as('alice', 'POST', `/boards/beta/messages/${src}/links`, { to: `alpha:${target}` })).status, 201);
@@ -229,9 +232,129 @@ describe('records (R-SNAP-4)', () => {
     assert.equal(r.body.links[0].target.stub, true);
     assert.equal(r.text.includes('secret'), false);
     assert.deepEqual(r.body.links, (await as('carol', 'GET', `/boards/beta/messages/${src}`)).body.links);
-    const full = (await snap('beta', '', 'bob')).body.links[0].target;
-    assert.equal(full.stub, false, 'bob reads alpha, so his snapshot has the full target');
-    assert.equal(full.message.text, 'secret');
+    const bob = await snap('beta', '', 'bob');
+    const full = bob.body.links[0].target;
+    assert.equal(full.stub, false, 'bob reads alpha, so his snapshot has a target that is not a stub');
+    assert.deepEqual(Object.keys(full).sort(), ['board', 'id', 'kind', 'ref', 'status', 'stub']);
+    assert.equal(bob.text.includes('secret'), false, 'the target message is not in the page');
+    assert.equal((await as('bob', 'GET', `/boards/beta/messages/${src}`)).body.links[0].target.message.text, 'secret', 'the thread read keeps the full target');
+  });
+});
+
+describe('page size (R-SNAP-6, R-SNAP-7)', () => {
+  test('R-SNAP-6: a link target in a snapshot carries ref, board, id, status, stub and kind, and no message or task', async () => {
+    const t = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 's', text: 'x'.repeat(500) })).body.message.id;
+    const a = await post('A');
+    assert.equal((await as('alice', 'POST', `/boards/alpha/messages/${a}/links`, { to: t })).status, 201);
+    const r = await snap('alpha', '', 'bob');
+    const target = r.body.links[0].target;
+    assert.deepEqual(Object.keys(target).sort(), ['board', 'id', 'kind', 'ref', 'status', 'stub']);
+    assert.equal(target.stub, false);
+    assert.equal(target.kind, 'task');
+    const thread = (await as('bob', 'GET', `/boards/alpha/messages/${a}`)).body;
+    assert.equal(target.status, thread.links[0].target.status);
+    assert.equal(r.text.split('x'.repeat(500)).length - 1, 1, "the task's text is in the page once, in its own message");
+    assert.ok(thread.links[0].target.message && thread.links[0].target.task, 'the thread read keeps the full target');
+  });
+
+  test('R-SNAP-7: a snapshot page of large messages ends early under 4 MiB, and the paging still gives every message once', async () => {
+    const labels = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`k${i}`, 'v'.repeat(256)]));
+    const posted = [];
+    for (let i = 0; i < 100; i++) posted.push((await as('alice', 'POST', '/boards/alpha/messages', { channel: 's', text: '\u{1F600}'.repeat(10000), labels })).body.message.id);
+    const seen = [];
+    let q = 'limit=100';
+    let first = null;
+    for (;;) {
+      const r = await snap('alpha', q);
+      assert.equal(r.status, 200);
+      assert.ok(Buffer.byteLength(r.text) <= PAGE_BYTES, `a page of ${Buffer.byteLength(r.text)} bytes`);
+      first ??= r.body;
+      seen.push(...r.body.messages.map((m) => m.id));
+      if (!r.body.more) break;
+      q = `limit=100&after=${r.body.next}`;
+    }
+    assert.ok(first.messages.length < 100, `the first page held ${first.messages.length} messages`);
+    assert.equal(first.more, true);
+    assert.deepEqual(seen, posted);
+  });
+
+  test('R-SNAP-6, R-SNAP-7: a snapshot of 14 roots with 1,000 links each (about 4.7 MB of slim links) ends early, and no link target carries its message', async () => {
+    const st = s.app.store;
+    const root = await post('root');
+    const target = await post('T'.repeat(10000), 'beta');
+    st.write(() => {
+      const copy = (src, n, prefix) => st.run(
+        `WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ?)
+         INSERT INTO messages (id, board, channel, text, text_fold, by, created_at)
+         SELECT printf('msg_%s%08d', ?, i), m.board, m.channel, m.text, m.text_fold, m.by, m.created_at FROM c, messages m WHERE m.id = ? ORDER BY i`,
+        n, prefix, src,
+      );
+      copy(root, 13, 'snr');
+      // 1,000 links from each root to the one target, one for each of 1,000 persons (a link is one per person and
+      // pair, R-LINK-1), so that the seed stays small.
+      st.run(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 1000)
+              INSERT INTO links (id, from_id, to_id, by, person, created_at, seen)
+              SELECT printf('lnk_%s%04d', substr(r.id, 5), i), r.id, ?, printf('p%04d', i), printf('p%04d', i), 0, 'message'
+              FROM messages r, c WHERE r.id = ? OR r.id LIKE 'msg_snr%' ORDER BY r.seq, i`, target, root);
+    });
+    const pagesSeen = [];
+    let q = 'limit=100';
+    for (;;) {
+      const r = await snap('alpha', q);
+      assert.equal(r.status, 200);
+      assert.ok(Buffer.byteLength(r.text) <= PAGE_BYTES, `a page of ${Buffer.byteLength(r.text)} bytes`);
+      assert.equal(r.text.includes('TTTTTTTTTT'), false, 'no link target carries its message');
+      pagesSeen.push(r.body);
+      if (!r.body.more) break;
+      q = `limit=100&after=${r.body.next}`;
+    }
+    assert.ok(pagesSeen.length > 1, 'the 14 roots do not fit one page');
+    assert.equal(pagesSeen[0].messages.length < 14, true);
+    assert.equal(pagesSeen.flatMap((p) => p.messages).length, 14);
+    assert.equal(pagesSeen.flatMap((p) => p.links).length, 14000);
+    for (const p of pagesSeen) {
+      const roots = new Set(p.messages.map((m) => `test:alpha:${m.id}`));
+      assert.ok(p.links.every((l) => roots.has(l.from)), 'each link rides on the page of its root');
+    }
+  });
+
+  test('R-SNAP-7: a snapshot page counts its envelope: two messages that would make a body 50 bytes over 4 MiB are split, and 100 bytes under are not', async () => {
+    const st = s.app.store;
+    const [m1, m2, m3] = [await post('1'), await post('2'), await post('3')];
+    const setText = (id, text) => st.write(() => st.run('UPDATE messages SET text = ? WHERE id = ?', text, id));
+    setText(m1, 'a'.repeat(2000000));
+    setText(m2, 'b'.repeat(2000000));
+    const both = await snap('alpha', 'limit=2');
+    assert.deepEqual(both.body.messages.map((m) => m.id), [m1, m2]);
+    const room = PAGE_BYTES - Buffer.byteLength(both.text);
+    setText(m2, 'b'.repeat(2000000 + room - 100));
+    const under = await snap('alpha', 'limit=2');
+    assert.equal(Buffer.byteLength(under.text), PAGE_BYTES - 100);
+    assert.deepEqual(under.body.messages.map((m) => m.id), [m1, m2], 'a body 100 bytes under the bound keeps both');
+    setText(m2, 'b'.repeat(2000000 + room + 50));
+    const over = await snap('alpha', 'limit=2');
+    assert.ok(Buffer.byteLength(over.text) <= PAGE_BYTES);
+    assert.deepEqual(over.body.messages.map((m) => m.id), [m1], 'a body 50 bytes over the bound ends after m1');
+    const rest = (await snap('alpha', `limit=2&after=${over.body.next}`)).body;
+    assert.deepEqual(rest.messages.map((m) => m.id), [m2, m3]);
+  });
+
+  test('R-SNAP-7: a message whose records alone pass 4 MiB is sent on its own page', async () => {
+    const st = s.app.store;
+    const before = await post('before');
+    const huge = await post('huge');
+    const after = await post('after');
+    st.write(() => st.run('UPDATE messages SET text = ? WHERE id = ?', 'h'.repeat(PAGE_BYTES + 1), huge));
+    const p1 = (await snap('alpha', 'limit=10')).body;
+    assert.deepEqual(p1.messages.map((m) => m.id), [before]);
+    assert.equal(p1.more, true);
+    const p2 = await snap('alpha', `limit=10&after=${p1.next}`);
+    assert.deepEqual(p2.body.messages.map((m) => m.id), [huge]);
+    assert.ok(Buffer.byteLength(p2.text) > PAGE_BYTES);
+    assert.equal(p2.body.more, true);
+    const p3 = (await snap('alpha', `limit=10&after=${p2.body.next}`)).body;
+    assert.deepEqual(p3.messages.map((m) => m.id), [after]);
+    assert.equal(p3.more, false);
   });
 });
 

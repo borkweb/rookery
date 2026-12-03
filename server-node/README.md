@@ -15,7 +15,7 @@ their expiry, needs, proof, cards and source cards, the inbox and resolve. Part 
 their notices and `GET /refs`, a card's links, moves, search, the board views (counts, history, backlinks) and
 `POST /batch`. Part B5 adds the MCP endpoint at `/mcp`: sessions, the eight tools on the sync API's own ops, and the
 version check of R-VER-11. Part B6 adds the board snapshot of contract 0.4.0, `GET /boards/{board}/snapshot`, under
-the capability `board-snapshot` (R-SNAP-1 to R-SNAP-5).
+the capability `board-snapshot` (R-SNAP-1 to R-SNAP-7).
 
 server-node does not conform to 0.4.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
 
@@ -485,6 +485,7 @@ The cross-board routes follow the same two forms, but only the batch is timed.
 | `q` of a search | 200 characters (R-SEARCH-1) | `400 usage` | |
 | Messages a search walks | none: every message of the store, newest first, until `limit` + 1 hits (see below) | | a `q` of 200 characters that matches nothing over 100,000 messages: 9 to 13 ms, against 2 to 6 ms over 10,000; a page of 500 hits: about 5 ms |
 | A page of search, backlinks or history | `limit` at most `maxPageSize` (a larger one is served as `maxPageSize`; 0 is `400 usage`) | clamped | a history page of 100 in a thread of 10,000 events, first or after 500: 1 to 4 ms |
+| A board snapshot page (B6) | `limit` messages, at most `maxPageSize`, and 4 MiB of body (`PAGE_BYTES`, R-SNAP-7), with at least one message; link targets carry no message or task (R-SNAP-6), so one root's links are at most `MAX_LINKS` of about 340 bytes each | the page ends early, with `next` | 100 roots with 1,000 links each, to messages of 10,000 characters: a page of 12 roots and 12,000 links, 4,047,299 bytes, in 235 to 255 ms; a `GET /meta` sent beside it waits 225 to 237 ms, because the page is one synchronous read. With full targets, the same page would have held about 1 GB (`test_snapshot.mjs`; the times are from a probe) |
 | Counts | three aggregate reads through `tasks_board_state`, `tasks_claims` and `message_labels_kv` | | 100,000 tasks: 4 to 6 ms |
 
 - **Search.** A substring has no index. The read walks the store's messages newest first by `seq` inside SQLite
@@ -554,12 +555,17 @@ The times below are from one run on an Apple laptop with Node 24.
 `GET /boards/{board}/snapshot` (`lib/api/snapshot.mjs`) reads the page's head and rows in one store snapshot, so the
 page's `cursor` is never later than the page (R-EVT-10, R-SNAP-3). Its rows are the board's undeleted messages after
 the token's position, in `seq` order, through the partial index `messages_board_live (board, seq) WHERE deleted = 0`
-(migration 8), so each page is one range read of at most `limit + 1` rows, however large the board. The `next` token
+(migration 8): one range read of at most `limit + 1` row numbers, however large the board, then one row at a time
+until the page is full. The `next` token
 is a page token of `lib/pages.mjs` over the `seq` of the page's last message, signed with the board as its query: a
 position, not a message, so it stays valid when that message is deleted or moves away, and a token of another board,
-of search or of backlinks gets `400 usage` (R-SNAP-2). A root goes through `rootView` and a link through `linkOf`, as
-in the thread read, so a lapsed claim reads `ready`, no token or hash appears, and a target on a board the reader
-cannot read is a stub (R-SNAP-4). R-SHARE-15's item (10) has nothing to hide here yet: server-node serves no shared
+of search or of backlinks gets `400 usage` (R-SNAP-2). A root goes through `rootView`, as in the thread read, so a
+lapsed claim reads `ready` and no token or hash appears (R-SNAP-4). A link goes through `linkOf` with a slim target
+(`targetOf`'s `slim`): `ref`, `board`, `id`, `status`, `stub` and `kind`, with no message or task lookup, and the stub
+for a board the reader cannot read (R-SNAP-6). A page is full at `limit` messages or before its body would pass 4 MiB
+(`PAGE_BYTES`, R-SNAP-7): each message's records (the message, and for a root its task view and links) are built and
+measured before they are added, against the envelope with the longest token, so a page that ends early builds one
+message past its end, and always holds one message. R-SHARE-15's item (10) has nothing to hide here yet: server-node serves no shared
 tasks (S-1). A page writes nothing, and records no lapse (R-MSG-13).
 
 ## Spec questions
@@ -833,6 +839,8 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-SNAP-3 | B6 | test_snapshot.mjs (the page cursor, a post between pages, a thread moved in and out between pages) |
 | R-SNAP-4 | B6 | test_snapshot.mjs (a claim without its token, a lapsed claim as `ready` with no write, a stub link target) |
 | R-SNAP-5 | B6 | test_snapshot.mjs, test_handshake.mjs (meta lists `board-snapshot`) |
+| R-SNAP-6 | B6 | test_snapshot.mjs (slim targets with exactly six keys, the thread read's full target, no target text in the page) |
+| R-SNAP-7 | B6 | test_snapshot.mjs (large messages, 14 roots of 1,000 links, the envelope counted at 50 bytes over and 100 under, one message over 4 MiB on its own page) |
 | R-SEARCH-1 | B4 | test_views.mjs |
 | R-SEARCH-2 | B4 | test_views.mjs |
 | R-SEARCH-3 | B4 | test_views.mjs |
