@@ -1,115 +1,1299 @@
-"""A transport double for single rule tests: a small server of posts, task creates and events, with bodies built from
-the fixtures' recorded answers, so every answer still passes through the kit's schema and record checks.
+"""A transport double that serves the message and task model of the contract in memory, for the suite's own tests of
+the rule tests.
 
-It stands in for `Client` under `kit.Run`: `send(method, path, headers, body, timeout)` returns a `Response`.
+It stands in for `Client` under `kit.Run` and the replayer: `send(method, path, headers, body, timeout)` returns a
+`Response`. It serves posts, replies, edits, deletes, reactions, labels, channels and user schemas; files; tasks and
+their operations, claims, leases on the test clock and lapses; needs; proof; cards and source cards; the inbox and
+resolve; links and `/refs`; events (with a long-poll wait), the head and `/meta`. Every answer passes through the kit's
+schema and record checks, as a server's does.
+
+It is built from behavior.md and the schemas, and checked against the recorded task fixtures (test_task_double.py
+replays them). It is not a server: it has no idempotency keys, moves, batches, search, MCP or shared tasks, it checks
+few arguments, and it answers 404 route_not_found for every route it does not serve.
+
+`bugs` names deliberate faults, one behavior each, so that a rule test can be shown to fail against it (see BUGS).
 """
 import copy
+import datetime
+import hashlib
 import json
+import re
+import secrets
+import threading
+import time
 import urllib.parse
 
-from support import SPEC
+from live_double import CAPABILITIES, meta
 from rookery_conformance.http import Response
+from rookery_conformance.replay import CONTROL_LITERAL
+
+FINISHED = ("completed", "failed", "canceled")
+HOLDER = ("renew", "release", "complete", "fail", "block")
+OWNER = ("unblock", "reopen", "cancel", "assign", "needs")
+DEFAULT_LEASE, MIN_LEASE, MAX_LEASE, MAX_CHECKOUT = 1800000, 1000, 86400000, 259200000
+AGENT = re.compile(r"^[a-z][a-z0-9:._-]{0,63}$")
+SOURCE_NAME = re.compile(r"^[a-z][a-z0-9._-]{0,47}$")
+SOURCE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,127}$")
+REF = re.compile(r"^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,63}):)?(msg_[0-9a-z]{8,64})$")
+
+# Each fault breaks one behavior; the rule test that checks that behavior must fail against it.
+BUGS = {
+    "ops_not_served": "every task operation route answers 404 route_not_found",
+    "replay_stored": "a replayed task create answers with the stored answer's cursor (task.ready), not task.created's",
+    "channels_reversed": "GET /channels lists the channels in reverse order (R-MSG-12)",
+    "own_no_manager": "a manager's edit is refused as message_not_owned (R-OWN-1)",
+    "rev_on_label": "a label change raises the revision (R-REV-1)",
+    "label_noop_event": "a label change that changes nothing still emits labels.changed (R-LABEL-3)",
+    "schema_created_again": "the same schema definition again answers created: true (R-SCHEMA-2)",
+    "file_first_name": "an upload shows the first uploader's name, not this person's (R-FILE-3)",
+    "leak404": "a non-reader's 404 for a stored file says that the file exists (R-FILE-5)",
+}
 
 
-def recorded(fixture, step):
-    with open(f"{SPEC.dir}/fixtures/{fixture}.json") as f:
-        return json.load(f)["steps"][step]["response"]["body"]
+class Err(Exception):
+    def __init__(self, status, reason, hint=None, message=None):
+        super().__init__(reason)
+        self.status, self.reason, self.hint = status, reason, hint
+        self.message = message or reason.replace("_", " ")
 
 
-TASK_RESULT = recorded("task-history", 1)
-TASK_EVENTS = {e["type"]: e for e in recorded("task-history", 6)["events"]}
-POST_RESULT = recorded("post", 1)
-THREAD = recorded("post", 2)
+def stamp(ms):
+    return datetime.datetime.fromtimestamp(ms // 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + \
+        f"{ms % 1000:03d}Z"
 
 
-def error(status, reason):
-    return status, {"reason": reason, "message": "x", "hint": None, "next": []}
+def parse_stamp(ts):
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$", ts)
+    whole = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    return int(whole.timestamp()) * 1000 + int((m.group(2) or "0").ljust(3, "0")[:3])
+
+
+def person_of(actor):
+    return actor.split("/", 1)[0]
+
+
+def cut(text, n):
+    """At most n code points; a cut text ends with an ellipsis."""
+    return text if len(text) <= n else text[:n - 1] + "…"
 
 
 class TaskDouble:
-    """Posts, task creates (from a channel or a root), thread reads, the head and pulls on alpha.
-
-    - `replay_stored`: a replayed task create answers with the stored answer's cursor (the task.ready event), which
-      R-IDEM-2 forbids; a correct double answers with the task.created cursor.
-    Every other route, every task operation among them, answers 404 route_not_found.
-    """
-
-    def __init__(self, replay_stored=False):
-        self.replay_stored = replay_stored
+    def __init__(self, bugs=(), replay_stored=False):
+        self.bugs = set(bugs) | ({"replay_stored"} if replay_stored else set())
+        unknown = self.bugs - set(BUGS)
+        if unknown:
+            raise ValueError(f"unknown bugs {sorted(unknown)}")
         self.base_url = "http://double.invalid"
-        self.reset()
+        self.lock = threading.RLock()
+        self.reset({})
 
-    def reset(self):
+    # --- state ---
+
+    def reset(self, body):
+        self.server = body.get("serverName", "test")
+        self.tokens = {p["person"]: p["token"] for p in body.get("persons", [])}
+        self.persons = {t: p for p, t in self.tokens.items()}
+        self.boards = {b["name"]: b for b in body.get("boards", [])}
+        self.origins = (body.get("proofPolicy") or {}).get("origins", ["server"])
+        self.max_checkout = body.get("maxCheckoutLeaseMs", MAX_CHECKOUT)
+        self.max_wait = body.get("maxWaitMs", 20000)
+        self.frozen = parse_stamp(body.get("clock") or "2030-01-01T00:00:00.000Z")
+        self.offset = 0
         self.events = []
-        self.messages = {}
-        self.tasks = {}
+        self.msgs = {}  # id -> record
+        self.order = []  # message IDs in insertion order
+        self.held = {}  # (task id, actor) -> (epoch, token)
+        self.files = {}  # sha -> {"bytes", "uploads": {person: metadata}}
+        self.schemas = {}  # (board, name, version) -> definition
+        self.links = {}  # link id -> record
+        self.notices = {}  # link id -> {"previous", "seq", "at"}
+        self.seq = 0
 
-    def cursor(self, n=None):
-        return f"c{len(self.events) if n is None else n:010d}"
+    def now(self):
+        return self.frozen if self.frozen is not None else int(time.time() * 1000) + self.offset
 
-    def emit(self, kind, mid, template):
-        e = copy.deepcopy(template)
-        e.update(cursor=self.cursor(len(self.events) + 1), type=kind, message=copy.deepcopy(self.messages[mid]))
-        self.events.append(e)
-        return e["cursor"]
+    def head(self):
+        return f"c{len(self.events):010d}"
+
+    def next_seq(self):
+        self.seq += 1
+        return self.seq
+
+    def qid(self, board, mid):
+        return f"{self.server}:{board}:{mid}"
+
+    # --- transport ---
 
     def send(self, method, path, headers=None, body=None, timeout=None):
+        h = {k.lower(): v for k, v in (headers or {}).items()}
         url = urllib.parse.urlsplit(path)
-        status, out = self.route(method, url.path, dict(urllib.parse.parse_qsl(url.query)),
-                                 json.loads(body) if body else None)
-        hs = [("Content-Type", "application/json"), ("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")]
-        return Response(status, hs, json.dumps(out).encode(), 0.0, 0.0)
-
-    def route(self, method, path, query, body):
-        if path == "/test/reset":
-            self.reset()
-            return 200, {"reset": True, "cursor": self.cursor()}
-        if path == "/events/head":
-            return 200, {"cursor": self.cursor()}
-        if method == "GET" and path == "/events":
-            after = int(query.get("after", "c0")[1:])
-            return 200, {"events": self.events[after:], "cursor": self.cursor(), "more": False}
-        if method == "POST" and path == "/boards/alpha/messages":
-            mid = f"msg_{len(self.messages) + 1:020d}"
-            self.messages[mid] = dict(copy.deepcopy(POST_RESULT["message"]), id=mid, channel=body["channel"],
-                                      text=body.get("text", ""), labels={})
-            out = dict(copy.deepcopy(POST_RESULT), ref=f"test:alpha:{mid}", message=copy.deepcopy(self.messages[mid]))
-            out["cursor"] = self.emit("message.posted", mid, TASK_EVENTS["task.ready"] | {"payload": {}})
-            return 201, out
-        if method == "POST" and path == "/boards/alpha/tasks":
-            return self.create(body)
-        if method == "GET" and path.startswith("/boards/alpha/messages/") and path.count("/") == 4:
-            mid = path.rsplit("/", 1)[1]
-            if mid not in self.messages:
-                return error(404, "message_not_found")
-            out = dict(copy.deepcopy(THREAD), ref=f"test:alpha:{mid}", message=copy.deepcopy(self.messages[mid]),
-                       cursor=self.cursor())
-            if mid in self.tasks:
-                out["task"] = copy.deepcopy(self.tasks[mid]["answer"]["task"])
-            return 200, out
-        return error(404, "route_not_found")
-
-    def create(self, body):
-        if "root" in body:
-            mid = body["root"]
-            if mid in self.tasks:
-                stored = self.tasks[mid]
-                out = dict(copy.deepcopy(stored["answer"]), replayed=True)
-                if not self.replay_stored:
-                    out["cursor"] = stored["created"]
-                return 200, out
+        query = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query, keep_blank_values=True).items()}
+        try:
+            if method == "GET" and url.path == "/events" and int(query.get("wait") or 0) > 0:
+                status, out = self.long_poll(h, query)
+            else:
+                with self.lock:
+                    status, out = self.route(method, url.path, query, h, body)
+        except Err as e:
+            status, out = e.status, {"reason": e.reason, "message": e.message, "hint": e.hint, "next": []}
+        hs = [("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")]
+        if isinstance(out, bytes):
+            hs.append(("Content-Type", "application/octet-stream"))
+            raw = b"" if method == "HEAD" else out
         else:
-            mid = f"msg_{len(self.messages) + 1:020d}"
-            self.messages[mid] = dict(copy.deepcopy(POST_RESULT["message"]), id=mid, channel=body["channel"],
-                                      text=body.get("text", ""))
-        waiting = bool(body.get("needs"))
-        self.messages[mid]["labels"] = {"board.task": "waiting" if waiting else "ready"}
-        out = copy.deepcopy(TASK_RESULT)
-        out.update(ref=f"test:alpha:{mid}", message=copy.deepcopy(self.messages[mid]))
-        out["task"].update(state="waiting" if waiting else "ready",
-                           needs=[f"test:alpha:{n}" for n in body.get("needs", [])])
-        created = self.emit("task.created", mid, dict(TASK_EVENTS["task.created"], payload={
-            "state": out["task"]["state"], "needs": out["task"]["needs"]}))
-        out["cursor"] = created if waiting else self.emit("task.ready", mid, TASK_EVENTS["task.ready"])
-        self.tasks[mid] = {"answer": out, "created": created}
-        return 201, out
+            hs.append(("Content-Type", "application/json"))
+            raw = b"" if method == "HEAD" else json.dumps(out).encode()
+        return Response(status, hs, raw, 0.0, 0.0)
+
+    def json_body(self, body):
+        if not body:
+            return {}
+        try:
+            out = json.loads(body)
+        except ValueError:
+            raise Err(400, "usage") from None
+        if not isinstance(out, dict):
+            raise Err(400, "usage")
+        return out
+
+    def who(self, h, control=False):
+        auth = h.get("authorization", "")
+        token = auth[7:] if auth.startswith("Bearer ") else None
+        if control:
+            if token != CONTROL_LITERAL:
+                raise Err(401, "unauthenticated")
+            return None
+        if token not in self.persons:
+            raise Err(401, "unauthenticated")
+        person = self.persons[token]
+        agent = h.get("rookery-agent")
+        if agent is None or agent == "user":
+            return person
+        if not AGENT.match(agent):
+            raise Err(400, "invalid_profile")
+        return f"{person}/{agent}"
+
+    def board(self, name):
+        if name not in self.boards:
+            raise Err(404, "board_not_found")
+        return name
+
+    def perms(self, person, board):
+        g = self.boards[board]["grants"]
+        return set(g.get(person, [])) | set(g.get("*", []))
+
+    def need_perm(self, actor, board, perm):
+        if perm not in self.perms(person_of(actor), board):
+            raise Err(403, "forbidden")
+
+    def can_read(self, person, board):
+        return "read" in self.perms(person, board)
+
+    # --- routes ---
+
+    def route(self, m, p, q, h, raw):
+        if p.startswith("/test/"):
+            self.who(h, control=True)
+            return self.test_route(m, p, self.json_body(raw))
+        if m == "GET" and p == "/meta":
+            out = meta(True, CAPABILITIES)
+            out["limits"]["maxCheckoutLeaseMs"] = self.max_checkout
+            out["limits"]["maxWaitMs"] = self.max_wait
+            out["proofPolicy"] = {"origins": list(self.origins)}
+            out["now"] = stamp(self.now())
+            return 200, out
+        actor = self.who(h)
+        if p.startswith("/files/"):
+            return self.file_route(m, p.rsplit("/", 1)[1], actor, h, raw)
+        if m == "GET" and p == "/events/head":
+            return 200, {"cursor": self.head()}
+        if m == "GET" and p == "/events":
+            return 200, self.pull(actor, q, sweep=False)
+        if m == "GET" and p == "/inbox":
+            return 200, self.inbox(person_of(actor), q)
+        if m == "GET" and p == "/refs":
+            return 200, self.refs(actor, q)
+        seg = p.strip("/").split("/")
+        if len(seg) < 3 or seg[0] != "boards":
+            raise Err(404, "route_not_found")
+        b = self.board(seg[1])
+        rest = seg[2:]
+        body = self.json_body(raw) if m in ("POST", "PATCH", "PUT") else {}
+        if m == "GET":
+            self.need_perm(actor, b, "read")
+            return self.read_route(actor, b, rest, q)
+        return self.write_route(m, actor, b, rest, body, h)
+
+    def test_route(self, m, p, body):
+        if m == "POST" and p == "/test/reset":
+            self.reset(body)
+            return 200, {"reset": True, "cursor": self.head()}
+        if p == "/test/clock" and m == "PUT":
+            if body.get("now") is None:
+                if self.frozen is not None:
+                    self.offset = self.frozen - int(time.time() * 1000)
+                self.frozen = None
+            else:
+                self.frozen = parse_stamp(body["now"])
+            return 200, self.clock_state()
+        if p == "/test/clock" and m == "GET":
+            return 200, self.clock_state()
+        if p == "/test/clock/advance" and m == "POST":
+            if self.frozen is not None:
+                self.frozen += body["ms"]
+            else:
+                self.offset += body["ms"]
+            return 200, self.clock_state()
+        raise Err(404, "route_not_found")
+
+    def clock_state(self):
+        return {"now": stamp(self.now()), "frozen": self.frozen is not None}
+
+    def read_route(self, actor, b, rest, q):
+        if rest == ["tasks"]:
+            return 200, self.task_list(b, q)
+        if rest == ["threads"]:
+            return 200, self.channel_page(b, q)
+        if rest == ["channels"]:
+            counts = {}
+            for i in self.order:
+                rec = self.msgs[i]
+                if rec["board"] == b and not rec["m"]["re"] and not rec["deleted"]:
+                    counts[rec["m"]["channel"]] = counts.get(rec["m"]["channel"], 0) + 1
+            names = sorted(counts, reverse="channels_reversed" in self.bugs)
+            return 200, {"channels": [{"channel": c, "count": counts[c]} for c in names]}
+        if len(rest) == 2 and rest[0] == "messages":
+            return 200, self.thread_view(self.find(b, rest[1], live=False), actor)
+        if len(rest) == 3 and rest[0] == "tasks" and rest[2] == "history":
+            rec = self.task_rec(b, rest[1])
+            evs = [self.public(e) for e in self.events if e.get("_root") == rec["id"]]
+            return 200, {"events": evs, "cursor": self.head(), "more": False, "truncated": False}
+        raise Err(404, "route_not_found")
+
+    def write_route(self, m, actor, b, rest, body, h):
+        if m == "POST" and rest == ["messages"]:
+            self.need_perm(actor, b, "write")
+            self.sweep(b)
+            return 201, self.post(actor, b, body)
+        if m == "POST" and rest == ["schemas"]:
+            return self.schema_create(actor, b, body)
+        if m == "POST" and rest == ["tasks"]:
+            return self.create(actor, b, body)
+        if m == "POST" and rest == ["tasks", "claim-ready"]:
+            return 200, self.claim_ready(actor, b, body)
+        if m == "POST" and rest == ["cards"]:
+            return self.card(actor, b, body)
+        if m == "POST" and rest == ["cards", "close"]:
+            return 200, self.card_close(actor, b, body)
+        if m == "POST" and len(rest) == 3 and rest[0] == "links" and rest[2] == "resolve":
+            return 200, self.link_resolve(actor, b, rest[1], body)
+        if m == "POST" and len(rest) == 3 and rest[0] == "tasks":
+            if "ops_not_served" in self.bugs:
+                raise Err(404, "route_not_found")
+            return 200, self.task_op(actor, b, rest[1], rest[2], body, h)
+        if len(rest) >= 2 and rest[0] == "messages":
+            mid = rest[1]
+            if m == "PATCH" and len(rest) == 2:
+                return 200, self.edit(actor, b, mid, body)
+            if m == "DELETE" and len(rest) == 2:
+                return 200, self.delete(actor, b, mid)
+            if m == "POST" and rest[2:] == ["replies"]:
+                self.need_perm(actor, b, "write")
+                self.sweep(b)
+                return 201, self.reply(actor, b, mid, body)
+            if m == "POST" and rest[2:] == ["reactions"]:
+                return 200, self.react(actor, b, mid, body)
+            if m == "POST" and rest[2:] == ["labels"]:
+                return 200, self.label(actor, b, mid, body)
+            if m == "POST" and rest[2:] == ["resolve"]:
+                return 200, self.resolve(actor, b, mid, body)
+            if m == "POST" and rest[2:] == ["links"]:
+                return self.link_add(actor, b, mid, body)
+        raise Err(404, "route_not_found")
+
+    # --- messages ---
+
+    def new_id(self):
+        return f"msg_{len(self.order) + 1:020d}"
+
+    def add_message(self, b, actor, channel, text, re_=None, reply_to=None, labels=None, blocks=None,
+                    attachments=None):
+        mid = self.new_id()
+        msg = {"id": mid, "channel": channel, "text": text, "re": re_, "replyTo": reply_to, "by": actor,
+               "labels": dict(labels or {}), "reactions": {}, "attachments": list(attachments or []),
+               "blocks": list(blocks or []), "from": None, "noSync": True, "revision": 1,
+               "createdAt": stamp(self.now())}
+        rec = {"id": mid, "board": b, "m": msg, "deleted": False, "task": None, "source": None,
+               "seq": self.next_seq()}
+        self.msgs[mid] = rec
+        self.order.append(mid)
+        return rec
+
+    def find(self, b, mid, live=True):
+        rec = self.msgs.get(mid)
+        if rec is None or rec["board"] != b:
+            raise Err(404, "message_not_found")
+        if live and rec["deleted"]:
+            raise Err(409, "message_deleted")
+        return rec
+
+    def check_labels(self, labels):
+        for k in labels or {}:
+            if k.startswith(("board.", "rookery.")):
+                raise Err(400, "reserved_label")
+
+    def post(self, actor, b, body):
+        if not body.get("text"):
+            raise Err(400, "usage")
+        self.check_labels(body.get("labels"))
+        rec = self.add_message(b, actor, body["channel"], body["text"], labels=body.get("labels"),
+                               attachments=self.attachments(actor, body.get("attachments") or []))
+        return self.write_result(rec, self.emit(b, "message.posted", actor, {}, rec))
+
+    def reply(self, actor, b, mid, body):
+        target = self.find(b, mid)
+        root = target["m"]["re"] or target["id"]
+        rec = self.add_message(b, actor, self.msgs[root]["m"]["channel"], body["text"], re_=root,
+                               reply_to=target["id"] if target["m"]["re"] else None)
+        return self.write_result(rec, self.emit(b, "message.posted", actor, {}, rec))
+
+    def guard_author(self, actor, rec):
+        """R-OWN-1; for a source card, R-SOURCE-4: only the exact actor in by."""
+        by = rec["m"]["by"]
+        if rec["source"]:
+            if actor != by:
+                raise Err(403, "message_not_owned")
+            return
+        manager = "manage" in self.perms(person_of(actor), rec["board"]) and "own_no_manager" not in self.bugs
+        if actor not in (by, person_of(by)) and not manager:
+            raise Err(403, "message_not_owned")
+
+    def edit(self, actor, b, mid, body):
+        self.need_perm(actor, b, "write")
+        self.sweep(b)
+        rec = self.find(b, mid)
+        self.guard_author(actor, rec)
+        rec["m"]["text"] = body["text"]
+        rec["m"]["revision"] += 1
+        return self.write_result(rec, self.emit(b, "message.edited", actor, {}, rec))
+
+    def delete(self, actor, b, mid):
+        self.need_perm(actor, b, "write")
+        self.sweep(b)
+        rec = self.find(b, mid)
+        self.guard_author(actor, rec)
+        rec["deleted"] = True
+        rec["m"]["revision"] += 1
+        return self.write_result(rec, self.emit(b, "message.deleted", actor, {}, rec))
+
+    def react(self, actor, b, mid, body):
+        self.need_perm(actor, b, "write")
+        self.sweep(b)
+        rec = self.find(b, mid)
+        who = rec["m"]["reactions"].setdefault(body["emoji"], [])
+        if actor not in who:
+            who.append(actor)
+        return self.write_result(rec, self.emit(b, "reactions.changed", actor,
+                                                {"emoji": body["emoji"], "actor": actor, "removed": False}, rec))
+
+    def label(self, actor, b, mid, body):
+        self.need_perm(actor, b, "write")
+        self.sweep(b)
+        rec = self.find(b, mid)
+        sets, unsets = body.get("set") or {}, body.get("unset") or []
+        self.check_labels(sets)
+        self.check_labels({k: "" for k in unsets})
+        if rec["source"] and actor != rec["m"]["by"]:
+            raise Err(403, "message_not_owned")
+        cursor = self.set_labels(rec, actor, sets, unsets)
+        if "rev_on_label" in self.bugs:
+            rec["m"]["revision"] += 1
+        return self.write_result(rec, cursor)
+
+    def set_labels(self, rec, actor, sets, unsets=()):
+        """One labels.changed with what changed, or no event when nothing changed. Returns the head."""
+        labels = rec["m"]["labels"]
+        changed = {k: v for k, v in sets.items() if labels.get(k) != v}
+        gone = [k for k in unsets if k in labels]
+        if not changed and not gone:
+            if "label_noop_event" not in self.bugs:
+                return self.head()
+            changed = dict(sets)
+        labels.update(changed)
+        for k in gone:
+            del labels[k]
+        return self.emit(rec["board"], "labels.changed", actor, {"set": changed, "unset": gone}, rec)
+
+    def write_result(self, rec, cursor, **extra):
+        out = {"ref": self.qid(rec["board"], rec["id"]), "message": self.view_message(rec), "cursor": cursor}
+        if rec["task"]:
+            out["task"] = self.view_task(rec)
+        out.update(extra)
+        return out
+
+    def schema_create(self, actor, b, body):
+        self.need_perm(actor, b, "write")
+        name, version = body["schema"].split("@")
+        key = (b, name, int(version))
+        if key in self.schemas:
+            if self.schemas[key] != body["definition"]:
+                raise Err(409, "schema_immutable")
+            created, status, cursor = "schema_created_again" in self.bugs, 200, self.head()
+        else:
+            self.schemas[key] = body["definition"]
+            created, status = True, 201
+            cursor = self.emit(b, "schema.created", actor, {"name": name, "version": int(version)})
+        return status, {"schema": {"name": name, "version": int(version), "description": "",
+                                   "definition": body["definition"]}, "created": created, "cursor": cursor}
+
+    # --- reads ---
+
+    def lapsed(self, rec):
+        t = rec["task"]
+        return bool(t and t["claim"] and t["claim"]["until"] < self.now())
+
+    def state_of(self, rec):
+        return "ready" if self.lapsed(rec) else rec["task"]["state"]
+
+    def view_message(self, rec):
+        msg = copy.deepcopy(rec["m"])
+        if rec["task"]:
+            msg["labels"]["board.task"] = self.state_of(rec)
+        return msg
+
+    def view_task(self, rec):
+        t = rec["task"]
+        claim = None
+        if t["claim"] and not self.lapsed(rec):
+            c = t["claim"]
+            claim = {"by": c["by"], "epoch": c["epoch"], "until": stamp(c["until"])}
+            if c["checkout"]:
+                claim["checkout"] = True
+        return {"state": self.state_of(rec), "owner": t["owner"], "for": t["for"], "needs": list(t["needs"]),
+                "claim": claim, "leaseMs": t["leaseMs"], "result": t["result"], "reason": t["reason"],
+                "blockKind": t["blockKind"], "requireVerified": t["requireVerified"]}
+
+    def thread_view(self, rec, actor):
+        replies = [self.view_message(self.msgs[i]) for i in self.order
+                   if self.msgs[i]["m"]["re"] == rec["id"] and not self.msgs[i]["deleted"]]
+        out = {"ref": self.qid(rec["board"], rec["id"]), "message": self.view_message(rec), "replies": replies,
+               "links": [self.view_link(lk, person_of(actor)) for lk in self.links.values() if lk["from"] == rec["id"]],
+               "cursor": self.head()}
+        if rec["task"]:
+            out["task"] = self.view_task(rec)
+        return out
+
+    def in_channel(self, channel, want):
+        if want is None:
+            return True
+        if want.endswith("/"):
+            return channel == want[:-1] or channel.startswith(want)
+        return channel == want
+
+    def task_list(self, b, q):
+        states = q["state"].split(",") if q.get("state") else None
+        out = []
+        for i in self.order:
+            rec = self.msgs[i]
+            if rec["board"] != b or not rec["task"] or rec["deleted"]:
+                continue
+            if not self.in_channel(rec["m"]["channel"], q.get("channel")):
+                continue
+            if states and self.state_of(rec) not in states:
+                continue
+            if q.get("for") and rec["task"]["for"] != q["for"]:
+                continue
+            if q.get("repo") and rec["m"]["labels"].get("repo") != q["repo"]:
+                continue
+            out.append({"ref": self.qid(b, i), "message": self.view_message(rec), "task": self.view_task(rec)})
+        return {"tasks": out[:int(q.get("limit") or 100)], "cursor": self.head(), "more": False}
+
+    def channel_page(self, b, q):
+        out = []
+        for i in self.order:
+            rec = self.msgs[i]
+            if rec["board"] != b or rec["m"]["re"] or rec["deleted"]:
+                continue
+            if not self.in_channel(rec["m"]["channel"], q.get("channel")):
+                continue
+            replies = [self.msgs[r] for r in self.order if self.msgs[r]["m"]["re"] == i]
+            item = {"message": self.view_message(rec), "replyCount": len(replies),
+                    "lastReplyAt": replies[-1]["m"]["createdAt"] if replies else None}
+            if rec["task"]:
+                item["task"] = self.view_task(rec)
+            out.append(item)
+        return {"threads": out, "cursor": self.head()}
+
+    # --- events ---
+
+    def emit(self, b, kind, actor, payload, rec=None):
+        e = {"cursor": f"c{len(self.events) + 1:010d}", "type": kind, "createdAt": stamp(self.now()), "board": b,
+             "actor": actor, "payload": payload}
+        if rec is not None:
+            e["message"] = self.view_message(rec)
+            e["_mid"] = rec["id"]
+            e["_root"] = rec["m"]["re"] or rec["id"]
+        self.events.append(e)
+        self.notice_check()
+        return e["cursor"]
+
+    def public(self, e):
+        return {k: copy.deepcopy(v) for k, v in e.items() if not k.startswith("_")}
+
+    def stub_event(self, e):
+        out = {k: v for k, v in self.public(e).items() if k != "message"}
+        rec = self.msgs[e["_root"]]
+        out["payload"] = {}
+        out["stub"] = {"ref": self.qid(rec["board"], rec["id"]), "board": rec["board"], "id": rec["id"],
+                       "status": e["message"]["labels"].get("board.task", "message"), "stub": True}
+        return out
+
+    def pull(self, actor, q, sweep):
+        person = person_of(actor)
+        boards = [x for x in (q.get("boards") or "").split(",") if x]
+        for x in boards:
+            self.board(x)
+            if not self.can_read(person, x):
+                raise Err(403, "forbidden")
+        ids = {self.parse_ref(ref, None)[1] for ref in (q.get("ids") or "").split(",") if ref}
+        if not boards and not ids:
+            boards = [x for x in self.boards if self.can_read(person, x)]
+        if sweep:
+            covered = set(boards) | {self.msgs[i]["board"] for i in ids if i in self.msgs}
+            for x in covered:
+                if self.can_read(person, x):
+                    self.sweep(x)
+        after = int((q.get("after") or "c0")[1:] or 0)
+        types = set(q["types"].split(",")) if q.get("types") else None
+        limit = int(q.get("limit") or 100)
+        found = []
+        for e in self.events[after:]:
+            if types and e["type"] not in types:
+                continue
+            if e["board"] in boards:
+                found.append(self.public(e))
+            elif e.get("_mid") in ids or e.get("_root") in ids:
+                found.append(self.public(e) if self.can_read(person, e["board"]) else self.stub_event(e))
+        page = found[:limit]
+        more = len(found) > limit
+        return {"events": page, "cursor": page[-1]["cursor"] if more else self.head(), "more": more}
+
+    def long_poll(self, h, q):
+        with self.lock:
+            actor = self.who(h)
+        deadline = time.monotonic() + min(int(q["wait"]), self.max_wait) / 1000
+        while True:
+            with self.lock:
+                page = self.pull(actor, q, sweep=True)
+            if page["events"] or time.monotonic() >= deadline:
+                return 200, page
+            time.sleep(0.02)
+
+    # --- leases ---
+
+    def sweep(self, b):
+        """Record the expiry of every lapsed claim on the board, as the holder (R-LEASE-2)."""
+        for i in list(self.order):
+            rec = self.msgs[i]
+            if rec["board"] == b and self.lapsed(rec):
+                c = rec["task"]["claim"]
+                rec["task"]["claim"] = None
+                self.set_state(rec, "ready")
+                self.emit(b, "task.expired", c["by"], {"by": c["by"], "epoch": c["epoch"]}, rec)
+                self.emit(b, "task.ready", c["by"], {}, rec)
+
+    def clamp(self, ms, checkout):
+        return max(MIN_LEASE, min(ms, self.max_checkout if checkout else MAX_LEASE))
+
+    # --- tasks ---
+
+    def parse_ref(self, ref, board):
+        m = REF.match(ref) if isinstance(ref, str) else None
+        if not m:
+            raise Err(400, "usage")
+        server, b, mid = m.groups()
+        if server and server != self.server:
+            raise Err(400, "cross_server_reference")
+        return b or board, mid
+
+    def task_rec(self, b, mid):
+        rec = self.msgs.get(mid)
+        if rec is None or rec["board"] != b or not rec["task"] or rec["deleted"]:
+            raise Err(404, "message_not_found")
+        return rec
+
+    def check_needs(self, b, refs, self_id=None):
+        out = []
+        for ref in refs:
+            nb, nid = self.parse_ref(ref, b)
+            rec = self.msgs.get(nid)
+            if rec is None or rec["board"] != nb or not rec["task"] or nid == self_id:
+                raise Err(422, "invalid_needs")
+            q = self.qid(nb, nid)
+            if q not in out:
+                out.append(q)
+        if self_id is not None:  # a cycle: a need that waits on this task, through any board
+            seen, todo = set(), [x.rsplit(":", 1)[1] for x in out]
+            while todo:
+                x = todo.pop()
+                if x == self_id:
+                    raise Err(422, "invalid_needs")
+                if x not in seen:
+                    seen.add(x)
+                    todo += [n.rsplit(":", 1)[1] for n in self.msgs[x]["task"]["needs"]]
+        return out
+
+    def needs_done(self, needs):
+        return all(self.msgs[n.rsplit(":", 1)[1]]["task"]["state"] == "completed" for n in needs)
+
+    def set_state(self, rec, state, **fields):
+        rec["task"]["state"] = state
+        rec["task"].update(fields)
+        rec["m"]["labels"]["board.task"] = state
+
+    def create(self, actor, b, body):
+        self.need_perm(actor, b, "claim" if body.get("claim") else "write")
+        if body.get("requireVerified") and "client" not in self.origins:
+            raise Err(422, "proof_unverified", "this server cannot verify a command: its proof policy lacks client")
+        self.check_labels(body.get("labels"))
+        self.sweep(b)
+        root = None
+        if "root" in body:
+            root = self.find(b, body["root"], live=False)
+            if root["task"]:
+                out = dict(self.write_result(root, root["task"]["created"]), replayed=True)
+                if "replay_stored" in self.bugs:
+                    out["cursor"] = root["task"]["answer_cursor"]
+                return 200, out
+            if root["m"]["re"] or root["deleted"]:
+                raise Err(422, "invalid_needs")
+            if root["m"]["labels"].get("rookery.card"):
+                raise Err(422, "invalid_card")
+        elif not body.get("text"):
+            raise Err(400, "usage")
+        needs = self.check_needs(b, body.get("needs") or [])
+        state = "ready" if self.needs_done(needs) else "waiting"
+        if body.get("claim") and state == "waiting":
+            raise Err(409, "task_waiting")
+        rec = root or self.add_message(b, actor, body["channel"], body["text"], labels=body.get("labels"))
+        task = {"state": state, "owner": actor, "for": body.get("for"), "needs": needs, "claim": None,
+                "leaseMs": DEFAULT_LEASE, "result": None, "reason": None, "blockKind": None,
+                "requireVerified": bool(body.get("requireVerified")), "epoch": 0}
+        if root is not None:
+            self.set_labels(rec, actor, {"board.task": state})
+        rec["task"] = task
+        rec["m"]["labels"]["board.task"] = state
+        cursor = task["created"] = self.emit(b, "task.created", actor, {"state": state, "needs": needs}, rec)
+        if state == "ready":
+            cursor = self.emit(b, "task.ready", actor, {}, rec)
+        task["answer_cursor"] = cursor
+        if body.get("claim"):
+            return 201, self.do_claim(actor, rec, body)
+        return 201, self.write_result(rec, cursor)
+
+    def guard(self, rec, op):
+        state = rec["task"]["state"]
+        if state in FINISHED and not (state == "failed" and op in ("reopen", "cancel")):
+            raise Err(409, "task_finished")
+
+    def may_claim(self, actor, t):
+        f = t["for"]
+        return f is None or (actor == f if "/" in f else person_of(actor) == f)
+
+    def claim_guard(self, actor, rec):
+        self.guard(rec, "claim")
+        state = rec["task"]["state"]
+        for s, reason in (("waiting", "task_waiting"), ("blocked", "task_blocked"), ("claimed", "task_claimed")):
+            if state == s:
+                raise Err(409, reason)
+        if not self.may_claim(actor, rec["task"]):
+            raise Err(403, "task_assigned")
+
+    def do_claim(self, actor, rec, body):
+        t = rec["task"]
+        checkout = bool(body.get("checkout"))
+        if checkout:
+            lease = self.clamp(body["leaseMs"], True) if "leaseMs" in body else self.max_checkout
+        elif "leaseMs" in body:
+            lease = t["leaseMs"] = self.clamp(body["leaseMs"], False)
+        else:
+            lease = self.clamp(t["leaseMs"], False)
+        t["epoch"] += 1
+        token = secrets.token_hex(16)
+        until = self.now() + lease
+        t["claim"] = {"by": actor, "epoch": t["epoch"], "until": until, "checkout": checkout, "leaseMs": lease,
+                      "token": token}
+        self.set_state(rec, "claimed")
+        self.held[(rec["id"], actor)] = (t["epoch"], token)
+        payload = {"by": actor, "epoch": t["epoch"], "until": stamp(until), "leaseMs": lease}
+        if checkout:
+            payload["checkout"] = True
+        out = self.write_result(rec, self.emit(rec["board"], "task.claimed", actor, payload, rec))
+        out.update(epoch=t["epoch"], token=token, until=stamp(until), leaseMs=lease)
+        if checkout:
+            out["checkout"] = True
+        return out
+
+    def claim_ready(self, actor, b, body):
+        self.need_perm(actor, b, "claim")
+        self.sweep(b)
+        for i in self.order:
+            rec = self.msgs[i]
+            if rec["board"] != b or not rec["task"] or rec["deleted"] or rec["task"]["state"] != "ready":
+                continue
+            if not self.in_channel(rec["m"]["channel"], body["channel"]):
+                continue
+            if any(rec["m"]["labels"].get(k) != v for k, v in (body.get("labels") or {}).items()):
+                continue
+            if body.get("from") and rec["task"]["owner"] != body["from"]:
+                continue
+            if self.may_claim(actor, rec["task"]):
+                return self.do_claim(actor, rec, body)
+        raise Err(409, "nothing_ready")
+
+    def end_claim(self, rec):
+        rec["task"]["claim"] = None
+        for k in [k for k in self.held if k[0] == rec["id"]]:
+            del self.held[k]
+
+    def holder_check(self, actor, rec, body):
+        t = rec["task"]
+        epoch, token = body.get("epoch"), body.get("token")
+        record = self.held.get((rec["id"], actor))
+        if epoch is None and token is None and record is None:
+            raise Err(409, "claim_not_held")
+        if record is not None:
+            epoch = record[0] if epoch is None else epoch
+            token = record[1] if token is None else token
+        c = t["claim"]
+        if t["state"] != "claimed" or not c or c["epoch"] != epoch or c["token"] != token:
+            raise Err(409, "claim_lost")
+        return c
+
+    def owner_check(self, actor, rec):
+        owner = rec["task"]["owner"]
+        if actor not in (owner, person_of(owner)) and "manage" not in self.perms(person_of(actor), rec["board"]):
+            raise Err(403, "task_not_owned")
+
+    def ready_or_waiting(self, rec, actor, **fields):
+        """Set ready (with task.ready) when every need is completed, else waiting. Returns the head."""
+        was = rec["task"]["state"]
+        state = "ready" if self.needs_done(rec["task"]["needs"]) else "waiting"
+        self.set_state(rec, state, **fields)
+        if state == "ready" and was != "ready":
+            return self.emit(rec["board"], "task.ready", actor, {}, rec)
+        return self.head()
+
+    def task_op(self, actor, b, mid, op, body, h):
+        if op not in ("claim", "break", *HOLDER, *OWNER):
+            raise Err(404, "route_not_found")
+        self.need_perm(actor, b, {"claim": "claim", "break": "manage", **{o: "claim" for o in HOLDER}}.get(op, "write"))
+        if op in ("fail", "block", "cancel", "break") and not body.get("reason"):
+            raise Err(400, "usage")
+        if op == "block" and body.get("kind", "person") not in ("person", "external"):
+            raise Err(400, "usage")
+        self.sweep(b)
+        rec = self.task_rec(b, mid)
+        t = rec["task"]
+        if op == "claim":
+            self.claim_guard(actor, rec)
+            return self.do_claim(actor, rec, body)
+        self.guard(rec, op)
+        if op == "break":
+            if t["state"] != "claimed":
+                raise Err(409, "task_state")
+            c = t["claim"]
+            t["claim"] = None
+            self.set_state(rec, "ready")
+            self.emit(b, "task.broken", actor, {"by": c["by"], "epoch": c["epoch"], "reason": body["reason"]}, rec)
+            return self.write_result(rec, self.emit(b, "task.ready", actor, {}, rec))
+        if op in HOLDER:
+            c = self.holder_check(actor, rec, body)
+            return getattr(self, f"op_{op}")(actor, rec, c, body, h)
+        starts = {"unblock": ("blocked",), "reopen": ("failed",), "needs": ("waiting", "ready"),
+                  "cancel": ("waiting", "ready", "claimed", "blocked", "failed"),
+                  "assign": ("waiting", "ready", "claimed", "blocked")}[op]
+        if t["state"] not in starts:
+            raise Err(409, "task_state")
+        self.owner_check(actor, rec)
+        return getattr(self, f"op_{op}")(actor, rec, body)
+
+    def op_renew(self, actor, rec, c, body, h):
+        if "leaseMs" in body:
+            c["leaseMs"] = self.clamp(body["leaseMs"], c["checkout"])
+            if not c["checkout"]:
+                rec["task"]["leaseMs"] = c["leaseMs"]
+        c["until"] = self.now() + c["leaseMs"]
+        payload = {"by": actor, "epoch": c["epoch"], "until": stamp(c["until"]), "leaseMs": c["leaseMs"]}
+        out = self.write_result(rec, self.emit(rec["board"], "task.renewed", actor, payload, rec))
+        out.update(epoch=c["epoch"], until=stamp(c["until"]), leaseMs=c["leaseMs"])
+        return out
+
+    def op_release(self, actor, rec, c, body, h):
+        self.end_claim(rec)
+        self.set_state(rec, "ready")
+        self.emit(rec["board"], "task.released", actor, {}, rec)
+        return self.write_result(rec, self.emit(rec["board"], "task.ready", actor, {}, rec))
+
+    def op_complete(self, actor, rec, c, body, h):
+        t = rec["task"]
+        machine = h.get("rookery-machine")
+        items, files = self.proof(actor, body["proof"], machine)
+        self.proof_rules(items, done=True)
+        if t["requireVerified"] and not any(i["kind"] == "command" and i["verified"] and i["exitCode"] == 0
+                                            for i in items):
+            raise Err(422, "proof_unverified")
+        attachments = []
+        for f in files + self.attachments(actor, body.get("attachments") or []):
+            if f["id"] not in [a["id"] for a in attachments]:
+                attachments.append(f)
+        if len(attachments) > 10:
+            raise Err(400, "usage")
+        labels = {"rookery.origin": machine} if any(i["kind"] == "command" and i["verified"] for i in items) else {}
+        reply = self.add_message(rec["board"], actor, rec["m"]["channel"], body.get("result") or "Completed.",
+                                 re_=rec["id"], labels=labels, attachments=attachments,
+                                 blocks=[{"schema": "rookery-proof", "version": 1, "data": i} for i in items])
+        self.emit(rec["board"], "message.posted", actor, {}, reply)
+        self.end_claim(rec)
+        self.set_state(rec, "completed", result=reply["id"])
+        cursor = self.emit(rec["board"], "task.completed", actor, {"result": reply["id"]}, rec)
+        for i in list(self.order):
+            w = self.msgs[i]
+            if w["task"] and w["task"]["state"] == "waiting" and self.needs_done(w["task"]["needs"]):
+                self.set_state(w, "ready")
+                cursor = self.emit(w["board"], "task.ready", actor, {}, w)
+        return self.write_result(rec, cursor, result=reply["id"])
+
+    def op_fail(self, actor, rec, c, body, h):
+        self.end_claim(rec)
+        self.set_state(rec, "failed", reason=body["reason"])
+        return self.write_result(rec, self.emit(rec["board"], "task.failed", actor, {"reason": body["reason"]}, rec))
+
+    def op_block(self, actor, rec, c, body, h):
+        kind = body.get("kind", "person")
+        self.end_claim(rec)
+        self.set_state(rec, "blocked", reason=body["reason"], blockKind=kind)
+        return self.write_result(rec, self.emit(rec["board"], "task.blocked", actor,
+                                                {"reason": body["reason"], "kind": kind}, rec))
+
+    def op_unblock(self, actor, rec, body):
+        self.emit(rec["board"], "task.unblocked", actor, {}, rec)
+        return self.write_result(rec, self.ready_or_waiting(rec, actor, reason=None, blockKind=None))
+
+    def op_reopen(self, actor, rec, body):
+        self.emit(rec["board"], "task.reopened", actor, {}, rec)
+        return self.write_result(rec, self.ready_or_waiting(rec, actor, reason=None, blockKind=None))
+
+    def op_cancel(self, actor, rec, body):
+        self.end_claim(rec)
+        self.set_state(rec, "canceled", reason=body["reason"])
+        return self.write_result(rec, self.emit(rec["board"], "task.canceled", actor, {"reason": body["reason"]},
+                                                rec))
+
+    def op_assign(self, actor, rec, body):
+        rec["task"]["for"] = body["for"]
+        return self.write_result(rec, self.emit(rec["board"], "task.assigned", actor, {"for": body["for"]}, rec))
+
+    def op_needs(self, actor, rec, body):
+        rec["task"]["needs"] = self.check_needs(rec["board"], body["needs"], self_id=rec["id"])
+        self.emit(rec["board"], "task.needs", actor, {"needs": rec["task"]["needs"]}, rec)
+        return self.write_result(rec, self.ready_or_waiting(rec, actor))
+
+    # --- proof and files ---
+
+    def readable_file(self, person, sha):
+        f = self.files.get(sha)
+        if f is None:
+            return None
+        if person in f["uploads"]:
+            return f["uploads"][person]
+        for i in self.order:
+            rec = self.msgs[i]
+            if any(a["sha256"] == sha for a in rec["m"]["attachments"]) and self.can_read(person, rec["board"]):
+                return next(iter(f["uploads"].values()))
+        return None
+
+    def attachment_of(self, actor, file_id):
+        sha = file_id[5:] if isinstance(file_id, str) and file_id.startswith("file_") else ""
+        found = self.readable_file(person_of(actor), sha)
+        if found is None:
+            raise Err(422, "proof_missing_file")
+        return {"id": file_id, "name": found["name"], "type": found["type"], "size": found["size"], "sha256": sha}
+
+    def attachments(self, actor, items):
+        if len(items) > 10:
+            raise Err(400, "usage")
+        out = []
+        for a in items:
+            att = self.attachment_of(actor, a.get("id"))
+            att.update({k: a[k] for k in ("name", "type") if k in a})
+            out.append(att)
+        return out
+
+    def proof(self, actor, items, machine):
+        """Normalized proof items and the files they name (R-PROOF-2 to R-PROOF-11)."""
+        out, files = [], []
+        for it in items:
+            if not isinstance(it, dict) or it.get("kind") not in ("command", "file", "url", "note"):
+                raise Err(422, "invalid_block")
+            kind = it["kind"]
+            item = {"kind": kind}
+            summary = it.get("summary") or ""
+            if kind == "command":
+                code = it.get("exitCode")
+                if not isinstance(it.get("command"), str) or not isinstance(code, int) or isinstance(code, bool):
+                    raise Err(422, "invalid_block")
+                item.update(command=it["command"], exitCode=code)
+                if isinstance(it.get("output"), str):
+                    item["output"] = it["output"][-4000:]
+                if it.get("outputFileId"):
+                    item["outputFile"] = self.attachment_of(actor, it["outputFileId"])
+                    files.append(item["outputFile"])
+                summary = summary or f"reported {it['command'][:120]}, exit {code}"
+                item["verified"] = bool(it.get("verified") is True and machine and "client" in self.origins)
+            elif kind == "file":
+                item["file"] = self.attachment_of(actor, it.get("fileId"))
+                files.append(item["file"])
+                summary = summary or f"{it.get('fileKind') or 'file'}: {item['file']['name']}"
+                item["verified"] = True
+            elif kind == "url":
+                url = it.get("url")
+                if not isinstance(url, str) or not re.match(r"^https?://", url):
+                    raise Err(422, "invalid_block")
+                item["url"] = url
+                summary = summary or f"url: {url[:120]}"
+                item["verified"] = False
+            else:
+                item["verified"] = False
+            if not summary:
+                raise Err(422, "invalid_block")
+            item["summary"] = cut(summary, 500)
+            out.append(item)
+        return out, files
+
+    def proof_rules(self, items, done):
+        if done and not any(i["kind"] in ("command", "file", "url") for i in items):
+            raise Err(422, "proof_required")
+        if done and any(i["kind"] == "command" and i["exitCode"] != 0 for i in items):
+            raise Err(422, "proof_failed")
+
+    def file_route(self, m, sha, actor, h, raw):
+        person = person_of(actor)
+        if m == "PUT":
+            data = raw or b""
+            if hashlib.sha256(data).hexdigest() != sha:
+                raise Err(422, "file_hash_mismatch")
+            f = self.files.setdefault(sha, {"bytes": data, "uploads": {}})
+            created = person not in f["uploads"]
+            if created:
+                first = next(iter(f["uploads"].values()), None)
+                name = h.get("rookery-file-name", "file")
+                if first and "file_first_name" in self.bugs:
+                    name = first["name"]
+                f["uploads"][person] = {"id": f"file_{sha}", "sha256": sha, "size": len(data),
+                                        "type": h.get("content-type", "application/octet-stream"),
+                                        "name": name, "createdAt": stamp(self.now())}
+            return (201 if created else 200), dict(f["uploads"][person], created=created)
+        found = self.readable_file(person, sha)
+        if found is None:
+            message = "a file with this hash exists, but you cannot read it" if sha in self.files and \
+                "leak404" in self.bugs else f"no route {m} /files/<sha256>"
+            raise Err(404, "route_not_found", "check the path", message)
+        return 200, found if m == "HEAD" else self.files[sha]["bytes"]
+
+    # --- cards ---
+
+    def card_data(self, body):
+        def bad():
+            raise Err(422, "invalid_card")
+        for k, n in (("asked", 2000), ("did", 4000)):
+            if not isinstance(body.get(k), str) or not body[k] or len(body[k]) > n:
+                bad()
+        if len(body.get("next") or "") > 2000:
+            bad()
+        if body.get("status") not in ("done", "in-progress", "blocked", "needs-decision", "failed"):
+            bad()
+        if "kind" in body and body["kind"] not in ("decision", "review", "unblock", "info"):
+            bad()
+        if len(body.get("proof") or []) > 20:
+            bad()
+        asks = any(k in body for k in ("question", "options", "recommendation", "kind")) or \
+            body["status"] in ("blocked", "needs-decision")
+        if asks and not body.get("question"):
+            bad()
+        labels = [o.get("label") for o in body.get("options") or []]
+        if any(not isinstance(x, str) or not x for x in labels) or len(set(labels)) != len(labels):
+            bad()
+        if "recommendation" in body and body["recommendation"] not in labels:
+            bad()
+        data = {"asked": body["asked"], "did": body["did"], "status": body["status"]}
+        if asks:
+            data["ask"] = {k: body[k] for k in ("kind", "question", "options", "recommendation") if k in body}
+        for k in ("next", "repo", "repoPath", "branch", "run", "task"):
+            if k in body:
+                data[k] = body[k]
+        return data
+
+    def card(self, actor, b, body):
+        self.need_perm(actor, b, "write")
+        source = (body.get("source"), body.get("sourceRef"))
+        if (source[0] is None) != (source[1] is None):
+            raise Err(400, "usage")
+        if source[0] is not None and not (SOURCE_NAME.match(source[0]) and SOURCE_REF.match(source[1])):
+            raise Err(400, "invalid_label")
+        self.check_labels(body.get("labels"))
+        data = self.card_data(body)
+        if source[0] is not None and actor != f"{person_of(actor)}/source:{source[0]}":
+            raise Err(422, "invalid_card")
+        channel = body.get("channel") or (f"cards/{body['repo']}" if body.get("repo") else None)
+        if channel is None:
+            raise Err(400, "no_repo")
+        if body.get("proof"):
+            data["proof"], _ = self.proof(actor, body["proof"], None)
+            self.proof_rules(data["proof"], done=body["status"] == "done")
+        elif body["status"] == "done":
+            raise Err(422, "proof_required")
+        targets = [self.parse_ref(x, b) for x in body.get("links") or []]
+        for tb, tid in targets:
+            self.find(tb, tid, live=False)
+        self.sweep(b)
+        text = f"[{body['status']}] {cut(body['did'].splitlines()[0], 300)}"
+        labels = dict(body.get("labels") or {})
+        labels.update({"rookery.card": "handoff", "rookery.status": body["status"]})
+        if "ask" in data:
+            labels["rookery.inbox"] = "open"
+        if body.get("repo"):
+            labels["repo"] = body["repo"]
+        if body.get("for"):
+            labels["rookery.for"] = body["for"]
+        block = {"schema": "rookery-handoff", "version": 1, "data": data}
+        if source[0] is not None:
+            existing = next((r for r in self.msgs.values() if r["board"] == b and r["source"] == source), None)
+            if existing is not None:
+                return 200, self.source_update(actor, existing, data, text, block)
+            labels.update({"rookery.source": source[0], "rookery.source-ref": source[1]})
+        rec = self.add_message(b, actor, channel, text, labels=labels, blocks=[block])
+        rec["source"] = source if source[0] is not None else None
+        cursor = self.emit(b, "message.posted", actor, {}, rec)
+        for tb, tid in targets:
+            cursor = self.new_link(actor, rec, tb, tid)
+        return 201, self.write_result(rec, cursor)
+
+    def source_update(self, actor, rec, data, text, block):
+        if rec["deleted"]:
+            raise Err(409, "message_deleted")
+        if actor != rec["m"]["by"]:
+            raise Err(403, "message_not_owned")
+        labels = rec["m"]["labels"]
+        inbox = "open" if "ask" in data else None
+        same = rec["m"]["blocks"] == [block] and rec["m"]["text"] == text and \
+            labels.get("rookery.status") == data["status"] and labels.get("rookery.inbox") == inbox
+        if same:
+            return self.write_result(rec, self.head(), replayed=True)
+        rec["m"]["blocks"] = [block]
+        rec["m"]["text"] = text
+        labels["rookery.status"] = data["status"]
+        if inbox is None:
+            labels.pop("rookery.inbox", None)
+        else:
+            labels["rookery.inbox"] = inbox
+        rec["m"]["revision"] += 1
+        return self.write_result(rec, self.emit(rec["board"], "message.edited", actor, {}, rec))
+
+    def card_close(self, actor, b, body):
+        self.need_perm(actor, b, "write")
+        if "answer" in body and "note" in body:
+            raise Err(400, "usage")
+        self.sweep(b)
+        key = (body["source"], body["sourceRef"])
+        rec = next((r for r in self.msgs.values() if r["board"] == b and r["source"] == key), None)
+        if rec is None:
+            raise Err(404, "message_not_found")
+        if actor != rec["m"]["by"]:
+            raise Err(403, "message_not_owned")
+        if rec["m"]["labels"].get("rookery.inbox") == "done":
+            return self.write_result(rec, self.head(), replayed=True)
+        text = body.get("answer") or body.get("note")
+        if text:
+            reply = self.add_message(b, actor, rec["m"]["channel"], text, re_=rec["id"])
+            self.emit(b, "message.posted", actor, {}, reply)
+        sets = {"rookery.inbox": "done"}
+        if body.get("answer") in self.option_labels(rec):
+            sets["rookery.choice"] = body["answer"]
+        return self.write_result(rec, self.set_labels(rec, actor, sets))
+
+    def ask_of(self, rec):
+        for blk in rec["m"]["blocks"]:
+            if blk["schema"] == "rookery-handoff":
+                return blk["data"].get("ask") or {}
+        return {}
+
+    def option_labels(self, rec):
+        return [o["label"] for o in self.ask_of(rec).get("options", [])]
+
+    # --- inbox and resolve ---
+
+    def item_kind(self, rec):
+        if rec["deleted"]:
+            return None
+        if rec["m"]["labels"].get("rookery.inbox") == "open":
+            return "card"
+        t = rec["task"]
+        if t and t["state"] == "blocked" and t["blockKind"] == "person":
+            return "task"
+        if t and t["state"] == "waiting" and self.stuck_needs(t):
+            return "stuck"
+        return None
+
+    def stuck_needs(self, t):
+        return [n for n in t["needs"] if self.msgs[n.rsplit(":", 1)[1]]["task"]["state"] in ("failed", "canceled")]
+
+    def item_for(self, rec, kind):
+        if kind == "card":
+            return rec["m"]["labels"].get("rookery.for") or person_of(rec["m"]["by"])
+        return person_of(rec["task"]["owner"])
+
+    def inbox(self, person, q):
+        boards = [x for x in (q.get("boards") or "").split(",") if x] or list(self.boards)
+        items = []
+        for i in self.order:
+            rec = self.msgs[i]
+            kind = self.item_kind(rec)
+            if kind is None or rec["board"] not in boards or not self.can_read(person, rec["board"]):
+                continue
+            if self.item_for(rec, kind) != person:
+                continue
+            if q.get("repo") and rec["m"]["labels"].get("repo") != q["repo"]:
+                continue
+            ask = self.ask_of(rec) if kind == "card" else {}
+            question = {"card": ask.get("question", ""), "task": rec["task"]["reason"] if rec["task"] else "",
+                        "stuck": "a need failed or was canceled"}[kind]
+            item = {"id": self.qid(rec["board"], i), "type": kind, "board": rec["board"],
+                    "channel": rec["m"]["channel"], "by": rec["m"]["by"], "for": person,
+                    "createdAt": rec["m"]["createdAt"], "question": question, "options": ask.get("options", []),
+                    "recommendation": ask.get("recommendation"),
+                    "source": rec["source"][0] if rec["source"] else None}
+            if kind == "card":
+                item.update(text=rec["m"]["text"], labels=dict(rec["m"]["labels"]))
+            if kind == "stuck":
+                item["needs"] = self.stuck_needs(rec["task"])
+            items.append((rec["seq"], item))
+        for lid, n in self.notices.items():
+            lk = self.links[lid]
+            if person_of(lk["by"]) != person or lk["board"] not in boards or not self.can_read(person, lk["board"]):
+                continue
+            src = self.msgs[lk["from"]]
+            items.append((n["seq"], {"id": self.qid(lk["board"], lid), "type": "link", "board": lk["board"],
+                                     "channel": src["m"]["channel"], "by": lk["by"], "for": person,
+                                     "createdAt": n["at"], "question": "a linked message changed", "options": [],
+                                     "recommendation": None, "source": None,
+                                     "link": self.view_link(lk, person), "previousStatus": n["previous"]}))
+        return {"items": [x for _, x in sorted(items, key=lambda p: p[0])], "cursor": self.head()}
+
+    def resolve(self, actor, b, mid, body):
+        self.need_perm(actor, b, "read")
+        if "/" in actor:
+            raise Err(403, "as_required")
+        if "answer" not in body and not body.get("dismiss"):
+            raise Err(400, "usage")
+        self.sweep(b)
+        rec = self.find(b, mid)
+        if rec["source"]:
+            raise Err(409, "source_card", "a source card is answered in its source tool, which closes it")
+        kind = self.item_kind(rec)
+        if kind is None:
+            raise Err(422, "invalid_card")
+        if self.item_for(rec, kind) != actor and "resolve" not in self.perms(actor, b):
+            raise Err(403, "forbidden")
+        if kind != "card":
+            self.owner_check(actor, rec)
+        text = body["answer"] if "answer" in body else f"Dismissed: {body.get('note') or 'no reason given'}"
+        if kind == "task":
+            self.emit(b, "task.unblocked", actor, {}, rec)
+            self.ready_or_waiting(rec, actor, reason=None, blockKind=None)
+        reply = self.add_message(b, actor, rec["m"]["channel"], text, re_=rec["m"]["re"] or rec["id"],
+                                 reply_to=rec["id"] if rec["m"]["re"] else None)
+        cursor = self.emit(b, "message.posted", actor, {}, reply)
+        if kind == "card":
+            sets = {"rookery.inbox": "done"}
+            if body.get("answer") in self.option_labels(rec):
+                sets["rookery.choice"] = body["answer"]
+            cursor = self.set_labels(rec, actor, sets)
+        return self.write_result(reply, cursor, item=self.qid(b, rec["id"]))
+
+    # --- links ---
+
+    def status_of(self, rec, recorded=False):
+        if rec["deleted"]:
+            return "deleted"
+        if rec["task"]:
+            return rec["task"]["state"] if recorded else self.state_of(rec)
+        return rec["m"]["labels"].get("rookery.status") or "message"
+
+    def target(self, rec, person):
+        out = {"ref": self.qid(rec["board"], rec["id"]), "board": rec["board"], "id": rec["id"],
+               "status": self.status_of(rec)}
+        if not self.can_read(person, rec["board"]):
+            return dict(out, stub=True)
+        kind = "task" if rec["task"] else "card" if rec["m"]["labels"].get("rookery.card") else "message"
+        out.update(stub=False, kind=kind, message=self.view_message(rec))
+        if rec["task"]:
+            out["task"] = self.view_task(rec)
+        return out
+
+    def view_link(self, lk, person):
+        return {"id": lk["id"], "ref": self.qid(lk["board"], lk["id"]), "from": self.qid(lk["board"], lk["from"]),
+                "to": self.qid(lk["to_board"], lk["to"]), "by": lk["by"], "createdAt": lk["createdAt"],
+                "target": self.target(self.msgs[lk["to"]], person_of(person))}
+
+    def new_link(self, actor, rec, tb, tid):
+        lid = f"lnk_{len(self.links) + 1:020d}"
+        self.links[lid] = {"id": lid, "board": rec["board"], "from": rec["id"], "to": tid, "to_board": tb,
+                           "by": actor, "createdAt": stamp(self.now()),
+                           "seen": self.status_of(self.msgs[tid], recorded=True)}
+        self.emit(rec["board"], "link.added", actor, {"link": self.view_link(self.links[lid], actor)}, rec)
+        return lid
+
+    def link_add(self, actor, b, mid, body):
+        self.need_perm(actor, b, "write")
+        tb, tid = self.parse_ref(body["to"], b)
+        self.sweep(b)
+        rec = self.find(b, mid)
+        if rec["m"]["re"]:
+            raise Err(400, "usage")
+        self.find(tb, tid, live=False)
+        for lk in self.links.values():
+            if lk["from"] == mid and lk["to"] == tid and person_of(lk["by"]) == person_of(actor):
+                return 200, {"link": self.view_link(lk, actor), "cursor": self.head(), "replayed": True}
+        lid = self.new_link(actor, rec, tb, tid)
+        return 201, {"link": self.view_link(self.links[lid], actor), "cursor": self.head()}
+
+    def notice_check(self):
+        """Open or replace a link notice when a recorded event changed a target's status (R-LINK-7)."""
+        for lid, lk in self.links.items():
+            now = self.status_of(self.msgs[lk["to"]], recorded=True)
+            if now != lk["seen"]:
+                self.notices[lid] = {"previous": lk["seen"], "seq": self.next_seq(), "at": stamp(self.now())}
+                lk["seen"] = now
+
+    def link_resolve(self, actor, b, lid, body):
+        self.need_perm(actor, b, "read")
+        lk = self.links.get(lid)
+        if lk is None or lk["board"] != b:
+            raise Err(404, "link_not_found")
+        if "/" in actor:
+            raise Err(403, "as_required")
+        if person_of(lk["by"]) != actor:
+            raise Err(403, "forbidden")
+        self.notices.pop(lid, None)
+        return {"link": self.view_link(lk, actor), "cursor": self.head()}
+
+    def refs(self, actor, q):
+        out = []
+        for ref in [x for x in (q.get("ids") or "").split(",") if x]:
+            b, mid = self.parse_ref(ref, None)
+            rec = self.msgs.get(mid)
+            if rec is None or (b and rec["board"] != b):
+                raise Err(404, "message_not_found")
+            out.append(self.target(rec, person_of(actor)))
+        return {"refs": out, "cursor": self.head()}

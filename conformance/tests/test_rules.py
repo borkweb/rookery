@@ -177,8 +177,8 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(self.run_on(core_idem.idem_8, TaskDouble()), [])
         problems = self.run_on(core_idem.idem_8, TaskDouble(replay_stored=True))
         self.assertEqual(len(problems), 1, problems)
-        self.assertTrue(problems[0].startswith("the replay's cursor (the task.created cursor): 'c0000000003', expected "
-                                               "'c0000000002'"), problems)
+        self.assertTrue(problems[0].startswith("the replay's cursor (the task.created cursor): 'c0000000004', expected "
+                                               "'c0000000003'"), problems)
 
     def test_r_prec_6_counts_a_route_not_served_as_a_failure_of_its_cell(self):
         from rookery_conformance.rules import core_prec
@@ -186,7 +186,8 @@ class TaskRules(unittest.TestCase):
         cells = {"claim": {"waiting": "task_waiting"}, "renew": {"ready": "claim_lost"}}
         with mock.patch.dict(core_prec.ERRORS, cells, clear=True), \
                 mock.patch.object(core_prec, "prec_1_requests", lambda: []):
-            problems = self.run_on(core_prec.prec_6, TaskDouble())
+            self.assertEqual(self.run_on(core_prec.prec_6, TaskDouble()), [])
+            problems = self.run_on(core_prec.prec_6, TaskDouble(bugs={"ops_not_served"}))
         self.assertEqual(len(problems), 2, problems)
         self.assertTrue(problems[0].startswith("claim on a waiting task: route not served: "), problems)
         self.assertIn("answered 404 route_not_found, expected 409", problems[0])

@@ -88,6 +88,16 @@ The exit status is 0 only when nothing else fails.
 
 A server conforms to a contract version when a run with both starts, no switch and no pending entry prints `CONFORMS`. The suite cannot check the rules that are not testable over HTTP. The server's README says how it meets them (spec/README.md, "How a server claims conformance", item 4).
 
+## Test lines narrower than their rules
+
+Each rule test does what its `Test:` line says, no more. Where the line checks less than its rule, a server can break the
+rest of the rule and still pass. These are follow-ups for the contract's Test lines:
+
+| Rule | What the rule says that the Test line does not check |
+| --- | --- |
+| R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |
+| R-SCHEMA-7 | The pattern grammar refuses flags, `\w`, `\s` and `\b`. The line tries none of them. |
+
 ## coverage.json
 
 `coverage.json` has one entry for each `Test:` line of `behavior.md`. A line that mixes kinds has one entry for each part, each with its own `part`. The categories:
@@ -109,6 +119,7 @@ A server conforms to a contract version when a run with both starts, no switch a
 - `tests/double.py` is a replay double: an HTTP server that answers from the fixtures. On each run it gives every server-made value a fresh random value: IDs, cursors, tokens and session IDs. It also changes the other values at `variable` pointers. It checks each request against the recording, so a replayer that does not carry a captured value into a later request fails. Every fixture must pass against it. The run prints its seed, and `--seed <n>` repeats it.
 - `tests/test_mutations.py` changes one answer at a time and checks that the replayer fails: a wrong status, a changed value, a missing header, a failed `match`, a header that `absentHeaders` forbids, a missing `matchHeaders` header, a `sameAs` value that differs, an `equalAcross` value that differs, an outcome count off by one, a `replayed` count off by one, a schema-invalid variable value, an extra key in a closed record, a captured value that a later step does not carry, a wrong header value, a parallel response that only its schema catches, a record error that only the checks on every body catch, a malformed or missing winning claim, a body on an MCP 202, a wrong reason on the MCP 401, a repeated message ID, a cursor that did not move, a first write that answers the reset's cursor, two events of one page with one cursor, and a second capture of one live value. It also checks that the answers the contract allows pass: an extra key in an error body, a body on an MCP 404, a 410 message that names the live cursor, a hint that names the live task ID, cursors where one is a prefix of a later one, and a head read right after a reset at the reset's cursor.
 - `tests/live_double.py` is a small live server. The probes pass against it, and fail against the same server when it serves one request at a time, when its hold answers at once, when its holds take 3.5 s, and when its long-polls answer 1.5 s late. The production fence passes, and fails when one path leaks, when a test path sends another `Rookery-Contract-Supported`, and when a test path's 401 sends no challenge.
+- `tests/task_double.py` is a transport double that serves the message and task model in memory, built from behavior.md and the schemas. `tests/test_double_rules.py` runs rule tests against it: each passes against the double and fails against the double with the one fault (`BUGS`) that breaks its rule.
 - The other tests cover the start-up refusals, the coverage check, the end-only `$` and the command line.
 
 ## Layout

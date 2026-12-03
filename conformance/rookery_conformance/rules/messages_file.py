@@ -57,6 +57,20 @@ def unknown_sha():
     return sha256(b"never uploaded by anyone in this run")
 
 
+def hidden_as_unknown(r, sha, what):
+    """carol's GET and HEAD of a file she may not read get 404, the same answers as for a file nobody uploaded, with
+    the hashes masked: the answer does not show whether the file exists (R-FILE-5, DEFAULT D-42)."""
+    never = unknown_sha()
+    for method in ("GET", "HEAD"):
+        theirs = r.call(method, f"/files/{sha}", who="carol")
+        none = r.call(method, f"/files/{never}", who="carol")
+        reason = "route_not_found" if method == "GET" else None
+        if r.expect(theirs, 404, reason, f"{method} {what} as carol") and \
+                r.expect(none, 404, reason, f"{method} a file nobody uploaded as carol"):
+            r.eq(same_but_id(theirs.body, sha), same_but_id(none.body, never),
+                 f"carol's {method} answer for {what} against her answer for a file nobody uploaded, hashes masked")
+
+
 @rule("R-FILE-4 an attachment names a file the person may read; at most 10, else 400; else 422 proof_missing_file",
       area=AREA)
 def file_4(r):
@@ -79,7 +93,7 @@ def file_4(r):
         # The same body: the two answers may differ only in the file ID they name.
         r.eq(same_but_id(theirs.body, sha), same_but_id(unknown.body, unknown_sha()),
              "the body for alice's file against the body for an unknown ID, file IDs masked")
-    r.expect(r.get(f"/files/{sha}", who="carol"), 404, "route_not_found", "GET the file as carol")
+    hidden_as_unknown(r, sha, "alice's file")
     t = mid(r.task(board="beta", channel="q/f4", who="carol"))
     c = r.claim("beta", t, who="carol")
     proof = [{"kind": "file", "summary": "the report", "fileId": f"file_{sha}"}]
@@ -94,7 +108,7 @@ def file_5(r):
     sha = sha256(REPORT)
     r.upload(REPORT)
     r.post(channel="f5", attachments=[{"id": f"file_{sha}"}])
-    r.expect(r.get(f"/files/{sha}", who="carol"), 404, "route_not_found", "GET as carol")
+    hidden_as_unknown(r, sha, "alice's file")
     a = r.get(f"/files/{sha}", who="bob")
     if r.expect(a, 200, what="GET as bob, who reads alpha"):
         r.eq(a.resp.body, REPORT, "the bytes bob gets")
