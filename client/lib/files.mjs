@@ -34,6 +34,15 @@ export function storeBuffer(home, buf, name, type = 'text/plain') {
   return { id: `file_${sha}`, name, type, size: buf.length, sha256: sha };
 }
 
+// The file ID that storeFile would give a path, without copying it: null when the path is not a regular file, or is over
+// the size limit (storeFile refuses both).
+export function fileIdOf(path) {
+  let st;
+  try { st = statSync(path); } catch { return null; }
+  if (!st.isFile() || st.size > MAX_FILE_BYTES) return null;
+  return `file_${createHash('sha256').update(readFileSync(path)).digest('hex')}`;
+}
+
 // Copy a file the caller names. A missing path is the caller's `missing` error.
 export function storeFile(home, path, missing) {
   let st;

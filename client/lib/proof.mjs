@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { isAbsolute, resolve } from 'node:path';
 import { fail, usage } from './errors.mjs';
-import { storeBuffer, storeFile } from './files.mjs';
+import { fileIdOf, storeBuffer, storeFile } from './files.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { cut, MAX_ATTACHMENTS, MAX_FILE_BYTES, tailChars } from './util.mjs';
 
@@ -109,16 +109,25 @@ export function callerItem(home, raw, surface) {
 
 // The shape of a caller's proof items, checked with the other arguments, before the idempotency lookup and before any file
 // is copied (contract R-PREC-1, step 7). A file item's path gets its own rules here; prepareProof copies the file later.
-// Every other item is built and checked against rookery-proof@1, which reads no file.
+// Every other item is built and checked against rookery-proof@1, which reads no file. The file items may name at most
+// MAX_ATTACHMENTS distinct files, each counted once by its ID, as prepareProof keeps them (R-PROOF-9).
 export function checkProofShapes(home, list, surface) {
   if (!Array.isArray(list)) usage('proof is a list of proof items', 'a url, file or command item; a note alone is not proof');
+  const paths = new Set();
   for (const raw of list) {
     if (raw && typeof raw === 'object' && !Array.isArray(raw) && raw.kind === 'file') {
       if (typeof raw.path !== 'string' || !raw.path) fail('invalid_block', 'a file proof item needs a path');
       checkFilePath(raw.path, surface);
+      paths.add(resolve(raw.path));
       continue;
     }
     checkBlockData(PROOF, callerItem(home, raw, surface).item);
+  }
+  // Ten paths or fewer cannot be more than ten files, so only a longer list reads its files to count their IDs. A path that
+  // is not a readable file counts once by itself; prepareProof then refuses it with its own error.
+  if (paths.size > MAX_ATTACHMENTS) {
+    const ids = new Set([...paths].map((p) => fileIdOf(p) ?? `path:${p}`));
+    if (ids.size > MAX_ATTACHMENTS) usage(`${ids.size} files`, `at most ${MAX_ATTACHMENTS} attachments for each message, counting each file once`);
   }
 }
 

@@ -1,6 +1,8 @@
 // test_mcp.mjs — the stdio MCP server: protocol, lazy store, error shape, actors and shared claims (C8b, C12a-C12e, C19f).
 import assert from 'node:assert';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { makeServer } from './lib/tools.mjs';
 import { call, env, INIT, mcpSession, newRook, rk, toolJson } from './testkit.mjs';
@@ -252,6 +254,25 @@ test('a repeat with a malformed argument gets the argument error, not the replay
   assert.equal(code(await s.tool('rookery_resolve', { id: card, as: 'user', idempotencyKey: 'r1' })), 'usage', 'an answer is required');
   assert.equal(code(await s.tool('rookery_resolve', { id: card, answer: 7, as: 'user', idempotencyKey: 'r1' })), 'usage');
   assert.equal((await s.tool('rookery_resolve', { id: card, answer: 'B', as: 'user', idempotencyKey: 'r1' })).replayed, true);
+  s.close();
+});
+
+test('a keyed complete repeat with more than 10 distinct files gets usage, not the replay: the cap is an argument check, and it counts each file once (R-PREC-1, R-PROOF-9)', async () => {
+  const b = newRook();
+  const s = keyServer(b);
+  const t1 = await s.task('one');
+  const code = (r) => (r.error ?? 'no error').split(':')[0];
+  await s.tool('rookery_tasks', { op: 'claim', id: t1 });
+  assert.equal((await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: URL_PROOF, idempotencyKey: 'd1' })).task.state, 'completed');
+  const dir = mkdtempSync(join(tmpdir(), 'rookery-cap-'));
+  const file = (name, text) => { const path = join(dir, name); writeFileSync(path, text); return { kind: 'file', path }; };
+  const eleven = Array.from({ length: 11 }, (_, n) => file(`f${n}.txt`, `file ${n}`));
+  const r = await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: eleven, idempotencyKey: 'd1' });
+  assert.equal(code(r), 'usage', JSON.stringify(r).slice(0, 200));
+  assert.match(r.error, /11 files/);
+  // Eleven paths that hold ten distinct files are ten attachments, as prepareProof keeps them: a well-formed repeat.
+  const ten = [...eleven.slice(0, 10), file('copy.txt', 'file 0')];
+  assert.equal((await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: ten, idempotencyKey: 'd1' })).replayed, true);
   s.close();
 });
 
