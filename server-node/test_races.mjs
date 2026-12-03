@@ -4,7 +4,9 @@
 //   R-EVT-10: 4 writers and a reader that reads threads and then pulls after the read's cursor, 3 times;
 //   R-CLAIM-2, R-CLAIM-7: 16 actors claim one ready task, 10 times; 16 claim-readies over 4 ready tasks, 5 times;
 //     16 completes with one claim's credentials, 5 times;
-//   R-LEASE-2: 16 actors claim one lapsed task, 5 times; each lapse is recorded once.
+//   R-LEASE-2: 16 actors claim one lapsed task, 5 times; each lapse is recorded once;
+//   R-SHARE-12: 16 actors join one shared task with max 3, 10 times, and with no max; 16 participants complete one
+//     task under any and under quorum:3, 5 times each.
 // CI runs this file 5 times in a row (C7).
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -287,4 +289,58 @@ describe('R-LEASE race group', () => {
       assert.equal((await eventsOf(from, id)).filter((e) => e.type === 'task.expired').length, 1);
     }
   });
+});
+
+describe('R-SHARE race group', () => {
+  before(probes);
+  const shared = async (body) => (await s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel: 'race/s', text: 't', participation: 'shared', ...body } })).body.message.id;
+  const joinAll = (id) => Promise.all(ACTORS.map((a) => s.req('POST', `/boards/alpha/tasks/${id}/join`, { ...a, body: {} })));
+  const taskOf = async (id) => (await s.req('GET', `/boards/alpha/messages/${id}`, { person: 'alice' })).body.task;
+
+  test('R-SHARE-12, R-SHARE-4: 16 actors join one shared task with max 3 at once: three 200 with epochs 1 to 3, thirteen 409 task_full, three task.joined (10 runs)', async () => {
+    for (let run = 0; run < 10; run++) {
+      const id = await shared({ max: 3 });
+      const from = await head();
+      const rs = await joinAll(id);
+      const won = rs.filter((r) => r.status === 200);
+      assert.deepEqual(won.map((r) => r.body.epoch).sort(), [1, 2, 3], JSON.stringify(rs.map((r) => r.status)));
+      assert.deepEqual(rs.filter((r) => r.status !== 200).map((r) => [r.status, r.body.reason]), Array(13).fill([409, 'task_full']));
+      const v = await taskOf(id);
+      assert.deepEqual([v.state, v.participants.length], ['claimed', 3]);
+      const evs = await eventsOf(from, id);
+      assert.equal(evs.filter((e) => e.type === 'task.joined').length, 3);
+      assert.equal(evs.filter((e) => e.type === 'labels.changed').length, 1, 'one join fills it');
+    }
+  });
+
+  test('R-SHARE-12: 16 actors join one shared task with no max at once: sixteen 200 with distinct epochs (5 runs)', async () => {
+    for (let run = 0; run < 5; run++) {
+      const id = await shared({});
+      const rs = await joinAll(id);
+      assert.deepEqual(rs.map((r) => r.status), Array(16).fill(200));
+      assert.deepEqual(rs.map((r) => r.body.epoch).sort((a, b) => a - b), Array.from({ length: 16 }, (_, i) => i + 1));
+      assert.equal((await taskOf(id)).participants.length, 16);
+    }
+  });
+
+  for (const completion of ['any', 'quorum:3']) {
+    test(`R-SHARE-12: 16 participants complete one task under ${completion} at once: exactly one finishing completion, one task.completed, the rest 409 task_finished (5 runs)`, async () => {
+      const need = completion === 'any' ? 1 : 3;
+      for (let run = 0; run < 5; run++) {
+        const id = await shared({ completion });
+        const joins = await joinAll(id);
+        const from = await head();
+        const proof = [{ kind: 'url', url: 'https://ci.example.test/1' }];
+        const rs = await Promise.all(ACTORS.map((a, i) => s.req('POST', `/boards/alpha/tasks/${id}/complete`, { ...a, body: { epoch: joins[i].body.epoch, token: joins[i].body.token, proof } })));
+        const ok = rs.filter((r) => r.status === 200);
+        assert.equal(ok.length, need, JSON.stringify(rs.map((r) => r.status)));
+        assert.equal(ok.filter((r) => r.body.task.state === 'completed').length, 1, 'exactly one request completes the task');
+        assert.deepEqual(rs.filter((r) => r.status !== 200).map((r) => [r.status, r.body.reason]), Array(16 - need).fill([409, 'task_finished']));
+        const evs = await eventsOf(from, id);
+        assert.equal(evs.filter((e) => e.type === 'task.completed').length, 1);
+        assert.equal(evs.filter((e) => e.type === 'task.result').length, need);
+        assert.equal(evs.filter((e) => e.type === 'task.stopped').length, 16 - need);
+      }
+    });
+  }
 });
