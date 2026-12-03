@@ -18,7 +18,7 @@ const isMeta = (e) => e.method === 'GET' && e.path.split('?')[0] === '/meta';
 
 // A server that has moved past the client: every request but meta gets the refusal, and from the first refusal on its
 // meta says the same range, so no later check clears the mark by accident.
-function refuse(f, { upgrade = 'client', minimum = '0.4.0', current = '0.5.0' } = {}) {
+function refuse(f, { upgrade = 'client', minimum = '0.5.0', current = '0.6.0' } = {}) {
   f.answer = () => {
     f.meta.contract = { minimum, current };
     return refusal({ upgrade, minimum, current });
@@ -65,12 +65,12 @@ test('R-VER-C2 the refusal marks the server with its range and side', async () =
     await writeAsync(b, ['post', 'c2', 'refused'], {}, r);
     const m = markOf(b, r, 'upgrade_required');
     assert.ok(m, `brief has the mark: ${JSON.stringify(marksOf(b, r))}`);
-    assert.deepStrictEqual([m.range, m.upgrade, m.hint], [{ min: '0.4.0', current: '0.5.0' }, 'client', 'update the rookery client']);
+    assert.deepStrictEqual([m.range, m.upgrade, m.hint], [{ min: '0.5.0', current: '0.6.0' }, 'client', 'update the rookery client']);
   } finally { await f.close(); }
 });
 
 test('R-VER-C3 brief and inbox show the mark with its range, side and hint', async () => {
-  for (const [upgrade, minimum, current, hint] of [['client', '0.4.0', '0.5.0', 'update the rookery client'], ['server', '0.2.0', '0.2.0', "the server's operator must update it"]]) {
+  for (const [upgrade, minimum, current, hint] of [['client', '0.5.0', '0.6.0', 'update the rookery client'], ['server', '0.2.0', '0.2.0', "the server's operator must update it"]]) {
     const { b, f, r } = await box();
     try {
       refuse(f, { upgrade, minimum, current });
@@ -246,7 +246,7 @@ test('R-VER-C9 a response without Rookery-Contract-Supported is a transport erro
 test("R-VER-C10 the last meta result decides header_stripped, not the refusal body's range (ruling 16)", async () => {
   const { b, f, r } = await box();
   try {
-    f.answer = () => refusal({ upgrade: 'client', minimum: '0.4.0', current: '0.5.0', clientVersion: null });
+    f.answer = () => refusal({ upgrade: 'client', minimum: '0.5.0', current: '0.6.0', clientVersion: null });
     const w = await writeAsync(b, ['post', 'c10', 'meta accepts, the body does not'], {}, r);
     assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'header_stripped'], `${w.out} ${w.err}`);
     assert.deepStrictEqual(marksOf(b, r).map((m) => m.kind).filter((k) => k === 'header_stripped' || k === 'upgrade_required'), ['header_stripped']);

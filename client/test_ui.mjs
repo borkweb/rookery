@@ -110,14 +110,14 @@ test('the version handshake comes before the token; GET /meta is exempt and the 
   const meta = await uiRequest(ui, { path: '/meta', contract: null });
   assert.equal(meta.status, 200);
   const version = readFileSync(join(ROOT, 'spec/VERSION'), 'utf8').trim();
-  assert.deepEqual(meta.json.contract, { minimum: version, current: version });
-  assert.equal(meta.headers['rookery-contract-supported'], `min=${version}, current=${version}`);
+  assert.deepEqual(meta.json.contract, { minimum: '0.3.0', current: version });
+  assert.equal(meta.headers['rookery-contract-supported'], `min=0.3.0, current=${version}`);
   for (const contract of [null, '0.2.9', 'banana', '0.3', '00.3.0']) {
     const r = await uiRequest(ui, { path: '/boards', token: null, contract });
     assert.equal(r.status, 426, String(contract));
     assert.equal(r.json.reason, 'upgrade_required');
     assert.equal(r.json.upgrade, 'client');
-    assert.deepEqual(r.json.contract, { minimum: version, current: version });
+    assert.deepEqual(r.json.contract, { minimum: '0.3.0', current: version });
     assert.equal(r.headers.upgrade, `rookery-contract/${version}`);
   }
   const newer = await uiRequest(ui, { path: '/boards', contract: '1.0.0' });

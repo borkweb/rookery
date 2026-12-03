@@ -161,7 +161,7 @@ const FORMS = [
 ];
 // Write verbs that stay local, and the sync verbs, which are writes under R-LOCAL-C1 but route nothing.
 const LOCAL_ONLY = new Set(['watch']);
-const SYNC_VERBS = new Set(['sync', 'outbox retry', 'outbox drop']);
+const SYNC_VERBS = new Set(['sync', 'outbox retry', 'outbox drop', 'follow', 'unfollow']);
 const NOT_ROUTED_YET = new Set(['tasks run']);
 
 test('R-ROUTE-C5 routing covers every write verb', async () => {
@@ -269,8 +269,8 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     const r2 = mkRepo(b2, 'web', { origin: ORIGIN });
     writeRouting(b2, valid(f.url));
     f.answer = () => {
-      f.meta.contract = { minimum: '0.4.0', current: '0.5.0' };
-      return refusal({ upgrade: 'client', minimum: '0.4.0', current: '0.5.0' });
+      f.meta.contract = { minimum: '0.5.0', current: '0.6.0' };
+      return refusal({ upgrade: 'client', minimum: '0.5.0', current: '0.6.0' });
     };
     await writeAsync(b2, ['post', 'c14', 'refused'], {}, r2);
     f.clear();

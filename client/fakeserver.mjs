@@ -19,7 +19,9 @@
 import { createServer } from 'node:http';
 
 export const HANG = Symbol('hang');
-export const CONTRACT = '0.3.0';
+import { CONTRACT } from './lib/profile.mjs';
+
+export { CONTRACT };
 
 // The meta body of a server that accepts the client: the shape of spec/fixtures/meta.json.
 export function metaBody(name, { minimum = '0.2.0', current = CONTRACT, capabilities } = {}) {
@@ -42,7 +44,7 @@ export function metaBody(name, { minimum = '0.2.0', current = CONTRACT, capabili
 
 // A version refusal body (spec/fixtures/upgrade-required.json): `upgrade` is 'client' (426 upgrade_required) or
 // 'server' (400 server_upgrade_required).
-export function refusal({ upgrade = 'client', minimum = '0.4.0', current = '0.5.0', clientVersion = CONTRACT } = {}) {
+export function refusal({ upgrade = 'client', minimum = '0.5.0', current = '0.6.0', clientVersion = CONTRACT } = {}) {
   const client = upgrade === 'client';
   const hint = client ? 'update the rookery client' : "ask the server's operator to update it";
   return {

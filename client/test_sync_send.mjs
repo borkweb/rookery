@@ -239,7 +239,11 @@ test('R-VER-C3 brief --json servers and routing keys', async () => {
     };
     const seen = new Set();
     for (const s of brief.servers) {
-      assert.deepStrictEqual(keys(s), ['counts', 'marks', 'name', 'ops'], s.name);
+      assert.deepStrictEqual(keys(s), ['copy', 'counts', 'marks', 'name', 'ops'], s.name);
+      if (s.copy !== null) {
+        assert.deepStrictEqual(keys(s.copy), ['age', 'boards', 'syncedAt'], `${s.name} copy`);
+        for (const x of s.copy.boards) assert.deepStrictEqual(keys(x), ['board', 'reason', 'status', 'syncedAt'], `${s.name} copy board`);
+      }
       assert.deepStrictEqual(keys(s.counts), ['attention', 'expired', 'queued', 'refused'], `${s.name} counts`);
       for (const o of s.ops) assert.deepStrictEqual(keys(o), OP, `${s.name} op`);
       for (const m of s.marks) {

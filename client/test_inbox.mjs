@@ -173,7 +173,7 @@ test('no write path lets another actor change a source card\'s labels', async ()
     ['tasks create as source:ci through --as', ['tasks', 'create', C, ...lab, '--as', 'source:ci'], 'invalid_profile'],
   ];
   // sync, outbox retry and outbox drop work on the server outboxes (client/lib/outbox.mjs) and write no message.
-  const exempt = new Set(['post', 'card', 'watch', 'link', 'schemas create', 'tasks create', 'tasks run', 'sync', 'outbox retry', 'outbox drop']);
+  const exempt = new Set(['post', 'card', 'watch', 'link', 'schemas create', 'tasks create', 'tasks run', 'sync', 'outbox retry', 'outbox drop', 'follow', 'unfollow']);
   for (const [name, args, code] of cli) {
     const r = rk(b, [...args, '--json'], { ROOKERY_PROFILE: me });
     if (code) assert.equal(r.errJson().reason, code, name); else assert.ok(r.code !== undefined, name);
