@@ -18,6 +18,10 @@
 //
 // What it cannot see: a URL that reaches a sink through a variable. The web app sends every request through ui/src/api.ts
 // with paths relative to the page, and the CSP (connect-src 'self') blocks the rest in the browser.
+//
+// What it flags although it is not a request: a sink inside a comment. Skipping comments safely would need a lexer that
+// tells strings and regex literals apart in minified code; markdown.js holds "/*" inside its data strings, so a simpler
+// skip would hide every sink after them. The bundle's minifier keeps no such comment today.
 import assert from 'node:assert';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
@@ -33,11 +37,12 @@ const UI = join(HERE, 'ui');
 const TEXT = new Set(['.html', '.js', '.css', '.svg']);
 const FONTS = new Set(['.woff2']);
 
-// A URL that leaves the page's origin: a scheme other than data: and blob:, or // (a browser reads /\ as // too). A
+// A URL that leaves the page's origin: a scheme other than data:, blob:, mailto:, tel:, about: and javascript:, which load
+// nothing from another origin, or // (a browser reads /\ as // too). A
 // JavaScript string may write / as \/ or \u002f.
 function offOrigin(raw) {
   const url = raw.trim().replace(/\\u002f/gi, '/').replace(/\\\//g, '/');
-  if (/^(?:data|blob):/i.test(url)) return false;
+  if (/^(?:data|blob|mailto|tel|about|javascript):/i.test(url)) return false;
   return /^[a-z][a-z0-9+.-]*:/i.test(url) || /^[/\\]{2}/.test(url);
 }
 
@@ -68,7 +73,8 @@ const JS_SINKS = [
   ['importScripts()', /\bimportScripts\s*\(\s*/g],
   ['import()', /\bimport\s*\(\s*/g],
   ['a static import', /\bimport\s*(?=["'`])/g],
-  ['a static import', /\bfrom\s*(?=["'`])/g],
+  // from only at the end of an import or export clause (import {a as b} from, export * from), not as a word in a string.
+  ['a static import', /\b(?:import|export)\b[\w$\s{},*]*?\bfrom\s*(?=["'`])/g],
   ['XMLHttpRequest open()', /\.open\s*\(\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[A-Za-z_$][\w$]*)\s*,\s*/g],
   ['a JSX <script>, <link> or <form>', new RegExp(`\\(\\s*${Q}(?:script|link|form)${Q}\\s*,\\s*\\{[^{}]*?\\b(?:src|href|action)\\s*:\\s*`, 'g')],
   ['a .src, .href or .action assignment', /\.(?:src|href|action)\s*=(?![=>])\s*/g],
@@ -167,6 +173,10 @@ test('the Markdown library\'s scheme tables and other URL strings are data, not 
   assert.deepEqual(offOriginSinks('const s = "https://example.com"; fetch("/meta"); fetch(e, {}); fetch(`/files/${id}`); a.href==="https://x"', '.js'), []);
   assert.deepEqual(offOriginSinks('location.href==="https://x"; x.location=y; location.assign("/boards"); f.action="/post"; location=`#/inbox`', '.js'), []);
   assert.deepEqual(offOriginSinks('<meta http-equiv="refresh" content="0;url=/index.html"><form action="/post"></form>', '.html'), []);
+  // Schemes that load nothing from another origin: a mail or phone link, about:blank, a javascript: URL.
+  assert.deepEqual(offOriginSinks('a.href="mailto:me@example.com";b.href="tel:+15550100";i.src="about:blank";c.href="javascript:void 0";d.href=`MAILTO:x@example.com`', '.js'), []);
+  // "from" outside an import or export clause is a word in a string, not a module specifier.
+  assert.deepEqual(offOriginSinks('const msg="imported from \'https://example.com\'";const n=`copied from "https://example.com"`', '.js'), []);
 });
 
 test('the check fails on fetch("https://example.com"), and on each other kind of request to another origin, added to a copy of the bundle', () => {
@@ -188,6 +198,10 @@ test('the check fails on fetch("https://example.com"), and on each other kind of
     ['.js', app, 'new Worker("https://example.com/w.js")'],
     ['.js', app, 'import("https://example.com/module.js")'],
     ['.js', app, 'import "https://example.com/module.js";'],
+    ['.js', app, 'import{a as b,c}from"https://example.com/module.js";'],
+    ['.js', app, 'export * from "https://example.com/module.js";'],
+    ['.js', app, "export{d}from'//example.com/module.js';"],
+    ['.js', app, 'import e,{f}from`https://example.com/module.js`;'],
     ['.js', app, 'navigator.sendBeacon("https://example.com/beacon",d)'],
     ['.js', app, 'el.innerHTML=`<script src="https://example.com/x.js"></script>`'],
     ['.js', app, '(0,k.jsx)(`link`,{rel:`stylesheet`,href:`https://example.com/x.css`})'],
