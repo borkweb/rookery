@@ -15,14 +15,14 @@ their expiry, needs, proof, cards and source cards, the inbox and resolve. Part 
 their notices and `GET /refs`, a card's links, moves, search, the board views (counts, history, backlinks) and
 `POST /batch`. Part B5 adds the MCP endpoint at `/mcp`: sessions, the eight tools on the sync API's own ops, and the
 version check of R-VER-11. Part B6 adds the board snapshot of contract 0.4.0, `GET /boards/{board}/snapshot`, under
-the capability `board-snapshot` (R-SNAP-1 to R-SNAP-7).
+the capability `board-snapshot` (R-SNAP-1 to R-SNAP-7). Wave W4 adds the shared tasks of contract 0.3.0 under the
+capability `shared-tasks` (R-SHARE-1 to R-SHARE-16): join, finish, the completion rules, lapses of each participation,
+blind results, and `task.join` and `task.finish` in `/batch` and `rookery_tasks`.
 
-server-node does not conform to 0.4.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
-
-Its meta reports `contract {minimum 0.2.0, current 0.4.0}`, the eight baseline capabilities (`batch`, `checkout`,
-`events.wait`, `files`, `links`, `mcp`, `move`, `test-mode`) and `board-snapshot`, without `shared-tasks`. The routes of shared tasks
-(`join`, `finish`) get `404 route_not_found`, and a task create with `participation: "shared"` gets `400 usage` that
-names `shared-tasks` (S-1). Without it, `max`, `completion` and `blind` are ignored (R-SHARE-2).
+Its meta reports `contract {minimum 0.2.0, current 0.4.0}` and the ten capabilities of 0.4.0 (`batch`,
+`board-snapshot`, `checkout`, `events.wait`, `files`, `links`, `mcp`, `move`, `shared-tasks`, `test-mode`).
+`join` or `finish` on a single task gets `409 task_not_shared`. Without `participation: "shared"`, `max`, `completion`
+and `blind` are ignored (R-SHARE-2). A 0.2.0 client gets the same view, with the six shared keys (D-73).
 
 server-node is not deployed anywhere. It runs in CI and on a developer's machine.
 
@@ -45,7 +45,7 @@ node server-node/server.mjs --config server-node/ci/production.json --store /tmp
 ```
 
 `server-node/ci/conformance.sh` starts both on port 0, each on a new store, and runs the conformance suite against
-them with `--without-capability shared-tasks`. It replays the fixtures listed in `server-node/ci/fixtures.txt` and runs
+them with no capability turned off. It replays the fixtures listed in `server-node/ci/fixtures.txt` and runs
 the rule tests of the rule IDs in `server-node/ci/rules.txt` (`--rules-file`), the ones of the parts that have landed,
 with the start-up checks and the probes. Each part adds its own; `rules.txt` names what each left-out core rule test
 waits for. Set `CONFORMANCE_DIR` to run the suite from another checkout.
@@ -605,7 +605,7 @@ change.
 | A search, backlinks or history `limit` over `maxPageSize`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
 | A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
-| A batch op whose single endpoint this server does not serve (`task.join`, `task.finish` without `shared-tasks`). | A route error: `404 route_not_found` for the whole batch, nothing applied (R-BATCH-8). |
+| A batch op whose single endpoint this server does not serve (none today; `test_batch.mjs` removes the `finish` route to make one). | A route error: `404 route_not_found` for the whole batch, nothing applied (R-BATCH-8). |
 | A batch `link.remove` names a link only, but its single endpoint's path also names the link's source message (R-BATCH-5), and R-LINK-8 answers an unknown link with `404 link_not_found`. | Ruled: the op finds the source from the link only when that message is on the op's board now. An unknown link, a link from another board and a link whose source moved off the board all get `404 link_not_found`, whose text names only the link ID sent, so the answer shows nothing of a board the person may not read (D-42). |
 | Whether a source card's `links` (R-CARD-7) count as its content on an update (R-SOURCE-2). | Ruled: they do. An update that adds a link is a change: not `replayed`, it emits the `link.added` events, and its `cursor` is the last of them (R-EVT-9). An update with the same content and the same links is a replay that emits nothing. A card's `cursor`, and its key replay's, is always the write's last event, its `link.added` events included. |
 | An empty entry in `GET /refs` `ids`, such as a trailing comma. R-LINK-5 is silent. | `400 usage`, as the reference client refuses `parseRef('')`. An empty entry counts toward the 500. |
@@ -621,9 +621,7 @@ change.
 | A body over 16 MiB on `/mcp`. | `413 request_too_large` with the plain error body, as on every route (step 4); not a JSON-RPC error. |
 | `rookery_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |
 | `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: `stub` is the target that `GET /refs` gives for the qualified ID (R-LINK-4), the message's reference, board, ID and status, and nothing else, and `cursor` is that read's. The tool runs the refs op itself, with the board the call named, so an ID from another board gets `404 message_not_found`, as a missing one does (D-42). A message that moved to a board the person reads is followed, as `GET /refs` follows it (R-MOVE-5), and read there. A person who reads the old board does not take this path: `rookery_read` of the old reference runs the thread read, and gets `409 message_moved` with the new reference, as `GET /boards/{old}/messages/{id}` does (R-MOVE-4). |
-| `rookery_tasks` with op `join` or `finish` while `shared-tasks` is off. | `404 route_not_found`, as their sync routes (S-1). |
 | An unexpected fault inside a tool. | An `isError` result `internal: ...` (R-MCP-5), logged on stderr; not a JSON-RPC error. |
-| R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
 
 ## Layout
 
@@ -642,12 +640,13 @@ change.
 | `lib/tools.mjs` | The eight MCP tools, each on the ops of the sync routes through `runOp`; the served input schemas (`$ref` inlined); `rookery_brief`. |
 | `lib/sessions.mjs` | MCP sessions, in memory, and the prefixes issued to each person (`mcp_prefixes`). |
 | `lib/tasks.mjs`, `lib/proof.mjs` | The task model (state, claims, leases and their expiry, needs) and proof items. |
+| `lib/shared.mjs` | Shared tasks (W4): participations and results, the lazy state of reads, join, the completion rules, finish and the stops, the lapse of one participation, and blind results. |
 | `lib/labels.mjs` | Message labels as rows: a message's labels in their order, one label, and the SQL of a label condition. |
 | `lib/config.mjs`, `lib/version.mjs`, `lib/ijson.mjs`, `lib/clock.mjs`, `lib/notify.mjs`, `lib/errors.mjs` | Config checks, the version range, I-JSON parsing, the test clock, long-poll wake-ups, error codes. |
 
 ## Rule table
 
-One row for each rule in `spec/rules/behavior.md` that does not end in `-C<n>` and is not R-SHARE (S-8). "B1" rows
+One row for each rule in `spec/rules/behavior.md` that does not end in `-C<n>` (S-8). "B1" rows
 name the tests that prove the rule; the files are in this folder. `test_readme.mjs` checks that the table has
 exactly these rows, and that each B1 row's test files name the rule.
 
@@ -665,7 +664,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VER-10 | none | Rule for contract versions, not for a server. |
 | R-VER-11 | B5 | test_mcp.mjs, test_handshake.mjs; fixture `mcp-initialize-and-call`; the suite's rule tests (area mcp) |
 | R-VER-12 | B1 | test_messages.mjs (the message object); the claim result and the task view: the fixtures of ci/fixtures.txt, checked by the suite |
-| R-VER-13 | expected failure | Expected failure (S-1): server-node does not serve shared tasks, so it does not conform to 0.3.0 or 0.4.0. It lists `board-snapshot` (test_handshake.mjs). |
+| R-VER-13 | B1 | test_handshake.mjs (meta lists `shared-tasks` and `board-snapshot`, the capabilities of 0.3.0 and 0.4.0); fixture `meta` |
 | R-VER-14 | B1 | test_testmode.mjs; fixture `range-rules` |
 | R-TIME-1 | B1 | test_messages.mjs |
 | R-TIME-2 | B1 | test_events.mjs (`wait` and `ms`), test_tasks.mjs (`leaseMs: "30m"` on a claim) |
@@ -771,6 +770,22 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-NEEDS-4 | B3 | test_tasks.mjs |
 | R-NEEDS-5 | B3 | test_tasks.mjs |
 | R-NEEDS-6 | B3 | test_tasks.mjs |
+| R-SHARE-1 | W4 | test_handshake.mjs, test_fixtures_smoke.mjs; fixture `meta` |
+| R-SHARE-2 | W4 | test_shared.mjs, test_tasks.mjs, test_handshake.mjs |
+| R-SHARE-3 | W4 | test_shared.mjs; fixture `shared-join-and-full` |
+| R-SHARE-4 | W4 | test_shared.mjs, test_races.mjs; fixture `shared-join-and-full` |
+| R-SHARE-5 | W4 | test_shared.mjs; fixture `shared-join-and-full` |
+| R-SHARE-6 | W4 | test_shared.mjs |
+| R-SHARE-7 | W4 | test_shared.mjs; fixture `shared-completion-all` |
+| R-SHARE-8 | W4 | test_shared.mjs; fixture `shared-finish` |
+| R-SHARE-9 | W4 | test_shared.mjs, test_tasks.mjs; fixture `shared-finish` |
+| R-SHARE-10 | W4 | test_shared.mjs |
+| R-SHARE-11 | W4 | test_shared.mjs; fixture `shared-lapse` |
+| R-SHARE-12 | W4 | test_races.mjs |
+| R-SHARE-13 | W4 | test_shared.mjs |
+| R-SHARE-14 | W4 | test_shared.mjs |
+| R-SHARE-15 | W4 | test_shared.mjs; fixture `shared-blind` |
+| R-SHARE-16 | W4 | test_mcp.mjs, test_batch.mjs |
 | R-PROOF-1 | B3 | test_tasks.mjs, test_cards.mjs |
 | R-PROOF-2 | B3 | test_tasks.mjs |
 | R-PROOF-3 | B3 | test_tasks.mjs |
