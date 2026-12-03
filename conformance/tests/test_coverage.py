@@ -44,19 +44,18 @@ class Coverage(unittest.TestCase):
         print("\n    " + coverage.describe(counts))
 
     def test_every_landed_entry_is_tested_and_no_other(self):
-        # core, messages and tasks have landed whole, and cross-board family by family. A shared-tasks part of a
-        # rule (area shared-tasks, or capability shared-tasks) stays pending: shared tasks are not served yet.
+        # core, messages, tasks and cross-board have landed whole. A shared-tasks part of a tasks or cross-board rule
+        # stays pending (its area is shared-tasks, or it needs the capability): shared tasks are not served yet.
         http = [e for e in coverage.entries() if e.get("category") == "http"]
 
         def landed(e):
-            return e["area"] in ("core", "messages", "tasks") or (
-                e["area"] == "cross-board" and e.get("capability") != "shared-tasks" and
-                e["rule"].startswith(("R-LINK-", "R-VIEW-", "R-SEARCH-", "R-BATCH-")))
+            return e["area"] in ("core", "messages", "tasks") or (e["area"] == "cross-board" and
+                                                                  e.get("capability") != "shared-tasks")
 
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (189, 39))
+                         (195, 33))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-SHARE-1")))

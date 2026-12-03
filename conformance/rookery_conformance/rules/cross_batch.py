@@ -163,8 +163,8 @@ def batch_7(r):
         return
     ids = [pid("b7") for _ in range(most + 1)]
     a = send(r, [post_op(f"b7:{n}", m, channel="b7") for n, m in enumerate(ids)], expect=None, check_request=False)
-    r.true((a.status, a.reason) in ((400, "usage"), (413, "request_too_large")),
-           f"a batch of maxBatchOps + 1 ops answered {a.status} {a.reason}, not 400 usage or 413 request_too_large")
+    if (a.status, a.reason) != (413, "request_too_large"):
+        r.expect(a, 400, "usage", "a batch of maxBatchOps + 1 ops (or 413 request_too_large)")
     r.eq(r.threads("alpha", channel="b7").at("threads"), [], "the posts after the refused batch")
 
 

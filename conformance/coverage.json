@@ -1164,37 +1164,37 @@
   {
    "rule": "R-MOVE-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-MOVE-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-MOVE-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-MOVE-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-MOVE-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-MOVE-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {

@@ -4,12 +4,12 @@ the rule tests.
 It stands in for `Client` under `kit.Run` and the replayer: `send(method, path, headers, body, timeout)` returns a
 `Response`. It serves posts, replies, edits, deletes, reactions, labels, channels and user schemas; files; tasks and
 their operations, claims, leases on the test clock and lapses; needs; proof; cards and source cards; the inbox and
-resolve; links, their removal, `/refs` and backlinks; board counts, task history, search and batches; idempotency
-keys; events (with a long-poll wait and pruning), the head and `/meta`. Every answer passes through the kit's schema
-and record checks, as a server's does.
+resolve; links, their removal, `/refs` and backlinks; board counts, task history, search, moves and batches;
+idempotency keys; events (with a long-poll wait and pruning), the head and `/meta`. Every answer passes through the
+kit's schema and record checks, as a server's does.
 
 It is built from behavior.md and the schemas, and checked against the recorded fixtures that test_task_double.py
-replays. It is not a server: it has no moves, MCP or shared tasks, it checks few arguments, and it answers 404
+replays. It is not a server: it has no MCP or shared tasks, it checks few arguments, and it answers 404
 route_not_found for every route it does not serve.
 
 `bugs` names deliberate faults, one behavior each, so that a rule test can be shown to fail against it (see BUGS).
@@ -221,21 +221,35 @@ BUGS = {
     "batch_depends_shape": "dependsOn takes any list (R-BATCH-9)",
     "batch_stop_wins": "with stopOnError, an op that depends on a failed op gets usage, not dependency_failed "
                        "(R-BATCH-9)",
+    "move_root_only": "a move leaves the root's replies on the old board (R-MOVE-1)",
+    "move_drops_links": "a move drops the links from the moved root (R-MOVE-1)",
+    "move_resets_task": "a move makes the moved task ready (R-MOVE-1)",
+    "move_any_writer": "anyone with write on both boards may move a root (R-MOVE-2)",
+    "move_owner_first": "a move checks the mover before the target board, so an unknown board gets 403 (R-MOVE-2)",
+    "move_others_ok": "a root with another person's reply or link moves without manage (R-MOVE-2)",
+    "move_deleted_reply_counts": "a soft-deleted reply by another person still needs manage to move (R-MOVE-2)",
+    "move_source_person": "the source card's person may move it, as R-OWN-1 lets an author's person (R-MOVE-2)",
+    "move_source_key_clash": "a source card moves onto a board where its key already names a card (R-MOVE-2)",
+    "move_claimed_ok": "a claimed task moves (R-MOVE-3)",
+    "move_old_path_404": "the old path of a moved message answers 404 message_not_found (R-MOVE-4)",
+    "move_needs_old_board": "a need on a moved task still names its old board (R-MOVE-5)",
+    "move_links_old_board": "a link to a moved message still names its old board (R-MOVE-5)",
+    "move_event_new_only": "a move emits message.moved only on the new board (R-MOVE-6)",
     "link_remove_owner_first": "a link removal checks the remover before the link, so an unknown link gets 403 "
                                "(R-LINK-8)",
 }
 
 
 class Err(Exception):
-    def __init__(self, status, reason, hint=None, message=None, headers=(), leak=None, extra=None):
+    def __init__(self, status, reason, hint=None, message=None, headers=(), leak=None, extra=None, next_=()):
         super().__init__(reason)
         self.status, self.reason, self.hint, self.headers, self.leak = status, reason, hint, list(headers), leak
-        self.extra = extra or {}
+        self.extra, self.next = extra or {}, list(next_)
         self.message = message or reason.replace("_", " ")
 
 
 def error_body(e):
-    return {"reason": e.reason, "message": e.message, "hint": e.hint, "next": [], **e.extra}
+    return {"reason": e.reason, "message": e.message, "hint": e.hint, "next": e.next, **e.extra}
 
 
 def stamp(ms):
@@ -610,6 +624,8 @@ class TaskDouble:
                 return 200, self.resolve(actor, b, mid, body)
             if m == "POST" and rest[2:] == ["links"]:
                 return self.link_add(actor, b, mid, body)
+            if m == "POST" and rest[2:] == ["move"]:
+                return 200, self.move(actor, b, mid, body)
             if m == "DELETE" and len(rest) == 4 and rest[2] == "links":
                 return 200, self.link_remove(actor, b, mid, rest[3])
         raise Err(404, "route_not_found")
@@ -632,8 +648,15 @@ class TaskDouble:
         self.order.append(mid)
         return rec
 
+    def moved_from(self, rec, b):
+        """R-MOVE-4: a message that left board b answers 409 message_moved there, with its new ID first in next."""
+        if rec is not None and rec["board"] != b and b in rec.get("was", ()) and "move_old_path_404" not in self.bugs:
+            raise Err(409, "message_moved", next_=[self.qid(rec["board"], rec["id"])],
+                      message=f"{rec['id']} moved to {rec['board']}")
+
     def find(self, b, mid, live=True):
         rec = self.msgs.get(mid)
+        self.moved_from(rec, b)
         if rec is None or rec["board"] != b:
             raise Err(404, "message_not_found")
         if live and rec["deleted"]:
@@ -806,13 +829,13 @@ class TaskDouble:
 
             if c["checkout"]:
                 claim["checkout"] = True
-        return {"state": self.state_of(rec), "owner": t["owner"], "for": t["for"], "needs": list(t["needs"]),
+        return {"state": self.state_of(rec), "owner": t["owner"], "for": t["for"], "needs": self.needs_now(t["needs"]),
                 "claim": claim, "leaseMs": t["leaseMs"], "result": t["result"], "reason": t["reason"],
                 "blockKind": t["blockKind"], "requireVerified": t["requireVerified"]}
 
     def thread_view(self, rec, actor):
-        replies = [self.view_message(self.msgs[i]) for i in self.order
-                   if self.msgs[i]["m"]["re"] == rec["id"] and not self.msgs[i]["deleted"]]
+        replies = [self.view_message(self.msgs[i]) for i in self.order if self.msgs[i]["m"]["re"] == rec["id"] and
+                   self.msgs[i]["board"] == rec["board"] and not self.msgs[i]["deleted"]]
         out = {"ref": self.qid(rec["board"], rec["id"]), "message": self.view_message(rec), "replies": replies,
                "links": [self.view_link(lk, person_of(actor)) for lk in self.links.values() if lk["from"] == rec["id"]],
                "cursor": self.head()}
@@ -965,6 +988,62 @@ class TaskDouble:
             token = self.page_token("search", query, at)
         return {"hits": [{"ref": self.qid(h["board"], h["id"]), "board": h["board"], "message": self.view_message(h)}
                          for h in shown], "next": token, "cursor": self.head()}
+
+    # --- moves ---
+
+    def move(self, actor, b, mid, body):
+        """R-MOVE-1 to R-MOVE-6, with the checks of R-MOVE-2 in its order."""
+        self.need_perm(actor, b, "write")
+        self.sweep(b, actor)
+        to = body.get("to")
+        if not isinstance(to, str) or to == b:
+            raise Err(400, "usage", message="a move needs another board in to")
+        rec = self.find(b, mid, live=False)
+        person = person_of(actor)
+        manage = "manage" in self.perms(person, b)
+        by = rec["m"]["by"]
+        owner = actor == by or (not rec["source"] and (actor == person_of(by) or manage)) or \
+            "move_any_writer" in self.bugs or ("move_source_person" in self.bugs and person == person_of(by))
+        if not owner and "move_owner_first" in self.bugs:
+            raise Err(403, "message_not_owned")
+        self.board(to)
+        self.need_perm(actor, to, "write")
+        if rec["m"]["re"]:
+            raise Err(400, "usage", message="only a thread root moves")
+        if rec["deleted"]:
+            raise Err(409, "message_deleted")
+        if not owner:
+            raise Err(403, "message_not_owned")
+        thread = [rec] + [self.msgs[i] for i in self.order if self.msgs[i]["m"]["re"] == rec["id"]]
+        ids = {x["id"] for x in thread}
+        held = [x for x in thread[1:] if not x["deleted"] or "move_deleted_reply_counts" in self.bugs]
+        others = [x for x in held if person_of(x["m"]["by"]) != person] + \
+            [lk for lk in self.links.values() if lk["from"] in ids and person_of(lk["by"]) != person]
+        if others and not manage and "move_others_ok" not in self.bugs:
+            raise Err(403, "forbidden", message="the thread holds another person's reply or link")
+        if rec["source"] and "move_source_key_clash" not in self.bugs and \
+                any(x["board"] == to and x["source"] == rec["source"] for x in self.msgs.values()):
+            raise Err(409, "message_exists", message="the source card's key names a card on the target board")
+        if rec["task"] and self.state_of(rec) == "claimed" and "move_claimed_ok" not in self.bugs:
+            raise Err(409, "task_claimed")
+        want = body.get("ifRevision")
+        if want is not None and want != rec["m"]["revision"]:
+            raise Err(409, "revision_conflict", "read it again and retry",
+                      message=f"{mid} is at revision {rec['m']['revision']}, not {want}")
+        for x in thread if "move_root_only" not in self.bugs else [rec]:
+            x["board"] = to
+            x.setdefault("was", set()).add(b)
+        for lid in [k for k, lk in self.links.items() if lk["from"] in ids]:
+            if "move_drops_links" in self.bugs:
+                del self.links[lid]
+            else:
+                self.links[lid]["board"] = to
+        if rec["task"] and "move_resets_task" in self.bugs:
+            self.set_state(rec, "ready")
+        moved = {"from": b, "to": to}
+        if "move_event_new_only" not in self.bugs:
+            self.emit(b, "message.moved", actor, moved, rec)
+        return self.write_result(rec, self.emit(to, "message.moved", actor, moved, rec), task=bool(rec["task"]))
 
     # --- batch ---
 
@@ -1196,6 +1275,7 @@ class TaskDouble:
 
     def task_rec(self, b, mid):
         rec = self.msgs.get(mid)
+        self.moved_from(rec, b)
         if rec is None or rec["board"] != b or not rec["task"] or rec["deleted"]:
             raise Err(404, "message_not_found")
         return rec
@@ -1947,9 +2027,17 @@ class TaskDouble:
             out["task"] = self.view_task(rec)
         return out
 
+    def needs_now(self, needs):
+        """Needs as stored, each qualified by its task's board now (R-MOVE-5)."""
+        if "move_needs_old_board" in self.bugs:
+            return list(needs)
+        ids = [n.rsplit(":", 1)[1] for n in needs]
+        return [self.qid(self.msgs[i]["board"], i) for i in ids]
+
     def view_link(self, lk, person):
+        to_board = lk["to_board"] if "move_links_old_board" in self.bugs else self.msgs[lk["to"]]["board"]
         return {"id": lk["id"], "ref": self.qid(lk["board"], lk["id"]), "from": self.qid(lk["board"], lk["from"]),
-                "to": self.qid(lk["to_board"], lk["to"]), "by": lk["by"], "createdAt": lk["createdAt"],
+                "to": self.qid(to_board, lk["to"]), "by": lk["by"], "createdAt": lk["createdAt"],
                 "target": self.target(self.msgs[lk["to"]], person_of(person))}
 
     def new_link(self, actor, rec, tb, tid):
