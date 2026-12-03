@@ -111,3 +111,58 @@ class EveryKey(unittest.TestCase):
         fx["steps"][0]["request"]["body"]["clock"] = None
         self.assertTrue(any("must start with POST /test/reset" in p for p in R.vet(SPEC, fx, "post.json")))
         self.assertEqual([], R.vet(SPEC, fixture("test-mode-fence"), "test-mode-fence.json"))
+
+
+class StepKeys(unittest.TestCase):
+    def test_a_parallel_step_refuses_the_keys_it_would_ignore(self):
+        fx = copy.deepcopy(fixture("claim-and-lose"))
+        par = next(i for i, st in enumerate(fx["steps"]) if "parallel" in st)
+        fx["steps"][par]["match"] = {"/reason": "^task_"}
+        fx["steps"][par]["sameAs"] = {"step": 1, "pointers": ["/reason"]}
+        fx["steps"][par]["embeddedJson"] = ["/message"]
+        fx["steps"][par]["embeddedSchemas"] = {"/message": "error.schema.json"}
+        problems = R.vet(SPEC, fx, "claim-and-lose.json")
+        for k in R.PARALLEL_IGNORES:
+            self.assertIn(f"claim-and-lose.json step {par}: {k} on a parallel step, which compares no single response",
+                          problems)
+        self.assertEqual(R.vet(SPEC, fixture("claim-and-lose"), "claim-and-lose.json"), [])
+
+
+class FieldLines(unittest.TestCase):
+    def test_match_headers_accepts_a_match_on_any_one_field_line(self):
+        from rookery_conformance.http import Response
+
+        st = fixture("test-mode-fence")["steps"][0]
+        rec = st["response"]
+        r = R.Replayer(SPEC, None, {})
+        lines = [(k, v) for k, v in rec["headers"].items()]
+        two = Response(401, lines + [("WWW-Authenticate", "Bearer"), ("WWW-Authenticate", 'Basic realm="x"')], b"", 0, 0)
+        issues = []
+        r.check_headers(rec, st, two, R.Substitution(), issues, "")
+        self.assertEqual(issues, [])
+        none = Response(401, lines + [("WWW-Authenticate", 'Basic realm="x"')], b"", 0, 0)
+        r.check_headers(rec, st, none, R.Substitution(), issues, "")
+        self.assertEqual(len(issues), 1, issues)
+        self.assertIn("WWW-Authenticate", issues[0])
+
+
+class ParallelLive(unittest.TestCase):
+    def test_the_kept_response_and_body_come_from_one_answer(self):
+        from rookery_conformance.http import HttpError, Response, json_body
+
+        st = copy.deepcopy(fixture("test-hold")["steps"][2])
+        st["outcomes"] = [{"count": 1, "status": 200}, {"count": 1, "status": 400}]
+        st["parallel"] = 2
+        answers = [HttpError("refused"), Response(200, [], json_body({"held": 2000}), 0, 0)]
+
+        class Stub:
+            def send(self, *a, **k):
+                a = answers.pop(0)
+                if isinstance(a, Exception):
+                    raise a
+                return a
+
+        r = R.Replayer(SPEC, type("C", (), {"check": staticmethod(lambda b: [])})(), {})
+        live = r.parallel_step(st, Stub(), ("POST", "/test/hold", {}, b"{}"), R.Substitution(), {}, [], "")
+        self.assertEqual(live.resp.status, 200)
+        self.assertEqual(live.body, {"held": 2000})

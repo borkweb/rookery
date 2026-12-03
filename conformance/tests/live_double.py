@@ -38,13 +38,15 @@ def error(reason, message):
 
 class LiveDouble:
     def __init__(self, test_mode=True, serialized=False, control_token="test-control-token-0000000000001",
-                 probe_token="probe-token-000000000001", capabilities=None, broken_fence=False, meta_test_mode=None):
+                 probe_token="probe-token-000000000001", capabilities=None, broken_fence=False, meta_test_mode=None,
+                 two_challenges=False):
         self.test_mode = test_mode
         self.meta_test_mode = test_mode if meta_test_mode is None else meta_test_mode
         self.control = control_token
         self.probe = probe_token
         self.capabilities = list(CAPABILITIES if capabilities is None else capabilities)
         self.broken_fence = broken_fence
+        self.two_challenges = two_challenges  # each 401 sends a Basic challenge line before the Bearer one
         self.requests = 0
         self.events = []  # (cursor number, event)
         self.cond = threading.Condition()
@@ -63,8 +65,10 @@ class LiveDouble:
                 data = self.rfile.read(n) if n else b""
                 status, headers, body = double.handle(self.command, self.path, self.headers, data)
                 self.send_response(status)
-                self.send_header("Rookery-Contract-Supported", SUPPORTED)
-                for k, v in headers.items():
+                pairs = list(headers.items()) if isinstance(headers, dict) else list(headers)
+                if not any(k.lower() == "rookery-contract-supported" for k, _ in pairs):
+                    self.send_header("Rookery-Contract-Supported", SUPPORTED)
+                for k, v in pairs:
                     self.send_header(k, v)
                 raw = json.dumps(body).encode() if body is not None else b""
                 self.send_header("Content-Type", "application/json")
@@ -160,6 +164,9 @@ class LiveDouble:
 
     def production(self, method, path, token):
         """Without test mode: authentication first (R-PREC-1), then every /test/* path is an unknown path."""
+        if token is None and self.two_challenges:
+            return 401, [("WWW-Authenticate", 'Basic realm="x"'), ("WWW-Authenticate", "Bearer")], error(
+                "unauthenticated", "a bearer token is required")
         if token is None:
             return 401, {"WWW-Authenticate": "Bearer"}, error("unauthenticated", "a bearer token is required")
         if token != self.probe:

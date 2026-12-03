@@ -24,6 +24,10 @@ class Response:
         vals = [v for k, v in self.header_list if k.lower() == name.lower()]
         return ", ".join(vals) if vals else None
 
+    def header_values(self, name):
+        """Each field line of a header, case-insensitive, in the order received."""
+        return [v for k, v in self.header_list if k.lower() == name.lower()]
+
     def has_header(self, name):
         return any(k.lower() == name.lower() for k, _ in self.header_list)
 
@@ -61,15 +65,24 @@ def _check_surrogates(node):
             _check_surrogates(v)
 
 
+def _finite(text):
+    value = float(text)
+    if value != value or value in (float("inf"), float("-inf")):
+        raise JsonError(f"{text} is not a finite number")
+    return value
+
+
 def parse_json(data):
-    """Parse a server's JSON as I-JSON (RFC 7493): UTF-8, no duplicate key, no lone surrogate, no NaN or Infinity."""
+    """Parse a server's JSON as I-JSON (RFC 7493): UTF-8, no duplicate key, no lone surrogate, no NaN or Infinity,
+    and no number so large that it is not finite, such as 1e400."""
     if isinstance(data, bytes):
         try:
             data = data.decode("utf-8")
         except UnicodeDecodeError as e:
             raise JsonError(f"not UTF-8: {e}") from None
     try:
-        doc = json.loads(data, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+        doc = json.loads(data, object_pairs_hook=_no_duplicates, parse_constant=_no_constant,
+                         parse_float=_finite)
     except JsonError:
         raise
     except ValueError as e:

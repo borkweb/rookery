@@ -43,3 +43,12 @@ class Fence(unittest.TestCase):
         finally:
             d.close()
         self.assertEqual(problems, ["testMode is True, expected False"])
+
+    def test_a_401_with_two_challenges_passes_when_one_is_bearer(self):
+        d = LiveDouble(test_mode=False, two_challenges=True)
+        try:
+            c = Client(d.url)
+            failed = {name: p for name, fn in fence_checks(CONTROL, PROBE) if (p := fn(c))}
+        finally:
+            d.close()
+        self.assertEqual(failed, {})

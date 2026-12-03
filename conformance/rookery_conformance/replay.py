@@ -21,6 +21,8 @@ RESPONSE_KEYS = {"status", "headers", "absentHeaders", "body"}
 SAME_AS_KEYS = {"step", "pointers", "headers"}
 DERIVE_KEYS = {"from", "start", "end"}
 OUTCOME_KEYS = {"count", "status", "reason", "replayed"}
+# Keys that apply to one response. A parallel step checks its responses by outcome, so vet() refuses these on it.
+PARALLEL_IGNORES = ("match", "embeddedJson", "embeddedSchemas", "sameAs")
 TRANSPORTS = {"sync", "mcp"}
 STARTS = {"test", "production"}
 
@@ -62,6 +64,9 @@ def vet(spec, fx, name):
             unknown(f"{where} outcomes", o, OUTCOME_KEYS)
         if ("outcomes" in st or "equalAcross" in st) and "parallel" not in st:
             problems.append(f"{name} {where}: outcomes and equalAcross need parallel")
+        for k in PARALLEL_IGNORES:
+            if "parallel" in st and k in st:
+                problems.append(f"{name} {where}: {k} on a parallel step, which compares no single response")
         if "parallel" in st and "outcomes" not in st:
             problems.append(f"{name} {where}: parallel needs outcomes")
         if "parallel" in st and sum(o.get("count", 0) for o in st.get("outcomes", [])) != st["parallel"]:
@@ -391,11 +396,12 @@ class Replayer:
             if resp.has_header(name):
                 issues.append(f"{label}header {name} must be absent, got {resp.header(name)!r}")
         for name, rx in (st.get("matchHeaders") or {}).items():
-            live = resp.header(name)
-            if live is None:
+            lines = resp.header_values(name)
+            if not lines:
                 issues.append(f"{label}header {name} is missing (matchHeaders {rx!r})")
-            elif not re.search(rx, live):
-                issues.append(f"{label}header {name}: {live!r} does not match {rx!r}")
+            elif not any(re.search(rx, v) for v in lines):
+                # A header may come as several field lines, such as two WWW-Authenticate challenges; one must match.
+                issues.append(f"{label}header {name}: no field line of {lines!r} matches {rx!r}")
 
     def compare_body(self, st, expected, live, issues, label):
         variable = [P.parse(p) for p in st.get("variable", [])]
@@ -535,8 +541,8 @@ class Replayer:
             if first is not None:
                 rec_body = copy.deepcopy(rec.get("body"))
                 self.capture(st, rec_body, rec, bodies[first], results[first], subst, recorded, issues, label)
-        first_ok = next((r for r in results if hasattr(r, "status")), None)
-        return Live(first_ok, bodies[0] if bodies else None) if first_ok else None
+        first = next((k for k, r in enumerate(results) if hasattr(r, "status")), None)
+        return Live(results[first], bodies[first]) if first is not None else None
 
     @staticmethod
     def _outcome_matches(o, status, body):

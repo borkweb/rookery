@@ -58,7 +58,8 @@ def fence_checks(control_token, probe_token):
                     if r.status != status or _reason(r) != reason:
                         problems.append(f"{method} {name}: {r.status} {_reason(r)!r}, expected {status} {reason!r}")
                     www = r.header("WWW-Authenticate")
-                    if r.status == 401 and (www is None or not BEARER.search(www)):
+                    challenges = r.header_values("WWW-Authenticate")
+                    if r.status == 401 and not any(BEARER.search(v) for v in challenges):
                         problems.append(f"{method} {name}: a 401 without a Bearer WWW-Authenticate ({www!r})")
                     if r.status == 404 and r.has_header("WWW-Authenticate"):
                         problems.append(f"{method} {name}: a 404 with WWW-Authenticate {www!r}")

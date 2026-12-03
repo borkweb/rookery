@@ -72,3 +72,13 @@ class CrossCuttingChecks(unittest.TestCase):
                     self.assertEqual(self.c.check(body), [], f"{fx['id']} {st['name']}: {json.dumps(body)[:200]}")
                     n += 1
         self.assertGreater(n, 250)
+
+
+class StrictJson(unittest.TestCase):
+    def test_a_number_too_large_to_be_finite_is_not_i_json(self):
+        from rookery_conformance.http import JsonError, parse_json
+
+        self.assertEqual(parse_json(b'{"a":1e300}'), {"a": 1e300})
+        for text in (b'{"a":1e400}', b'{"a":-1e400}', b'[1e999]'):
+            with self.assertRaises(JsonError, msg=text):
+                parse_json(text)
