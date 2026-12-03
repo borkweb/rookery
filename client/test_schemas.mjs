@@ -43,6 +43,20 @@ test('a pattern that is not a string fails with invalid_schema, even after the s
   h.close();
 });
 
+test('groups nested deeper than 100 fail with invalid_schema, a message that says so and the position of the 101st (', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  const nested = (n) => `${'('.repeat(n)}a${')'.repeat(n)}`;
+  assert.equal(codeOf(() => createSchema(h.ctx, 'deep@1', { type: 'string', pattern: nested(100) })), 'ok', '100 levels are allowed');
+  for (const [n, start] of [[101, ''], [20000, '^']]) {
+    let err = null;
+    try { createSchema(h.ctx, `deep${n}@1`, { type: 'string', pattern: `${start}${nested(n)}` }); } catch (e) { err = e; }
+    assert.equal(err?.code, 'invalid_schema', `${n} levels`);
+    assert.match(err.message, new RegExp(`groups nest deeper than 100 levels at position ${101 + start.length}$`), err.message);
+  }
+  h.close();
+});
+
 test('the vectors of R-SCHEMA-7: anchors apply to the whole pattern, $ only at the very end, unanchored is a search, . is one code point', async () => {
   const b = newRook();
   const h = await inproc(b);

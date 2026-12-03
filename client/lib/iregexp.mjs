@@ -18,12 +18,15 @@ const inRanges = (c, ranges) => { const n = cp(c); return ranges.some(([lo, hi])
 // NormalChar and CCchar (without its SingleCharEsc), as code point ranges; both skip the surrogates.
 const NORMAL = [[0x00, 0x27], [0x2C, 0x2C], [0x2D, 0x2D], [0x2F, 0x3E], [0x40, 0x5A], [0x5E, 0x7A], [0x7E, 0xD7FF], [0xE000, 0x10FFFF]];
 const CCCHAR = [[0x00, 0x2C], [0x2E, 0x5A], [0x5E, 0xD7FF], [0xE000, 0x10FFFF]];
+// The deepest nesting of groups a pattern may have. Deeper nesting fails with its own message, not the engine's stack error.
+const MAX_DEPTH = 100;
 const show = (c) => (c === undefined ? 'the end' : /^[\x21-\x7E]$/.test(c) ? JSON.stringify(c) : `U+${cp(c).toString(16).toUpperCase().padStart(4, '0')}`);
 
 // Returns the ECMA-262 source of an I-Regexp body, or throws an Error whose message says what is outside the subset.
 // offset: the code points before the body (1 after a leading ^), so a position counts from the start of the pattern.
 function toEcma(chars, offset) {
   let i = 0;
+  let depth = 0; // open groups; the parser recurses once for each, so a cap keeps it off the end of the stack
   const bad = (why) => { throw new Error(`${why} at position ${offset + i + 1}`); };
   const peek = (k = 0) => chars[i + k];
 
@@ -79,11 +82,13 @@ function toEcma(chars, offset) {
   function atom() {
     const c = peek();
     if (c === '(') {
+      if (++depth > MAX_DEPTH) bad(`groups nest deeper than ${MAX_DEPTH} levels`);
       i++;
       if (peek() === '?') bad('(? groups (lookaround, named or non-capturing groups) are not in the I-Regexp subset');
       const inner = regexp();
       if (peek() !== ')') bad('a ( has no )');
       i++;
+      depth--;
       return `(?:${inner})`;
     }
     if (c === '.') { i++; return '[^\\n\\r]'; }
