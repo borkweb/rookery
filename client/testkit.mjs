@@ -214,9 +214,16 @@ export const resetBody = ({ serverName = 'example', boards = [board('team-web')]
 
 // Start server-node in test mode on `store` (a path; default a new one in the box) and wait for its URL. With `reset`, seed
 // it through POST /test/reset with the control token (F22); a restart on the same store passes no reset and keeps its
-// data. Returns { url, store, stop }. The process is killed when the test process exits.
-export async function startServerNode(b, { store = join(b.root, `server-${Date.now()}-${Math.random().toString(16).slice(2)}.db`), reset } = {}) {
-  const p = spawn(NODE, [join(ROOT, 'server-node', 'server.mjs'), '--config', join(ROOT, 'server-node', 'ci', 'test-mode.json'), '--store', store, '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+// data. The server's name comes from its config file, not from the store, so a restart passes `serverName` (the default
+// is the reset's) to keep the name it had. Returns { url, store, stop }. The process is killed when the test process exits.
+export async function startServerNode(b, { store = join(b.root, `server-${Date.now()}-${Math.random().toString(16).slice(2)}.db`), reset, serverName = reset?.serverName } = {}) {
+  let config = join(ROOT, 'server-node', 'ci', 'test-mode.json');
+  if (serverName) {
+    const named = { ...JSON.parse(readFileSync(config, 'utf8')), serverName };
+    config = join(b.root, `test-mode-${serverName}-${Math.random().toString(16).slice(2)}.json`);
+    writeFileSync(config, JSON.stringify(named, null, 2));
+  }
+  const p = spawn(NODE, [join(ROOT, 'server-node', 'server.mjs'), '--config', config, '--store', store, '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
   const kill = () => { try { p.kill('SIGKILL'); } catch { /* gone */ } };
   process.on('exit', kill);
   let out = ''; let err = '';

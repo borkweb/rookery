@@ -278,6 +278,7 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     const b3 = newRook();
     const r3 = mkRepo(b3, 'web', { origin: ORIGIN });
     writeRouting(b3, valid(f.url));
+    f.meta.contract = { minimum: '0.2.0', current: '0.3.0' };
     f.answer = () => refusal({ upgrade: 'client', minimum: '0.2.0', current: '0.3.0', clientVersion: null });
     await writeAsync(b3, ['post', 'c14', 'stripped'], {}, r3);
     f.clear();

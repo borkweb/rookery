@@ -31,7 +31,7 @@ test('R-ROUTE-C9 R-SYNC-C2 e2e: writes queued while the server is down are sent 
   const queued = outboxOps(b, {}, r);
   assert.deepStrictEqual(queued.map((o) => [o.id, o.op, o.state]), [[card.result.op, 'card.write', 'queued'], [claim.result.op, 'task.claim', 'queued']]);
 
-  s = await startServerNode(b, { store });
+  s = await startServerNode(b, { store, serverName: 'example' });
   try {
     writeRouting(b, config(s.url));
     const first = await syncAsync(b, ['--now'], {}, r);

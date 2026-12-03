@@ -234,12 +234,12 @@ test('R-ROUTE-C8 write result states and exits', async () => {
     f.opResult = () => ({ status: 422, error: errorBody('invalid_request') });
     const refused = await writeAsync(b, ['post', 'c17', 'refused'], {}, r);
     assert.deepStrictEqual([refused.code, refused.result?.state, refused.result?.reason], [1, 'refused', 'invalid_request'], refused.err);
-    assert.deepStrictEqual(keys(refused.result), ['detail', 'op', 'ref', 'reason', 'state', 'where']);
+    assert.deepStrictEqual(keys(refused.result), ['detail', 'op', 'reason', 'ref', 'state', 'where']);
 
     f.answer = unavailable;
     const queued = await writeAsync(b, ['post', 'c17', 'queued'], {}, r);
     assert.deepStrictEqual([queued.code, queued.result?.state], [0, 'queued'], queued.err);
-    assert.deepStrictEqual(keys(queued.result), ['detail', 'op', 'ref', 'reason', 'state', 'where']);
+    assert.deepStrictEqual(keys(queued.result), ['detail', 'op', 'reason', 'ref', 'state', 'where']);
     const human = await rkAsync(b, ['post', 'c17', 'queued, in words'], tokenEnv(), { cwd: r });
     assert.match(human.out.trim(), /^example:team-web:msg_[0-9a-z]+ → example:team-web \(queued: [a-z_:]+\)$/, 'the human line');
 
