@@ -17,17 +17,18 @@ import { fileURLToPath } from 'node:url';
 import { ApiError, fail, usage } from './errors.mjs';
 import { iso } from './clock.mjs';
 import { labelOf } from './labels.mjs';
-import { boardRow, cursorOf, MESSAGE_ID_RE, messageRows, permissionsOf, qualify, targetStatus } from './model.mjs';
+import { LINK_ID_RE } from './links.mjs';
+import { boardRow, messageRows, permissionsOf, qualify } from './model.mjs';
 import { PROFILE_RE, runOp, SOURCE_NAME_RE } from './ops.mjs';
 import { MAX_ATTACHMENTS, MAX_PROOF_ITEMS } from './proof.mjs';
-import { stateAt, taskRow } from './tasks.mjs';
 import { routes as cardRoutes } from './api/cards.mjs';
 import { routes as eventRoutes } from './api/events.mjs';
 import { routes as fileRoutes } from './api/files.mjs';
+import { routes as linkRoutes } from './api/links.mjs';
 import { routes as messageRoutes } from './api/messages.mjs';
 import { routes as taskRoutes } from './api/tasks.mjs';
 
-const OPS = new Map([...messageRoutes, ...taskRoutes, ...cardRoutes, ...eventRoutes, ...fileRoutes].map((r) => [r.name, r]));
+const OPS = new Map([...messageRoutes, ...taskRoutes, ...cardRoutes, ...eventRoutes, ...fileRoutes, ...linkRoutes].map((r) => [r.name, r]));
 const opNamed = (name) => OPS.get(name);
 
 export const TOOL_NAMES = ['rookery_brief', 'rookery_inbox', 'rookery_resolve', 'rookery_card', 'rookery_post', 'rookery_read', 'rookery_tasks', 'rookery_events'];
@@ -165,8 +166,8 @@ const isBase64 = (s) => s.length % 4 === 0 && BASE64_RE.test(s);
 const decodedSize = (s) => Math.floor(s.length / 4) * 3 - (s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0);
 
 // R-MCP-8: inline file content. Every item is checked first (its size from its length: at most maxInlineFileBytes
-// once decoded, else proof_too_large, before any pattern runs; then its base64 form), then each is uploaded through the upload op and named by its fileId. Returns the items with
-// fileId in place of contentBase64. A list longer than its op takes (count) is passed on as it is, so that the op
+// once decoded, else proof_too_large, before any pattern runs; then its base64 form), then each is uploaded through
+// the upload op and named by its fileId. Returns the items with fileId in place of contentBase64. A list longer than its op takes (count) is passed on as it is, so that the op
 // refuses it with its own error. More inline items than a message takes attachments is usage. Either way no file is
 // stored, and the uploads of one call are at most MAX_ATTACHMENTS (see the README, "Resource bounds (B5)").
 async function inlineFiles(call, items, what, count) {
@@ -256,18 +257,14 @@ async function card(call, args) {
   return run(call, 'writeCard', { params: { board }, body, key: args.id });
 }
 
-// The stub of a message on a board the person cannot read (R-LINK-4): its reference and status, nothing else.
-function stubRead(call, ref) {
-  const { store } = call.app;
-  return store.read(() => {
-    const cursor = cursorOf(store.head());
-    const row = MESSAGE_ID_RE.test(ref.id) ? store.get('SELECT * FROM messages WHERE id = ?', ref.id) : null;
-    if (!row || row.board !== ref.board) fail('message_not_found', `no message ${ref.raw} on ${ref.board}`, 'check the id');
-    const t = row.re ? null : taskRow(store, row.id);
-    const status = t ? stateAt(t, call.app.clock.now()) : targetStatus(row, store);
-    const qid = qualify(call.app, ref.board, row.id);
-    return { ref: qid, stub: { ref: qid, board: ref.board, id: row.id, status, stub: true }, cursor };
-  });
+// A message named on a board the person cannot read: its stub, through the refs op (GET /refs, R-LINK-4 and
+// R-LINK-5), as {ref, stub, cursor}. The reference keeps its board, so an ID from another board answers as a missing one
+// (D-42). A message that moved to a board the person reads is read there, as GET /refs follows it (R-MOVE-5).
+async function stubRead(call, ref) {
+  const out = await run(call, 'resolveRefs', { query: query([['ids', `${ref.board}:${ref.id}`]]) });
+  const target = out.refs[0];
+  if (!target.stub) return run(call, 'readThread', { params: { board: target.board, id: target.id } });
+  return { ref: target.ref, stub: target, cursor: out.cursor };
 }
 
 async function read(call, args) {
@@ -310,6 +307,10 @@ function inbox(call, args) {
 function resolve(call, args) {
   if (!given(args.id)) usage('rookery_resolve needs: id', 'pass id');
   const ref = refArg(call, args, 'rookery_resolve');
+  // A link notice is named by its link ID, and closed by its own sync route (R-INBOX-10).
+  if (LINK_ID_RE.test(ref.id)) {
+    return run(call, 'resolveLinkNotice', { params: { board: ref.board, linkId: ref.id }, body: pick(args, ['answer', 'dismiss', 'note']), key: args.idempotencyKey });
+  }
   return run(call, 'resolveItem', { params: { board: ref.board, id: ref.raw }, body: pick(args, ['answer', 'dismiss', 'note']), key: args.idempotencyKey });
 }
 

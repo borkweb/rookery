@@ -597,7 +597,7 @@ change.
 | R-MCP-3: an `Mcp-Session-Id` "whatever its form (empty, long or not ASCII included)" gets `404`. | Two exceptions. Request headers over 16 KiB in total (Node's default `maxHeaderSize`) get Node's `431` before the router runs, on every route, so an `Mcp-Session-Id` of about 16,000 characters or more gets `431`; shorter IDs get `404`. `GET /mcp` gets `405` with `Allow: POST, DELETE` whatever its session ID (the transport allows 405 on GET), so another person's ID and an unknown ID get the same answer there too. |
 | A body over 16 MiB on `/mcp`. | `413 request_too_large` with the plain error body, as on every route (step 4); not a JSON-RPC error. |
 | `rookery_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |
-| `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: the message's reference, board, ID and status, and nothing else. `lib/tools.mjs` builds it from the status an event stub shows, until B4's refs serve the same stub. |
+| `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: `stub` is the target that `GET /refs` gives for the qualified ID (R-LINK-4), the message's reference, board, ID and status, and nothing else, and `cursor` is that read's. The tool runs the refs op itself, with the board the call named, so an ID from another board gets `404 message_not_found`, as a missing one does (D-42). A message that moved to a board the person reads is followed, as `GET /refs` follows it (R-MOVE-5), and read there. |
 | `rookery_tasks` with op `join` or `finish` while `shared-tasks` is off. | `404 route_not_found`, as their sync routes (S-1). |
 | An unexpected fault inside a tool. | An `isError` result `internal: ...` (R-MCP-5), logged on stderr; not a JSON-RPC error. |
 | R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
@@ -844,7 +844,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-MCP-9 | B5 | test_mcp.mjs; bounds_mcp.mjs (the card read) |
 | R-MCP-10 | B5 | test_mcp.mjs |
 | R-MCP-11 | B5 | test_mcp.mjs |
-| R-MCP-12 | B5 | test_mcp.mjs; fixtures `mcp-initialize-and-call`, `mcp-idempotency-key`. Its rule test is left out of `ci/rules.txt` until B4: its link notice part needs links. |
+| R-MCP-12 | B5 | test_mcp.mjs (the keys of every write tool; a link notice closed through its sync route; a card's links, its cursor and a source card update's replay); fixtures `mcp-initialize-and-call`, `mcp-idempotency-key` |
 | R-MCP-13 | B5 | test_mcp.mjs; fixture `mcp-session-lifetime` |
 | R-TEST-1 | B1 | test_testmode.mjs; fixture `test-mode-fence` |
 | R-TEST-2 | B1 | test_testmode.mjs; fixture `test-mode-fence` |

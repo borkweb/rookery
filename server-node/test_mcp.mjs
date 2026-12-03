@@ -442,3 +442,90 @@ describe('stubs (B5 review NIT-1)', () => {
     assert.equal(elsewhere.text.replaceAll(onBeta, missing), none.text);
   });
 });
+
+describe('links over MCP (the B4 rebase)', () => {
+  const post = async (board, channel = 'l') => (await s.req('POST', `/boards/${board}/messages`, { person: 'alice', body: { channel, text: 't' } })).body.message.id;
+  const head = async () => (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
+  const types = async (h, board = 'alpha') => (await s.req('GET', `/events?boards=${board}&after=${h}`, { person: 'alice' })).body.events.map((e) => e.type);
+  const SRC = { board: 'alpha', channel: 'c7/src', status: 'in-progress', asked: 'a', did: 'd', source: 'tracker' };
+
+  test('R-INBOX-10, R-MCP-12: rookery_resolve closes a link notice named by its link ID, through its sync route, and replays on idempotencyKey', async () => {
+    await s.reset();
+    const src = await post('beta');
+    const t = (await s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel: 'q/l', text: 't' } })).body.message.id;
+    const lid = (await s.req('POST', `/boards/beta/messages/${src}/links`, { person: 'alice', body: { to: `alpha:${t}` } })).body.link.id;
+    assert.equal((await s.req('POST', `/boards/alpha/tasks/${t}/claim`, { person: 'bob', body: {} })).status, 200);
+    const links = async () => (await s.req('GET', '/inbox', { person: 'alice' })).body.items.filter((i) => i.type === 'link');
+    assert.equal((await links()).length, 1, 'the claim opened a notice for alice');
+    const sid = await init('alice');
+    const bobs = await init('bob');
+    assert.match((await tool('alice', sid, 'rookery_resolve', { id: `beta:${lid}`, dismiss: true })).text, /^as_required: /, 'the session actor is an agent');
+    assert.match((await tool('bob', bobs, 'rookery_resolve', { id: `beta:${lid}`, dismiss: true, as: 'user' })).text, /^forbidden: /);
+    const missing = await tool('alice', sid, 'rookery_resolve', { id: 'beta:lnk_000000000missing', dismiss: true, as: 'user' });
+    assert.equal(missing.text, asText((await s.req('POST', '/boards/beta/links/lnk_000000000missing/resolve', { person: 'alice', body: { dismiss: true } })).body));
+    const done = await tool('alice', sid, 'rookery_resolve', { id: `beta:${lid}`, dismiss: true, as: 'user', idempotencyKey: 'ln-1' });
+    assert.equal(done.isError, false, done.text);
+    assert.deepEqual([done.json.link.id, done.json.cursor], [lid, await head()]);
+    assert.deepEqual(await links(), []);
+    const again = await tool('alice', sid, 'rookery_resolve', { id: `beta:${lid}`, dismiss: true, as: 'user', idempotencyKey: 'ln-1' });
+    assert.deepEqual([again.json.replayed, again.json.link.id, again.json.cursor], [true, lid, done.json.cursor]);
+  });
+
+  test('R-MOVE-5: rookery_read of a message that left a board the person cannot read follows it, as GET /refs does, and reads it where it is', async () => {
+    const id = await post('alpha', 'mv');
+    assert.equal((await s.req('POST', `/boards/alpha/messages/${id}/move`, { person: 'alice', body: { to: 'beta' } })).status, 200);
+    const sid = await init('carol');
+    const r = await tool('carol', sid, 'rookery_read', { id: `alpha:${id}` });
+    assert.equal(r.isError, false, r.text);
+    assert.deepEqual(r.json, (await s.req('GET', `/boards/beta/messages/${id}`, { person: 'carol' })).body);
+  });
+
+  test('R-CARD-7, R-EVT-9: rookery_card with links makes them in its step, and its cursor is its last link.added, as is its replay\'s on id', async () => {
+    const [x, y] = [await post('beta'), await post('beta')];
+    const sid = await init('alice');
+    const h = await head();
+    const r = await tool('alice', sid, 'rookery_card', { board: 'alpha', channel: 'c7/cursor', status: 'in-progress', asked: 'a', did: 'd', links: [`beta:${x}`, `beta:${y}`], id: 'c7-mcp' });
+    assert.equal(r.isError, false, r.text);
+    assert.deepEqual(await types(h), ['message.posted', 'link.added', 'link.added']);
+    assert.equal(r.json.cursor, await head(), 'the cursor of the second link.added');
+    assert.deepEqual((await s.req('GET', `/boards/alpha/messages/${r.json.message.id}`, { person: 'alice' })).body.links.map((l) => l.to.split(':').at(-1)), [x, y]);
+    const again = await tool('alice', sid, 'rookery_card', { board: 'alpha', channel: 'c7/cursor', status: 'in-progress', asked: 'a', did: 'd', links: [`beta:${x}`, `beta:${y}`], id: 'c7-mcp' });
+    assert.deepEqual([again.json.replayed, again.json.cursor, again.json.message.id], [true, r.json.cursor, r.json.message.id]);
+  });
+
+  test('R-SOURCE-2, R-CARD-7: over MCP a source card update that adds a link is a change, and the same links again are a replay that emits nothing', async () => {
+    const target = await post('beta');
+    const sid = await init('alice');
+    const body = { ...SRC, sourceRef: 'L-1' };
+    assert.equal((await tool('alice', sid, 'rookery_card', body)).isError, false);
+    const h = await head();
+    const linked = await tool('alice', sid, 'rookery_card', { ...body, links: [`beta:${target}`] });
+    assert.equal(linked.isError, false, linked.text);
+    assert.deepEqual([linked.json.replayed, linked.json.cursor], [undefined, await head()]);
+    assert.deepEqual(await types(h), ['link.added'], 'its link.added, and no message.edited');
+    const h2 = await head();
+    const same = await tool('alice', sid, 'rookery_card', { ...body, links: [`beta:${target}`] });
+    assert.deepEqual([same.json.replayed, same.json.cursor], [true, h2]);
+    assert.equal(await head(), h2, 'a replay emits nothing');
+  });
+
+  test('R-IDEM-2, R-MCP-12: a key replay of a source card update over MCP (id) is replayed with that update\'s cursor; the JSON-RPC id is no key', async () => {
+    const target = await post('beta');
+    const sid = await init('alice');
+    const body = { ...SRC, sourceRef: 'K-1', channel: 'c7/key' };
+    assert.equal((await tool('alice', sid, 'rookery_card', { ...body, id: 'k-create' })).isError, false);
+    for (const [key, b] of [['k-links', { ...body, did: 'd2', links: [`beta:${target}`] }], ['k-edit', { ...body, did: 'd3' }], ['k-same', { ...body, did: 'd3' }]]) {
+      const first = await tool('alice', sid, 'rookery_card', { ...b, id: key });
+      assert.equal(first.isError, false, `${key}: ${first.text}`);
+      const h = await head();
+      const again = await tool('alice', sid, 'rookery_card', { ...b, id: key });
+      assert.deepEqual([again.json.replayed, again.json.cursor], [true, first.json.cursor], key);
+      assert.equal(await head(), h, `${key}: the replay emits nothing`);
+    }
+    const call = (did) => rpc('alice', sid, { jsonrpc: '2.0', id: 'same-rpc-id', method: 'tools/call', params: { name: 'rookery_card', arguments: { ...body, did } } });
+    const one = JSON.parse((await call('d4')).body.result.content[0].text);
+    const two = JSON.parse((await call('d5')).body.result.content[0].text);
+    assert.deepEqual([one.replayed, two.replayed], [undefined, undefined], 'two updates with one JSON-RPC id are two changes');
+    assert.notEqual(two.cursor, one.cursor);
+  });
+});
