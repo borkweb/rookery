@@ -7,7 +7,7 @@ import { storeFile } from './files.mjs';
 import { makeCtx } from './model.mjs';
 import { openStore } from './store.mjs';
 import { VERBS, WRITE_VERBS } from './verbs.mjs';
-import { ROUTING, routeWrite, writeLine } from './routed.mjs';
+import { QUALIFIED_RE, ROUTING, routeWrite, writeLine } from './routed.mjs';
 import { versions } from './version.mjs';
 
 const RUNNER = fileURLToPath(new URL('../rookery.mjs', import.meta.url));
@@ -61,7 +61,9 @@ export async function main(argv, env = process.env) {
       }
     }
     const open = (board, create = true) => openStore({ env, board, ensure: !!o.ensure, create });
-    if (!verb.noStore && !(verb.checkOnly && o.check)) {
+    // R-ROUTE-C8: read <server>:<board>:<id> reads the server's copy and never opens or creates a local board.
+    const copyRead = key === 'read' && QUALIFIED_RE.test(String(pos[0] ?? ''));
+    if (!verb.noStore && !(verb.checkOnly && o.check) && !copyRead) {
       store = await open(o.name, !verb.existingStore);
       if (!store) fail('message_not_found', `the board ${o.name ?? env.ROOKERY_BOARD ?? 'general'} has no store yet, so nothing is there to find`, 'write the card first');
     }

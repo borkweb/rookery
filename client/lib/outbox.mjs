@@ -94,7 +94,7 @@ export const kvSet = (store, k, v) => (v === null || v === undefined ? store.run
 export const getMarks = (store) => store.all('SELECT kind, data FROM marks ORDER BY kind').map((r) => ({ kind: r.kind, ...jparse(r.data, {}) }));
 export const getMark = (store, kind) => { const r = store.get('SELECT data FROM marks WHERE kind = ?', kind); return r ? { kind, ...jparse(r.data, {}) } : null; };
 const setMark = (store, kind, data) => store.run('INSERT INTO marks (kind, data) VALUES (?, ?) ON CONFLICT (kind) DO UPDATE SET data = excluded.data', kind, JSON.stringify(data));
-const clearMark = (store, kind) => store.run('DELETE FROM marks WHERE kind = ?', kind);
+export const clearMark = (store, kind) => store.run('DELETE FROM marks WHERE kind = ?', kind);
 
 // The URL hash, for the rename rule: a store whose name left the config keeps its outbox under the new name of its URL.
 export const urlHash = (url) => sha256(`url\n${url}`);
@@ -796,6 +796,7 @@ export function serversView(home, config) {
         view.ops = s.all("SELECT * FROM ops WHERE state != 'sent' ORDER BY seq").map((r) => viewRow(config, name, r))
           .filter((r) => r.state !== 'queued' || r.reason === 'no_project' || r.reason === 'dependency').map((r) => opJson(name, r));
         view.marks = getMarks(s);
+        Object.defineProperty(view, 'backoffUntil', { value: kvGet(s, 'backoff')?.until ?? null, enumerable: false });
       } finally { s.close(); }
     }
     Object.defineProperty(view, 'texts', { value: view.marks.map((m) => markText(name, m)), enumerable: false });

@@ -7,7 +7,9 @@ import { needRepo, repoSlug } from './actor.mjs';
 import { fail, usage } from './errors.mjs';
 import { resolveArgs } from './inbox.mjs';
 import { MESSAGE_ID_RE } from './messages.mjs';
-import { claimOpOf, dropOp, enqueue, findOp, heldClaim, listOps, openServerStore, proposerOf, reconcileStores, retryOp, sendOutbox, serversView } from './outbox.mjs';
+import { copyView, serverInboxItems } from './copy.mjs';
+import { BLOCKING, claimOpOf, dropOp, enqueue, findOp, heldClaim, listOps, openServerStore, proposerOf, reconcileStores, retryOp, sendOutbox, serversView } from './outbox.mjs';
+import { pullServer } from './pull.mjs';
 import { loadRouting, routeCheckout, SERVER_NAME_RE } from './routing.mjs';
 import { clock, rookeryHome } from './store.mjs';
 import { checkChannel, checkIdemKey, checkLabels, checkText, cut, jparse, newId, parseSchemaRef } from './util.mjs';
@@ -44,6 +46,8 @@ export const ROUTING = Object.freeze({
   'tasks run': 'unsupported',
   watch: 'local',
   sync: 'outbox',
+  follow: 'outbox',
+  unfollow: 'outbox',
   'outbox retry': 'outbox',
   'outbox drop': 'outbox',
 });
@@ -372,7 +376,13 @@ async function sendWrite(c, config, plan) {
     });
   } finally { store.close(); }
   const entry = await sendOutbox({ home, server, env: c.env, mode: 'write', own: ids });
-  return writeResult({ home, server, board, ids, entry, plan });
+  const out = writeResult({ home, server, board, ids, entry, plan });
+  // G18: a write that reached the server (an op-level result in a 200 batch) pulls its own board once, bounded. It
+  // never changes the write's result, its JSON, its line or its exit code: a failure shows only in the copy's status.
+  if (ids.some((id) => ['sent', 'refused', 'attention'].includes(entry.outcomes.get(id)?.state))) {
+    try { await pullServer({ home, name: server, env: c.env, mode: 'write', sent: entry, board }); } catch { /* the copy keeps its status */ }
+  }
+  return out;
 }
 
 // The routed write result (brief "A write result"): the server's result for a sent write, else where it waits and why.
@@ -424,13 +434,27 @@ export async function runSync(c) {
   if (c.o.server !== undefined && !names.includes(c.o.server)) usage(`no server named ${JSON.stringify(cut(String(c.o.server), 64))} in a valid routing config`);
   reconcileStores(home, config);
   const todo = c.o.server !== undefined ? [c.o.server] : names;
-  // R-ROUTE-C9: each server at the same time, each with its own time-out; one that is down delays no other.
-  const servers = await Promise.all(todo.map((name) => sendOutbox({ home, server: name, env: c.env, mode: c.o.now ? 'now' : 'sync' })));
+  // R-ROUTE-C9: each server at the same time, each with its own time-out; one that is down delays no other. Each sends
+  // its outbox, releases the send lock, then pulls its synced boards under the copy's own lease (G19).
+  const mode = c.o.now ? 'now' : 'sync';
+  const servers = await Promise.all(todo.map(async (name) => {
+    const s = await sendOutbox({ home, server: name, env: c.env, mode });
+    s.pulled = await pullServer({ home, name, env: c.env, mode, sent: s });
+    return s;
+  }));
   return { servers };
 }
 
-export const syncExit = (r) => (r.servers.some((s) => s.error || s.refused > 0) ? 1 : 0);
-export const syncText = (r) => (r.servers.length ? r.servers.map((s) => `${s.name}: sent ${s.sent}, replayed ${s.replayed}, refused ${s.refused}, attention ${s.attention}, expired ${s.expired}, queued ${s.queued}${s.error ? `; error: ${s.error}` : ''}`).join('\n') : 'no servers in the routing config');
+// G23: a pull that could not reach its server fails the sync, as a send does. Board statuses do not.
+export const syncExit = (r) => (r.servers.some((s) => s.error || s.refused > 0 || s.pulled?.inbox === 'unreachable') ? 1 : 0);
+function pulledText(p) {
+  if (!p) return '';
+  const counts = new Map();
+  for (const b of p.boards) counts.set(b.status, (counts.get(b.status) ?? 0) + 1);
+  const parts = [...counts].map(([k, n]) => `${k} ${n}`);
+  return `pulled ${p.boards.length} board${p.boards.length === 1 ? '' : 's'}${parts.length ? `; ${parts.join(', ')}` : ''}; inbox ${p.inbox}`;
+}
+export const syncText = (r) => (r.servers.length ? r.servers.map((s) => `${s.name}: sent ${s.sent}, replayed ${s.replayed}, refused ${s.refused}, attention ${s.attention}, expired ${s.expired}, queued ${s.queued}${s.error ? `; error: ${s.error}` : ''}${s.pulled ? `\n${s.name}: ${pulledText(s.pulled)}` : ''}`).join('\n') : 'no servers in the routing config');
 
 export function runOutbox(c) {
   if (c.o.server !== undefined && !SERVER_NAME_RE.test(String(c.o.server))) usage('--server takes a server name');
@@ -474,12 +498,43 @@ export function routingBrief(env, cwd, warnings) {
       if (r.failed) warnings.push(`writes from this checkout stay local: ${r.detail}`);
     }
   }
-  const servers = serversView(home, config);
+  const servers = withCopy(env, serversView(home, config));
   if (config || servers.length) {
     out.servers = servers;
     for (const s of servers) warnings.push(...s.texts);
   }
   return out;
+}
+
+// Each server view gains `copy` (G23): null with no copy.db, else { syncedAt, age, boards }. Reads only.
+function withCopy(env, servers) {
+  for (const s of servers) s.copy = copyView(env, s.name);
+  return servers;
+}
+
+// The server items that inbox and brief add after the local ones, when routing exists (G16, the W2-1 precedent): each
+// server's copied items in the server's order. Offline.
+export function serverItems(env) {
+  const home = rookeryHome(env);
+  const config = loadRouting(env);
+  if (!config && !serversView(home, config).length) return [];
+  return serverInboxItems(env, config);
+}
+
+// brief: one line for each server with a copy, kept above the warnings so the line cap never drops it (C49).
+export function briefCopyLines(b, env) {
+  const now = clock(env)();
+  const L = [];
+  for (const s of b.servers ?? []) {
+    if (!s.copy) continue;
+    const why = [];
+    if (s.marks.some((m) => BLOCKING.includes(m.kind))) why.push('marked');
+    if (s.marks.some((m) => m.kind === 'token')) why.push('token');
+    if (s.backoffUntil && s.backoffUntil > now) why.push('backoff');
+    const age = s.copy.unreadable ? 'unreadable (a newer rookery wrote it)' : s.copy.syncedAt ? `synced ${s.copy.age}` : 'not synced yet';
+    L.push(`copy of ${s.name}: ${age}${why.length ? `; using the copy (${why.join(', ')})` : ''}`);
+  }
+  return L;
 }
 
 export function briefRoutingText(b) {
@@ -502,7 +557,7 @@ export function briefRoutingText(b) {
 export function inboxServers(env) {
   const home = rookeryHome(env);
   const config = loadRouting(env);
-  const servers = serversView(home, config);
+  const servers = withCopy(env, serversView(home, config));
   if (!config && !servers.length) return null;
   return servers;
 }

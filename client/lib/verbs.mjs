@@ -6,7 +6,8 @@ import { closeSourceCard, writeCard, writeSourceCard } from './cards.mjs';
 import { queryEvents, threadStart, timeoutError, waitEvent } from './events.mjs';
 import { stored } from './files.mjs';
 import { briefOf, briefText, cliPrefix, inboxAll, resolveItem } from './inbox.mjs';
-import { briefRoutingText, inboxServers, outboxText, routingBrief, runDrop, runOutbox, runRetry, runSync, serverLines, syncExit, syncText } from './routed.mjs';
+import { QUALIFIED_RE, briefCopyLines, briefRoutingText, inboxServers, outboxText, routingBrief, runDrop, runOutbox, runRetry, runSync, serverItems, serverLines, syncExit, syncText } from './routed.mjs';
+import { followText, readCopy, runFollow, runUnfollow } from './copy.mjs';
 import { createMessage, deleteMessage, editMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { lastCursor } from './model.mjs';
 import { prepareProof } from './proof.mjs';
@@ -92,11 +93,14 @@ export const VERBS = {
   channels: { summary: 'List channels with their message counts.', args: '', pos: [0, 0], run: (c) => listChannels(c.ctx), human: (r) => r.channels.map((x) => `${x.channel} ${x.count}`).join('\n') },
 
   read: {
-    summary: 'Read a channel (threads, newest first) or a thread by message id.', args: '<channel|id> [--by a] [--label k=v] [--text s] [--limit n] [--before id]', pos: [1, 1],
+    summary: 'Read a channel (threads, newest first), a thread by message id, or a server thread from the local copy by <server>:<board>:<id>.', args: '<channel|id|server:board:id> [--by a] [--label k=v] [--text s] [--limit n] [--before id]', pos: [1, 1],
     vals: ['by', 'text', 'limit', 'before'], multi: ['label'],
-    run: (c) => (MSG.test(c.pos[0]) ? readThread(c.ctx, c.pos[0])
+    // R-ROUTE-C8: a qualified ID reads the server's copy, offline (cli.mjs opens no local store for it); a plain ID only
+    // the local store.
+    run: (c) => (QUALIFIED_RE.test(c.pos[0]) ? readCopy(c.env, c.pos[0]) : MSG.test(c.pos[0]) ? readThread(c.ctx, c.pos[0])
       : readChannel(c.ctx, c.pos[0], { by: c.o.by, labels: kv(c.o.label), text: c.o.text, limit: int('limit', c.o.limit) ?? 20, before: c.o.before })),
-    human: (r) => (r.threads ? r.threads.map((t) => `${line(t.message)}${t.replyCount ? ` (${t.replyCount} replies)` : ''}`).join('\n') : [line(r.message), ...r.replies.map((m) => `  ${line(m)}`)].join('\n')),
+    human: (r) => (r.threads ? r.threads.map((t) => `${line(t.message)}${t.replyCount ? ` (${t.replyCount} replies)` : ''}`).join('\n')
+      : [...(r.where ? [`${r.ref} (copy of ${r.where}, ${r.syncedAt ? `synced ${r.age}` : 'not synced yet'})`] : []), line(r.message), ...r.replies.map((m) => `  ${line(m)}`)].join('\n')),
   },
 
   post: {
@@ -163,7 +167,9 @@ export const VERBS = {
     summary: 'List what waits on the user.', args: '[--repo path]', pos: [0, 0], vals: ['repo'],
     run: async (c) => {
       const servers = inboxServers(c.env);
-      return { items: await inboxAll(c.ctx, c.o.repo ? { repo: slugOf(c) } : {}, c.openGeneral), cursor: lastCursor(c.ctx.store), ...(servers ? { servers } : {}) };
+      // Server items follow the local ones, from the copy (W2-2), when routing exists.
+      const items = [...await inboxAll(c.ctx, c.o.repo ? { repo: slugOf(c) } : {}, c.openGeneral), ...(servers ? serverItems(c.env) : [])];
+      return { items, cursor: lastCursor(c.ctx.store), ...(servers ? { servers } : {}) };
     },
     human: (r) => {
       const S = serverLines(r.servers);
@@ -172,7 +178,8 @@ export const VERBS = {
       r.items.forEach((i, n) => {
         L.push(`[${n + 1}] ${i.type} ${i.id} ${i.channel}  ${i.age}  by ${i.by}`, `    ${cut(i.question.split('\n')[0], 160)}`);
         if (i.options.length) L.push(`    options: ${i.options.map((x) => (x.label === i.recommendation ? `${x.label} (recommended)` : x.label)).join(' | ')}`);
-        L.push(i.source ? `    source: ${i.source} (answer it there)` : `    answer: ${i.answer}`);
+        if (i.source) L.push(`    source: ${i.source} (answer it there)`);
+        else if (i.answer) L.push(`    answer: ${i.answer}`);
       });
       return L.join('\n');
     },
@@ -186,9 +193,11 @@ export const VERBS = {
     summary: 'What a new session reads first: actor, inbox, tasks, cards.', args: '[--repo path]', pos: [0, 0], vals: ['repo'],
     run: async (c) => {
       const b = await briefOf(c.ctx, { slug: slugOf(c), openGeneral: c.openGeneral });
-      return Object.assign(b, routingBrief(c.env, process.cwd(), b.warnings));
+      Object.assign(b, routingBrief(c.env, process.cwd(), b.warnings));
+      if (b.servers) b.inbox.push(...serverItems(c.env));
+      return b;
     },
-    human: (r) => briefText(r, briefRoutingText(r)),
+    human: (r, c) => briefText(r, briefRoutingText(r), briefCopyLines(r, c.env)),
   },
 
   'tasks list': {
@@ -322,11 +331,21 @@ export const VERBS = {
   },
 
   sync: {
-    summary: "Send every server's outbox now, each server at the same time.", args: '[--now] [--server n]', pos: [0, 0], write: true, noStore: true,
+    summary: "Send every server's outbox, then pull each server's synced boards into the local copy; each server at the same time.", args: '[--now] [--server n]', pos: [0, 0], write: true, noStore: true,
     vals: ['server'], bools: ['now'],
     run: (c) => runSync(c),
     exitOf: (r) => syncExit(r), // a call, not a reference: routed.mjs imports this module, so either may load first
     human: (r) => syncText(r),
+  },
+  follow: {
+    summary: "Add a server board to this machine's synced set; the next sync copies it.", args: '<server>:<board>', pos: [1, 1], write: true, noStore: true,
+    run: (c) => runFollow(c),
+    human: (r) => followText(r),
+  },
+  unfollow: {
+    summary: "Take a server board out of this machine's synced set and drop its copy.", args: '<server>:<board>', pos: [1, 1], write: true, noStore: true,
+    run: (c) => runUnfollow(c),
+    human: (r) => followText(r),
   },
   outbox: {
     summary: 'List the ops that wait in the server outboxes.', args: '[--server n]', pos: [0, 0], noStore: true, vals: ['server'],

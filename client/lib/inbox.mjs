@@ -142,13 +142,16 @@ export async function briefOf(ctx, { slug, openGeneral }) {
 }
 
 // The human text: under 60 lines whatever the store holds.
-export function briefText(b, extra = []) {
-  const L = [`actor ${b.actor.name} (${b.actor.step}), board ${b.board}, repo ${b.repo ?? '(none: pass --repo <path>)'}`];
+// pinned: lines kept above the warnings, so the cap never drops them (the copy line of each server).
+export function briefText(b, extra = [], pinned = []) {
+  const L = [`actor ${b.actor.name} (${b.actor.step}), board ${b.board}, repo ${b.repo ?? '(none: pass --repo <path>)'}`, ...pinned];
   for (const w of b.warnings) L.push(`warning: ${w}`);
   L.push(...extra);
   L.push(b.inbox.length ? `${b.inbox.length} waiting on you` : 'nothing waiting on you');
   b.inbox.slice(0, 8).forEach((i, n) => {
-    L.push(`[${n + 1}] ${i.type} ${i.id} ${i.channel}  ${i.age}  by ${i.by}`, `    ${cut(i.question.split('\n')[0], 120)}`, i.source ? `    source: ${i.source} (answer it there)` : `    answer: ${i.answer}`);
+    L.push(`[${n + 1}] ${i.type} ${i.id} ${i.channel}  ${i.age}  by ${i.by}`, `    ${cut(i.question.split('\n')[0], 120)}`);
+    if (i.source) L.push(`    source: ${i.source} (answer it there)`);
+    else if (i.answer) L.push(`    answer: ${i.answer}`);
   });
   if (b.inbox.length > 8) L.push(`... ${b.inbox.length - 8} more: rookery inbox`);
   if (b.tasks.length) L.push(`tasks (${b.tasks.length})`);
