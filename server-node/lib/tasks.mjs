@@ -46,8 +46,8 @@ function needsOf(ctx, t) {
 // The task view as a read shows it now: a lapsed claim reads as ready with claim null (R-LEASE-1). No token, no hash.
 // A shared task's view adds the six keys of R-SHARE-3, as `reader` (a person) sees them (R-SHARE-15), and its claim
 // is always null.
-export function taskOf(ctx, t, now = ctx.now, reader = ctx.person) {
-  const shared = isShared(t) ? sharedView(ctx, t, now, reader) : null;
+export function taskOf(ctx, t, now = ctx.now, reader = ctx.person, opts = {}) {
+  const shared = isShared(t) ? sharedView(ctx, t, now, reader, opts) : null;
   const state = shared ? shared.state : stateAt(ctx.store, t, now);
   const claim = !shared && state === 'claimed' && t.claim_by ? { by: t.claim_by, epoch: Number(t.epoch), until: iso(Number(t.claim_until)) } : null;
   if (claim && t.claim_checkout) claim.checkout = true;
@@ -76,9 +76,10 @@ export function viewMessage(ctx, row, now = ctx.now) {
 }
 
 // { message, task? } for a thread root or a task list entry, as `reader` sees it.
-export function rootView(ctx, row, now = ctx.now, reader = ctx.person) {
+// opts.reasons: the view of a thread read or a snapshot record, whose results carry their reasons (R-SHARE-3).
+export function rootView(ctx, row, now = ctx.now, reader = ctx.person, opts = {}) {
   const t = row.re ? null : taskRow(ctx.store, row.id);
-  return { message: viewMessage(ctx, row, now), task: t ? taskOf(ctx, t, now, reader) : undefined };
+  return { message: viewMessage(ctx, row, now), task: t ? taskOf(ctx, t, now, reader, opts) : undefined };
 }
 
 // Sets board.task on the root to the stored state, before the event that reports it (R-EVT-12): one label row.

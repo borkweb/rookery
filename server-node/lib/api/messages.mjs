@@ -275,7 +275,7 @@ export const routes = [
         if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
         // R-SHARE-15 (2): a reply hidden from this reader is not among the replies.
         const replies = row.re ? [] : messageRows(ctx.store, `SELECT * FROM messages WHERE re = ? AND ${notHiddenSql('messages.id')} ORDER BY seq`, row.id, ctx.person, ctx.person).map(messageOf);
-        const v = rootView(ctx, row, ctx.clock.now());
+        const v = rootView(ctx, row, ctx.clock.now(), ctx.person, { reasons: true });
         const body = { ref: qualify(ctx, ctx.board, row.id), message: v.message, replies };
         if (v.task) body.task = v.task;
         // Every person's links from the root, each with its by (R-LINK-8); a reply is never a source (R-LINK-1).

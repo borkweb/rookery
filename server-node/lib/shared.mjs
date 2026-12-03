@@ -109,13 +109,15 @@ const participantOf = (p) => {
 export const seesResult = (t, r, reader) => !t.blind || reader === t.owner_person || reader === personOf(r.by_actor);
 
 // R-SHARE-3: the shared part of the task view, as `reader` (a person) sees it at `now`, with the state, result and
-// reason that the view shows.
-export function sharedView(ctx, t, now, reader) {
+// reason that the view shows. An entry of results carries its reason only when `reasons` is set: in a thread read's
+// view and a snapshot's task record (DEFAULT D-112). Everywhere else a view at the cap stays about 23 KB.
+export function sharedView(ctx, t, now, reader, { reasons = false } = {}) {
   const s = sharedAt(ctx.store, t, now);
   const results = s.results.map((r) => {
     const out = { by: r.by_actor, epoch: Number(r.epoch), at: iso(Number(r.at)) };
     if (!seesResult(t, r, reader)) return { ...out, hidden: true };
-    return { ...out, outcome: r.outcome, result: r.result ?? null, reason: r.reason ?? null };
+    const full = { ...out, outcome: r.outcome, result: r.result ?? null };
+    return reasons ? { ...full, reason: r.reason ?? null } : full;
   });
   return {
     state: s.state,

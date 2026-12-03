@@ -76,6 +76,26 @@ describe('create and the view (R-SHARE-2, R-SHARE-3)', () => {
     assert.deepEqual(Object.keys(j.body), ['ref', 'message', 'task', 'epoch', 'token', 'until', 'leaseMs', 'checkout', 'cursor']);
   });
 
+  test('R-SHARE-3, D-112: an entry of results carries its reason only in the thread read and the snapshot record; the task\'s own reason is in every view', async () => {
+    const id = await mk({ completion: 'owner' }, { channel: 'reasons/x' });
+    await op('bob', id, 'join');
+    const f = await op('bob', id, 'fail', { reason: 'no luck' });
+    const bare = { by: 'bob', epoch: 1, at: f.body.task.results[0].at, outcome: 'failed', result: null };
+    assert.deepEqual(f.body.task.results, [bare], 'the fail result');
+    assert.deepEqual((await read(id)).body.task.results, [{ ...bare, reason: 'no luck' }], 'the thread read');
+    const snap = (await as('alice', 'GET', '/boards/alpha/snapshot?limit=500')).body;
+    assert.deepEqual(snap.tasks.find((x) => x.ref.endsWith(id)).task.results, [{ ...bare, reason: 'no luck' }], 'the snapshot record');
+    assert.deepEqual((await as('alice', 'GET', '/boards/alpha/tasks?channel=reasons/x')).body.tasks[0].task.results, [bare], 'the task list');
+    assert.deepEqual((await as('alice', 'GET', `/refs?ids=alpha:${id}`)).body.refs[0].task.results, [bare], 'refs');
+    const root = (await as('alice', 'POST', '/boards/alpha/messages', { channel: 'reasons/l', text: 'l' })).body.message.id;
+    await as('alice', 'POST', `/boards/alpha/messages/${root}/links`, { to: id });
+    assert.deepEqual((await read(root)).body.links[0].target.task.results, [bare], 'a link target in a thread read');
+    const fin = await op('alice', id, 'finish', { outcome: 'failed', reason: 'done' });
+    assert.deepEqual([fin.body.task.reason, fin.body.task.results], ['done', [bare]]);
+    assert.equal((await as('alice', 'GET', '/boards/alpha/tasks?channel=reasons/x')).body.tasks[0].task.reason, 'done');
+    assert.equal((await read(id)).body.task.reason, 'done');
+  });
+
   test('R-SHARE-2: claim: true on a shared create joins the creator\'s actor', async () => {
     const r = await create({ participation: 'shared', claim: true, max: 1 });
     assert.equal(r.status, 201);

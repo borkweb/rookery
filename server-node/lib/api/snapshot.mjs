@@ -60,7 +60,7 @@ export const routes = [
           const rec = { message: null, task: null, links: [] };
           if (row.re) rec.message = messageOf(row);
           else {
-            const v = rootView(ctx, row, now);
+            const v = rootView(ctx, row, now, ctx.person, { reasons: true });
             rec.message = v.message;
             if (v.task) rec.task = { ref: qualify(ctx, ctx.board, row.id), task: v.task };
             for (const l of linksFrom(ctx.store, row.id)) rec.links.push(linkOf(ctx, l, ctx.person, { readable, slim: true }));
