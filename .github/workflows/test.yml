@@ -58,3 +58,20 @@ jobs:
       - run: npm run conformance -- --self-test
       # A suite run leaves no file behind that the standalone check would scan, such as a .venv or __pycache__.
       - run: node --test client/test_standalone.mjs
+
+  server-node:
+    name: server-node
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v5
+      - run: npm run test:server
+      # C7: the race file passes 5 runs in a row, on top of the repeat counts inside it.
+      - name: the race file, 5 runs in a row
+        run: for i in 1 2 3 4 5; do node --test server-node/test_races.mjs || exit 1; done
+      # The acceptance gate: the conformance suite against both starts.
+      - name: conformance suite against both starts
+        run: server-node/ci/conformance.sh
