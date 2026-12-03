@@ -115,6 +115,28 @@ def alias(pointer, recorded):
     return WithDouble(build)
 
 
+def same_event_cursor(r):
+    r["body"]["events"][1]["cursor"] = r["body"]["events"][0]["cursor"]
+
+
+def name_in_prose(fid, step, field, template, recorded):
+    """A correct answer whose prose names a live value: a message or hint is free text (A1R-15)."""
+    def build(double):
+        live = double.scripts[0].lit.map[recorded]
+
+        def mutate(r):
+            r["body"][field] = template.format(live)
+        return mutate
+    return WithDouble(build)
+
+
+def prefix_cursors(double):
+    """Cursors in a legal format where one is a prefix of a later one, as a stream ID with a counter can be."""
+    double.scripts[0].lit.map["c0000000101"] = "1893456000000-1"
+    double.scripts[0].lit.map["c0000000102"] = "1893456000000-12"
+    return lambda r: None
+
+
 def capture_twice(double):
     first = double.scripts[0].lit.map["msg_0mx5ab0019ssssssssss"]
 
@@ -164,9 +186,12 @@ MUTATIONS = [
     ("a wrong reason on an MCP 401 that the recording gives no body", "control-token-scope", 3,
      wrong_reason_on_mcp_401, "reason 'forbidden' with status 401, expected unauthenticated"),
     ("another person's new message with the first message's ID", "idempotent-replay", 4,
-     alias(["message", "id"], "msg_0mx5ab0002bbbbbbbbbb"), "which stands for 'msg_0mx5ab0002bbbbbbbbbb'"),
+     alias(["message", "id"], "msg_0mx5ab0002bbbbbbbbbb"),
+     "where the recording has 'msg_0mx5ab0003cccccccccc'; it stood for 'msg_0mx5ab0002bbbbbbbbbb' before"),
     ("a write whose cursor did not move past the first post's", "idempotent-replay", 4,
-     alias(["cursor"], "c0000000101"), "which stands for 'c0000000101'"),
+     alias(["cursor"], "c0000000101"), "where the recording has 'c0000000102'; it stood for 'c0000000101' before"),
+    ("two events of one page with one cursor, neither captured", "claim-lost-after-lapse", 6, same_event_cursor,
+     "variable /events/1/cursor"),
     ("a second captured message with the first one's ID", "deprecation-warning", 3, WithDouble(capture_twice),
      "stands for both 'msg_0mx5ab0019ssssssssss' and 'msg_0mx5ab0020tttttttttt'"),
 ]
@@ -176,6 +201,11 @@ ALLOWED = [
     ("an extra key in an error body", "test-mode-fence", 0, extra_key_in_error_body),
     ("an extra key in a parallel step's error bodies", "claim-and-lose", 5, extra_key_in_parallel_error_body),
     ("a body on an MCP 404, for which mcp.yaml declares no content", "mcp-i-json", 5, wrong_reason_on_mcp_401),
+    ("a 410 message that names the live cursor", "cursor-pruned", 6,
+     name_in_prose("cursor-pruned", 6, "message", "events after {} were deleted", "c0000002001")),
+    ("a hint that names the live task ID", "claim-lost-after-lapse", 5,
+     name_in_prose("claim-lost-after-lapse", 5, "hint", "claim {} again", "msg_0mx5ab0007gggggggggg")),
+    ("cursors where one is a prefix of a later one", "idempotent-replay", 4, WithDouble(prefix_cursors)),
 ]
 
 
@@ -208,9 +238,11 @@ class Mutations(unittest.TestCase):
         for name, fid, step, mutate in ALLOWED:
             with self.subTest(name):
                 fx = fixture(fid)
-                d = ReplayDouble(SPEC, SEED, mutations={(fid, step): mutate})
+                d = ReplayDouble(SPEC, SEED, mutations={} if isinstance(mutate, WithDouble) else {(fid, step): mutate})
                 try:
                     d.load(fx)
+                    if isinstance(mutate, WithDouble):
+                        d.mutations[(fid, step)] = mutate.build(d)
                     status, issues, _ = replay(d, fx)
                 finally:
                     d.close()

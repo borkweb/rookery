@@ -31,8 +31,8 @@ PROBE_LITERAL = "probe-token-000000000001"
 TEST_CLOCK = "2030-01-01T00:00:00.000Z"
 SHARED = "shared-tasks"
 # The keys whose values are server-made IDs, cursors or tokens: two different recorded values there must stay different.
+# Only these keys are checked, and only as whole values: a message or hint may name any value in any words.
 ID_KEYS = {"id", "cursor", "ref", "token"}
-MIN_ALIAS = 8  # a bound live value shorter than this is not searched for inside other values
 
 
 class FixtureError(Exception):
@@ -128,7 +128,7 @@ class Substitution:
 
     def __init__(self, mapping=None):
         self.map = dict(mapping or {})
-        self.ids = {}  # live ID or cursor seen at a variable pointer -> the recorded value there
+        self.ids = {}  # live server-made value (a capture, or an ID or cursor at a variable pointer) -> its recorded value
         self._rx = None
 
     def add(self, recorded, live):
@@ -372,26 +372,23 @@ class Replayer:
 
     @staticmethod
     def check_aliases(st, rec_body, live, subst, issues, label):
-        """Different recorded values stay different live values (captures must be injective). At each `variable`
-        pointer, a live value may not carry a captured live value whose recorded literal is not there in the recording,
-        and an ID, cursor, ref or token may not repeat a live value that stood for a different recorded value."""
-        bound = [(x, v) for x, v in subst.map.items() if len(v) >= MIN_ALIAS and x != v]
+        """Different recorded values stay different live values. At each `variable` pointer whose key is an ID, cursor,
+        ref or token (`id`, `cursor`, `ref`, `token` or a key ending in `Id`), the whole live value may not be one that
+        stood for a different recorded value earlier in the fixture: a capture, or a value at such a pointer. Prose
+        (`message`, `hint`, `next`) is never checked, and no value is searched for inside another."""
         for ptr in st.get("variable", []):
             recs = {tuple(path): v for path, v in P.expand(rec_body, ptr)}
             for path, lv in P.expand(live, ptr):
                 rv = recs.get(tuple(path))
-                if not isinstance(lv, str) or not isinstance(rv, str):
-                    continue
-                for x, v in bound:
-                    if v in lv and x not in rv:
-                        issues.append(f"{label}variable {P.show(path)}: {short(lv)} carries {v!r}, which stands for "
-                                      f"{x!r} in the recording, but the recording has {short(rv)} here")
                 key = path[-1] if path else None
-                if isinstance(key, str) and (key in ID_KEYS or key.endswith("Id")) and len(lv) >= MIN_ALIAS:
-                    prev = subst.ids.setdefault(lv, rv)
-                    if prev != rv:
-                        issues.append(f"{label}variable {P.show(path)}: {short(lv)} again, where the recording has "
-                                      f"{short(rv)}; it stood for {short(prev)} before")
+                if not isinstance(lv, str) or not isinstance(rv, str) or not isinstance(key, str):
+                    continue
+                if key not in ID_KEYS and not key.endswith("Id"):
+                    continue
+                prev = subst.ids.setdefault(lv, rv)
+                if prev != rv:
+                    issues.append(f"{label}variable {P.show(path)}: {short(lv)} again, where the recording has "
+                                  f"{short(rv)}; it stood for {short(prev)} before")
 
     @staticmethod
     def _bind(name, rec_value, live_value, subst, recorded, issues, label):
@@ -409,6 +406,7 @@ class Replayer:
             return
         recorded[name] = rec_value
         subst.add(rec_value, live_value)
+        subst.ids.setdefault(live_value, rec_value)
 
     def adjust_capabilities(self, st, exp_body, notes):
         """With a capability off, meta must list the other names exactly, not the recorded list."""
@@ -453,6 +451,9 @@ class Replayer:
         - The contract gives a JSON body: it must be there and validate. An error body's `reason` must be a code that
           rules/errors.md maps to the status.
         - The contract declares no content and says nothing more (the MCP 404s): no body check.
+
+        Python's http.client reads no body for HEAD, 204 or 304, whatever the server sends, so for those the empty-body
+        check cannot see a body. It does see one on a 202 or a 200 that the contract gives none.
         """
         d = self.spec.openapi.response(method, path, resp.status)
         if d is None or d.kind == "open":
