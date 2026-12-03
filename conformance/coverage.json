@@ -517,43 +517,43 @@
   {
    "rule": "R-SCHEMA-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-SCHEMA-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-SCHEMA-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-SCHEMA-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-SCHEMA-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-SCHEMA-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-SCHEMA-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
