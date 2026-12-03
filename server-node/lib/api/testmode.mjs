@@ -86,6 +86,7 @@ export const routes = [
     run(ctx, r) {
       const s = ctx.store;
       s.clearAll();
+      ctx.app.sessions?.clear();
       for (const p of r.persons) {
         s.run('INSERT INTO persons (person, display_name) VALUES (?, ?)', p.person, p.displayName);
         s.run('INSERT INTO tokens (hash, person) VALUES (?, ?)', p.hash, p.person);

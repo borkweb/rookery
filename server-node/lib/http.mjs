@@ -16,6 +16,7 @@ import { hashToken, sameHash } from './config.mjs';
 import { ApiError } from './errors.mjs';
 import { runOp } from './ops.mjs';
 import { metaOf } from './api/meta.mjs';
+import { mcpVersion } from './api/mcp.mjs';
 import { checkClientVersion, deprecationHeaders, supportedHeader } from './version.mjs';
 
 export const MAX_JSON_BYTES = 16 * 1024 * 1024;
@@ -147,7 +148,14 @@ export function createHandler(app, routes) {
       }
       // Step 1: the version, before anything else.
       const header = req.headers['rookery-contract'];
-      if (!(path === '/mcp' && header === undefined)) version = checkClientVersion(header, state.range);
+      if (path === '/mcp') {
+        // R-VER-11: on /mcp only when the header is present, and a refusal is a JSON-RPC error.
+        try {
+          if (header !== undefined) version = checkClientVersion(header, state.range);
+        } catch (e) {
+          throw mcpVersion(e);
+        }
+      } else version = checkClientVersion(header, state.range);
       // Step 2: authentication.
       const identity = authenticate(req, path);
       // Step 3: the route.
@@ -177,6 +185,8 @@ export function createHandler(app, routes) {
         agent: req.headers['rookery-agent'],
         idempotencyKey: req.headers['idempotency-key'],
         signal: closed.signal,
+        // An MCP call that may wait counts against the same limit of open long-polls (tools.mjs, rookery_events).
+        hold: identity.person ? () => holdWait(identity.person) : null,
       }, identity);
       send(res, version, out.status, out.raw ?? out.body, out.headers);
     } catch (e) {
