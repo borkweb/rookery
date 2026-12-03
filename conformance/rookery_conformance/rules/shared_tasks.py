@@ -2,6 +2,7 @@
 rules, finish, stops, events and idempotency (R-SHARE-1, 2, 4 to 10, 14, 16)."""
 import re
 
+from .cross_batch import op as batch_op, send
 from .cross_link import qid
 from .kit import URL_PROOF, mid
 from .mcp_session import Mcp, ok
@@ -584,6 +585,10 @@ def share_14(r):
     again = join(r, t, "bob", key="j1")
     r.eq((again.body.get("replayed"), again.at("epoch"), again.at("token")), (True, a.at("epoch"), a.at("token")),
          "bob's join replayed with j1")
+    # The scope's kind is the pair (operation, target) (R-IDEM-3): a claim with the join's key is a claim of its own.
+    cl = act(r, t, "claim", {}, who="bob", key="j1")
+    r.expect(cl, 409, "task_claimed", "bob's claim with the join's key j1")
+    r.eq((cl.body or {}).get("replayed"), None, "bob's claim with j1 is not a replay of the join")
     done(r, t, "complete", proof, who="bob", key="c1")
     c = act(r, t, "complete", proof, who="bob", key="c1")
     if r.expect(c, 200, what="bob's complete again with c1, after his record ended"):
@@ -617,6 +622,19 @@ def share_14(r):
     rep = act(r, fin, "finish", {"outcome": "failed", "reason": "once"}, key="f1")
     if r.expect(rep, 200, what="the finish again with f1"):
         r.eq(rep.body.get("replayed"), True, "the finish's replay")
+    # /batch serves task.join and task.finish, and each op result is what the single endpoint gives (R-BATCH-5).
+    bt = new(r, channel="q/s14", completion="owner")
+    single = join(r, new(r, channel="q/s14", completion="owner"), "dave")
+    jr = send(r, [batch_op("task.join", "s14:bj", {}, target=bt)], who="bob", what="bob's /batch join")
+    res = (jr.at("results") or [{}])[0]
+    r.eq((res.get("status"), sorted(res.get("result") or {})), (200, sorted(single.body)),
+         "a /batch task.join: its status and keys, as the single join's")
+    r.eq(by_of(view(r, bt).get("participants")), ["bob"], "the participants after the /batch join")
+    fr = send(r, [batch_op("task.finish", "s14:bf", {"outcome": "failed", "reason": "batched"}, target=bt)],
+              what="alice's /batch finish")
+    res = (fr.at("results") or [{}])[0]
+    r.eq((res.get("status"), ((res.get("result") or {}).get("task") or {}).get("state")), (200, "failed"),
+         "a /batch task.finish")
 
 
 @shared_rule("R-SHARE-16 rookery_tasks takes join, finish and the shared create fields, and names a missing argument")

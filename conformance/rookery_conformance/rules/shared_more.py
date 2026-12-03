@@ -510,6 +510,11 @@ def share_15(r):
     hidden_entry(next((x.get("task") for x in dl if (x.get("message") or {}).get("id") == t), {}), "dave's task list")
     lk = (r.thread("alpha", s, who="dave").body or {}).get("links") or []
     hidden_entry(((lk[0].get("target") or {}).get("task")) if lk else {}, "a full link target in dave's thread read")
+    for who in ("alice", "bob"):
+        al = (r.thread("alpha", s, who=who).body or {}).get("links") or []
+        res = ((((al[0].get("target") or {}).get("task")) if al else {}) or {}).get("results") or []
+        r.eq([(x.get("hidden"), x.get("outcome"), x.get("result")) for x in res], [(None, "completed", reply)],
+             f"a full link target in {who}'s thread read: bob's result")
     ll = r.need(r.get(f"/boards/alpha/messages/{s}/links", who="dave"), 200, what="dave's link list").at("links")
     hidden_entry(((ll[0].get("target") or {}).get("task")) if ll else {}, "dave's link list")
     refs = r.need(r.get(f"/refs?ids={qid('alpha', t)}", who="dave"), 200, what="dave's /refs").at("refs") or [{}]
@@ -638,6 +643,15 @@ def share_15(r):
                if (e.get("stub") or {}).get("id") == reply or (e.get("message") or {}).get("id") == reply]
     r.eq([("message" in e, e.get("payload"), (e.get("stub") or {}).get("status")) for e in deleted],
          [(False, {}, "message")], "dave's event of bob's delete of the reply")
+    # The owner's person sees the result, whichever of its actors reads: alice/claude creates, alice reads.
+    own = new(r, channel="q/s15-own", completion="owner", blind=True, agent="claude")
+    done(r, own, "complete", {"proof": URL_PROOF, "result": "for the owner", **cred(join(r, own, "bob"))}, who="bob")
+    for who, agent in (("alice", None), ("alice", "claude")):
+        res = view(r, own, who=who, agent=agent).get("results") or []
+        r.eq([(x.get("hidden"), x.get("outcome")) for x in res], [(None, "completed")],
+             f"{who}/{agent} reads the result of alice/claude's blind task")
+    r.eq([x.get("hidden") for x in view(r, own, who="dave").get("results") or []], [True],
+         "dave reads the result of alice/claude's blind task")
 
 
 @shared_rule("R-SNAP-4 shared: a snapshot shows a blind result hidden to a hidden reader, and leaves out its reply")
