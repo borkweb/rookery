@@ -209,6 +209,48 @@ class Live:
         self.body = body
 
 
+def check_declared(spec, method, path, resp, issues, label):
+    """Check a response that the recording does not describe against what the OpenAPI documents declare for its
+    operation and status. Returns the parsed body, or None.
+
+    - The contract says there is no body (HEAD, 204, or a response such as the MCP 202 that says "No body"): the live
+      body must be empty.
+    - The contract gives a JSON body: it must be there and validate. An error body's `reason` must be a code that
+      rules/errors.md maps to the status.
+    - The contract declares no content and says nothing more (the MCP 404s): no body check.
+
+    Python's http.client reads no body for HEAD, 204 or 304, whatever the server sends, so for those the empty-body
+    check cannot see a body. It does see one on a 202 or a 200 that the contract gives none.
+    """
+    d = spec.openapi.response(method, path, resp.status)
+    if d is None or d.kind == "open":
+        try:
+            return resp.json() if resp.body else None
+        except JsonError:
+            return None
+    if d.kind == "empty":
+        if resp.body:
+            issues.append(f"{label}a body on a response that has none ({d.where}): "
+                          f"{short(resp.body.decode('utf-8', 'replace'))}")
+        return None
+    if not resp.body:
+        issues.append(f"{label}no body; {d.where} gives a JSON body")
+        return None
+    try:
+        body = resp.json()
+    except JsonError as e:
+        issues.append(f"{label}the body is not I-JSON: {e}")
+        return None
+    for e in spec.errors_for(d.schema, body):
+        issues.append(f"{label}body vs {d.where}: {e}")
+    codes = spec.error_codes.get(resp.status, [])
+    if d.error_body and codes and isinstance(body, dict) and body.get("reason") not in codes:
+        want = codes[0] if len(codes) == 1 else f"one of {codes}"
+        issues.append(f"{label}reason {body.get('reason')!r} with status {resp.status}, expected {want} "
+                      f"(rules/errors.md)")
+    return body
+
+
 class Replayer:
     def __init__(self, spec, checker, clients, control_token=CONTROL_LITERAL, probe_token=PROBE_LITERAL,
                  without=(), hooks=None):
@@ -480,45 +522,7 @@ class Replayer:
                 issues.append(f"{label}header {name}: no field line of {lines!r} matches {rx!r}")
 
     def check_declared(self, method, path, resp, issues, label):
-        """Check a response that the recording does not describe against what the OpenAPI documents declare for its
-        operation and status. Returns the parsed body, or None.
-
-        - The contract says there is no body (HEAD, 204, or a response such as the MCP 202 that says "No body"): the live
-          body must be empty.
-        - The contract gives a JSON body: it must be there and validate. An error body's `reason` must be a code that
-          rules/errors.md maps to the status.
-        - The contract declares no content and says nothing more (the MCP 404s): no body check.
-
-        Python's http.client reads no body for HEAD, 204 or 304, whatever the server sends, so for those the empty-body
-        check cannot see a body. It does see one on a 202 or a 200 that the contract gives none.
-        """
-        d = self.spec.openapi.response(method, path, resp.status)
-        if d is None or d.kind == "open":
-            try:
-                return resp.json() if resp.body else None
-            except JsonError:
-                return None
-        if d.kind == "empty":
-            if resp.body:
-                issues.append(f"{label}a body on a response that has none ({d.where}): "
-                              f"{short(resp.body.decode('utf-8', 'replace'))}")
-            return None
-        if not resp.body:
-            issues.append(f"{label}no body; {d.where} gives a JSON body")
-            return None
-        try:
-            body = resp.json()
-        except JsonError as e:
-            issues.append(f"{label}the body is not I-JSON: {e}")
-            return None
-        for e in self.spec.errors_for(d.schema, body):
-            issues.append(f"{label}body vs {d.where}: {e}")
-        codes = self.spec.error_codes.get(resp.status, [])
-        if d.error_body and codes and isinstance(body, dict) and body.get("reason") not in codes:
-            want = codes[0] if len(codes) == 1 else f"one of {codes}"
-            issues.append(f"{label}reason {body.get('reason')!r} with status {resp.status}, expected {want} "
-                          f"(rules/errors.md)")
-        return body
+        return check_declared(self.spec, method, path, resp, issues, label)
 
     def compare_body(self, st, expected, live, issues, label, open_error=False):
         variable = [P.parse(p) for p in st.get("variable", [])]

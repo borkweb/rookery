@@ -9,12 +9,15 @@ check reads these names: an `http` entry that is not `pending` needs a test here
 
 
 class SuiteTest:
-    def __init__(self, name, kind, start, fn, capability=None):
+    def __init__(self, name, kind, start, fn, capability=None, area=None, race=False, last=False):
         self.name = name
         self.kind = kind  # startup, server or rule
         self.start = start  # test or production: which server start it talks to
         self.fn = fn  # fn(context) -> list of problems
         self.capability = capability
+        self.area = area  # a rule test's area, as coverage.json names it
+        self.race = race  # a race test: both probes of R-TEST-9 run before it
+        self.last = last  # a run-wide test: it runs after every other test and reads what the run checked
 
 
 STARTUP_NAMES = [

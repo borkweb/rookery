@@ -18,6 +18,7 @@ from .replay import CONTROL_LITERAL, PROBE_LITERAL, SHARED, FixtureError, Replay
 from .rules import RULE_TESTS
 from .spec import Spec
 
+AREAS = ["core", "messages", "tasks", "cross-board", "mcp", "shared-tasks"]
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_SHARED = "SKIP (capability shared-tasks off)"
 NOT_A_CLAIM = "NOT A CONFORMANCE CLAIM"
@@ -40,6 +41,8 @@ def parser():
                    help="skip the tests of a capability the server does not list; the run is then not a claim")
     p.add_argument("--fixtures-only", action="store_true", help="replay the fixtures and skip the other tests")
     p.add_argument("--fixture", action="append", default=[], metavar="ID", help="replay only this fixture (repeatable)")
+    p.add_argument("--area", action="append", default=[], choices=AREAS, metavar="AREA",
+                   help="run only the rule tests of this coverage.json area (repeatable); the run is then not a claim")
     p.add_argument("--timeout", type=float, default=30.0, help="seconds to wait for one answer (default 30)")
     p.add_argument("--check-coverage", action="store_true", help="check coverage.json against behavior.md and exit")
     p.add_argument("--behavior", help="the behavior.md for --check-coverage (default: spec/rules/behavior.md)")
@@ -84,10 +87,17 @@ def run_check(out, name, fn):
 
 
 def probes(out, client, control_token, before=None):
-    """Both probes of R-TEST-9, named for the fixture they run before, if any."""
+    """Both probes of R-TEST-9, named for the fixture or rule test they run before, if any."""
     for name, fn in ((PROBE_NAMES[0], write_probe), (PROBE_NAMES[1], long_poll_probe)):
-        run_check(out, name + (f", before fixture {before}" if before else ""),
+        run_check(out, name + (f", before {before}" if before else ""),
                   lambda fn=fn: fn(client, control_token))
+
+
+def selected(tests, args):
+    """The rule tests that --area keeps, in their order."""
+    if not args.area:
+        return list(tests)
+    return [t for t in tests if t.area in args.area]
 
 
 def check_coverage(args, spec, out):
@@ -156,7 +166,7 @@ def run(args, out):
             continue
         if is_race(fx):
             # R-TEST-9: both probes run before each group of race tests, in every mode.
-            probes(out, clients["test"], args.control_token, before=fx["id"])
+            probes(out, clients["test"], args.control_token, before=f"fixture {fx['id']}")
         try:
             status, issues, notes = replayer.run(fx)
         except FixtureError as e:
@@ -185,11 +195,15 @@ def run(args, out):
                 continue
             run_check(out, name, lambda fn=fn: fn(prod))
         probes(out, clients["test"], args.control_token)
-        for t in RULE_TESTS:
+        # Run-wide tests come last: they read what the whole run checked.
+        for t in sorted(selected(RULE_TESTS, args), key=lambda t: t.last):
             if t.capability in without:
                 out.line(SKIP_SHARED, t.name)
                 continue
-            ctx = {"spec": spec, "clients": clients, "args": args, "check": checker.check}
+            if t.race:
+                # R-TEST-9: both probes run before each group of race tests.
+                probes(out, clients["test"], args.control_token, before=f"rule test {t.name.split(' ', 1)[0]}")
+            ctx = {"spec": spec, "clients": clients, "args": args, "check": checker.check, "checker": checker}
             run_check(out, t.name, lambda t=t, ctx=ctx: t.fn(ctx))
 
     for p in cov_problems:
@@ -204,6 +218,8 @@ def run(args, out):
         reasons.append("--fixtures-only")
     if args.fixture:
         reasons.append("--fixture selects a subset")
+    if args.area:
+        reasons.append("--area selects a subset of the rule tests")
     if clients["production"] is None:
         reasons.append("no --production-url")
     if counts["pending"]:

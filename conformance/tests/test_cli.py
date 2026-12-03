@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from double import ReplayDouble
 from live_double import CAPABILITIES, LiveDouble, meta
@@ -12,6 +13,17 @@ from rookery_conformance.registry import PROBE_NAMES
 from rookery_conformance.replay import is_race, is_shared
 
 BASELINE = [c for c in CAPABILITIES if c != "shared-tasks"]
+# The doubles serve the fixtures and the probes, not the routes of the real rule tests, so these runs have no rule
+# tests unless a test supplies its own. test_rules.py checks the rule-test machinery.
+NO_RULE_TESTS = mock.patch("rookery_conformance.cli.RULE_TESTS", [])
+
+
+def setUpModule():
+    NO_RULE_TESTS.start()
+
+
+def tearDownModule():
+    NO_RULE_TESTS.stop()
 
 
 class Servers:
@@ -130,7 +142,6 @@ class Cli(unittest.TestCase):
         print("\n    " + "\n    ".join(out))
 
     def test_a_rule_test_that_needs_shared_tasks_is_skipped_only_under_the_switch(self):
-        from unittest import mock
         from rookery_conformance.registry import SuiteTest
 
         ran = []
@@ -223,7 +234,6 @@ class Cli(unittest.TestCase):
         print("\n    " + "\n    ".join(out[at:at + 4]))
 
     def test_a_check_that_raises_fails_alone(self):
-        from unittest import mock
         from rookery_conformance.registry import SuiteTest
 
         def boom(ctx):
@@ -242,7 +252,6 @@ class Cli(unittest.TestCase):
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
 
     def test_a_check_that_returns_no_list_fails(self):
-        from unittest import mock
         from rookery_conformance.registry import SuiteTest
 
         rule = SuiteTest("R-MSG-3 (demo) a rule test that forgets to return its problems", "rule", "test",

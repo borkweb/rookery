@@ -10,6 +10,8 @@ A record is found by the key that holds it, as the schemas name it: `message` an
 `participants` hold claims, `task` holds a task view, `blocks` holds blocks and `events` holds events. Only objects are
 checked under these keys, because an error body's `message` is a string.
 """
+from collections import Counter
+
 from .spec import BASE
 
 MESSAGE_KEYS = sorted(["id", "channel", "text", "re", "replyTo", "by", "labels", "reactions", "attachments", "blocks",
@@ -64,15 +66,30 @@ class ResponseChecker:
         self.spec = spec
         self.ts_keys = timestamp_keys(spec)
         self.event_types = set(spec.schemas[BASE + "event.schema.json"]["$defs"]["type"]["enum"])
+        # What this run checked, for the run-wide tests: response bodies, records by key, timestamps and cursors, and
+        # the problems found, by rule.
+        self.seen = Counter()
+        self.found = Counter()
 
     def check(self, body):
         """Problems in one parsed response body, each as a line that names its rule."""
+        problems = self._check(body)
+        self.seen["body"] += 1
+        for p in problems:
+            self.found[p.split(":", 1)[0]] += 1
+        return problems
+
+    def _check(self, body):
         problems = []
 
         def walk(node, path):
             if isinstance(node, dict):
                 for k, v in node.items():
                     p = f"{path}/{k}"
+                    if k == "cursor":
+                        self.seen["cursor"] += 1
+                    if k in self.ts_keys and isinstance(v, str):
+                        self.seen["timestamp"] += 1
                     if k == "cursor" and not isinstance(v, str):
                         problems.append(f"R-TIME-3: {p} is {type(v).__name__}, not a string")
                     if k in self.ts_keys and isinstance(v, str):
@@ -96,6 +113,7 @@ class ResponseChecker:
 
     def _record(self, key, path, item, problems):
         schema = RECORDS[key]
+        self.seen[schema] += 1
         if schema == "message.schema.json":
             keys = sorted(item)
             if keys != MESSAGE_KEYS:

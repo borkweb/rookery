@@ -99,6 +99,16 @@ class OpenApi:
         schema = _absolute(content.get("schema") or {})
         return Declared("schema", where, schema, schema.get("$ref") == BASE + "error.schema.json")
 
+    def request_schema(self, method, path):
+        """The JSON request body schema of the operation, with absolute references, or None when it declares none."""
+        found = self.operation(method, path)
+        if found is None:
+            return None
+        _, doc, _, op = found
+        body = self._ref(doc, op.get("requestBody") or {})
+        content = (body.get("content") or {}).get("application/json")
+        return _absolute(content["schema"]) if content and content.get("schema") else None
+
     @staticmethod
     def _ref(doc, node):
         while isinstance(node, dict) and isinstance(node.get("$ref"), str) and node["$ref"].startswith("#/"):

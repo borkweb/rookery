@@ -50,6 +50,7 @@ class Spec:
             registry = registry.with_resource(doc["$id"], Resource.from_contents(doc, default_specification=DRAFT202012))
         self.registry = registry
         self._validators = {}
+        self._for_schema = {}
         self._openapi = None
         self._codes = None
         with open(os.path.join(spec_dir, "VERSION")) as f:
@@ -74,7 +75,10 @@ class Spec:
 
     def errors_for(self, schema, instance):
         """As errors(), for a schema given as an object whose references are absolute, such as an OpenAPI one."""
-        v = ContractValidator(schema, registry=self.registry, format_checker=FormatChecker())
+        key = json.dumps(schema, sort_keys=True)
+        v = self._for_schema.get(key)
+        if v is None:
+            v = self._for_schema[key] = ContractValidator(schema, registry=self.registry, format_checker=FormatChecker())
         return [f"/{'/'.join(str(x) for x in e.absolute_path)}: {e.message}" for e in v.iter_errors(instance)]
 
     @property
