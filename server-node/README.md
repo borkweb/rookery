@@ -97,8 +97,9 @@ The file keeps only the hash. `set-control-token` refuses a token shorter than 3
 `--token <token>` also works; use it only for fixed test tokens, such as the fixture literals of the CI configs.
 
 `remove-board` takes a board out of the config. A board that still holds messages or events needs `--purge`, which
-deletes them from the store, with the board's idempotency records and grants, in one transaction. Stop the server
-first: it holds the store's lock.
+deletes them from the store, with the board's idempotency records and grants, in one transaction. The IDs of the
+deleted messages go into the `purged_ids` table, and a later post that proposes one of them gets 409 `message_exists`,
+so a message ID is never used twice (R-ID-1). Stop the server first: it holds the store's lock.
 
 Every command checks the whole config before it writes the file, with mode 0600. Restart the server after a change.
 
@@ -179,10 +180,10 @@ The HTTP server takes requests concurrently, so `POST /test/hold` and long-polls
 (R-TEST-9): 16 holds of 2 s answer together. A long-poll is woken right after a commit that emitted events.
 
 A pull runs every filter (`boards`, `ids`, `types`, `channel`, `re`, `label`) in SQL, and scans the log in windows of
-5,000 positions, at most 100,000 positions per pull (`lib/api/events.mjs`). A waiting long-poll that wakes scans only
-the events after the head of its last empty page, so 100 waiters over a long log cost little per commit
-(`test_longpoll_load.mjs`). When a pull reaches the 100,000-position cap before the head, it answers with the events it
-found, `more: true`, and a cursor at the position where it stopped, so the client continues without a gap.
+5,000 positions (`lib/api/events.mjs`). It always scans to the head or to a full page, so its cursor and `more` keep
+the meaning of R-EVT-4: a pull over more than 100,000 positions returns its match and the head
+(`test_longpoll_load.mjs`). A waiting long-poll that wakes scans only the events after the head of its last empty
+page, so 100 waiters over a long log cost little per commit (`test_longpoll_load.mjs`).
 
 The connection holds the store's lock from start to exit (`locking_mode = EXCLUSIVE`). A second server, or
 `admin.mjs remove-board`, on the same store waits `busy_timeout` (250 ms) and then refuses to start, with exit code 2

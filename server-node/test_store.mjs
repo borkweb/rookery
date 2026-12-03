@@ -103,7 +103,7 @@ describe('the store', () => {
 });
 
 describe('a board that leaves the config (B1R-4)', () => {
-  test('B1R-4: dropping a board that holds messages stops the start; remove-board --purge deletes them, so a new grantee sees nothing', () => withDir(async (dir) => {
+  test('B1R-4: dropping a board that holds messages stops the start; remove-board --purge deletes them, so a new grantee sees nothing and the IDs stay retired', () => withDir(async (dir) => {
     const file = join(dir, 'server.json');
     const say = () => {};
     const tokens = { alice: 'alice-token-000000000001', bob: 'bob-token-000000000001' };
@@ -144,7 +144,7 @@ describe('a board that leaves the config (B1R-4)', () => {
     s = await srv();
     await s.stop();
     admin(['add-board', '--config', file, '--board', 'x', '--team', 'x'], say);
-    admin(['grant', '--config', file, '--board', 'x', '--person', 'bob', '--perms', 'read'], say);
+    admin(['grant', '--config', file, '--board', 'x', '--person', 'bob', '--perms', 'read,write'], say);
     s = await srv();
     try {
       const req = client(s.url);
@@ -152,6 +152,11 @@ describe('a board that leaves the config (B1R-4)', () => {
       assert.deepEqual([read.status, read.body.reason], [404, 'message_not_found']);
       const evs = await req('GET', '/events?boards=x', { token: tokens.bob });
       assert.deepEqual([evs.status, evs.body.events], [200, []]);
+      // R-ID-1: a purged message ID stays unusable forever, so bob cannot propose it again.
+      const again = await req('POST', '/boards/x/messages', { token: tokens.bob, body: { id, channel: 'notes', text: 'reuse' } });
+      assert.deepEqual([again.status, again.body.reason], [409, 'message_exists']);
+      const fresh = await req('POST', '/boards/x/messages', { token: tokens.bob, body: { channel: 'notes', text: 'new' } });
+      assert.equal(fresh.status, 201);
     } finally {
       await s.stop();
     }

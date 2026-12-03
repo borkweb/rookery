@@ -81,6 +81,10 @@ const MIGRATIONS = [
     PRIMARY KEY (actor, board, kind, target, key)
   );
   `,
+  // 2: the IDs of messages that admin.mjs remove-board --purge deleted. A message ID is never used again (R-ID-1).
+  `
+  CREATE TABLE purged_ids (id TEXT PRIMARY KEY, board TEXT NOT NULL);
+  `,
 ];
 
 export class StartError extends Error {}
@@ -237,11 +241,13 @@ export class Store {
     return ['messages', 'events', 'idem'].some((t) => this.get(`SELECT 1 FROM ${t} WHERE board = ? LIMIT 1`, name) !== undefined);
   }
 
-  // admin.mjs remove-board --purge: delete a board and everything on it, in one transaction (B1R-4). Later parts that
-  // add tables with a board column add them here.
+  // admin.mjs remove-board --purge: delete a board and everything on it, in one transaction (B1R-4). The deleted
+  // messages' IDs stay in purged_ids, so they are never used again (R-ID-1). Later parts that add tables with a board
+  // column add them here.
   purgeBoard(name) {
     return this.write(() => {
       const counts = {};
+      this.run('INSERT OR IGNORE INTO purged_ids (id, board) SELECT id, board FROM messages WHERE board = ?', name);
       for (const t of ['messages', 'events', 'idem', 'grants']) counts[t] = Number(this.run(`DELETE FROM ${t} WHERE board = ?`, name).changes);
       counts.boards = Number(this.run('DELETE FROM boards WHERE name = ?', name).changes);
       return counts;

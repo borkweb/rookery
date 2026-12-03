@@ -3,7 +3,6 @@
 // request sent right after a post must still answer quickly.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { MAX_SCAN } from './lib/api/events.mjs';
 import { testServer } from './testkit.mjs';
 
 const EVENTS = 20000;
@@ -28,16 +27,21 @@ function seed(cursor, n = EVENTS) {
   });
 }
 
-test('R-EVT-4, R-EVT-5: one pull scans at most MAX_SCAN positions, and resumes from where it stopped', async () => {
+// A filter that matches one event past 100,000 that do not match: the pull scans to the head in one answer, so the
+// cursor and more keep R-EVT-4's meaning.
+const LONG = 100000;
+
+test(`R-EVT-4: a pull over more than ${LONG} positions returns the match, the head and more false`, async () => {
   await s.reset();
   const start = (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
   const first = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'noise' } });
-  seed(first.body.cursor, MAX_SCAN + 1000);
+  seed(first.body.cursor, LONG + 1000);
   const hit = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'rare', text: 'the one' } });
-  const p1 = await s.req('GET', `/events?boards=alpha&channel=rare&after=${start}`, { person: 'bob' });
-  assert.deepEqual([p1.status, p1.body.events, p1.body.more, p1.body.cursor], [200, [], true, `c${Number(start.slice(1)) + MAX_SCAN}`]);
-  const p2 = await s.req('GET', `/events?boards=alpha&channel=rare&after=${p1.body.cursor}`, { person: 'bob' });
-  assert.deepEqual([p2.body.events.map((e) => e.cursor), p2.body.more, p2.body.cursor], [[hit.body.cursor], false, hit.body.cursor]);
+  const tail = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'after' } });
+  const p = await s.req('GET', `/events?boards=alpha&channel=rare&after=${start}`, { person: 'bob' });
+  assert.deepEqual([p.status, p.body.events.map((e) => e.cursor), p.body.more, p.body.cursor], [200, [hit.body.cursor], false, tail.body.cursor]);
+  const none = await s.req('GET', `/events?boards=alpha&channel=nomatch&after=${start}`, { person: 'bob' });
+  assert.deepEqual([none.status, none.body.events, none.body.more, none.body.cursor], [200, [], false, tail.body.cursor]);
 });
 
 test(`R-EVT-7: ${WAITERS} waiting pulls with a channel filter over ${EVENTS} events do not stall a request sent after a post`, async (t) => {

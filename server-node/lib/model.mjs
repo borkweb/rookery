@@ -39,6 +39,8 @@ export function messageOf(row) {
 }
 
 export const messageRow = (store, id) => store.get('SELECT * FROM messages WHERE id = ?', id);
+// A message ID is taken while a message has it, and forever after a purge deleted it (R-ID-1).
+export const idTaken = (store, id) => !!messageRow(store, id) || !!store.get('SELECT 1 FROM purged_ids WHERE id = ?', id);
 
 // The status a link target shows (R-LINK-2): deleted, else the card status, else message. B3 puts the task state
 // ahead of the card status.

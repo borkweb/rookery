@@ -11,10 +11,10 @@ import { LABEL_KEY_RE } from './messages.mjs';
 const CHANNEL_FILTER_RE = /^[a-z0-9][a-z0-9._-]{0,63}(\/[a-z0-9][a-z0-9._-]{0,63}){0,7}\/?$/;
 const TYPE_RE = /^[a-z]+(\.[a-z_]+)+$/;
 const INT_RE = /^(0|[1-9][0-9]{0,15})$/;
-// A pull scans the log in windows of SCAN_WINDOW positions, and at most MAX_SCAN positions in all (B1R-3), so one pull
-// holds the event loop for a bounded time however long the log behind its cursor is.
+// A pull scans the log to the head in windows of SCAN_WINDOW positions, each one indexed query (B1R-3). It always
+// reaches the head or a full page, so the cursor and more keep R-EVT-4's meaning; a long-poll's wake scans only the
+// positions after its last empty page.
 export const SCAN_WINDOW = 5000;
-export const MAX_SCAN = 100000;
 
 const list = (v) => (v ? v.split(',').filter((x) => x !== '') : []);
 
@@ -92,14 +92,11 @@ export function readPage(ctx, a, scanFrom = null) {
       const to = Math.min(head, from + SCAN_WINDOW);
       for (const r of ctx.store.all(q.sql, from, to, ...q.params, a.limit + 1 - out.length)) out.push(eventOf(ctx, r, { readable: readable(ctx, cache, r.board) }));
       from = to;
-      if (from - start >= MAX_SCAN) break;
     }
     if (out.length > a.limit) {
       const events = out.slice(0, a.limit);
       return { events, cursor: events.at(-1).cursor, more: true };
     }
-    // The scan stopped at MAX_SCAN before the head: resume from where it stopped.
-    if (q && from < head) return { events: out, cursor: cursorOf(from), more: true };
     return { events: out, cursor: cursorOf(head), more: false };
   });
 }

@@ -238,7 +238,7 @@ describe('start-up refusals (R-TEST-10), each a non-zero exit', () => {
     await b.stop();
     const db = new DatabaseSync(cfg.store);
     try {
-      assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 1);
+      assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 2);
       assert.equal(db.prepare("SELECT value FROM store_meta WHERE key = 'test_marker'").get().value, 'rookery-server-node test store');
     } finally {
       db.close();

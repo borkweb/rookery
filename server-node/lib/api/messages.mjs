@@ -3,7 +3,7 @@
 // block names a schema the board does not have and an attachment names a file the server does not hold, and each gets
 // the contract's own refusal, never a wrong 2xx.
 import { fail, usage } from '../errors.mjs';
-import { cursorOf, emit, MESSAGE_ID_RE, messageOf, messageRow, newMessageId, qualify, SEGMENT_RE } from '../model.mjs';
+import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, newMessageId, qualify, SEGMENT_RE } from '../model.mjs';
 
 export const LABEL_KEY_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const SCHEMA_REF_RE = /^[a-z][a-z0-9._-]{0,63}@[0-9]{1,6}$/;
@@ -86,7 +86,7 @@ export function resolveAttachments(ctx, atts) {
 
 export function insertMessage(ctx, m) {
   let id = m.id;
-  if (!id) do id = newMessageId(ctx.now); while (messageRow(ctx.store, id));
+  if (!id) do id = newMessageId(ctx.now); while (idTaken(ctx.store, id));
   ctx.store.run(
     'INSERT INTO messages (id, board, channel, text, re, reply_to, by, labels, attachments, blocks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id, ctx.board, m.channel, m.text, m.re ?? null, m.replyTo ?? null, ctx.actor, JSON.stringify(m.labels ?? {}), JSON.stringify(m.attachments ?? []), JSON.stringify(m.blocks ?? []), ctx.now,
@@ -136,7 +136,7 @@ export const routes = [
       // The post order of errors.md: schema_not_found, invalid_block, proof_missing_file, ..., message_exists.
       const blocks = resolveBlocks(ctx, ctx.board, a.blocks);
       const attachments = resolveAttachments(ctx, a.attachments);
-      if (a.id && messageRow(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
+      if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
       const row = insertMessage(ctx, { id: a.id, channel: a.channel, text: a.text, labels: a.labels, blocks, attachments });
       const pos = emit(ctx, { type: 'message.posted', board: ctx.board, row });
       return { status: 201, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(pos) }, created: { objectId: row.id, cursor: pos } };
