@@ -440,8 +440,7 @@
                 "epoch": 1,
                 "at": "2030-01-01T00:00:00.000Z",
                 "outcome": "completed",
-                "result": "msg_0mx5ab0341kkkkkkkkkk",
-                "reason": null
+                "result": "msg_0mx5ab0341kkkkkkkkkk"
               }
             ]
           },
@@ -980,6 +979,7 @@
               }
             }
           ],
+          "more": false,
           "cursor": "c0000003405"
         }
       },
@@ -1770,8 +1770,7 @@
                 "epoch": 1,
                 "at": "2030-01-01T00:00:00.000Z",
                 "outcome": "failed",
-                "result": null,
-                "reason": "flaky in my run"
+                "result": null
               }
             ]
           },
@@ -1845,16 +1844,14 @@
                 "epoch": 1,
                 "at": "2030-01-01T00:00:00.000Z",
                 "outcome": "failed",
-                "result": null,
-                "reason": "flaky in my run"
+                "result": null
               },
               {
                 "by": "bob/claude:1a2b3c4d",
                 "epoch": 2,
                 "at": "2030-01-01T00:00:00.000Z",
                 "outcome": "failed",
-                "result": null,
-                "reason": "broken on my machine"
+                "result": null
               }
             ]
           },
@@ -2120,8 +2117,7 @@
                 "epoch": 1,
                 "at": "2030-01-01T00:00:00.000Z",
                 "outcome": "completed",
-                "result": "msg_0mx5ab0341kkkkkkkkkk",
-                "reason": null
+                "result": "msg_0mx5ab0341kkkkkkkkkk"
               }
             ]
           },

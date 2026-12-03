@@ -45,9 +45,11 @@ Added after the wave-4 spec review and before the release, in place (D-112). No 
 - A shared task takes at most 100 active participations and results in one round together, whether or not `max` is set; `max` only lowers it. A task at that cap takes no join: a join gets `409 task_full` and a claim `409 task_claimed`, and the task reads `claimed` even with no active participation, so `state=ready` never lists it (R-SHARE-2, R-SHARE-4, R-SHARE-5).
 - The `reason` of a fail on a shared task and of a finish `failed` is at most 1,000 code points, else `400 usage`: for finish at step 7, for fail right after `message_not_found` (R-SHARE-6, R-SHARE-8). A single task keeps 10,000. `requests.schema.json` `finish` gives `reason` a `maxLength` of 1,000 when `outcome` is `failed`.
 - `max: null` is the same as an absent `max` (R-SHARE-2). A finish `completed` ignores `reason` (R-SHARE-8).
+- An entry of `results` carries `reason` only in a thread read's task view and a board snapshot's task record. Every other surface (the channel read, task lists, `GET /refs`, link targets, the inbox, write, claim and join results, `/batch` results, `rookery_tasks`, `rookery_brief`) gives the entry without `reason` (R-SHARE-3). `task.schema.json` makes the entry's `reason` optional. The task's own `reason` is unchanged.
 - R-IDEM-3's table names join and finish with the task ID as target, as R-SHARE-14 already said.
+- Fixtures: the task-list steps of `shared-join-and-full` (step 3) and `shared-blind` (step 16) expect `"more": false`, which every task list carries (R-TASK-7). The `results` entries of the steps that are not a thread read (in `shared-blind`, `shared-completion-all`, `shared-finish` and `shared-lapse`) no longer carry `reason`.
 
-Why: with no cap, `results` grew with every result of a round, and each failed result could carry 60,000 bytes of JSON, so one task view could pass 6 MB, past a snapshot page (R-SNAP-7). At the cap a view is at most about 0.63 MB.
+Why: with no cap, `results` grew with every result of a round, and each failed result could carry 60,000 bytes of JSON, so one task view could pass 6 MB, past a snapshot page (R-SNAP-7). At the cap a view is at most about 0.63 MB, and about 23 KB without the entries' reasons, so a read of 500 views stays within what it could carry before 0.4.0.
 
 ### Version and fixtures
 

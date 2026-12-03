@@ -110,7 +110,7 @@
       }
     },
     "results": {
-      "description": "Shared task: the results of the round, oldest first (R-SHARE-3). A hidden one shows only who and when (R-SHARE-15).",
+      "description": "Shared task: the results of the round, oldest first (R-SHARE-3). An entry carries reason only in a thread read's task view and a board snapshot's task record (R-SHARE-3, DEFAULT D-112). A hidden one shows only who and when (R-SHARE-15).",
       "type": "array",
       "items": {
         "$ref": "#/$defs/result"
@@ -178,8 +178,7 @@
             "epoch",
             "at",
             "outcome",
-            "result",
-            "reason"
+            "result"
           ],
           "additionalProperties": false,
           "properties": {
@@ -211,7 +210,7 @@
               ]
             },
             "reason": {
-              "description": "failed: the reason.",
+              "description": "failed: the reason. Present only in a thread read's task view and a board snapshot's task record (R-SHARE-3).",
               "type": [
                 "string",
                 "null"

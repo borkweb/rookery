@@ -995,8 +995,7 @@
                 "epoch": 1,
                 "at": "2030-01-01T00:01:01.000Z",
                 "outcome": "completed",
-                "result": "msg_0mx5ab0323qqqqqqqqqq",
-                "reason": null
+                "result": "msg_0mx5ab0323qqqqqqqqqq"
               }
             ]
           },
