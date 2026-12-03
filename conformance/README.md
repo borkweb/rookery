@@ -111,7 +111,7 @@ failure there names the clause:
 | R-LINK-4 | D-42: carol's stub of a labelled task with a reply equals her stubs of two plain tasks, up to the ID, and the headers of her link lists match, masked by source and target IDs. |
 | R-LINK-5 | The answer follows the order of `ids`, and an unknown ID gets `404 message_not_found`. |
 | R-LINK-6 | The events of the thread's replies, and the keys of each stub event against a reader's event. |
-| R-LINK-7 | Resolving an unknown link gets `404 link_not_found`. Each resolve sends `dismiss: true`, which R-INBOX-6 requires. |
+| R-LINK-7 | Resolving an unknown link gets `404 link_not_found`. Each resolve sends `dismiss: true`, which R-INBOX-6 requires. During a lapse that no write has recorded, a notice's whole `link.target` is the recorded one: its `status` and its `task.state`. |
 | R-LINK-8 | A remover who may not remove the link gets `404 link_not_found` first, once it is gone. |
 | R-VIEW-1 | A deleted card is not counted. D-42: carol's `403` for a board that holds tasks equals her `403`s for boards that hold nothing, board names masked. |
 | R-VIEW-2 | Pages with `limit` and `after`, the same events as `GET /events?ids=`, `404` for a message that is no task, and `truncated` for a task made from a root whose `message.posted` was pruned. A non-reader gets the same `403` for a missing ID as for a task (R-PREC-1), and D-42: the same body and headers, IDs masked. |
@@ -150,7 +150,9 @@ The MCP tests check these parts past their lines, each as its own part or check:
 - R-TASK-2 lets unblock and reopen go to `waiting` (and R-NEEDS-5 has the matching clause), but a single task cannot get there over HTTP: a claim needs `ready`, so every need of a task that is later blocked or failed is already `completed`, and `needs` is refused on a blocked or failed task. No test checks those cells. They may matter for shared tasks in wave 4.
 - `inbox-item.schema.json` describes a `link` item as "the link and its target's current status". R-LINK-7 says
   that a lapse no write has recorded changes the link's status in reads, not the notice, so a notice keeps the
-  recorded status, and R-LINK-7 tests that. The description is a wording issue only, for a later contract pass.
+  recorded status, and R-LINK-7 tests that. The suite reads this for the whole `link.target`: its `status`, its
+  `task.state` and anything else derived from the task show the recorded state. The description is a wording issue
+  only, for a later contract pass.
 
 - The per-request match budget is a server-node bound that the contract does not state, so the suite does not check
   whether an MCP call or a batch shares one budget. server-node's own tests cover it.

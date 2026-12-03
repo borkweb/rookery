@@ -128,6 +128,7 @@ FAULTS = {
                  ("stub_event_board_only", "the types of carol's events, the reply's included: [\"task.claimed\"]")],
     "R-LINK-7": [("notice_on_lapse", "status after the unrecorded lapse: [[\"claimed\", \"claimed\"]]"),
                  ("notice_lazy_status", "status after the unrecorded lapse: [[\"ready\", \"ready\"]]"),
+                 ("notice_task_lazy", "target task state after the unrecorded lapse: [\"ready\"], expected"),
                  ("notice_keeps_first", "the notice's previousStatus and status: [\"ready\", \"completed\"]")],
     "R-BATCH-1": [("batch_reversed", "the results: [[0, 201, null], [1, 404, \"message_not_found\"]")],
     "R-BATCH-2": [("batch_undo_on_error", "the two posts exist: [false, true], expected [true, true]")],

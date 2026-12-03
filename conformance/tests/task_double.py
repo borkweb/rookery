@@ -62,6 +62,8 @@ REF = re.compile(r"^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,6
 BUGS = {
     "ops_not_served": "every task operation route answers 404 route_not_found",
     "notice_lazy_status": "a link notice shows its target's status with lazy expiry, not the recorded one (R-LINK-7)",
+    "notice_task_lazy": "a link notice keeps its target's recorded status but shows the task's state with lazy expiry "
+                        "(R-LINK-7)",
     "replay_answer_cursor": "a keyed replay of a task create answers with its first answer's cursor (task.ready), not "
                             "task.created's (R-IDEM-2)",
     "replay_stored": "a replayed task create answers with the stored answer's cursor (task.ready), not task.created's",
@@ -855,6 +857,8 @@ class TaskDouble(McpMixin):
     # --- reads ---
 
     def lapsed(self, rec):
+        if getattr(self, "as_recorded", False):
+            return False
         t = rec["task"]
         return bool(t and t["claim"] and t["claim"]["until"] < self.now())
 
@@ -2024,9 +2028,14 @@ class TaskDouble(McpMixin):
             if person_of(lk["by"]) != person or lk["board"] not in boards or not self.can_read(person, lk["board"]):
                 continue
             src = self.msgs[lk["from"]]
-            view = self.view_link(lk, person)
-            if "notice_lazy_status" not in self.bugs:
-                # R-LINK-7: a notice keeps the recorded status until a write records a lapse.
+            # R-LINK-7: a notice's whole target is the recorded one until a write records a lapse: its status, its
+            # task's state and claim, and the labels derived from them.
+            self.as_recorded = "notice_lazy_status" not in self.bugs and "notice_task_lazy" not in self.bugs
+            try:
+                view = self.view_link(lk, person)
+            finally:
+                self.as_recorded = False
+            if "notice_task_lazy" in self.bugs:
                 view["target"]["status"] = self.status_of(self.msgs[lk["to"]], recorded=True)
             items.append((n["seq"], {"id": self.qid(lk["board"], lid), "type": "link", "board": lk["board"],
                                      "channel": src["m"]["channel"], "by": lk["by"], "for": person,
