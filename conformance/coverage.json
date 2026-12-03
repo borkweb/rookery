@@ -689,49 +689,49 @@
   {
    "rule": "R-LEASE-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-LEASE-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-LEASE-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-LEASE-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-LEASE-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-LEASE-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-LEASE-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-LEASE-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {

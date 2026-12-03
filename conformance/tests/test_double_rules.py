@@ -54,6 +54,17 @@ FAULTS = {
                   ("claim_ready_newest", "the oldest of two: the task bob got, of two ready in o/: "),
                   ("claim_race", "8 claim-ready requests on 3 ready tasks: ['200', '200'")],
     "R-CLAIM-8": [("claim_no_sweep", "bob claims after the lapse: POST")],
+    "R-LEASE-1": [("read_writes", "the head after the reads: ")],
+    "R-LEASE-2": [("expiry_as_writer", "the actors of task.expired and task.ready: [\"bob\", \"bob\"]"),
+                  ("expire_race", "16 claims after a lapse: task.expired events: 16, expected 1")],
+    "R-LEASE-3": [("lapsed_holder_ok", "complete after the lapse: POST")],
+    "R-LEASE-4": [("checkout_stored", "the task's leaseMs during the checkout: 259200000, expected 120000"),
+                  ("checkout_clamped_24h", "until, now + 172800000: ")],
+    "R-LEASE-5": [("poll_no_sweep", "the long-poll's events: [], expected [\"task.expired\"]"),
+                  ("poll_sweeps_unreadable", "carol, who cannot read alpha: carol's pull recorded the lapse")],
+    "R-LEASE-6": [("checkout_clamped_24h", "a checkout of 2 days: leaseMs and claim.checkout: [86400000, true]")],
+    "R-LEASE-7": [("break_no_manage", "bob breaks: POST")],
+    "R-LEASE-8": [("wait_on_test_clock", "the long-poll took 0.0 s of real time")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.

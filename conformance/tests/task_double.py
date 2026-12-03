@@ -81,6 +81,18 @@ BUGS = {
     "card_extra_key": "the message in a card's result carries a 15th key (R-MSG-1)",
     "reserved_condition_refused": "a label condition that names a reserved key gets 400 reserved_label (R-LABEL-5)",
     "claim_ready_newest": "claim-ready takes the newest matching ready task, not the oldest (R-CLAIM-7)",
+    "read_writes": "a thread read records a lapsed claim's expiry (R-LEASE-1)",
+    "expiry_as_writer": "task.expired and its task.ready carry the actor whose write recorded them (R-LEASE-2)",
+    "expire_race": "a lapse is checked, other requests run, then the expiry is written without a second check "
+                   "(R-LEASE-2)",
+    "lapsed_holder_ok": "a holder operation with the right credentials passes after the lease lapsed (R-LEASE-3)",
+    "checkout_stored": "a checkout's lease is stored as the task's leaseMs (R-LEASE-4)",
+    "poll_no_sweep": "a long-poll never records a lapse (R-LEASE-5)",
+    "checkout_clamped_24h": "a checkout lease is clamped to maxLeaseMs (R-LEASE-6)",
+    "break_no_manage": "break needs only the claim grant (R-LEASE-7)",
+    "poll_sweeps_unreadable": "a long-poll records lapses on the boards of its ids messages, readable or not "
+                              "(R-LEASE-5)",
+    "wait_on_test_clock": "a long-poll's wait runs on the frozen test clock, so it returns at once (R-LEASE-8)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
@@ -305,6 +317,8 @@ class TaskDouble:
         return {"now": stamp(self.now()), "frozen": self.frozen is not None}
 
     def read_route(self, actor, b, rest, q):
+        if "read_writes" in self.bugs:
+            self.sweep(b, None)
         if rest == ["tasks"]:
             return 200, self.task_list(b, q)
         if rest == ["threads"]:
@@ -334,7 +348,7 @@ class TaskDouble:
         if key is None:
             return self.write_op(m, actor, b, rest, body, h)
         scope = (actor, b, self.key_kind(m, rest, body), key)
-        self.sweep(b)
+        self.sweep(b, actor)
         if scope in self.keys:
             return self.replay(self.keys[scope])
         status, out = self.write_op(m, actor, b, rest, body, h)
@@ -377,7 +391,7 @@ class TaskDouble:
     def write_op(self, m, actor, b, rest, body, h):
         if m == "POST" and rest == ["messages"]:
             self.need_perm(actor, b, "write")
-            self.sweep(b)
+            self.sweep(b, actor)
             return 201, self.post(actor, b, body)
         if m == "POST" and rest == ["schemas"]:
             return self.schema_create(actor, b, body)
@@ -403,7 +417,7 @@ class TaskDouble:
                 return 200, self.delete(actor, b, mid)
             if m == "POST" and rest[2:] == ["replies"]:
                 self.need_perm(actor, b, "write")
-                self.sweep(b)
+                self.sweep(b, actor)
                 return 201, self.reply(actor, b, mid, body)
             if m == "POST" and rest[2:] == ["reactions"]:
                 return 200, self.react(actor, b, mid, body)
@@ -474,7 +488,7 @@ class TaskDouble:
 
     def edit(self, actor, b, mid, body):
         self.need_perm(actor, b, "write")
-        self.sweep(b)
+        self.sweep(b, actor)
         rec = self.find(b, mid)
         self.guard_author(actor, rec)
         rec["m"]["text"] = body["text"]
@@ -483,7 +497,7 @@ class TaskDouble:
 
     def delete(self, actor, b, mid):
         self.need_perm(actor, b, "write")
-        self.sweep(b)
+        self.sweep(b, actor)
         rec = self.find(b, mid)
         self.guard_author(actor, rec)
         rec["deleted"] = True
@@ -498,7 +512,7 @@ class TaskDouble:
 
     def react(self, actor, b, mid, body):
         self.need_perm(actor, b, "write")
-        self.sweep(b)
+        self.sweep(b, actor)
         rec = self.find(b, mid)
         who = rec["m"]["reactions"].setdefault(body["emoji"], [])
         if actor not in who:
@@ -508,7 +522,7 @@ class TaskDouble:
 
     def label(self, actor, b, mid, body):
         self.need_perm(actor, b, "write")
-        self.sweep(b)
+        self.sweep(b, actor)
         rec = self.find(b, mid)
         sets, unsets = body.get("set") or {}, body.get("unset") or []
         self.check_labels(sets)
@@ -681,7 +695,7 @@ class TaskDouble:
         if sweep:
             covered = set(boards) | {self.msgs[i]["board"] for i in ids if i in self.msgs}
             for x in covered:
-                if self.can_read(person, x):
+                if self.can_read(person, x) or "poll_sweeps_unreadable" in self.bugs:
                     self.sweep(x)
         after = int((q.get("after") or "c0")[1:] or 0)
         types = set(q["types"].split(",")) if q.get("types") else None
@@ -702,25 +716,36 @@ class TaskDouble:
         with self.lock:
             actor = self.who(h)
         deadline = time.monotonic() + min(int(q["wait"]), self.max_wait) / 1000
+        if "wait_on_test_clock" in self.bugs and self.frozen is not None:
+            deadline = time.monotonic()
         while True:
             with self.lock:
-                page = self.pull(actor, q, sweep=True)
+                page = self.pull(actor, q, sweep="poll_no_sweep" not in self.bugs)
             if page["events"] or time.monotonic() >= deadline:
                 return 200, page
             time.sleep(0.02)
 
     # --- leases ---
 
-    def sweep(self, b):
+    def sweep(self, b, actor=None):
         """Record the expiry of every lapsed claim on the board, as the holder (R-LEASE-2)."""
-        for i in list(self.order):
-            rec = self.msgs[i]
-            if rec["board"] == b and self.lapsed(rec):
-                c = rec["task"]["claim"]
+        lapsed = [self.msgs[i] for i in list(self.order) if self.msgs[i]["board"] == b and self.lapsed(self.msgs[i])]
+        if lapsed and "expire_race" in self.bugs:
+            claims = [rec["task"]["claim"] for rec in lapsed]
+            self.race_window("expire_race")
+            for rec, c in zip(lapsed, claims):
                 rec["task"]["claim"] = None
                 self.set_state(rec, "ready")
                 self.emit(b, "task.expired", c["by"], {"by": c["by"], "epoch": c["epoch"]}, rec)
                 self.emit(b, "task.ready", c["by"], {}, rec)
+            return
+        for rec in lapsed:
+            c = rec["task"]["claim"]
+            rec["task"]["claim"] = None
+            self.set_state(rec, "ready")
+            who = actor if actor and "expiry_as_writer" in self.bugs else c["by"]
+            self.emit(b, "task.expired", who, {"by": c["by"], "epoch": c["epoch"]}, rec)
+            self.emit(b, "task.ready", who, {}, rec)
 
     def clamp(self, ms, checkout):
         return max(MIN_LEASE, min(ms, self.max_checkout if checkout else MAX_LEASE))
@@ -776,7 +801,7 @@ class TaskDouble:
         if body.get("requireVerified") and "client" not in self.origins:
             raise Err(422, "proof_unverified", "this server cannot verify a command: its proof policy lacks client")
         self.check_labels(body.get("labels"))
-        self.sweep(b)
+        self.sweep(b, actor)
         root = None
         if "root" in body:
             root = self.find(b, body["root"], live=False)
@@ -840,7 +865,10 @@ class TaskDouble:
         t = rec["task"]
         checkout = bool(body.get("checkout"))
         if checkout:
-            lease = self.clamp(body["leaseMs"], True) if "leaseMs" in body else self.max_checkout
+            lease = self.clamp(body["leaseMs"], "checkout_clamped_24h" not in self.bugs) if "leaseMs" in body \
+                else self.max_checkout
+            if "checkout_stored" in self.bugs:
+                t["leaseMs"] = lease
         elif "leaseMs" in body:
             lease = t["leaseMs"] = self.clamp(body["leaseMs"], False)
         else:
@@ -863,7 +891,7 @@ class TaskDouble:
 
     def claim_ready(self, actor, b, body):
         self.need_perm(actor, b, "claim")
-        self.sweep(b)
+        self.sweep(b, actor)
         for i in reversed(self.order) if "claim_ready_newest" in self.bugs else self.order:
             rec = self.msgs[i]
             if rec["board"] != b or not rec["task"] or rec["deleted"] or rec["task"]["state"] != "ready":
@@ -881,9 +909,9 @@ class TaskDouble:
                 return self.do_claim(actor, rec, body)
         raise Err(409, "nothing_ready")
 
-    def race_window(self):
-        """With claim_race, let other requests run between the check and the write."""
-        if "claim_race" in self.bugs:
+    def race_window(self, bug="claim_race"):
+        """With the bug named, let other requests run between the check and the write."""
+        if bug in self.bugs:
             self.lock.release()
             time.sleep(0.05)
             self.lock.acquire()
@@ -929,14 +957,16 @@ class TaskDouble:
     def task_op(self, actor, b, mid, op, body, h):
         if op not in ("claim", "break", *HOLDER, *OWNER):
             raise Err(404, "route_not_found")
-        self.need_perm(actor, b, {"claim": "claim", "break": "manage", **{o: "claim" for o in HOLDER}}.get(op, "write"))
+        manage = "claim" if "break_no_manage" in self.bugs else "manage"
+        self.need_perm(actor, b, {"claim": "claim", "break": manage, **{o: "claim" for o in HOLDER}}.get(op, "write"))
         if op in ("fail", "block", "cancel", "break") and not body.get("reason") and \
                 not ("empty_reason" in self.bugs and body.get("reason") == "" and op != "break"):
             raise Err(400, "usage")
         if op == "block" and body.get("kind", "person") not in ("person", "external"):
             raise Err(400, "usage")
-        if not (op == "claim" and "claim_no_sweep" in self.bugs):
-            self.sweep(b)
+        if not (op == "claim" and "claim_no_sweep" in self.bugs) and \
+                not (op in HOLDER and "lapsed_holder_ok" in self.bugs):
+            self.sweep(b, actor)
         rec = self.task_rec(b, mid)
         t = rec["task"]
         if op == "claim":
@@ -1217,7 +1247,7 @@ class TaskDouble:
         targets = [self.parse_ref(x, b) for x in body.get("links") or []]
         for tb, tid in targets:
             self.find(tb, tid, live=False)
-        self.sweep(b)
+        self.sweep(b, actor)
         text = f"[{body['status']}] {cut(body['did'].splitlines()[0], 300)}"
         labels = dict(body.get("labels") or {})
         labels.update({"rookery.card": "handoff", "rookery.status": body["status"]})
@@ -1268,7 +1298,7 @@ class TaskDouble:
         self.need_perm(actor, b, "write")
         if "answer" in body and "note" in body:
             raise Err(400, "usage")
-        self.sweep(b)
+        self.sweep(b, actor)
         key = (body["source"], body["sourceRef"])
         rec = next((r for r in self.msgs.values() if r["board"] == b and r["source"] == key), None)
         if rec is None:
@@ -1360,7 +1390,7 @@ class TaskDouble:
             raise Err(403, "as_required")
         if "answer" not in body and not body.get("dismiss"):
             raise Err(400, "usage")
-        self.sweep(b)
+        self.sweep(b, actor)
         rec = self.find(b, mid)
         if rec["source"]:
             raise Err(409, "source_card", "a source card is answered in its source tool, which closes it")
@@ -1421,7 +1451,7 @@ class TaskDouble:
     def link_add(self, actor, b, mid, body):
         self.need_perm(actor, b, "write")
         tb, tid = self.parse_ref(body["to"], b)
-        self.sweep(b)
+        self.sweep(b, actor)
         rec = self.find(b, mid)
         if rec["m"]["re"]:
             raise Err(400, "usage")

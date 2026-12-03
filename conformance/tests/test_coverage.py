@@ -15,7 +15,8 @@ FIXTURES = [os.path.basename(p)[:-5] for p in SPEC.fixture_paths()]
 
 TASKS_LANDED = {"R-TASK-1", "R-TASK-2", "R-TASK-3", "R-TASK-4", "R-TASK-5", "R-TASK-6", "R-TASK-7", "R-TASK-8",
                 "R-PREC-2", "R-CLAIM-1", "R-CLAIM-2", "R-CLAIM-3", "R-CLAIM-4", "R-CLAIM-5", "R-CLAIM-6",
-                "R-CLAIM-7", "R-CLAIM-8"}
+                "R-CLAIM-7", "R-CLAIM-8", "R-LEASE-1", "R-LEASE-2", "R-LEASE-3", "R-LEASE-4", "R-LEASE-5",
+                "R-LEASE-6", "R-LEASE-7", "R-LEASE-8"}
 
 class Coverage(unittest.TestCase):
     def setUp(self):
@@ -56,7 +57,7 @@ class Coverage(unittest.TestCase):
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (119, 109))
+                         (127, 101))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-LINK-2")))
