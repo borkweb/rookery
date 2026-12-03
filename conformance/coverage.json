@@ -607,7 +607,7 @@
   {
    "rule": "R-PREC-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -623,19 +623,19 @@
   {
    "rule": "R-PREC-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-PREC-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-PREC-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
