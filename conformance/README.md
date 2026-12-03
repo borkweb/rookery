@@ -2,7 +2,7 @@
 
 This folder holds the conformance suite for a central rookery server. The suite tests a server over HTTP only. It imports no server code and no client code. It is written in Python, which no server and not the local client uses (spec/DEFAULTS.md, D-35).
 
-The suite replays the golden fixtures in `spec/fixtures/` and runs the `Test:` lines of `spec/rules/behavior.md`. It replays every fixture, runs the server checks of R-TEST-1, R-TEST-2, R-TEST-9 and R-TEST-10, and runs the rule tests of the areas that have landed. The other rule tests are still pending: `coverage.json` lists each one, and the suite counts them.
+The suite replays the golden fixtures in `spec/fixtures/` and runs the `Test:` lines of `spec/rules/behavior.md`. It replays every fixture, runs the server checks of R-TEST-1, R-TEST-2, R-TEST-9 and R-TEST-10, and runs the rule tests of every area. `coverage.json` maps each `Test:` line to its tests, and the suite counts any entry that is still pending.
 
 ## Run it
 
@@ -80,7 +80,7 @@ The suite prints one line for each fixture and each test: `PASS`, `FAIL` or `SKI
 `--without-capability shared-tasks` is for a server that does not implement shared tasks yet. With it, the suite skips:
 
 - the fixtures that cite an R-SHARE rule (the five `shared-*` fixtures);
-- the comparison of each recorded meta body's `capabilities` with the recording. The suite expects the eight other names instead;
+- the comparison of each recorded meta body's `capabilities` with the recording. The suite expects the recorded list without the names turned off instead (nine names with shared-tasks off);
 - the rule tests and coverage entries marked with the capability `shared-tasks`.
 
 The exit status is 0 only when nothing else fails.
@@ -145,13 +145,36 @@ The MCP tests check these parts past their lines, each as its own part or check:
 | R-MCP-12 | Keys are scoped per actor, so the same `id` in a second session makes a new post, and the same `as` in both sessions replays. The JSON-RPC `id` is not a key, on a post or on a claim. `rookery_tasks` create keys on `id` and ignores `idempotencyKey`. `rookery_card` replays on its `id`, and `rookery_resolve` on its `idempotencyKey`. `rookery_resolve` closes a link notice named by its qualified ID, and its result is checked against the link resolve route's schema. A person with `read` but not `write` gets `forbidden` from `rookery_post`, and nothing is written. A successful `fail` and `block` are sent, so their results meet the sync schemas too. |
 | R-MCP-13 | Idle time counts from the last request: a session used at 23 hours lives 23 hours more, then expires after a day and a millisecond idle. |
 
+The shared-task tests (`rules/shared_tasks.py` and `rules/shared_more.py`) check these parts past their lines. After
+each of them, a token scan reads every answer the test got: a token that a join or a claim issued may appear only as
+the token of its own claim result or that result's replay, never in a view, an event, a list, a snapshot, an error,
+an MCP text or another actor's result.
+
+| Rule | What the test checks past its line, from the rule's text |
+| --- | --- |
+| R-SHARE-2 | More bad `completion` values (`quorum:1\n`, `quorum:`, a full-width digit, the empty string), `max` of 0, 101, 1.5, `"2"`, `true` and -1, and a non-boolean `blind`, each `400 usage`; the bounds 1 and 100 pass. Without `participation`, out-of-range values are ignored too. `claim: true` joins the creator, and a shared create from a root that is a single task returns the single task. |
+| R-SHARE-3 | The lazy state on every surface: thread reads, `state=` lists, counts, `GET /refs`, full link targets, the snapshot (when listed), `rookery_tasks` list and `rookery_brief`, with the head unchanged after each. Under `all`, a lapse after a completed, a failed and only failed blind results, and with no result. |
+| R-SHARE-4 | Each precedence pair: `message_not_found`, then `task_not_shared` (also on a finished single task), `task_waiting` before `task_claimed` for an actor with a result, `task_claimed` before `task_full`, `task_full` before `task_assigned`; a claim on a full task gets `task_claimed`. A 0.2.0 client's claim, renew, block, fail and release on a shared task, its pull of a blind reply, and a lapse of two participations. |
+| R-SHARE-5 | `claim-ready` passes over a shared task that takes joins and takes a single task after it. Under `all`, the first result closes joins while a participant is active. |
+| R-SHARE-6 | A block with no active participation's credentials gets `claim_lost`; fail writes no reply, and a second fail with the ended record gets `claim_not_held`. A fail reason of exactly 1,000 code points passes. |
+| R-SHARE-7 | `quorum:n` counts only the current round; `all` when a participant left before the first result, and when the last one leaves after it. |
+| R-SHARE-8 | Each step of the precedence: `task_finished` and `task_state` before `task_not_owned`; `400 usage` for a bad outcome, a missing reason and a long one, on a single task too. `finish failed` under `any`, `all` and `quorum:3`, and a finish that readies a waiter on another board. |
+| R-SHARE-9 | Completion, `finish completed`, `finish failed`, cancel and the delete of the root, each with three participants and a waiter on another board: the `task.stopped` payloads oldest first, after the finishing event and before the waiter's `task.ready`, `task_finished` for each stopped participant, and no inbox item. |
+| R-SHARE-10 | Every operation's event list, including create with `claim: true`, a create from a root, renew, break, finish, reopen, assign and needs. A second test folds only the 0.2.0 event types, as a 0.2.0 client does, and compares its `board.task` with the thread read after each step (DEFAULT D-80). |
+| R-SHARE-11 | A lapse on a ready task, two lapses in one step under `all`, and a lapse that finishes an `all` task recorded by a waiting pull, with the waiter readied on a board the puller cannot read. The race runs 10 rounds. |
+| R-SHARE-12 | 16 joins of a task with no `max` all pass. |
+| R-SHARE-13 | Each † cell again under `any` and `all`; a break with an epoch that names no participation; reopen keeps the result replies; assign ends no participation; a move with a participant gets `task_claimed` and one without passes; reopen to `waiting` and `finish completed` from `waiting`. No 0.2.0 route answers `task_full` or `task_not_shared` (DEFAULT D-73). |
+| R-SHARE-14 | A join replay after another participant leaves keeps its token, and the leaver's replay gives `token: null`; a renew after a leave gets `claim_not_held`, after a lapse `claim_lost`, and after a finish `task_finished`; a finish replays on its key. |
+| R-SHARE-15 | Every item (1) to (10), as dave, with alice and bob (with and without an agent) seeing the result: later events on the reply (an edit, a reaction, a label and a link from it) are stubs too, in `GET /events`, `?ids=` and `rookery_events`; every route that names the reply gets `404`, also in `/batch`, `rookery_read` and a link add to it; `HEAD` of the file. Hiding lasts through a finish, a reopen, a new round and a move. |
+| R-SHARE-16 | A finish `failed` without a reason names `reason`; a shared create over MCP; `finish completed` with no result gets `task_state`; a finish over MCP. |
+
 ## Known limits
 
 - R-FILE-4 and R-FILE-5 compare carol's answer for a file she may not read with her answers for files nobody uploaded: two about one unknown hash and one about a second (DEFAULT D-42). The answers may differ only in the hash, in values derived from it (such as an ETag) and in per-request noise, matched token by token. A key or header that a correct server sends on some answers and not on others, such as a sampled trace header, is in none of the unknown answers when it happens to come only with carol's, so the test then fails at random.
 - In the same comparison, a string that varies between the unknown answers, as per-request noise or as a value derived from the hash, is matched against the tokens that all three share at its start and its end, with anything between. A leak inside that varying middle span passes.
 - The cross-board tests use the same comparison for D-42: stubs, backlinks and search hits against those of other
   items, and `403`s for boards against those for other boards, each masked by its own ID or board name.
-- R-TASK-2 lets unblock and reopen go to `waiting` (and R-NEEDS-5 has the matching clause), but a single task cannot get there over HTTP: a claim needs `ready`, so every need of a task that is later blocked or failed is already `completed`, and `needs` is refused on a blocked or failed task. No test checks those cells. They may matter for shared tasks in wave 4.
+- R-TASK-2 lets unblock and reopen go to `waiting` (and R-NEEDS-5 has the matching clause), but a single task cannot get there over HTTP: a claim needs `ready`, so every need of a task that is later blocked or failed is already `completed`, and `needs` is refused on a blocked or failed task. No test checks those cells for a single task. A shared task gets there: R-SHARE-13 reopens a failed shared task with an open need to `waiting` and finishes one from `waiting`, and the shared part of R-NEEDS-5 reopens one to `waiting` with `reason: null`.
 - `inbox-item.schema.json` describes a `link` item as "the link and its target's current status". R-LINK-7 says
   that a lapse no write has recorded changes the link's status in reads, not the notice, so a notice keeps the
   recorded status, and R-LINK-7 tests that. The suite reads this for the whole `link.target`: its `status`, its

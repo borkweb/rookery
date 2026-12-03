@@ -85,6 +85,7 @@ class Run:
         self.problems = []
         self.tokens = {}
         self.detail = None  # what a passing test prints after its name
+        self.log = []  # (label, raw body) of every answer, for scans over the whole test
 
     # --- requests ---
 
@@ -144,6 +145,7 @@ class Run:
         if isinstance(parsed, (dict, list)):
             issues += [f"{method} {path}: {p}" for p in self.check(parsed)]
         self.problems += issues
+        self.log.append((f"{method} {path}", resp.body))
         return Answer(method, path, resp, parsed)
 
     def get(self, path, **kw):

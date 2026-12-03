@@ -48,7 +48,7 @@ class Servers:
 
 
 class Cli(unittest.TestCase):
-    def test_a_full_run_passes_but_is_not_a_claim_while_entries_are_pending(self):
+    def test_a_full_run_passes_and_claims_once_no_entry_is_pending(self):
         s = Servers()
         try:
             code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url])
@@ -62,9 +62,10 @@ class Cli(unittest.TestCase):
         self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 2 + 2 * len(races))
         self.assertEqual(sum(line.startswith("PASS R-TEST-1") or line.startswith("PASS R-TEST-10") for line in out), 3)
         self.assertFalse(any(line.startswith("SKIP") for line in out))
-        self.assertTrue(out[-3].startswith("coverage: 292 Test lines"), out[-3])
-        self.assertRegex(out[-2], r"^not a claim: \d+ coverage entries are pending$")
-        self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
+        # Every coverage entry is tested (wave 4), so the run claims. The doubles run no rule test (NO_RULE_TESTS).
+        self.assertTrue(out[-2].startswith("coverage: 292 Test lines"), out[-2])
+        self.assertIn("(236 tested, 0 pending)", out[-2])
+        self.assertRegex(out[-1], r"^CONFORMS to rookery contract \d+\.\d+\.\d+$")
         print("\n    " + "\n    ".join(out[:4] + ["..."] + out[-6:]))
 
     def test_without_shared_tasks_skips_exactly_the_shared_items(self):

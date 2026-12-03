@@ -769,7 +769,7 @@
    "rule": "R-NEEDS-5",
    "part": "fixture shared-blind",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
@@ -782,112 +782,112 @@
   {
    "rule": "R-SHARE-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-10",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-11",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-12",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-13",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-14",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-15",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-16",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
@@ -1304,7 +1304,7 @@
    "rule": "R-SNAP-4",
    "part": "a blind result under R-SHARE-15",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },
@@ -1352,7 +1352,7 @@
    "rule": "R-SEARCH-3",
    "part": "a blind result's reply",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board",
    "capability": "shared-tasks"
   },
@@ -1600,7 +1600,7 @@
    "rule": "R-TEST-9",
    "part": "the probes before the R-SHARE-11 and R-SHARE-12 race groups",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },

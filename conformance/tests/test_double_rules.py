@@ -306,7 +306,9 @@ ALLOWED = {
 
 
 def rule_test(rule_id):
-    found = [t for t in RULE_TESTS if t.name.split(" ", 1)[0] == rule_id]
+    # A shared-task test may start with the ID of the rule whose shared part it checks (R-NEEDS-5 shared: ...); the
+    # double serves no shared tasks, so only the test of the rule's single-task part runs here.
+    found = [t for t in RULE_TESTS if t.name.split(" ", 1)[0] == rule_id and t.capability is None]
     assert len(found) == 1, rule_id
     return found[0]
 

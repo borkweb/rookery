@@ -40,23 +40,17 @@ class Coverage(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(counts["lines"], 292)
         self.assertEqual(counts["tested"] + counts["pending"], counts["http"])
-        self.assertGreater(counts["pending"], 0)
+        self.assertEqual(counts["pending"], 0)
         print("\n    " + coverage.describe(counts))
 
     def test_every_landed_entry_is_tested_and_no_other(self):
-        # core, messages, tasks, cross-board and mcp have landed whole. A shared-tasks part of a tasks, cross-board or
-        # mcp rule stays pending (its area is shared-tasks, or it needs the capability): shared tasks are not served
-        # yet.
+        # Every area has landed, shared tasks too (wave 4): no http entry is pending, and the 21 entries that need
+        # shared-tasks are tested.
         http = [e for e in coverage.entries() if e.get("category") == "http"]
-
-        def landed(e):
-            return e["area"] in ("core", "messages", "tasks") or (e["area"] in ("cross-board", "mcp") and
-                                                                  e.get("capability") != "shared-tasks")
-
-        self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
-        self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
+        self.assertEqual([e["rule"] for e in http if e["status"] != "tested"], [])
+        self.assertEqual(sum(e.get("capability") == "shared-tasks" for e in http), 21)
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (216, 20))
+                         (236, 0))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-SHARE-1")))
@@ -86,15 +80,21 @@ class Coverage(unittest.TestCase):
 
     def test_tested_without_a_test_and_pending_with_one_fail(self):
         def edit(es):
-            next(e for e in es if e["rule"] == "R-SHARE-1")["status"] = "tested"
-            next(e for e in es if e["rule"] == "R-TEST-9")["status"] = "pending"
+            # R-SHARE-1 has a test; its entry under a rule ID that no test names is tested without one.
+            next(e for e in es if e["rule"] == "R-SHARE-1")["rule"] = "R-SHARE-17"
+            for e in es:
+                if e["rule"] == "R-TEST-9":
+                    e["status"] = "pending"
         self.edit_coverage(edit)
+        with open(self.beh, "a") as f:
+            f.write("\n**R-SHARE-17** A rule with no test.\nTest: Something new.\n")
         problems, _ = self.run_check()
-        self.assertEqual(problems, ["R-SHARE-1: marked tested, but no test name contains R-SHARE-1",
+        self.assertEqual(problems, ["R-SHARE-1: Test line 1 has no entry in coverage.json",
+                                    "R-SHARE-17: marked tested, but no test name contains R-SHARE-17",
                                     "R-TEST-9 (the two probes, and before the race groups of single tasks): marked "
-                                    "pending, but 2 tests name R-TEST-9; mark it tested",
+                                    "pending, but 3 tests name R-TEST-9; mark it tested",
                                     "R-TEST-9 (the probes before the R-SHARE-11 and R-SHARE-12 race groups): marked "
-                                    "pending, but 2 tests name R-TEST-9; mark it tested"])
+                                    "pending, but 3 tests name R-TEST-9; mark it tested"])
 
     def test_the_categories_are_checked(self):
         def edit(es):
@@ -127,7 +127,9 @@ class Coverage(unittest.TestCase):
             self.assertIn(None, caps, rule)
 
     def test_one_part_of_a_split_rule_may_stay_pending(self):
+        shared = "the probes before the R-SHARE-11 and R-SHARE-12 race groups"
         parts = {e.get("part"): e["status"] for e in coverage.entries() if e["rule"] == "R-TEST-9"}
         self.assertEqual(parts, {"the two probes, and before the race groups of single tasks": "tested",
-                                 "the probes before the R-SHARE-11 and R-SHARE-12 race groups": "pending"})
+                                 shared: "tested"})
+        self.edit_coverage(lambda es: next(e for e in es if e.get("part") == shared).update(status="pending"))
         self.assertEqual(self.run_check()[0], [])
