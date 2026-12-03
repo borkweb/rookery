@@ -48,7 +48,8 @@ the rule tests of the rule IDs in `server-node/ci/rules.txt` (`--rules-file`), t
 with the start-up checks and the probes. Each part adds its own; `rules.txt` names what each left-out core rule test
 waits for. Set `CONFORMANCE_DIR` to run the suite from another checkout.
 
-The Node tests are smoke and unit tests: `npm run test:server`. The acceptance gate is the conformance suite.
+The Node tests are smoke and unit tests: `npm run test:server`. The timed resource bounds are not in that glob: `npm
+run test:bounds` runs `bounds_tasks.mjs` alone (see "Resource bounds"). The acceptance gate is the conformance suite.
 `test_fixtures_smoke.mjs` replays the B1 fixtures with a small Node replayer that checks no JSON Schema; it is not
 acceptance evidence.
 
@@ -356,26 +357,42 @@ of a file the server does not hold: `422 proof_missing_file` on an attachment, `
 ## Resource bounds (B3)
 
 Each input whose size or count drives the work of one task request has a bound: a contract limit, or a server-node
-limit that is a departure (see "Spec questions"). `test_task_bounds.mjs` tests each one over HTTP against a server in
-its own process, on a board seeded with 10,000 tasks (100,000 for the largest claim-ready scan), with a `GET /meta`
-sent while the request runs. Measured on an Apple-silicon laptop (one run; each answer and its `GET /meta` must come
-within 250 ms):
+limit that is a departure (see "Spec questions"). Two test files hold them, and neither asserts a fixed time below a
+5 s hang guard, so that they pass on a slow or loaded machine and still fail when the work grows:
+
+- `test_work.mjs` (in `npm run test:server`) counts the work of claim-ready, four list filters, the inbox and a
+  completion that readies its waiters, on a board of N items and then of 10 N. Every statement each request runs must
+  reach its rows through the named index (`EXPLAIN QUERY PLAN`; the store runs no `ANALYZE`, so a plan does not
+  depend on the table's size), and none may scan a table; claim-ready must start from a condition's messages. The
+  store counts the rows each statement returns to JavaScript (`Store.rowsRead`, not the rows SQLite reads to find
+  them): claim-ready and the list read the same rows at 10 N as at N, the inbox at most 3 rows for each item it lists,
+  and a completion that readies 10 times the waiters at most 12 times the rows.
+- `bounds_tasks.mjs` (`npm run test:bounds`, and its own step in the CI `server-node` job; it seeds 100,000 tasks and
+  takes about a minute, so it runs alone) times each bound over HTTP against a server in its own process, with a
+  `GET /meta` sent while the request runs. Each timed case is the median of 3 runs against a baseline in the same
+  run, the median of 5 runs of the same request at a tenth of the size: at most 15 times the baseline (3 times for
+  claim-ready, over 10 times the board), so that a cost that grows faster than its input fails, whatever the speed
+  of the machine. A baseline under 10 ms counts as 10 ms. Lapses, which run in chunks, must let `GET /meta` answer
+  in under half the time of the write that records them. Every `GET /meta` must answer, and every request must end
+  within 5 s.
+
+The numbers below were measured on an Apple-silicon laptop. They are information, not gates:
 
 | Input | Bound | Over the bound | Measured at the bound |
 | --- | --- | --- | --- |
 | Needs of one task | 100 (`MAX_NEEDS`) | `400 usage` | create with 100 needs: 12 ms |
 | Need links the cycle check reads (R-NEEDS-2) | 10,000 (`MAX_NEEDS_WALK`) | `422 invalid_needs` | 10,001 links: 20 ms |
-| Waiting tasks on one open task (R-NEEDS-3) | 1,000 (`MAX_WAITERS`) | `422 invalid_needs` | a completion that readies 1,000: 43 ms, `GET /meta` 21 ms; with 16 KiB of labels on each waiter (the label cap of a message): 156 to 167 ms, `GET /meta` beside it 135 to 146 ms (6 runs) |
+| Waiting tasks on one open task (R-NEEDS-3) | 1,000 (`MAX_WAITERS`) | `422 invalid_needs` | a completion that readies 1,000: 35 to 44 ms, `GET /meta` 14 to 22 ms, against 8 to 18 ms for 100 (3.7 times); with 16 KiB of labels on each waiter (the label cap of a message): 150 to 155 ms, `GET /meta` beside it 129 to 134 ms, against 17 to 27 ms for 100 (8.1 times). A need of 1,000 waiting tasks fails in 7 ms and reopens in 8 ms |
 | Proof items of a complete or a card | 20 (`MAX_PROOF_ITEMS`; R-CARD-2's card limit) | complete: `400 usage`; card: `422 invalid_card` | at once |
 | Attachments of a result reply, files of proof items included | 10 (R-FILE-4, R-PROOF-9) | `400 usage` | |
-| Label conditions of a claim-ready | 64 (`MAX_CONDITIONS`) | `400 usage` | 64 conditions of a 3-byte key and a 252-byte value each (so that a task that matches all 64 stays within the label cap of a message), where every ready task matches all but the last: 6 to 8 ms over 10,000 ready tasks, 1 to 3 ms over 100,000; over 100,000, where the newest matches all, 6 to 12 ms (6 runs). The shape that is not bounded: where every condition holds for most ready tasks and none holds for all, 88 ms over 10,000 and 880 ms over 100,000 (a probe, not a test; see "Spec questions") |
-| The task list | `limit` at most `maxPageSize`; filters on indexed columns or one label row | | four filters that match nothing over 10,000 tasks: at most 7 ms |
-| Inbox items | none: every open item (the contract has no inbox page) | | 30,001 open items (cards, blocked, stuck): 171 ms, `GET /meta` 129 ms |
-| Lapsed claims that one write records | all of them, in transactions of 500 (`SWEEP_CHUNK`), with a turn of the event loop between | | 10,000 lapses before one post: the post in 521 ms, `GET /meta` meanwhile in 28 ms; one transaction of 500 lapses with 16 KiB of labels on each task (the label cap of a message): the post in 151 to 155 ms, `GET /meta` beside it 128 to 134 ms (5 of 6 runs; the sixth, in a slowdown of the whole machine that also took the inbox row to 263 ms, took 310 ms with `GET /meta` at 288 ms, and failed) |
+| Label conditions of a claim-ready | 64 (`MAX_CONDITIONS`) | `400 usage` | 64 conditions of a 3-byte key and a 252-byte value each (so that a task that matches all 64 stays within the label cap of a message), where every ready task matches all but the last: 1 to 8 ms over 10,000 ready tasks, 1 to 3 ms over 100,000; over 100,000, where the newest matches all, 6 to 12 ms. The shape that is not bounded: where every condition holds for most ready tasks and none holds for all, 88 ms over 10,000 and 880 ms over 100,000 (a probe, not a test; see "Spec questions") |
+| The task list | `limit` at most `maxPageSize`; filters on indexed columns or one label row | | four filters that match nothing over 10,000 tasks: at most 12 ms. Each reads the board's tasks through one index range (see below) |
+| Inbox items | none: every open item (the contract has no inbox page) | | 30,000 open items (cards, blocked, stuck): 140 to 150 ms, `GET /meta` about 120 ms, against 14 to 16 ms for 3,000 (8.8 to 10 times) |
+| Lapsed claims that one write records | all of them, in transactions of 500 (`SWEEP_CHUNK`), with a turn of the event loop between | | 10,000 lapses before one post: the post in 521 to 534 ms, `GET /meta` meanwhile in 28 to 35 ms; one transaction of 500 lapses with 16 KiB of labels on each task (the label cap of a message): the post in 145 to 155 ms, `GET /meta` beside it 128 to 134 ms, against about 20 ms for 50 (7.3 to 8 times) |
 | Labels of a message | 64 caller labels (`MAX_LABELS`; `board.*` and `rookery.*` labels do not count), and 16 KiB (16,384 bytes) of label keys and values in UTF-8, all labels included (`MAX_LABEL_BYTES`) (see "Spec questions") | `400 invalid_label`, with a message that names the limit | the waiter and lapse rows above, and "Labels of a message" below |
 | Lease values | clamped to `minLeaseMs` and `maxLeaseMs` (a checkout to `maxCheckoutLeaseMs`) (R-LEASE-4) | clamped | |
 | Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
-| Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 296 to 314 ms, `GET /meta` beside it 244 to 261 ms (3 runs), so over the 250 ms of the other rows; a read of that thread: 93 ms. A request near the 16 MiB body cap costs up to about 1 s of parse and validation; the contract sets the body cap. So the test holds these two to 1 s, not to the 250 ms of the other rows: this round, the complete took 255 to 273 ms with `GET /meta` beside it at 204 to 220 ms, and the read 89 to 95 ms (3 runs). For comparison, a post with one block holding the same two strings under a user schema takes 481 to 1,106 ms, with `GET /meta` beside it at 416 to 1,034 ms (3 runs of a probe), so the complete costs no more than such a body on the post route |
+| Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 251 to 314 ms, `GET /meta` beside it 199 to 261 ms, against 27 to 46 ms for a tenth of the size (about 7 times); a read of that thread: 85 to 95 ms, against about 11 ms. A request near the 16 MiB body cap costs up to about 1 s of parse and validation; the contract sets the body cap. For comparison, a post with one block holding the same two strings under a user schema takes 481 to 1,106 ms, with `GET /meta` beside it at 416 to 1,034 ms (3 runs of a probe), so the complete costs no more than such a body on the post route |
 
 How each is kept bounded:
 
@@ -405,7 +422,8 @@ How each is kept bounded:
   of the same size, passes. That covers a message taken past 16 KiB by a server-set label, and a message that a B2
   store holds with more than 64 labels or 16 KiB, which migration 4 keeps whole. At
   the cap, a completion that readies 1,000 waiters takes about 160 ms and one transaction of 500 lapses about 155 ms,
-  each with a `GET /meta` beside it under 150 ms (`test_task_bounds.mjs`, which holds both to 250 ms). Before the cap, with about 1 MB of labels
+  each with a `GET /meta` beside it under 150 ms (`bounds_tasks.mjs`, which holds each to 15 times the same write at a
+  tenth of the size). Before the cap, with about 1 MB of labels
   on each task (4,000 labels of 256 bytes, a probe), the same two writes took 6.7 s and 6.8 s, and a `GET /meta` sent
   meanwhile had its connection reset.
 - **The inbox.** Open cards are an index range (`messages.inbox_for`). Person-blocked tasks are an index range of the
@@ -415,6 +433,11 @@ How each is kept bounded:
   `MAX_WAITERS` waiting tasks. The work grows with the person's open items only, and the answer lists them all.
 - **A completion.** Readies its waiters in one indexed query, within the same transaction (R-NEEDS-3); `MAX_WAITERS`
   bounds that transaction.
+- **The task list.** A page is at most `maxPageSize` tasks, but a filter is a condition on the board's tasks, read in
+  order through one index range (`tasks_board_state`, board first). A filter that matches few tasks therefore reads
+  every task of the board inside SQLite before it fills a page or ends: its work is linear in the board's tasks, about
+  1 to 12 ms over 10,000. Nothing in the contract bounds a board's tasks. `test_work.mjs` pins the plan, so a change
+  that scans the whole table, or reads the rows into JavaScript, fails; it does not make the read shorter.
 
 ## Spec questions
 

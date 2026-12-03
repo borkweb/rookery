@@ -185,6 +185,8 @@ export class Store {
     this.inTx = false;
     // Set when a committed transaction dropped a raw claim token and its checkpoint has not finished yet.
     this.scrub = false;
+    this.rowsRead = 0;
+    this.trace = null;
     // The store can hold a raw claim token while its claim lasts (R-IDEM-9), so its file is readable by the server's
     // user only. The umask covers only the creation of the file; SQLite gives the -wal file the mode of the database.
     const umask = process.umask(0o077);
@@ -280,15 +282,25 @@ export class Store {
     return s;
   }
 
+  // rowsRead counts the rows that get and all return to JavaScript, not the rows SQLite reads to find them; trace,
+  // while it is an array, collects each statement with its arguments, so a test can read each statement's query plan.
+  // test_work.mjs reads both.
   get(sql, ...args) {
-    return this.stmt(sql).get(...args);
+    if (this.trace) this.trace.push([sql, args]);
+    const r = this.stmt(sql).get(...args);
+    if (r !== undefined) this.rowsRead++;
+    return r;
   }
 
   all(sql, ...args) {
-    return this.stmt(sql).all(...args);
+    if (this.trace) this.trace.push([sql, args]);
+    const rows = this.stmt(sql).all(...args);
+    this.rowsRead += rows.length;
+    return rows;
   }
 
   run(sql, ...args) {
+    if (this.trace) this.trace.push([sql, args]);
     return this.stmt(sql).run(...args);
   }
 

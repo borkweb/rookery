@@ -103,3 +103,33 @@ export function spawnServer(config, file) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Seeding in SQL, for the work and bounds tests (test_work.mjs, bounds_tasks.mjs), where seeding over HTTP would take
+// minutes. Copies the task `src` (its message, label rows and task row) n times, with the task columns in `set`; a set
+// state also sets board.task. ids are msg_<prefix><n> and unique within the store. Runs inside the caller's
+// transaction. Returns the new IDs.
+let cloned = 0;
+export function cloneTask(store, src, n, { set = {}, channel = null, prefix = 'seed' } = {}) {
+  const m = store.get('SELECT * FROM messages WHERE id = ?', src);
+  const t = store.get('SELECT * FROM tasks WHERE id = ?', src);
+  const task = store.get("SELECT kv FROM message_labels WHERE msg = ? AND key = 'board.task'", m.seq);
+  const ids = [];
+  for (let i = 0; i < n; i++) {
+    const id = `msg_${prefix}${(cloned++).toString(36).padStart(8, '0')}`;
+    const seq = Number(store.run('INSERT INTO messages (id, board, channel, text, by, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, m.board, channel ?? m.channel, m.text, m.by, m.blocks, m.created_at, m.inbox_for).lastInsertRowid);
+    store.run('INSERT INTO message_labels (msg, key, kv) SELECT ?, key, kv FROM message_labels WHERE msg = ? ORDER BY rowid', seq, m.seq);
+    if (t) {
+      const row = { ...t, ...set, id };
+      delete row.seq;
+      const cols = Object.keys(row);
+      store.run(`INSERT INTO tasks (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((c) => row[c]));
+      if (set.state && task) {
+        let kv = store.get("SELECT id FROM label_values WHERE key = 'board.task' AND value = ?", set.state)?.id;
+        if (kv === undefined) kv = Number(store.run("INSERT INTO label_values (key, value) VALUES ('board.task', ?)", set.state).lastInsertRowid);
+        store.run("UPDATE message_labels SET kv = ? WHERE msg = ? AND key = 'board.task'", kv, seq);
+      }
+    }
+    ids.push(id);
+  }
+  return ids;
+}
