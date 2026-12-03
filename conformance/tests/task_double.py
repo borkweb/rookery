@@ -121,6 +121,7 @@ class TaskDouble:
         self.links = {}  # link id -> record
         self.notices = {}  # link id -> {"previous", "seq", "at"}
         self.seq = 0
+        self.keys = {}  # (actor, board, kind, key) -> what the first request returned
 
     def now(self):
         return self.frozen if self.frozen is not None else int(time.time() * 1000) + self.offset
@@ -298,11 +299,44 @@ class TaskDouble:
             return 200, self.thread_view(self.find(b, rest[1], live=False), actor)
         if len(rest) == 3 and rest[0] == "tasks" and rest[2] == "history":
             rec = self.task_rec(b, rest[1])
-            evs = [self.public(e) for e in self.events if e.get("_root") == rec["id"]]
-            return 200, {"events": evs, "cursor": self.head(), "more": False, "truncated": False}
+            after = int((q.get("after") or "c0")[1:] or 0)
+            evs = [self.public(e) for e in self.events[after:] if e.get("_root") == rec["id"]]
+            limit = int(q.get("limit") or 100)
+            more = len(evs) > limit
+            return 200, {"events": evs[:limit], "cursor": evs[limit - 1]["cursor"] if more else self.head(),
+                         "more": more, "truncated": False}
         raise Err(404, "route_not_found")
 
     def write_route(self, m, actor, b, rest, body, h):
+        key = h.get("idempotency-key")
+        if key is None:
+            return self.write_op(m, actor, b, rest, body, h)
+        kind = (m, "/".join(x if not x.startswith(("msg_", "lnk_")) else "*" for x in rest))
+        scope = (actor, b, kind, key)
+        self.sweep(b)
+        if scope in self.keys:
+            return self.replay(self.keys[scope])
+        status, out = self.write_op(m, actor, b, rest, body, h)
+        self.keys[scope] = {"status": status, "out": copy.deepcopy(out), "create": m == "POST" and rest in (
+            ["messages"], ["tasks"], ["cards"]) and "token" not in out}
+        return status, out
+
+    def replay(self, stored):
+        """R-IDEM-2: a create returns the object as stored now with its first cursor; R-IDEM-4: any other write returns
+        its stored response; R-IDEM-9: a claim result whose claim ended carries token: null."""
+        out = copy.deepcopy(stored["out"])
+        if stored["create"] and out.get("ref"):
+            rec = self.msgs[out["ref"].rsplit(":", 1)[1]]
+            out = self.write_result(rec, out["cursor"], task=bool(rec["task"]))
+        if "token" in out:
+            rec = self.msgs[out["ref"].rsplit(":", 1)[1]]
+            c = rec["task"]["claim"]
+            if not c or c["epoch"] != out["epoch"] or self.lapsed(rec):
+                out["token"] = None
+        out["replayed"] = True
+        return 200, out
+
+    def write_op(self, m, actor, b, rest, body, h):
         if m == "POST" and rest == ["messages"]:
             self.need_perm(actor, b, "write")
             self.sweep(b)
@@ -415,8 +449,14 @@ class TaskDouble:
         rec = self.find(b, mid)
         self.guard_author(actor, rec)
         rec["deleted"] = True
-        rec["m"]["revision"] += 1
-        return self.write_result(rec, self.emit(b, "message.deleted", actor, {}, rec))
+        rec["m"].update(text="", blocks=[], attachments=[], revision=rec["m"]["revision"] + 1)
+        rec["m"]["labels"].update({"rookery.deleted": "true", "rookery.inbox": "done"})
+        cursor = self.emit(b, "message.deleted", actor, {}, rec)
+        if rec["task"] and rec["task"]["state"] not in ("completed", "canceled"):
+            self.end_claim(rec)
+            self.set_state(rec, "canceled", reason="the task message was deleted")
+            cursor = self.emit(b, "task.canceled", actor, {"reason": "the task message was deleted"}, rec)
+        return self.write_result(rec, cursor)
 
     def react(self, actor, b, mid, body):
         self.need_perm(actor, b, "write")
@@ -456,9 +496,10 @@ class TaskDouble:
             del labels[k]
         return self.emit(rec["board"], "labels.changed", actor, {"set": changed, "unset": gone}, rec)
 
-    def write_result(self, rec, cursor, **extra):
+    def write_result(self, rec, cursor, task=False, **extra):
+        """The write result; with the task view when the route is a task route."""
         out = {"ref": self.qid(rec["board"], rec["id"]), "message": self.view_message(rec), "cursor": cursor}
-        if rec["task"]:
+        if task:
             out["task"] = self.view_task(rec)
         out.update(extra)
         return out
@@ -693,7 +734,7 @@ class TaskDouble:
         if "root" in body:
             root = self.find(b, body["root"], live=False)
             if root["task"]:
-                out = dict(self.write_result(root, root["task"]["created"]), replayed=True)
+                out = dict(self.write_result(root, root["task"]["created"], task=True), replayed=True)
                 if "replay_stored" in self.bugs:
                     out["cursor"] = root["task"]["answer_cursor"]
                 return 200, out
@@ -721,7 +762,7 @@ class TaskDouble:
         task["answer_cursor"] = cursor
         if body.get("claim"):
             return 201, self.do_claim(actor, rec, body)
-        return 201, self.write_result(rec, cursor)
+        return 201, self.write_result(rec, cursor, task=True)
 
     def guard(self, rec, op):
         state = rec["task"]["state"]
@@ -760,7 +801,7 @@ class TaskDouble:
         payload = {"by": actor, "epoch": t["epoch"], "until": stamp(until), "leaseMs": lease}
         if checkout:
             payload["checkout"] = True
-        out = self.write_result(rec, self.emit(rec["board"], "task.claimed", actor, payload, rec))
+        out = self.write_result(rec, self.emit(rec["board"], "task.claimed", actor, payload, rec), task=True)
         out.update(epoch=t["epoch"], token=token, until=stamp(until), leaseMs=lease)
         if checkout:
             out["checkout"] = True
@@ -777,7 +818,7 @@ class TaskDouble:
                 continue
             if any(rec["m"]["labels"].get(k) != v for k, v in (body.get("labels") or {}).items()):
                 continue
-            if body.get("from") and rec["task"]["owner"] != body["from"]:
+            if body.get("from") and body["from"] not in (rec["task"]["owner"], person_of(rec["task"]["owner"])):
                 continue
             if self.may_claim(actor, rec["task"]):
                 return self.do_claim(actor, rec, body)
@@ -838,7 +879,7 @@ class TaskDouble:
             t["claim"] = None
             self.set_state(rec, "ready")
             self.emit(b, "task.broken", actor, {"by": c["by"], "epoch": c["epoch"], "reason": body["reason"]}, rec)
-            return self.write_result(rec, self.emit(b, "task.ready", actor, {}, rec))
+            return self.write_result(rec, self.emit(b, "task.ready", actor, {}, rec), task=True)
         if op in HOLDER:
             c = self.holder_check(actor, rec, body)
             return getattr(self, f"op_{op}")(actor, rec, c, body, h)
@@ -857,7 +898,7 @@ class TaskDouble:
                 rec["task"]["leaseMs"] = c["leaseMs"]
         c["until"] = self.now() + c["leaseMs"]
         payload = {"by": actor, "epoch": c["epoch"], "until": stamp(c["until"]), "leaseMs": c["leaseMs"]}
-        out = self.write_result(rec, self.emit(rec["board"], "task.renewed", actor, payload, rec))
+        out = self.write_result(rec, self.emit(rec["board"], "task.renewed", actor, payload, rec), task=True)
         out.update(epoch=c["epoch"], until=stamp(c["until"]), leaseMs=c["leaseMs"])
         return out
 
@@ -865,7 +906,7 @@ class TaskDouble:
         self.end_claim(rec)
         self.set_state(rec, "ready")
         self.emit(rec["board"], "task.released", actor, {}, rec)
-        return self.write_result(rec, self.emit(rec["board"], "task.ready", actor, {}, rec))
+        return self.write_result(rec, self.emit(rec["board"], "task.ready", actor, {}, rec), task=True)
 
     def op_complete(self, actor, rec, c, body, h):
         t = rec["task"]
@@ -894,42 +935,44 @@ class TaskDouble:
             if w["task"] and w["task"]["state"] == "waiting" and self.needs_done(w["task"]["needs"]):
                 self.set_state(w, "ready")
                 cursor = self.emit(w["board"], "task.ready", actor, {}, w)
-        return self.write_result(rec, cursor, result=reply["id"])
+        return self.write_result(rec, cursor, result=reply["id"], task=True)
 
     def op_fail(self, actor, rec, c, body, h):
         self.end_claim(rec)
         self.set_state(rec, "failed", reason=body["reason"])
-        return self.write_result(rec, self.emit(rec["board"], "task.failed", actor, {"reason": body["reason"]}, rec))
+        cursor = self.emit(rec["board"], "task.failed", actor, {"reason": body["reason"]}, rec)
+        return self.write_result(rec, cursor, task=True)
 
     def op_block(self, actor, rec, c, body, h):
         kind = body.get("kind", "person")
         self.end_claim(rec)
         self.set_state(rec, "blocked", reason=body["reason"], blockKind=kind)
         return self.write_result(rec, self.emit(rec["board"], "task.blocked", actor,
-                                                {"reason": body["reason"], "kind": kind}, rec))
+                                                {"reason": body["reason"], "kind": kind}, rec), task=True)
 
     def op_unblock(self, actor, rec, body):
         self.emit(rec["board"], "task.unblocked", actor, {}, rec)
-        return self.write_result(rec, self.ready_or_waiting(rec, actor, reason=None, blockKind=None))
+        return self.write_result(rec, self.ready_or_waiting(rec, actor, reason=None, blockKind=None), task=True)
 
     def op_reopen(self, actor, rec, body):
         self.emit(rec["board"], "task.reopened", actor, {}, rec)
-        return self.write_result(rec, self.ready_or_waiting(rec, actor, reason=None, blockKind=None))
+        return self.write_result(rec, self.ready_or_waiting(rec, actor, reason=None, blockKind=None), task=True)
 
     def op_cancel(self, actor, rec, body):
         self.end_claim(rec)
         self.set_state(rec, "canceled", reason=body["reason"])
         return self.write_result(rec, self.emit(rec["board"], "task.canceled", actor, {"reason": body["reason"]},
-                                                rec))
+                                                rec), task=True)
 
     def op_assign(self, actor, rec, body):
         rec["task"]["for"] = body["for"]
-        return self.write_result(rec, self.emit(rec["board"], "task.assigned", actor, {"for": body["for"]}, rec))
+        cursor = self.emit(rec["board"], "task.assigned", actor, {"for": body["for"]}, rec)
+        return self.write_result(rec, cursor, task=True)
 
     def op_needs(self, actor, rec, body):
         rec["task"]["needs"] = self.check_needs(rec["board"], body["needs"], self_id=rec["id"])
         self.emit(rec["board"], "task.needs", actor, {"needs": rec["task"]["needs"]}, rec)
-        return self.write_result(rec, self.ready_or_waiting(rec, actor))
+        return self.write_result(rec, self.ready_or_waiting(rec, actor), task=True)
 
     # --- proof and files ---
 
