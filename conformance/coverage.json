@@ -894,55 +894,55 @@
   {
    "rule": "R-PROOF-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-PROOF-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
@@ -952,7 +952,7 @@
   {
    "rule": "R-PROOF-11",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {

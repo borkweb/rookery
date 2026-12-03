@@ -101,6 +101,16 @@ BUGS = {
     "reopen_keeps_reason": "reopen leaves the task's reason as it was (R-NEEDS-5)",
     "needs_need_read": "a need on a board the person cannot read gets 422 invalid_needs (R-NEEDS-6)",
     "refs_full_unreadable": "GET /refs gives the full target of a message the person cannot read (R-NEEDS-6)",
+    "note_is_proof": "a note alone satisfies complete and a done card (R-PROOF-1)",
+    "exit_code_ignored": "a non-zero exit code passes complete (R-PROOF-2)",
+    "file_unverified": "a file item is stored verified: false (R-PROOF-3)",
+    "url_any_scheme": "a url item takes any scheme (R-PROOF-4)",
+    "caller_verified": "a command item keeps the caller's verified (R-PROOF-5)",
+    "origin_no_label": "a client-verified command item gives its reply no rookery.origin (R-PROOF-6)",
+    "require_verified_ignored": "complete never checks requireVerified (R-PROOF-7)",
+    "output_head": "a command's output keeps its first 4,000 characters (R-PROOF-8)",
+    "attach_dupes": "a file named twice in the proof is attached twice (R-PROOF-9)",
+    "unknown_kind_note": "a proof item of an unknown kind is stored as a note (R-PROOF-11)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
@@ -1035,16 +1045,17 @@ class TaskDouble:
         machine = h.get("rookery-machine")
         items, files = self.proof(actor, body["proof"], machine)
         self.proof_rules(items, done=True)
-        if t["requireVerified"] and not any(i["kind"] == "command" and i["verified"] and i["exitCode"] == 0
-                                            for i in items):
+        verified = any(i["kind"] == "command" and i["verified"] and i["exitCode"] == 0 for i in items)
+        if t["requireVerified"] and not verified and "require_verified_ignored" not in self.bugs:
             raise Err(422, "proof_unverified")
         attachments = []
         for f in files + self.attachments(actor, body.get("attachments") or []):
-            if f["id"] not in [a["id"] for a in attachments]:
+            if f["id"] not in [a["id"] for a in attachments] or "attach_dupes" in self.bugs:
                 attachments.append(f)
         if len(attachments) > 10:
             raise Err(400, "usage")
-        labels = {"rookery.origin": machine} if any(i["kind"] == "command" and i["verified"] for i in items) else {}
+        labels = {"rookery.origin": machine} if machine and "origin_no_label" not in self.bugs and \
+            any(i["kind"] == "command" and i["verified"] for i in items) else {}
         reply = self.add_message(rec["board"], actor, rec["m"]["channel"], body.get("result") or "Completed.",
                                  re_=rec["id"], labels=labels, attachments=attachments,
                                  blocks=[] if "proof_no_block" in self.bugs else
@@ -1151,6 +1162,9 @@ class TaskDouble:
         """Normalized proof items and the files they name (R-PROOF-2 to R-PROOF-11)."""
         out, files = [], []
         for it in items:
+            if "unknown_kind_note" in self.bugs and isinstance(it, dict) and \
+                    it.get("kind") not in ("command", "file", "url", "note"):
+                it = {"kind": "note", "summary": str(it.get("kind"))}
             if not isinstance(it, dict) or it.get("kind") not in ("command", "file", "url", "note"):
                 raise Err(422, "invalid_block")
             kind = it["kind"]
@@ -1162,20 +1176,23 @@ class TaskDouble:
                     raise Err(422, "invalid_block")
                 item.update(command=it["command"], exitCode=code)
                 if isinstance(it.get("output"), str):
-                    item["output"] = it["output"][-4000:]
+                    item["output"] = it["output"][:4000] if "output_head" in self.bugs else it["output"][-4000:]
                 if it.get("outputFileId"):
                     item["outputFile"] = self.attachment_of(actor, it["outputFileId"])
                     files.append(item["outputFile"])
                 summary = summary or f"reported {it['command'][:120]}, exit {code}"
                 item["verified"] = bool(it.get("verified") is True and machine and "client" in self.origins)
+                if "caller_verified" in self.bugs:
+                    item["verified"] = it.get("verified") is True
             elif kind == "file":
                 item["file"] = self.attachment_of(actor, it.get("fileId"))
                 files.append(item["file"])
                 summary = summary or f"{it.get('fileKind') or 'file'}: {item['file']['name']}"
-                item["verified"] = True
+                item["verified"] = "file_unverified" not in self.bugs
             elif kind == "url":
                 url = it.get("url")
-                if not isinstance(url, str) or not re.match(r"^https?://", url):
+                if not isinstance(url, str) or not re.match(r"^https?://" if "url_any_scheme" not in self.bugs
+                                                            else r"^[a-z]+://", url):
                     raise Err(422, "invalid_block")
                 item["url"] = url
                 summary = summary or f"url: {url[:120]}"
@@ -1189,9 +1206,11 @@ class TaskDouble:
         return out, files
 
     def proof_rules(self, items, done):
-        if done and not any(i["kind"] in ("command", "file", "url") for i in items):
+        if done and not any(i["kind"] in ("command", "file", "url") for i in items) and \
+                "note_is_proof" not in self.bugs:
             raise Err(422, "proof_required")
-        if done and any(i["kind"] == "command" and i["exitCode"] != 0 for i in items):
+        if done and any(i["kind"] == "command" and i["exitCode"] != 0 for i in items) and \
+                "exit_code_ignored" not in self.bugs:
             raise Err(422, "proof_failed")
 
     def file_route(self, m, sha, actor, h, raw):

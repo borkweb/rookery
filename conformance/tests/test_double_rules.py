@@ -73,6 +73,17 @@ FAULTS = {
                   ("reopen_keeps_reason", "the reason after reopen: 'broke', expected null")],
     "R-NEEDS-6": [("needs_need_read", "carol sets a need on an alpha task: POST"),
                   ("refs_full_unreadable", "the need's ref is a stub: false, expected true")],
+    "R-PROOF-1": [("note_is_proof", "complete with one note: POST")],
+    "R-PROOF-2": [("exit_code_ignored", "complete with make test, exit 2: POST")],
+    "R-PROOF-3": [("file_unverified", "the item's file.sha256, file.size and verified: [")],
+    "R-PROOF-4": [("url_any_scheme", "a url item ftp://x: POST")],
+    "R-PROOF-5": [("caller_verified", "the stored item's verified: [true], expected [false]")],
+    "R-PROOF-6": [("origin_no_label", "the reply's rookery.origin, with the header: null, expected 'laptop-1'"),
+                  ("caller_verified", "the stored item's verified, without the header: [true], expected [false]")],
+    "R-PROOF-7": [("require_verified_ignored", "complete with a file item: POST")],
+    "R-PROOF-8": [("output_head", "the stored output is not the last 4,000 characters")],
+    "R-PROOF-9": [("attach_dupes", "the reply's attachments: [")],
+    "R-PROOF-11": [("unknown_kind_note", "answered 422 proof_required, expected 422 invalid_block")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.
