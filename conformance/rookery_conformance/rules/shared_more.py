@@ -611,7 +611,8 @@ def share_15(r):
                                                                               "snapshot")
         st = [x.get("target") for x in links if str(x.get("from", "")).endswith(to_reply)]
         r.eq([sorted(x or {}) for x in st], [REPLY_STUB], "a slim target that names the reply")
-    # Hiding lasts: finish, reopen, a new round, and a move.
+    hidden_entry(done(r, t, "release", cred(dave_join), who="dave").at("task"), "dave's release result")
+    # Hiding lasts: finish, reopen, a new round, and a move. A reopen empties the results (R-SHARE-13).
     done(r, t, "finish", {"outcome": "failed", "reason": "x"})
     done(r, t, "reopen")
     join(r, t, "carol")
@@ -620,8 +621,8 @@ def share_15(r):
     r.eq((r.thread("alpha", t, who="dave").body or {}).get("replies"), [], "dave's thread after a reopen")
     done(r, t, "release", {}, who="carol")
     mine = join(r, t, "dave")
-    hidden_entry(mine.at("task"), "dave's join result in the new round")
-    hidden_entry(done(r, t, "release", cred(mine), who="dave").at("task"), "dave's release result")
+    r.eq(mine.at("task").get("results"), [], "dave's join result in the new round: no result")
+    done(r, t, "release", cred(mine), who="dave")
     r.need(r.call("POST", f"/boards/alpha/messages/{t}/move", body={"to": "beta"}), 200, what="move to beta")
     r.expect(r.get(f"/boards/beta/messages/{reply}", who="dave"), 404, "message_not_found",
              "dave's read of the reply after the move")

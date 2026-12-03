@@ -193,7 +193,10 @@ def share_6(r):
     a = done(r, t, "complete", {"proof": URL_PROOF, "result": "bob's result"}, who="bob")
     results = a.at("task", "results")
     r.eq([(x.get("by"), x.get("outcome")) for x in results], [("bob", "completed")], "the results after bob's")
-    r.eq(sorted(results[0]) if results else [], RESULT_KEYS, "the keys of a result")
+    # A result entry carries reason only in the thread read's task view and the snapshot record (0.4.0 amendment).
+    r.eq(sorted(k for k in results[0] if k != "reason") if results else [], [k for k in RESULT_KEYS if k != "reason"],
+         "the keys of a result in the complete result")
+    r.eq([sorted(x) for x in view(r, t).get("results") or []], [RESULT_KEYS], "the keys of a result in the thread read")
     reply = results[0].get("result") if results else None
     th = r.thread("alpha", t).body or {}
     r.true(reply in [m.get("id") for m in th.get("replies") or []], "bob's result reply is in the thread")
@@ -215,8 +218,11 @@ def share_6(r):
     f = new(r, channel="q/s6", completion="owner")
     fb = join(r, f, "bob")
     a = done(r, f, "fail", {"reason": "\U0001F600" * 1000, **cred(fb)}, who="bob")
-    r.eq([(x.get("by"), x.get("outcome"), x.get("reason"), x.get("result")) for x in a.at("task", "results")],
-         [("bob", "failed", "\U0001F600" * 1000, None)], "a failed result with a reason of 1,000 code points")
+    r.eq([(x.get("by"), x.get("outcome"), x.get("result")) for x in a.at("task", "results")],
+         [("bob", "failed", None)], "a failed result in the fail result")
+    r.eq([(x.get("by"), x.get("outcome"), x.get("reason"), x.get("result")) for x in view(r, f).get("results") or []],
+         [("bob", "failed", "\U0001F600" * 1000, None)], "a failed result with a reason of 1,000 code points, in the "
+                                                          "thread read")
     r.eq(len((r.thread("alpha", f).body or {}).get("replies") or []), 0, "fail writes no reply")
     refused(r, act(r, f, "fail", {"reason": "again"}, who="bob"), "claim_not_held", "bob fails again")
 
