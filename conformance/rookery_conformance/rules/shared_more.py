@@ -688,6 +688,59 @@ def share_15(r):
     r.eq([x.get("hidden") for x in view(r, own, who="dave").get("results") or []], [True],
          "dave reads the result of alice/claude's blind task")
 
+    # (2) lastReplyAt: a visible reply before the hidden result gives dave the visible reply's time.
+    late = new(r, channel="q/s15-last", completion="owner", blind=True)
+    seen = r.need(r.post_json(f"/boards/alpha/messages/{late}/replies", {"text": "a visible reply"}), 201,
+                  what="alice's visible reply")
+    seen_at = (seen.body.get("message") or {}).get("createdAt")
+    r.advance(5000)
+    done(r, late, "complete", {"proof": URL_PROOF, "result": "hidden, later", **cred(join(r, late, "bob"))},
+         who="bob")
+    page = r.need(r.get("/boards/alpha/threads?channel=q/s15-last", who="dave"), 200, what="dave's channel page")
+    row = next((x for x in page.at("threads") or [] if (x.get("message") or x).get("id") == late), {})
+    r.eq((row.get("replyCount"), row.get("lastReplyAt")), (1, seen_at),
+         "dave's replyCount and lastReplyAt with a visible reply before the hidden result")
+    alice = r.need(r.get("/boards/alpha/threads?channel=q/s15-last"), 200, what="alice's channel page")
+    arow = next((x for x in alice.at("threads") or [] if (x.get("message") or x).get("id") == late), {})
+    r.true(arow.get("replyCount") == 2 and arow.get("lastReplyAt") != seen_at,
+           f"alice's replyCount and lastReplyAt count the result: {arow.get('replyCount')}, {arow.get('lastReplyAt')}")
+
+    r.part("(4) a label filter tells dave nothing of a hidden reply's labels", lambda: label_filter(r))
+
+
+def label_filter(r):
+    """Every value of a hidden reply's label gives dave the same events, on boards= and ids=. With client in the proof
+    policy the reply carries rookery.origin from bob's machine; else only a user label is tried."""
+    grants = {"alice": EVERY, "bob": EVERY, "dave": EVERY}
+    client = r.reset(boards=[board("alpha", grants)], proofPolicy={"origins": ["server", "client"]},
+                     expect=None).status == 200
+    if not client:
+        r.reset(boards=[board("alpha", grants)])
+    start = r.head(who="dave")
+    t = new(r, channel="q/s15-labels", completion="owner", blind=True)
+    b = join(r, t, "bob")
+    proof = [{"kind": "command", "command": "make test", "exitCode": 0, "verified": True}] if client else URL_PROOF
+    a = r.need(r.call("POST", f"/boards/alpha/tasks/{t}/complete", who="bob", body={"proof": proof, **cred(b)},
+                      headers={"Rookery-Machine": "bobs-laptop"}), 200, what="bob completes")
+    reply = (a.at("task", "results") or [{}])[-1].get("result")
+    r.need(r.post_json(f"/boards/alpha/messages/{reply}/labels", {"set": {"verdict": "pass"}}, who="bob"), 200,
+           what="bob labels his reply")
+    keys = [("verdict", ["pass", "fail"])]
+    if client:
+        labels = (r.need(r.get(f"/boards/alpha/messages/{reply}", who="bob"), 200, what="bob reads his reply")
+                  .at("message").get("labels") or {})
+        r.eq(labels.get("rookery.origin"), "bobs-laptop", "the origin label on bob's reply")
+        keys.append(("rookery.origin", ["bobs-laptop", "other-machine"]))
+    for k, values in keys:
+        for scope in (f"boards=alpha", f"ids={urllib.parse.quote(qid('alpha', t))}"):
+            got = {}
+            for v in values:
+                q = f"{scope}&after={start}&label={urllib.parse.quote(f'{k}={v}')}"
+                evs = r.need(r.get(f"/events?{q}", who="dave"), 200, what=f"dave's pull {q}").at("events") or []
+                got[v] = [(e.get("type"), (e.get("stub") or e.get("message") or {}).get("id")) for e in evs]
+            r.eq(got[values[0]], got[values[1]], f"dave's {scope.split('=')[0]}= pull filtered on {k}: "
+                                                 f"{values[0]} against {values[1]}")
+
 
 @shared_rule("R-SNAP-4 shared: a snapshot shows a blind result hidden to a hidden reader, and leaves out its reply")
 def snap_4_shared(r):

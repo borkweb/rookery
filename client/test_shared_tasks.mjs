@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { join } from 'node:path';
 import { briefJson, call, INIT, mcpSession, mkRepo, newRook, outboxOps, rk, rkAsync, serverOf, syncAsync, tokenEnv, toolJson, writeAsync } from './testkit.mjs';
 import { BASE_CAPS } from './test_pull_kit.mjs';
+import { errorBody } from './fakeserver.mjs';
 import { claimRows, sentOps, sharedBox, T, TID } from './test_shared_kit.mjs';
 
 const isMeta = (e) => e.method === 'GET' && e.path.split('?')[0] === '/meta';
@@ -375,5 +376,36 @@ test('R-VER-C8 the shared-tasks hold follows the capability, never the version t
     const w = await writeAsync(b, ['tasks', 'create', 'q', 'sent on 0.2.0', '--shared'], {}, r);
     assert.equal(w.result?.state, 'sent', w.err);
     assert.equal(bodyOf(f, 'task.create')[0].participation, 'shared');
+  } finally { await f.close(); }
+});
+
+test('W4 C4 a finish completed ignores a long --reason and sends none; a finish failed with 1,001 characters is usage', async () => {
+  const { b, f, r } = await sharedBox();
+  try {
+    const long = 'x'.repeat(1001);
+    const w = await writeAsync(b, ['tasks', 'finish', T, '--outcome', 'completed', '--reason', long], {}, r);
+    assert.deepEqual([w.code, w.result?.state], [0, 'sent'], w.err);
+    assert.deepEqual(bodyOf(f, 'task.finish'), [{ outcome: 'completed' }], 'the finish completed sends no reason');
+    f.clear();
+    const bad = await writeAsync(b, ['tasks', 'finish', T, '--outcome', 'failed', '--reason', long], {}, r);
+    usageOf(bad, 'a finish reason is at most 1000 characters', 'a finish failed with 1,001 characters');
+    assert.deepEqual(sentOps(f), [], 'nothing sent');
+  } finally { await f.close(); }
+});
+
+test('R-SYNC-C4 a queued join older than its lease expires with reason lease and is never sent', async () => {
+  const { b, f, r } = await sharedBox();
+  try {
+    const T0 = Date.parse('2030-01-01T00:00:00.000Z');
+    const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+    f.answer = () => ({ status: 503, body: errorBody('unavailable') });
+    const j = await writeAsync(b, ['tasks', 'join', T, '--lease', '30m'], at(T0), r);
+    assert.equal(j.result?.state, 'queued', j.err);
+    f.answer = null;
+    f.clear();
+    await syncAsync(b, ['--now'], at(T0 + 31 * 60_000), r);
+    assert.deepEqual(sentOps(f).map((o) => o.op), [], 'the expired join is not sent');
+    const op = serverOf(briefJson(b, at(T0 + 31 * 60_000), r), 'example')?.ops?.find((o) => o.id === j.result.op);
+    assert.deepEqual([op?.state, op?.reason], ['expired', 'lease'], JSON.stringify(op));
   } finally { await f.close(); }
 });
