@@ -142,9 +142,10 @@ export async function briefOf(ctx, { slug, openGeneral }) {
 }
 
 // The human text: under 60 lines whatever the store holds.
-export function briefText(b) {
+export function briefText(b, extra = []) {
   const L = [`actor ${b.actor.name} (${b.actor.step}), board ${b.board}, repo ${b.repo ?? '(none: pass --repo <path>)'}`];
   for (const w of b.warnings) L.push(`warning: ${w}`);
+  L.push(...extra);
   L.push(b.inbox.length ? `${b.inbox.length} waiting on you` : 'nothing waiting on you');
   b.inbox.slice(0, 8).forEach((i, n) => {
     L.push(`[${n + 1}] ${i.type} ${i.id} ${i.channel}  ${i.age}  by ${i.by}`, `    ${cut(i.question.split('\n')[0], 120)}`, i.source ? `    source: ${i.source} (answer it there)` : `    answer: ${i.answer}`);

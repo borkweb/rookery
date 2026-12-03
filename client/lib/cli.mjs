@@ -7,6 +7,7 @@ import { storeFile } from './files.mjs';
 import { makeCtx } from './model.mjs';
 import { openStore } from './store.mjs';
 import { VERBS, WRITE_VERBS } from './verbs.mjs';
+import { ROUTING, routeWrite, writeLine } from './routed.mjs';
 import { versions } from './version.mjs';
 
 const RUNNER = fileURLToPath(new URL('../rookery.mjs', import.meta.url));
@@ -23,6 +24,7 @@ function findVerb(argv) {
   const [v, ...rest] = argv;
   if (v === 'tasks') return TASK_SUBS.has(rest[0]) ? { key: `tasks ${rest[0]}`, args: rest.slice(1) } : { key: 'tasks list', args: rest };
   if (v === 'card' && rest[0] === 'close') return { key: 'card close', args: rest.slice(1) };
+  if (v === 'outbox' && ['retry', 'drop'].includes(rest[0])) return { key: `outbox ${rest[0]}`, args: rest.slice(1) };
   if (v === 'schemas') return SCHEMA_SUBS.has(rest[0]) ? { key: `schemas ${rest[0]}`, args: rest.slice(1) } : usage('schemas needs create, inspect or list');
   return { key: v, args: rest };
 }
@@ -50,6 +52,14 @@ export async function main(argv, env = process.env) {
     if (!['tasks run', 'watch', 'ui'].includes(key)) for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig, () => process.exit(code));
     if (WRITE_VERBS.has(key) && !(verb.checkOnly && o.check)) guardReadOnly(env, key); // watch --check writes nothing
     const actor = resolveActor(env, { as: o.as, source: verb.source ? o.source : undefined });
+    // A routed write goes to its server's outbox and never opens a local board (brief "Which verbs route").
+    if (ROUTING[key]) {
+      const routed = await routeWrite({ key, o, pos, rest, env, cwd: process.cwd(), actor });
+      if (routed) {
+        process.stdout.write(`${json ? JSON.stringify(routed.result) : writeLine(routed.result)}\n`);
+        return routed.exit;
+      }
+    }
     const open = (board, create = true) => openStore({ env, board, ensure: !!o.ensure, create });
     if (!verb.noStore && !(verb.checkOnly && o.check)) {
       store = await open(o.name, !verb.existingStore);

@@ -6,6 +6,7 @@ import { closeSourceCard, writeCard, writeSourceCard } from './cards.mjs';
 import { queryEvents, threadStart, timeoutError, waitEvent } from './events.mjs';
 import { stored } from './files.mjs';
 import { briefOf, briefText, cliPrefix, inboxAll, resolveItem } from './inbox.mjs';
+import { briefRoutingText, inboxServers, outboxText, routingBrief, runDrop, runOutbox, runRetry, runSync, serverLines, syncExit, syncText } from './routed.mjs';
 import { createMessage, deleteMessage, editMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { lastCursor } from './model.mjs';
 import { prepareProof } from './proof.mjs';
@@ -23,12 +24,12 @@ import { fileURLToPath } from 'node:url';
 const MSG = /^msg_[0-9a-z]+$/;
 const CLI = fileURLToPath(new URL('../rookery.mjs', import.meta.url));
 
-const readText = (p) => {
+export const readText = (p) => {
   try { return readFileSync(p === '-' ? 0 : p, 'utf8'); } catch (e) { return usage(`cannot read ${p === '-' ? 'stdin' : p}: ${e.code ?? e.message}`); }
 };
 
 // Text from a positional argument or from a file flag (- is stdin), never both.
-function textOf(o, positional, flag = 'file') {
+export function textOf(o, positional, flag = 'file') {
   if (o[flag] !== undefined) {
     if (positional !== undefined) usage(`give the text or --${flag}, not both`);
     return readText(o[flag]);
@@ -36,7 +37,7 @@ function textOf(o, positional, flag = 'file') {
   return positional;
 }
 
-function kv(list = [], what = 'label') {
+export function kv(list = [], what = 'label') {
   const out = {};
   for (const s of list) {
     const i = s.indexOf('=');
@@ -46,12 +47,12 @@ function kv(list = [], what = 'label') {
   return out;
 }
 
-const int = (name, v) => { if (v === undefined) return undefined; const n = Number(v); if (!Number.isInteger(n) || n < 0) usage(`--${name} must be a non-negative integer`); return n; };
-const lease = (o) => (o.lease === undefined ? undefined : parseDuration(o.lease));
+export const int = (name, v) => { if (v === undefined) return undefined; const n = Number(v); if (!Number.isInteger(n) || n < 0) usage(`--${name} must be a non-negative integer`); return n; };
+export const lease = (o) => (o.lease === undefined ? undefined : parseDuration(o.lease));
 const creds = (o) => ({ epoch: int('epoch', o.epoch), token: o.token });
 const slugOf = (c) => repoSlug(c.env, { path: c.o.repo });
 
-function proofInput(o) {
+export function proofInput(o) {
   const files = [];
   for (const [n, v] of o._order) {
     if (n === 'proof-file') files.push({ path: v });
@@ -60,7 +61,7 @@ function proofInput(o) {
   const items = (o.proof ?? []).map((s) => { const j = jparse(s, undefined); return j === undefined ? usage('--proof is not valid JSON') : j; });
   return { runs: o.run ?? [], files, urls: o.url ?? [], items, runTimeoutMs: o['run-timeout'] === undefined ? undefined : parseDuration(o['run-timeout']), stream: true };
 }
-const PROOF_FLAGS = { multi: ['run', 'proof-file', 'proof-file-kind', 'url', 'proof'], vals: ['run-timeout'] };
+export const PROOF_FLAGS = { multi: ['run', 'proof-file', 'proof-file-kind', 'url', 'proof'], vals: ['run-timeout'] };
 
 const merge = (a, b) => ({ vals: [...(a.vals ?? []), ...(b.vals ?? [])], bools: [...(a.bools ?? []), ...(b.bools ?? [])], multi: [...(a.multi ?? []), ...(b.multi ?? [])] });
 
@@ -68,7 +69,7 @@ const line = (m) => `${m.id} ${m.by} ${m.createdAt}  ${cut((m.text || '').split(
 
 // ---- card ---------------------------------------------------------------------------------------------------
 
-function cardOpts(c) {
+export function cardOpts(c) {
   const { o } = c;
   const block = o['block-file'] === undefined ? {} : jparse(readText(o['block-file']), null) ?? usage('--block-file is not valid JSON');
   const ask = block.ask ?? {};
@@ -99,8 +100,8 @@ export const VERBS = {
   },
 
   post: {
-    summary: 'Post a message to a channel.', args: '<channel> [text] [--file p|-] [--schema name@v <json>] [--label k=v] [--attach path] [--idempotency-key k]', pos: [1, 2], write: true,
-    vals: ['file', 'schema', 'idempotency-key'], multi: ['label', 'attach'],
+    summary: 'Post a message to a channel.', args: '<channel> [text] [--file p|-] [--schema name@v <json>] [--label k=v] [--attach path] [--idempotency-key k] [--board server:board]', pos: [1, 2], write: true,
+    vals: ['file', 'schema', 'idempotency-key', 'board'], multi: ['label', 'attach'],
     run: (c) => message(c, { channel: c.pos[0] }, c.pos[1]),
     human: (r) => r.message.id,
   },
@@ -121,8 +122,8 @@ export const VERBS = {
 
   card: {
     summary: 'Write a handoff card. With --source and --source-ref, create or update the one card an outside tool keeps for that key.',
-    args: '[<channel>] --status s --asked t --did t [--question t --option label=description ...] [--source name --source-ref ref] [proof flags]', pos: [0, 1], write: true, source: true,
-    ...merge({ vals: ['status', 'asked', 'asked-file', 'did', 'did-file', 'question', 'options', 'recommendation', 'kind', 'next', 'next-file', 'repo', 'branch', 'run-id', 'task', 'idempotency-key', 'block-file', 'source', 'source-ref'], multi: ['option'] }, PROOF_FLAGS),
+    args: '[<channel>] --status s --asked t --did t [--question t --option label=description ...] [--source name --source-ref ref] [--board server:board] [proof flags]', pos: [0, 1], write: true, source: true,
+    ...merge({ vals: ['status', 'asked', 'asked-file', 'did', 'did-file', 'question', 'options', 'recommendation', 'kind', 'next', 'next-file', 'repo', 'branch', 'run-id', 'task', 'idempotency-key', 'block-file', 'source', 'source-ref', 'board'], multi: ['option'] }, PROOF_FLAGS),
     run: async (c) => {
       const isSource = c.o.source !== undefined || c.o['source-ref'] !== undefined;
       if (isSource && (c.o.source === undefined || c.o['source-ref'] === undefined)) usage('--source and --source-ref go together');
@@ -136,8 +137,8 @@ export const VERBS = {
   },
   'card close': {
     summary: 'Close the card an outside tool keeps for --source and --source-ref; an answer or a note becomes one reply.',
-    args: '--source name --source-ref ref [--answer t | --note t]', pos: [0, 0], write: true, source: true, existingStore: true,
-    vals: ['source', 'source-ref', 'answer', 'note'],
+    args: '--source name --source-ref ref [--answer t | --note t] [--board server:board]', pos: [0, 0], write: true, source: true, existingStore: true,
+    vals: ['source', 'source-ref', 'answer', 'note', 'board'],
     run: (c) => {
       if (c.o.source === undefined || c.o['source-ref'] === undefined) usage('card close needs --source and --source-ref');
       return closeSourceCard(c.ctx, { source: c.o.source, sourceRef: c.o['source-ref'], answer: c.o.answer, note: c.o.note });
@@ -160,10 +161,14 @@ export const VERBS = {
 
   inbox: {
     summary: 'List what waits on the user.', args: '[--repo path]', pos: [0, 0], vals: ['repo'],
-    run: async (c) => ({ items: await inboxAll(c.ctx, c.o.repo ? { repo: slugOf(c) } : {}, c.openGeneral), cursor: lastCursor(c.ctx.store) }),
+    run: async (c) => {
+      const servers = inboxServers(c.env);
+      return { items: await inboxAll(c.ctx, c.o.repo ? { repo: slugOf(c) } : {}, c.openGeneral), cursor: lastCursor(c.ctx.store), ...(servers ? { servers } : {}) };
+    },
     human: (r) => {
-      if (!r.items.length) return 'nothing waiting on you';
-      const L = [`${r.items.length} waiting on you`];
+      const S = serverLines(r.servers);
+      if (!r.items.length) return [...S, 'nothing waiting on you'].join('\n');
+      const L = [...S, `${r.items.length} waiting on you`];
       r.items.forEach((i, n) => {
         L.push(`[${n + 1}] ${i.type} ${i.id} ${i.channel}  ${i.age}  by ${i.by}`, `    ${cut(i.question.split('\n')[0], 160)}`);
         if (i.options.length) L.push(`    options: ${i.options.map((x) => (x.label === i.recommendation ? `${x.label} (recommended)` : x.label)).join(' | ')}`);
@@ -179,8 +184,11 @@ export const VERBS = {
   },
   brief: {
     summary: 'What a new session reads first: actor, inbox, tasks, cards.', args: '[--repo path]', pos: [0, 0], vals: ['repo'],
-    run: (c) => briefOf(c.ctx, { slug: slugOf(c), openGeneral: c.openGeneral }),
-    human: (r) => briefText(r),
+    run: async (c) => {
+      const b = await briefOf(c.ctx, { slug: slugOf(c), openGeneral: c.openGeneral });
+      return Object.assign(b, routingBrief(c.env, process.cwd(), b.warnings));
+    },
+    human: (r) => briefText(r, briefRoutingText(r)),
   },
 
   'tasks list': {
@@ -189,8 +197,8 @@ export const VERBS = {
     human: (r) => r.tasks.map(({ message: m, task }) => `${task.state} ${m.id} ${m.channel} ${cut(m.text.split('\n')[0], 80)}`).join('\n'),
   },
   'tasks create': {
-    summary: 'Create a task from a channel and text, or from an existing root id.', args: '<channel> [text] | <id>', pos: [1, 2], write: true,
-    vals: ['for', 'repo', 'idempotency-key', 'lease', 'file'], multi: ['needs', 'label'], bools: ['claim', 'require-verified'],
+    summary: 'Create a task from a channel and text, or from an existing root id.', args: '<channel> [text] | <id> [--board server:board]', pos: [1, 2], write: true,
+    vals: ['for', 'repo', 'idempotency-key', 'lease', 'file', 'board'], multi: ['needs', 'label'], bools: ['claim', 'require-verified'],
     run: (c) => {
       const isId = MSG.test(c.pos[0]);
       const slug = slugOf(c);
@@ -202,8 +210,8 @@ export const VERBS = {
     human: (r) => (r.epoch ? `${r.message.id}\nclaimed ${r.message.id} epoch ${r.epoch} until ${r.until}` : r.message.id),
   },
   'tasks claim': {
-    summary: 'Claim a ready task by id, or the oldest ready task in a channel.', args: '<id> | --ready <channel> [--label k=v] [--from a] [--wait d] [--lease d]', pos: [0, 1], write: true,
-    vals: ['ready', 'from', 'wait', 'lease'], multi: ['label'],
+    summary: 'Claim a ready task by id, or the oldest ready task in a channel.', args: '<id> | --ready <channel> [--label k=v] [--from a] [--wait d] [--lease d] [--board server:board]', pos: [0, 1], write: true,
+    vals: ['ready', 'from', 'wait', 'lease', 'board'], multi: ['label'],
     run: async (c) => {
       if (c.pos[0] && c.o.ready) usage('give a task id or --ready, not both');
       if (!c.pos[0] && !c.o.ready) usage('tasks claim needs a task id or --ready <channel>');
@@ -267,7 +275,7 @@ export const VERBS = {
   },
   schemas: null,
   'schemas create': {
-    summary: 'Create a schema: name@version from a JSON file.', args: '<name@version> --file p|- [--description t]', pos: [1, 1], write: true, vals: ['file', 'description'],
+    summary: 'Create a schema: name@version from a JSON file.', args: '<name@version> --file p|- [--description t] [--board server:board]', pos: [1, 1], write: true, vals: ['file', 'description', 'board'],
     run: (c) => { if (c.o.file === undefined) usage('schemas create needs --file'); return createSchema(c.ctx, c.pos[0], jparse(readText(c.o.file), undefined) ?? usage('the schema file is not valid JSON'), c.o.description); },
     human: (r) => `${r.created ? 'created' : 'unchanged'} ${r.schema.name}@${r.schema.version}`,
   },
@@ -311,6 +319,29 @@ export const VERBS = {
     human: () => undefined,
     exitOf: (r) => r.exit,
     checkOnly: true,
+  },
+
+  sync: {
+    summary: "Send every server's outbox now, each server at the same time.", args: '[--now] [--server n]', pos: [0, 0], write: true, noStore: true,
+    vals: ['server'], bools: ['now'],
+    run: (c) => runSync(c),
+    exitOf: syncExit,
+    human: (r) => syncText(r),
+  },
+  outbox: {
+    summary: 'List the ops that wait in the server outboxes.', args: '[--server n]', pos: [0, 0], noStore: true, vals: ['server'],
+    run: (c) => runOutbox(c),
+    human: (r) => outboxText(r),
+  },
+  'outbox retry': {
+    summary: 'Queue an op again, with its original key, at its original position.', args: '<op id> [--server n]', pos: [1, 1], write: true, noStore: true, vals: ['server'],
+    run: (c) => runRetry(c),
+    human: (r) => `queued ${r.op.id}`,
+  },
+  'outbox drop': {
+    summary: 'Remove an op from its outbox; needs user or an explicit --as.', args: '<op id> [--server n]', pos: [1, 1], write: true, noStore: true, vals: ['server'],
+    run: (c) => runDrop(c),
+    human: (r) => `dropped ${r.op.id}`,
   },
 
   download: {

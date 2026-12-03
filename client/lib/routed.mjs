@@ -1,0 +1,510 @@
+// routed.mjs — the CLI side of routing: which verbs route (brief "Which verbs route"), the ops a routed write queues, the
+// immediate send, the routed write result, and the `sync` and `outbox` verbs. A missing routing.json routes nothing and
+// runs no git child, so a local write is exactly what it was.
+import { randomBytes } from 'node:crypto';
+import { cardData } from './cards.mjs';
+import { needRepo, repoSlug } from './actor.mjs';
+import { fail, usage } from './errors.mjs';
+import { resolveArgs } from './inbox.mjs';
+import { MESSAGE_ID_RE } from './messages.mjs';
+import { claimOpOf, dropOp, enqueue, findOp, heldClaim, listOps, openServerStore, proposerOf, reconcileStores, retryOp, sendOutbox, serversView } from './outbox.mjs';
+import { loadRouting, readLast, recordLast, routeCheckout, SERVER_NAME_RE } from './routing.mjs';
+import { clock, rookeryHome } from './store.mjs';
+import { checkChannel, checkIdemKey, checkLabels, checkText, cut, jparse, newId, parseSchemaRef } from './util.mjs';
+import { cardOpts, int, kv, lease, readText, textOf } from './verbs.mjs';
+
+// How each write verb routes. create: by its checkout (R-ROUTE-C5, C6) or --board <server>:<board> (R-ROUTE-C7). target: by
+// its target, when that is a qualified ID. create|target: by its form. local: never routed in W2-1. unsupported: usage for a
+// routed write. outbox: the verbs that work on the outbox itself.
+export const ROUTING = Object.freeze({
+  post: 'create',
+  card: 'create',
+  'card close': 'create',
+  'schemas create': 'create',
+  'tasks create': 'create|target',
+  'tasks claim': 'create|target',
+  reply: 'target',
+  edit: 'target',
+  delete: 'target',
+  react: 'target',
+  label: 'target',
+  resolve: 'target',
+  'tasks renew': 'target',
+  'tasks release': 'target',
+  'tasks complete': 'target',
+  'tasks fail': 'target',
+  'tasks block': 'target',
+  'tasks unblock': 'target',
+  'tasks reopen': 'target',
+  'tasks cancel': 'target',
+  'tasks assign': 'target',
+  'tasks needs': 'target',
+  'tasks run': 'unsupported',
+  watch: 'local',
+  sync: 'outbox',
+  'outbox retry': 'outbox',
+  'outbox drop': 'outbox',
+});
+
+export const QUALIFIED_RE = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63}):(msg_[0-9a-z]{8,64})$/;
+const NOT_YET = 'not supported for a server route yet';
+const agentOf = (actor) => (actor === 'user' ? undefined : actor);
+const clientKey = () => `rk-${randomBytes(12).toString('hex')}`;
+const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+// ---- the route of one write ----------------------------------------------------------------------------------
+
+function parseExplicit(value, config) {
+  const m = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63})$/.exec(String(value));
+  if (!m) usage(`--board takes <server>:<board>, not ${JSON.stringify(cut(String(value), 80))}`, 'for a local board use --name <board>');
+  if (!config?.valid || !config.servers.has(m[1])) usage(`--board names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <ROOKERY_HOME>/routing.json');
+  return { server: m[1], board: m[2] };
+}
+
+// The route of a create. Returns null (local), or { server, board, basis, remoteKey }. A failed check stays local with one
+// stderr line and a record for brief (fail closed).
+function routeCreate(c, config, { label }) {
+  const explicit = c.o.board;
+  if (!config) {
+    if (explicit !== undefined) parseExplicit(explicit, null);
+    return null;
+  }
+  if (!config.valid) {
+    if (explicit !== undefined) parseExplicit(explicit, config);
+    process.stderr.write(`rookery: routing stays local: the routing config is not valid: ${config.error}\n`);
+    return null;
+  }
+  const r = routeCheckout(c.env, c.cwd, config, { label });
+  if (explicit !== undefined) {
+    const x = parseExplicit(explicit, config);
+    const project = r.key ? config.byKey.get(r.key) : null;
+    // R-ROUTE-C7: a project's work goes to its own server only.
+    if (project && project.server !== x.server) usage(`this checkout's project goes to ${project.server}, so --board cannot name ${x.server}`, `use --board ${project.server}:<board>, or leave out --board`);
+    recordLast(c.env, r.top, null);
+    return { server: x.server, board: x.board, basis: 'explicit', remoteKey: null };
+  }
+  if (r.reason) {
+    process.stderr.write(`rookery: routing stays local: ${r.detail}\n`);
+    recordLast(c.env, r.top, r.reason, r.detail);
+    return null;
+  }
+  recordLast(c.env, r.top, null);
+  if (!r.server) return null;
+  return { server: r.server, board: r.board, basis: 'project', remoteKey: r.key };
+}
+
+// The route of a write with a target: a qualified ID goes to its server and board, whatever the checkout; a plain or
+// board-qualified ID is local (R-ROUTE-C8).
+function routeTarget(ref, config) {
+  const m = QUALIFIED_RE.exec(String(ref ?? ''));
+  if (!m) return null;
+  if (!config?.valid || !config.servers.has(m[1])) usage(`${m[1]}:${m[2]}:${m[3]} names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <ROOKERY_HOME>/routing.json');
+  return { server: m[1], board: m[2], basis: 'target', remoteKey: null, target: m[3] };
+}
+
+// IDs a routed write names besides its target (--needs, tasks needs): qualified, on the write's own server.
+function serverIds(list, server) {
+  return list.map((v) => {
+    const m = QUALIFIED_RE.exec(String(v));
+    if (!m || m[1] !== server) usage(`a routed write names other messages by <server>:<board>:<id> on ${server}, not ${JSON.stringify(cut(String(v), 80))}`, 'a plain id is a local message');
+    return { ref: v, id: m[3] };
+  });
+}
+
+// The proof items of a routed card or complete: no file upload yet.
+function routedProof(o) {
+  if (o.run?.length || o['proof-file']?.length) usage(`--run and --proof-file are ${NOT_YET}`, 'add proof with --url, or --proof with a url, note or command item');
+  const items = (o.url ?? []).map((url) => ({ kind: 'url', url }));
+  for (const s of o.proof ?? []) {
+    const j = jparse(s, undefined);
+    if (j === undefined || j === null || typeof j !== 'object' || Array.isArray(j)) usage('--proof is not valid JSON');
+    if (j.kind === 'file') usage(`a file proof item is ${NOT_YET}`);
+    const { verified: _v, ...rest } = j;
+    items.push(rest);
+  }
+  return items;
+}
+
+// ---- the ops of each verb -------------------------------------------------------------------------------------
+
+function messageBody(c, positional) {
+  const { o } = c;
+  if (o.attach?.length) usage(`--attach is ${NOT_YET}`);
+  let text;
+  let blocks;
+  if (o.schema !== undefined) {
+    const data = jparse(positional, undefined);
+    if (data === undefined) usage('with --schema, give the block data as JSON after the channel or id');
+    parseSchemaRef(o.schema);
+    blocks = [{ schema: o.schema, data }];
+    text = o.file === undefined ? '' : readText(o.file);
+  } else text = textOf(o, positional);
+  text = checkText(text);
+  if (!text && !blocks) usage('a message needs text, a block or an attachment');
+  const labels = checkLabels(kv(o.label));
+  return drop({ text, labels: Object.keys(labels).length ? labels : undefined, blocks });
+}
+
+const idemOf = (c) => (c.o['idempotency-key'] !== undefined ? checkIdemKey(c.o['idempotency-key']) : clientKey());
+const creds = (o) => drop({ epoch: int('epoch', o.epoch), token: o.token });
+
+// Each builder returns { route, ops: [{ op, target?, body, key, proposes?, names?, leaseMs?, dependsOnPrev?, holder? }], ref }
+// where route is null for a local write. label: the board label of a create.
+const BUILD = {
+  post(c, config) {
+    const labels = kv(c.o.label);
+    const route = routeCreate(c, config, { label: labels.board });
+    if (!route) return null;
+    const body = messageBody(c, c.pos[1]);
+    const id = newId(clock(c.env)());
+    return { route, ops: [{ op: 'message.post', body: { id, channel: checkChannel(c.pos[0]), ...body }, key: idemOf(c), proposes: id }], id };
+  },
+  reply(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    const body = messageBody(c, c.pos[1]);
+    const id = newId(clock(c.env)());
+    return { route, ops: [{ op: 'message.reply', target: route.target, body: { id, ...body }, key: idemOf(c), proposes: id, names: [route.target] }], id };
+  },
+  edit(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    const text = checkText(textOf(c.o, c.pos[1]), { required: true });
+    return { route, ops: [{ op: 'message.edit', target: route.target, body: drop({ text, ifRevision: int('if-revision', c.o['if-revision']) }), key: clientKey(), names: [route.target] }] };
+  },
+  delete(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    return { route, ops: [{ op: 'message.delete', target: route.target, body: drop({ ifRevision: int('if-revision', c.o['if-revision']) }), key: clientKey(), names: [route.target] }] };
+  },
+  react(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    return { route, ops: [{ op: 'message.react', target: route.target, body: drop({ emoji: c.pos[1], remove: c.o.remove ? true : undefined }), key: clientKey(), names: [route.target] }] };
+  },
+  label(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    const set = checkLabels(kv(c.pos.slice(1)));
+    const body = drop({ set: Object.keys(set).length ? set : undefined, unset: c.o.unset?.length ? c.o.unset : undefined, if: c.o.if?.length ? kv(c.o.if) : undefined, ifUnset: c.o['if-unset']?.length ? c.o['if-unset'] : undefined });
+    return { route, ops: [{ op: 'message.label', target: route.target, body, key: clientKey(), names: [route.target] }] };
+  },
+  resolve(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    const answer = textOf(c.o, c.o.answer, 'answer-file');
+    resolveArgs({ actor: c.actor.actor, explicit: c.actor.explicit }, { answer, dismiss: !!c.o.dismiss, note: c.o.note });
+    const body = c.o.dismiss ? drop({ dismiss: true, note: c.o.note }) : { answer };
+    return { route, ops: [{ op: 'message.resolve', target: route.target, body, key: clientKey(), names: [route.target] }] };
+  },
+  card(c, config) {
+    const route = routeCreate(c, config, {});
+    if (!route) return null;
+    const { o } = c;
+    const isSource = o.source !== undefined || o['source-ref'] !== undefined;
+    if (isSource && (o.source === undefined || o['source-ref'] === undefined)) usage('--source and --source-ref go together');
+    if (isSource && o['idempotency-key'] !== undefined) usage('a source card is keyed by --source and --source-ref; leave out --idempotency-key');
+    const base = cardOpts(c);
+    const proof = routedProof(o);
+    const slug = repoSlug(c.env, { path: o.repo });
+    if (c.pos[0] === undefined) needRepo(slug);
+    // The card's own checks, without the proof: a routed proof item is the server's to check (it has no local summary).
+    const data = cardData({ ...base, proof: [] });
+    const id = newId(clock(c.env)());
+    const body = drop({
+      id, channel: c.pos[0] === undefined ? undefined : checkChannel(c.pos[0]), status: data.status, asked: data.asked, did: data.did,
+      question: data.ask?.question, options: data.ask?.options, recommendation: data.ask?.recommendation, kind: data.ask ? data.ask.kind : undefined,
+      next: data.next, proof: proof.length ? proof : undefined, repo: slug ?? undefined, repoPath: data.repoPath, branch: data.branch, run: data.run, task: data.task,
+      source: isSource ? o.source : undefined, sourceRef: isSource ? o['source-ref'] : undefined,
+    });
+    // A source write always gets a client-made key (brief "Keys").
+    return { route, ops: [{ op: 'card.write', body, key: isSource ? clientKey() : idemOf(c), proposes: id }], id };
+  },
+  'card close'(c, config) {
+    const route = routeCreate(c, config, {});
+    if (!route) return null;
+    const { o } = c;
+    if (o.source === undefined || o['source-ref'] === undefined) usage('card close needs --source and --source-ref');
+    if (o.answer !== undefined && o.note !== undefined) usage('give --answer or --note, not both');
+    return { route, ops: [{ op: 'card.close', body: drop({ source: o.source, sourceRef: o['source-ref'], answer: o.answer, note: o.note }), key: clientKey() }] };
+  },
+  'schemas create'(c, config) {
+    const route = routeCreate(c, config, {});
+    if (!route) return null;
+    if (c.o.file === undefined) usage('schemas create needs --file');
+    parseSchemaRef(c.pos[0]);
+    const definition = jparse(readText(c.o.file), undefined);
+    if (definition === undefined || definition === null || typeof definition !== 'object' || Array.isArray(definition)) usage('the schema file is not valid JSON');
+    return { route, ops: [{ op: 'schema.create', body: drop({ schema: c.pos[0], definition, description: c.o.description }), key: clientKey() }] };
+  },
+  'tasks create'(c, config) {
+    const { o } = c;
+    const qualified = QUALIFIED_RE.test(String(c.pos[0]));
+    const route = qualified ? routeTarget(c.pos[0], config) : MESSAGE_ID_RE.test(String(c.pos[0])) ? null : routeCreate(c, config, { label: kv(o.label).board });
+    if (!route) return null;
+    const needs = serverIds(o.needs ?? [], route.server);
+    const slug = repoSlug(c.env, { path: o.repo });
+    const labels = checkLabels({ ...kv(o.label), ...(slug ? { repo: slug } : {}) });
+    const leaseMs = lease(o);
+    const common = drop({ needs: needs.length ? needs.map((n) => n.ref) : undefined, for: o.for, labels: Object.keys(labels).length ? labels : undefined, requireVerified: o['require-verified'] ? true : undefined });
+    const key = idemOf(c);
+    const names = needs.map((n) => n.id);
+    let id;
+    let first;
+    if (qualified) {
+      id = route.target;
+      first = { op: 'task.create', body: { root: id, ...common }, key, names: [id, ...names] };
+    } else {
+      id = newId(clock(c.env)());
+      first = { op: 'task.create', body: drop({ id, channel: checkChannel(c.pos[0]), text: checkText(textOf(o, c.pos[1])), ...common }), key, proposes: id, names };
+    }
+    const ops = [first];
+    if (o.claim) ops.push({ op: 'task.claim', target: id, body: drop({ leaseMs }), key: o['idempotency-key'] !== undefined && key.length <= 122 ? `${key}:claim` : clientKey(), dependsOnPrev: true, leaseMs, names: [id] });
+    return { route, ops, id };
+  },
+  'tasks claim'(c, config) {
+    const { o } = c;
+    if (c.pos[0] && o.ready) usage('give a task id or --ready, not both');
+    if (!c.pos[0] && !o.ready) usage('tasks claim needs a task id or --ready <channel>');
+    const leaseMs = lease(o);
+    if (c.pos[0]) {
+      const route = routeTarget(c.pos[0], config);
+      if (!route) return null;
+      return { route, ops: [{ op: 'task.claim', target: route.target, body: drop({ leaseMs }), key: clientKey(), leaseMs, names: [route.target] }] };
+    }
+    const route = routeCreate(c, config, {});
+    if (!route) return null;
+    if (o.wait !== undefined) usage(`--wait is ${NOT_YET}`);
+    const labels = kv(o.label);
+    return { route, ops: [{ op: 'task.claimReady', body: drop({ channel: o.ready, labels: Object.keys(labels).length ? labels : undefined, from: o.from, leaseMs }), key: clientKey(), leaseMs }] };
+  },
+  'tasks renew': (c, config) => holderOp(c, config, 'task.renew', (o) => drop({ leaseMs: lease(o) }), true),
+  'tasks release': (c, config) => holderOp(c, config, 'task.release', () => ({})),
+  'tasks complete': (c, config) => holderOp(c, config, 'task.complete', (o) => drop({ result: textOf(o, c.pos[1], 'result-file'), proof: routedProof(o) })),
+  'tasks fail': (c, config) => holderOp(c, config, 'task.fail', (o) => ({ reason: checkText(textOf(o, c.pos[1], 'reason-file'), { required: true }) })),
+  'tasks block': (c, config) => holderOp(c, config, 'task.block', (o) => drop({ reason: checkText(textOf(o, c.pos[1], 'reason-file'), { required: true }), kind: o.kind })),
+  'tasks unblock': (c, config) => plainTaskOp(c, config, 'task.unblock', () => ({})),
+  'tasks reopen': (c, config) => plainTaskOp(c, config, 'task.reopen', () => ({})),
+  'tasks cancel': (c, config) => plainTaskOp(c, config, 'task.cancel', (o) => ({ reason: checkText(textOf(o, c.pos[1], 'reason-file'), { required: true }) })),
+  'tasks assign': (c, config) => plainTaskOp(c, config, 'task.assign', (o) => {
+    if (!!o.none === (c.pos[1] !== undefined)) usage('give a profile or --none');
+    return { for: o.none ? null : c.pos[1] };
+  }),
+  'tasks needs'(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    if (!!c.o.none === (c.pos.length > 1)) usage('give ids or --none');
+    const needs = c.o.none ? [] : serverIds(c.pos.slice(1), route.server);
+    return { route, ops: [{ op: 'task.needs', target: route.target, body: { needs: needs.map((n) => n.ref) }, key: clientKey(), names: [route.target, ...needs.map((n) => n.id)] }] };
+  },
+};
+
+function plainTaskOp(c, config, op, bodyOf) {
+  const route = routeTarget(c.pos[0], config);
+  if (!route) return null;
+  return { route, ops: [{ op, target: route.target, body: bodyOf(c.o), key: clientKey(), names: [route.target] }] };
+}
+
+// A holder op: --epoch and --token win; else the held claim of this agent (filled in at enqueue); else the server's own
+// record of the actor's claim (R-CLAIM-6).
+function holderOp(c, config, op, bodyOf, isRenew = false) {
+  const route = routeTarget(c.pos[0], config);
+  if (!route) return null;
+  const leaseMs = isRenew ? lease(c.o) : undefined;
+  return { route, ops: [{ op, target: route.target, body: { ...bodyOf(c.o), ...creds(c.o) }, key: clientKey(), names: [route.target], holder: true, leaseMs }] };
+}
+
+// ---- the write ------------------------------------------------------------------------------------------------
+
+const UNSUPPORTED = { 'tasks run': true };
+
+// Route one write verb, or return null when it stays local. c: { key, o, pos, env, cwd, actor: { actor, explicit } }.
+// Returns { result, exit } when the write went to a server's outbox.
+export async function routeWrite(c) {
+  const kind = ROUTING[c.key];
+  if (!kind || kind === 'local' || kind === 'outbox') return null;
+  const config = loadRouting(c.env);
+  if (UNSUPPORTED[c.key]) {
+    const ref = c.pos[0];
+    if (QUALIFIED_RE.test(String(ref ?? ''))) usage(`${c.key} is ${NOT_YET}`);
+    if (c.key === 'tasks run' && c.o.ready && config?.valid) {
+      const r = routeCheckout(c.env, c.cwd, config, {});
+      if (r.server) usage(`${c.key} is ${NOT_YET}`);
+    }
+    return null;
+  }
+  if (!config && c.o.board === undefined && !QUALIFIED_RE.test(String(c.pos[0] ?? ''))) return null;
+  const plan = BUILD[c.key](c, config);
+  if (!plan) return null;
+  if (c.o.name !== undefined) usage('--name picks a local board; a routed write goes to its server board', 'leave out --name');
+  return sendWrite(c, config, plan);
+}
+
+async function sendWrite(c, config, plan) {
+  const home = rookeryHome(c.env);
+  const { server, board } = plan.route;
+  reconcileStores(home, config);
+  const agent = agentOf(c.actor.actor);
+  const ids = [];
+  const store = openServerStore(home, server);
+  try {
+    store.tx(() => {
+      for (const op of plan.ops) {
+        const dependsOn = new Set();
+        if (op.dependsOnPrev && ids.length) dependsOn.add(ids.at(-1));
+        // R-SYNC-C6: an op that names a queued create's proposed ID depends on that create.
+        for (const n of op.names ?? []) { const p = proposerOf(store, n); if (p) dependsOn.add(p); }
+        const body = { ...op.body };
+        if (op.holder && body.epoch === undefined && body.token === undefined) {
+          const held = heldClaim(store, board, op.target, agent);
+          if (held) { body.epoch = held.epoch; body.token = held.token; } else {
+            const q = claimOpOf(store, board, op.target, agent);
+            if (q) dependsOn.add(q);
+          }
+        }
+        const ref = op.proposes ? `${server}:${board}:${op.proposes}` : op.target ? `${server}:${board}:${op.target}` : null;
+        const j = enqueue(store, { op: op.op, board, ...(op.target ? { target: op.target } : {}), idempotencyKey: op.key, ...(agent ? { agent } : {}), body }, {
+          remoteKey: plan.route.remoteKey, basis: plan.route.basis, dependsOn: [...dependsOn], ref, names: op.names ?? [], proposes: op.proposes ?? null, leaseMs: op.leaseMs ?? null, env: c.env,
+        });
+        ids.push(j.id);
+      }
+    });
+  } finally { store.close(); }
+  const entry = await sendOutbox({ home, server, env: c.env, mode: 'write' });
+  return writeResult({ home, server, board, ids, entry, plan });
+}
+
+// The routed write result (brief "A write result"): the server's result for a sent write, else where it waits and why.
+function writeResult({ home, server, board, ids, entry, plan }) {
+  const where = `${server}:${board}`;
+  const store = openServerStore(home, server);
+  const states = [];
+  try {
+    for (const id of ids) {
+      const row = store.get('SELECT * FROM ops WHERE id = ?', id);
+      const oc = entry.outcomes.get(id);
+      const state = row?.state ?? oc?.state ?? 'sent';
+      const reason = state === 'sent' ? null : oc?.reason ?? row?.reason ?? entry.reason ?? null;
+      const detail = state === 'sent' ? null : oc?.detail ?? row?.detail ?? (reason === entry.reason ? entry.detail : null) ?? null;
+      states.push({ id, ref: row?.ref ?? null, state, reason, detail, result: oc?.result ?? null });
+    }
+  } finally { store.close(); }
+  const first = states[0];
+  const ref = first.ref ?? (plan.id ? `${server}:${board}:${plan.id}` : null);
+  const open = states.find((s) => s.state !== 'sent');
+  if (!open) {
+    const merged = Object.assign({}, ...states.map((s) => s.result ?? {}));
+    const result = { ...merged, ref: merged.ref ?? ref, where, state: 'sent', op: first.id };
+    if (ids.length > 1) result.ops = ids;
+    return { result, exit: 0 };
+  }
+  const result = { ref, where, state: open.state, op: first.id, reason: open.reason, detail: open.detail ?? defaultDetail(server, open.reason) };
+  if (ids.length > 1) result.ops = ids;
+  return { result, exit: open.state === 'refused' ? 1 : 0 };
+}
+
+function defaultDetail(server, reason) {
+  if (!reason) return null;
+  if (reason === 'unreachable' || reason === 'backoff') return `${server} did not answer`;
+  if (reason === 'locked') return `another rookery process is sending to ${server}`;
+  if (reason === 'dependency') return 'it waits on an earlier op in the outbox';
+  return null;
+}
+
+export const writeLine = (r) => `${r.ref ?? '-'} → ${r.where} (${r.state}${r.reason ? `: ${r.reason}` : ''})`;
+
+// ---- sync and outbox ------------------------------------------------------------------------------------------
+
+export async function runSync(c) {
+  const home = rookeryHome(c.env);
+  const config = loadRouting(c.env);
+  if (config && !config.valid) process.stderr.write(`rookery: routing stays local: the routing config is not valid: ${config.error}\n`);
+  const names = config?.valid ? [...config.servers.keys()] : [];
+  if (c.o.server !== undefined && !names.includes(c.o.server)) usage(`no server named ${JSON.stringify(cut(String(c.o.server), 64))} in a valid routing config`);
+  reconcileStores(home, config);
+  const todo = c.o.server !== undefined ? [c.o.server] : names;
+  // R-ROUTE-C9: each server at the same time, each with its own time-out; one that is down delays no other.
+  const servers = await Promise.all(todo.map((name) => sendOutbox({ home, server: name, env: c.env, mode: c.o.now ? 'now' : 'sync' })));
+  return { servers };
+}
+
+export const syncExit = (r) => (r.servers.some((s) => s.error || s.refused > 0) ? 1 : 0);
+export const syncText = (r) => (r.servers.length ? r.servers.map((s) => `${s.name}: sent ${s.sent}, replayed ${s.replayed}, refused ${s.refused}, attention ${s.attention}, expired ${s.expired}, queued ${s.queued}${s.error ? `; error: ${s.error}` : ''}`).join('\n') : 'no servers in the routing config');
+
+export function runOutbox(c) {
+  if (c.o.server !== undefined && !SERVER_NAME_RE.test(String(c.o.server))) usage('--server takes a server name');
+  return { ops: listOps(rookeryHome(c.env), c.o.server) };
+}
+export const outboxText = (r) => (r.ops.length ? r.ops.map((o) => `${o.id} ${o.server}:${o.board} ${o.op} ${o.state}${o.reason ? `: ${o.reason}` : ''}${o.ref ? ` ${o.ref}` : ''}`).join('\n') : 'the outbox is empty');
+
+function onOp(c, fn) {
+  const home = rookeryHome(c.env);
+  reconcileStores(home, loadRouting(c.env));
+  const at = findOp(home, c.pos[0], c.o.server);
+  if (!at) usage(`no op ${JSON.stringify(cut(String(c.pos[0]), 64))} waits in the outbox`, 'rookery outbox lists the ops');
+  const store = openServerStore(home, at.name);
+  try { return { op: fn(store) }; } finally { store.close(); }
+}
+
+export const runRetry = (c) => onOp(c, (s) => retryOp(s, c.pos[0], c.env));
+
+export function runDrop(c) {
+  if (c.ctx.actor !== 'user' && !c.ctx.explicit) fail('as_required', `${c.ctx.actor} cannot drop an op without saying so`, 'pass --as user, or --as <profile>, to drop an op on purpose');
+  return onOp(c, (s) => dropOp(s, c.pos[0]));
+}
+
+// ---- brief and inbox ------------------------------------------------------------------------------------------
+
+// The keys brief --json gains (brief "Output"): routing when routing.json exists, servers when it exists or a server store
+// does. Mark lines join `warnings`. Reads only: no network, no rename.
+export function routingBrief(env, cwd, warnings) {
+  const home = rookeryHome(env);
+  const config = loadRouting(env);
+  const out = {};
+  if (config) {
+    if (!config.valid) {
+      out.routing = { valid: false, error: config.error, key: null, server: null, board: null, reason: 'invalid_config' };
+      warnings.push(`the routing config is not valid, so every write stays local: ${config.error}`);
+    } else {
+      const r = routeCheckout(env, cwd, config, {});
+      const project = r.key ? config.byKey.get(r.key) : null;
+      const last = r.reason ? null : readLast(env, r.top);
+      const reason = r.reason ?? last?.reason ?? null;
+      out.routing = { valid: true, error: null, key: r.key, server: project?.server ?? null, board: r.board, reason };
+      if (reason) warnings.push(`writes from this checkout stay local: ${r.reason ? r.detail : last.detail}`);
+    }
+  }
+  const servers = serversView(home, config);
+  if (config || servers.length) {
+    out.servers = servers;
+    for (const s of servers) warnings.push(...s.texts);
+  }
+  return out;
+}
+
+export function briefRoutingText(b) {
+  const L = [];
+  if (b.routing) {
+    const r = b.routing;
+    L.push(!r.valid ? 'routing: the config is not valid; every write stays local'
+      : r.server && r.board && !r.reason ? `routing: ${r.key} → ${r.server}:${r.board}`
+        : `routing: ${r.key ?? 'no remote key'} stays local${r.reason ? ` (${r.reason})` : ''}`);
+  }
+  for (const s of b.servers ?? []) {
+    const { queued, refused, attention, expired } = s.counts;
+    if (queued || refused || attention || expired) L.push(`server ${s.name}: ${queued} queued, ${refused} refused, ${attention} attention, ${expired} expired`);
+    for (const o of s.ops.slice(0, 5)) L.push(`  ${o.state}${o.reason ? `: ${o.reason}` : ''} ${o.id} ${o.op}${o.ref ? ` ${o.ref}` : ''}`);
+  }
+  return L;
+}
+
+// inbox: one line for each marked server first (R-VER-C3).
+export function inboxServers(env) {
+  const home = rookeryHome(env);
+  const config = loadRouting(env);
+  const servers = serversView(home, config);
+  if (!config && !servers.length) return null;
+  return servers;
+}
+export const serverLines = (servers) => (servers ?? []).filter((s) => s.texts.length).map((s) => `${s.name}: ${s.texts.map((t) => t.slice(s.name.length + 2)).join('; ')}`);
+
