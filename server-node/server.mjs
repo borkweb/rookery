@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+// server.mjs — the rookery server for Node: `node server-node/server.mjs --config <file> [--store <path>] [--port <n>]`.
+// It prints one line, `rookery server listening on <url>`, once it accepts requests. See server-node/README.md.
+import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { Clock } from './lib/clock.mjs';
+import { ConfigError, loadConfig, MIN_CONTROL_TOKEN_CHARS } from './lib/config.mjs';
+import { createHandler } from './lib/http.mjs';
+import { Notifier } from './lib/notify.mjs';
+import { StartError, Store } from './lib/store.mjs';
+import { routes as eventRoutes } from './lib/api/events.mjs';
+import { routes as messageRoutes } from './lib/api/messages.mjs';
+import { routes as metaRoutes } from './lib/api/meta.mjs';
+import { routes as testRoutes } from './lib/api/testmode.mjs';
+
+export const ROUTES = [...metaRoutes, ...messageRoutes, ...eventRoutes, ...testRoutes];
+
+// A production start takes its persons, token hashes, boards and grants from the configuration. A test-mode start
+// ignores them: its persons and boards come only from POST /test/reset (R-TEST-7).
+function syncConfig(store, config) {
+  store.write(() => {
+    for (const t of ['tokens', 'persons', 'grants']) store.run(`DELETE FROM ${t}`);
+    for (const p of config.persons) {
+      store.run('INSERT INTO persons (person, display_name) VALUES (?, ?)', p.person, p.displayName);
+      for (const h of p.tokenHashes) store.run('INSERT INTO tokens (hash, person) VALUES (?, ?)', h, p.person);
+    }
+    const keep = new Set(config.boards.map((b) => b.name));
+    for (const r of store.all('SELECT name FROM boards')) if (!keep.has(r.name)) store.run('DELETE FROM boards WHERE name = ?', r.name);
+    for (const b of config.boards) {
+      store.run(
+        'INSERT INTO boards (name, title, team, description) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET title = excluded.title, team = excluded.team, description = excluded.description',
+        b.name, b.title, b.team, b.description,
+      );
+      for (const [who, perms] of Object.entries(b.grants)) for (const perm of new Set(perms)) store.run('INSERT INTO grants (board, person, perm) VALUES (?, ?, ?)', b.name, who, perm);
+    }
+  });
+}
+
+// Opens the store and builds the app. Throws StartError for every refusal of R-TEST-10.
+export function createApp(config) {
+  if (config.testMode && (!config.controlToken || config.controlToken.chars < MIN_CONTROL_TOKEN_CHARS)) {
+    throw new StartError(`refusing to start in test mode: the control token must have at least ${MIN_CONTROL_TOKEN_CHARS} characters; set one with admin.mjs set-control-token`);
+  }
+  if (!config.store) throw new StartError('the config names no store; set store, or pass --store <path>');
+  const store = new Store(config.store, { testMode: config.testMode });
+  if (!config.testMode) syncConfig(store, config);
+  const state = {
+    testMode: config.testMode,
+    serverName: config.serverName,
+    range: config.range,
+    limits: { ...config.limits },
+    proofPolicy: config.proofPolicy,
+  };
+  return { config, store, state, clock: new Clock(), notifier: new Notifier() };
+}
+
+// Starts the HTTP server. Resolves to { url, server, app, close }.
+export async function startServer(config, { log = () => {} } = {}) {
+  const app = createApp(config);
+  const server = createServer({ keepAliveTimeout: 65000 }, createHandler(app, ROUTES));
+  // Long-polls hold their connections; nothing here caps how many requests run at once (R-TEST-9).
+  server.maxRequestsPerSocket = 0;
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(config.port, config.host, resolve);
+  });
+  const { port } = server.address();
+  const host = config.host.includes(':') ? `[${config.host}]` : config.host;
+  const url = `http://${host}:${port}${config.basePath}`;
+  log(`rookery server listening on ${url}\n`);
+  const close = () => new Promise((resolve) => {
+    server.close(() => { app.store.close(); resolve(); });
+    server.closeAllConnections();
+  });
+  return { url, server, app, close };
+}
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--config' || a === '--store' || a === '--port') out[a.slice(2)] = argv[++i];
+    else throw new ConfigError(`unknown argument ${a}`);
+  }
+  if (!out.config) throw new ConfigError('usage: node server-node/server.mjs --config <file> [--store <path>] [--port <n>]');
+  return out;
+}
+
+async function main() {
+  // The store and the files beside it are readable by this user only (R-IDEM-9 at rest).
+  process.umask(0o077);
+  try {
+    const args = parseArgs(process.argv.slice(2));
+    const config = loadConfig(args.config);
+    if (args.store) config.store = args.store;
+    if (args.port !== undefined) {
+      const p = Number(args.port);
+      if (!Number.isInteger(p) || p < 0 || p > 65535) throw new ConfigError('--port takes 0 to 65535');
+      config.port = p;
+    }
+    const { close } = await startServer(config, { log: (s) => process.stdout.write(s) });
+    const stop = () => close().then(() => process.exit(0));
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  } catch (e) {
+    if (e instanceof ConfigError || e instanceof StartError) {
+      process.stderr.write(`server-node: ${e.message}\n`);
+      process.exit(2);
+    }
+    throw e;
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

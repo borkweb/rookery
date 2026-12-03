@@ -1,0 +1,105 @@
+// testkit.mjs — helpers for the server-node tests: a scratch store, a server on port 0, and a small HTTP client.
+// These are smoke and unit tests. The acceptance gate is the conformance suite (spec/README.md, "How a server claims
+// conformance").
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkConfig, hashToken } from './lib/config.mjs';
+import { startServer } from './server.mjs';
+
+export const HERE = dirname(fileURLToPath(import.meta.url));
+export const ROOT = join(HERE, '..');
+export const CONTROL = 'test-control-token-0000000000001';
+export const PROBE = 'probe-token-000000000001';
+export const TOKENS = { alice: 'alice-token-000000000001', bob: 'bob-token-000000000001', carol: 'carol-token-000000000001', dave: 'dave-token-000000000001' };
+
+// The reset body every fixture uses: four persons, alpha (team a) and beta (team b).
+export const RESET = {
+  serverName: 'test',
+  persons: Object.entries(TOKENS).map(([person, token]) => ({ person, token })),
+  boards: [
+    { name: 'alpha', title: 'Alpha', team: 'a', grants: { alice: ['read', 'write', 'claim'], bob: ['read', 'write', 'claim'], dave: ['read', 'write', 'claim', 'resolve', 'manage'] } },
+    { name: 'beta', title: 'Beta', team: 'b', grants: { '*': ['read', 'write'], carol: ['claim'] } },
+  ],
+  proofPolicy: { origins: ['server'] },
+  clock: '2030-01-01T00:00:00.000Z',
+};
+
+export function scratchDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'rookery-server-'));
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+export function testModeConfig(dir, extra = {}) {
+  return { serverName: 'test', store: join(dir, 'test.db'), testMode: true, controlToken: { sha256: hashToken(CONTROL), chars: CONTROL.length }, ...extra };
+}
+
+export function productionConfig(dir, extra = {}) {
+  return {
+    serverName: 'test',
+    store: join(dir, 'production.db'),
+    persons: [{ person: 'probe', tokenHashes: [hashToken(PROBE)] }],
+    boards: [{ name: 'probe', title: 'Probe', team: 'probe', grants: { probe: ['read', 'write'] } }],
+    ...extra,
+  };
+}
+
+// Starts a server in this process. Returns { url, app, close, req, reset, dir }.
+export async function start(rawConfig) {
+  const s = await startServer(checkConfig(rawConfig));
+  const req = client(s.url);
+  return { ...s, req, reset: (extra = {}) => req('POST', '/test/reset', { token: CONTROL, body: { ...RESET, ...extra } }) };
+}
+
+// A test-mode server on a scratch store, reset with RESET. The caller closes it.
+export async function testServer(extra = {}) {
+  const { dir, cleanup } = scratchDir();
+  const s = await start(testModeConfig(dir, extra));
+  const r = await s.reset();
+  if (r.status !== 200) throw new Error(`reset failed: ${JSON.stringify(r.body)}`);
+  return { ...s, dir, close: async () => { await s.close(); cleanup(); } };
+}
+
+// req(method, path, {token, person, agent, key, version, body, raw, headers}) => {status, headers, body, text}.
+// version null sends no Rookery-Contract header. raw sends a string body as is.
+export function client(base) {
+  return async function req(method, path, o = {}) {
+    const headers = { ...(o.headers ?? {}) };
+    if (o.version !== null) headers['Rookery-Contract'] = o.version ?? '0.3.0';
+    const token = o.token ?? (o.person ? TOKENS[o.person] : undefined);
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (o.agent) headers['Rookery-Agent'] = o.agent;
+    if (o.key) headers['Idempotency-Key'] = o.key;
+    let body;
+    if (o.raw !== undefined) body = o.raw;
+    else if (o.body !== undefined) body = JSON.stringify(o.body);
+    if (body !== undefined) headers['Content-Type'] ??= 'application/json';
+    const res = await fetch(base + path, { method, headers, body, signal: o.signal });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+    return { status: res.status, headers: res.headers, body: json, text };
+  };
+}
+
+// Writes a config file and starts the CLI server in a child process. Resolves to { url, child, stop }, or rejects
+// with { code, stderr } when the server exits first.
+export function spawnServer(config, file) {
+  writeFileSync(file, JSON.stringify(config, null, 2));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [join(HERE, 'server.mjs'), '--config', file], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => {
+      out += d;
+      const m = /listening on (\S+)/.exec(out);
+      if (m) resolve({ url: m[1], child, stop: () => new Promise((r) => { child.once('exit', r); child.kill('SIGTERM'); }) });
+    });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('exit', (code) => reject(Object.assign(new Error(`server exited ${code}: ${err}`), { code, stderr: err })));
+  });
+}
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

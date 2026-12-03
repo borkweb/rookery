@@ -1,0 +1,128 @@
+// http.mjs — the request pipeline: steps 1 to 4 of the error precedence (R-PREC-1), then ops.mjs for the rest.
+//
+//   GET /meta     exempt from the version check and from authentication (R-VER-5)
+//   1 version     Rookery-Contract (R-VER-3); on /mcp only when the header is present (R-VER-11)
+//   2 auth        the bearer token (R-AUTH-1); the test control token works only under /test/ in test mode
+//                 (R-TEST-3, R-TEST-11), and a person's token never works there
+//   3 route       an unknown path, or a /test/ path on a server not in test mode, is 404 route_not_found (R-TEST-2)
+//   4 transport   a body over the limit is 413 request_too_large
+//
+// Every response carries Rookery-Contract-Supported (R-VER-1), and every response to an accepted version inside the
+// deprecation window carries Deprecation, Link and Sunset (R-VER-8). Both use the range in force when the response is
+// sent, so a reset answers under the range it sets (R-TEST-4).
+import { hashToken, sameHash } from './config.mjs';
+import { ApiError } from './errors.mjs';
+import { runOp } from './ops.mjs';
+import { metaOf } from './api/meta.mjs';
+import { checkClientVersion, deprecationHeaders, supportedHeader } from './version.mjs';
+
+export const MAX_JSON_BYTES = 16 * 1024 * 1024;
+
+const unauthenticated = (message, hint) => new ApiError('unauthenticated', message, hint);
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const declared = Number(req.headers['content-length']);
+    if (declared > limit) return reject(new ApiError('request_too_large', `the body is ${declared} bytes; the limit is ${limit}`, 'send a smaller body'));
+    const chunks = [];
+    let size = 0;
+    let over = false;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) over = true;
+      else chunks.push(c);
+      if (over) reject(new ApiError('request_too_large', `the body is over ${limit} bytes`, 'send a smaller body'));
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+export function createHandler(app, routes) {
+  const { state } = app;
+  const table = routes.filter((r) => !r.test || state.testMode);
+
+  function authenticate(req, path) {
+    const m = /^Bearer +([^\s]+) *$/i.exec(req.headers.authorization ?? '');
+    if (!m) throw unauthenticated('a bearer token is required', 'sign in to get a token');
+    const hash = hashToken(m[1]);
+    const testPath = path === '/test' || path.startsWith('/test/');
+    if (state.testMode && app.config.controlToken && sameHash(hash, app.config.controlToken.sha256)) {
+      if (testPath) return { control: true };
+      throw unauthenticated('this token is not accepted here', 'the test control token works only under /test/');
+    }
+    if (state.testMode && testPath) throw unauthenticated('the test endpoints need the test control token', 'use the control token of the test configuration');
+    const row = app.store.get('SELECT person FROM tokens WHERE hash = ?', hash);
+    if (!row) throw unauthenticated('this token is not accepted', 'get a new token');
+    return { person: row.person };
+  }
+
+  function send(res, version, status, body, headers = {}) {
+    const h = { 'Content-Type': 'application/json', 'Rookery-Contract-Supported': supportedHeader(state.range), ...headers };
+    if (version) Object.assign(h, deprecationHeaders(version, state.range, `${app.config.basePath}/meta`));
+    if (!res.headersSent) {
+      res.writeHead(status, h);
+      res.end(JSON.stringify(body));
+    }
+  }
+
+  function sendError(res, version, e, req) {
+    let err = e;
+    if (!(e instanceof ApiError)) {
+      process.stderr.write(`server-node: ${req.method} ${req.url}: ${e?.stack ?? e}\n`);
+      err = new ApiError('internal', 'an unexpected error; nothing was written', null);
+    }
+    const headers = { ...err.headers };
+    if (err.status === 401) headers['WWW-Authenticate'] = 'Bearer';
+    if (err.reason === 'request_too_large') headers.Connection = 'close';
+    send(res, version, err.status, err.body(), headers);
+  }
+
+  return async function handle(req, res) {
+    let version = null;
+    try {
+      const url = new URL(req.url, 'http://server.invalid');
+      let path = url.pathname;
+      const base = app.config.basePath;
+      if (base) path = path === base || path.startsWith(`${base}/`) ? path.slice(base.length) || '/' : '\0outside';
+      if (path === '/meta' && req.method === 'GET') {
+        req.resume();
+        return send(res, null, 200, metaOf(app));
+      }
+      // Step 1: the version, before anything else.
+      const header = req.headers['rookery-contract'];
+      if (!(path === '/mcp' && header === undefined)) version = checkClientVersion(header, state.range);
+      // Step 2: authentication.
+      const identity = authenticate(req, path);
+      // Step 3: the route.
+      let route = null;
+      let match = null;
+      for (const r of table) {
+        if (r.method !== req.method) continue;
+        match = r.path.exec(path);
+        if (match) { route = r; break; }
+      }
+      if (!route) throw new ApiError('route_not_found', `no route ${req.method} ${path === '\0outside' ? url.pathname : path}`, 'check the path');
+      const params = {};
+      for (const [k, v] of Object.entries(match.groups ?? {})) {
+        try { params[k] = decodeURIComponent(v); } catch { params[k] = v; }
+      }
+      // Step 4: transport limits.
+      const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req, MAX_JSON_BYTES) : (req.resume(), null);
+      const closed = new AbortController();
+      res.on('close', () => closed.abort());
+      const out = await runOp(app, route, {
+        params,
+        query: url.searchParams,
+        body,
+        agent: req.headers['rookery-agent'],
+        idempotencyKey: req.headers['idempotency-key'],
+        signal: closed.signal,
+      }, identity);
+      send(res, version, out.status, out.body, out.headers);
+    } catch (e) {
+      if (!req.readableEnded) req.resume();
+      sendError(res, version, e, req);
+    }
+  };
+}

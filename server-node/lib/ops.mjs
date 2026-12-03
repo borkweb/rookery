@@ -1,0 +1,125 @@
+// ops.mjs — run one operation through steps 5 to 10 of the error precedence (spec/rules/errors.md, R-PREC-1).
+//
+// The HTTP layer runs steps 1 to 4 (version, authentication, route, transport limits) once per request. Every
+// operation then runs here, from a plain input, so that a batch op (R-BATCH-5, R-BATCH-8) and an MCP tool call
+// (R-MCP-12) take the same path as the single endpoint:
+//
+//   5  board        the path board exists, else 404 board_not_found
+//   6  permission   the person holds op.perm on it, else 403 forbidden (R-PERM-3)
+//   7  arguments    the agent (R-AUTH-3), the body as I-JSON (R-MSG-14), the idempotency key (R-IDEM-1), op.args
+//      (later)      B3 records lapsed leases here, before the idempotency lookup (R-LEASE-2)
+//   8  idempotency  a recorded key returns the stored result (R-IDEM-2, R-IDEM-4)
+//   9, 10           op.run: the target, then the operation's own checks and its writes
+//
+// A write runs steps 8 to 10 in one synchronous store transaction, so the key check and the write are one atomic step
+// (R-IDEM-6) and an error leaves nothing behind (R-PREC-6, R-IDEM-5).
+//
+// An op is { name, board?, perm?, body?, actor?, idempotent?, write?, idem?, args, run, replay? }:
+//   board       the name of the input param that holds the path board
+//   perm        the permission step 6 needs
+//   body        'json' when the op reads a JSON body; 'json?' when the body may be empty
+//   access      (ctx, input) => void, step 6 for boards named in parameters
+//   actor       false when the op names no actor (the test endpoints)
+//   idempotent  true when the op accepts Idempotency-Key
+//   write       true for a write
+//   idem        (ctx, args) => {kind, target, create}: the key's scope (R-IDEM-3)
+//   args        (ctx, input) => args, the argument checks of step 7
+//   run         (ctx, args) => {status, body, created?}; created is {objectId, cursor} for a create's record
+//   replay      (ctx, record) => {status, body}, for a create (R-IDEM-2)
+import { ApiError, fail, usage } from './errors.mjs';
+import { IJsonError, parseIJson } from './ijson.mjs';
+import { boardRow, permissionsOf } from './model.mjs';
+
+export const PROFILE_RE = /^[a-z][a-z0-9:._-]{0,63}$/;
+export const SOURCE_NAME_RE = /^[a-z][a-z0-9._-]{0,47}$/;
+export const IDEM_RE = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/;
+
+// R-AUTH-3: absent or 'user' means the person acts directly (DEFAULT D-14).
+export function resolveAgent(value) {
+  if (value === undefined || value === null || value === 'user') return null;
+  if (typeof value !== 'string' || !PROFILE_RE.test(value)) fail('invalid_profile', `invalid agent ${JSON.stringify(String(value).slice(0, 80))}`, 'an agent matches ^[a-z][a-z0-9:._-]{0,63}$');
+  if (value.startsWith('source:') && !SOURCE_NAME_RE.test(value.slice(7))) fail('invalid_profile', `invalid source name in ${JSON.stringify(value)}`, 'a source name matches ^[a-z][a-z0-9._-]{0,47}$');
+  return value;
+}
+
+export function parseBody(bytes) {
+  if (!bytes || bytes.length === 0) usage('the request needs a JSON body', 'send a JSON object');
+  let value;
+  try {
+    value = parseIJson(bytes);
+  } catch (e) {
+    if (e instanceof IJsonError) usage(`the body is not I-JSON: ${e.message}`, 'send valid UTF-8 JSON with finite numbers and no lone surrogates');
+    throw e;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) usage('the body must be a JSON object', 'send a JSON object');
+  return value;
+}
+
+// input: { params, query, body (bytes or a parsed object), agent, idempotencyKey, signal }
+export async function runOp(app, op, input, identity) {
+  const ctx = {
+    app,
+    store: app.store,
+    state: app.state,
+    clock: app.clock,
+    person: identity.person ?? null,
+    agent: null,
+    actor: identity.person ?? null,
+    now: app.clock.now(),
+    signal: input.signal,
+    emitted: false,
+  };
+  // Step 5: the board.
+  if (op.board) {
+    const name = input.params[op.board];
+    if (!boardRow(ctx.store, name)) fail('board_not_found', `no board ${JSON.stringify(name)} on this server`, 'list the boards with GET /boards');
+    ctx.board = name;
+    // Step 6: the permission the operation needs.
+    if (op.perm && !permissionsOf(ctx.store, name, ctx.person)[op.perm]) fail('forbidden', `${ctx.person} lacks ${op.perm} on ${name}`, null);
+  }
+  // Step 6 for an op whose boards are parameters, not the path (GET /events, and search later).
+  if (op.access) op.access(ctx, input);
+  // Step 7: the arguments.
+  if (op.actor !== false) {
+    ctx.agent = resolveAgent(input.agent);
+    ctx.actor = ctx.agent ? `${ctx.person}/${ctx.agent}` : ctx.person;
+  }
+  const raw = input.body;
+  const isBytes = !raw || raw instanceof Uint8Array;
+  let body;
+  if (op.body === 'json') body = isBytes ? parseBody(raw) : raw;
+  else if (op.body === 'json?') body = isBytes ? (raw && raw.length ? parseBody(raw) : {}) : raw;
+  let key = null;
+  if (op.idempotent && input.idempotencyKey !== undefined && input.idempotencyKey !== null) {
+    if (typeof input.idempotencyKey !== 'string' || !IDEM_RE.test(input.idempotencyKey)) usage('invalid idempotency key', 'a key matches ^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$');
+    key = input.idempotencyKey;
+  }
+  const args = op.args ? op.args(ctx, { ...input, body }) : {};
+  if (!op.write) {
+    const out = await op.run(ctx, args);
+    return out;
+  }
+  // Steps 8 to 10, in one transaction.
+  const out = ctx.store.write(() => {
+    ctx.now = ctx.clock.now();
+    const scope = key && op.idem ? { ...op.idem(ctx, args), key } : null;
+    if (scope) {
+      const prior = ctx.store.get('SELECT * FROM idem WHERE actor = ? AND board = ? AND kind = ? AND target = ? AND key = ?', ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key);
+      if (prior) return scope.create ? op.replay(ctx, prior, args) : { status: prior.status, body: { ...JSON.parse(prior.body), replayed: true } };
+    }
+    const res = op.run(ctx, args);
+    if (scope) {
+      ctx.store.run(
+        'INSERT INTO idem (actor, board, kind, target, key, created_at, object_id, cursor, status, body, raw_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key, ctx.now,
+        res.created?.objectId ?? null, res.created?.cursor ?? null,
+        scope.create ? null : res.status, scope.create ? null : JSON.stringify(res.body), res.rawToken ?? null,
+      );
+    }
+    return res;
+  });
+  if (ctx.emitted) app.notifier.committed();
+  return out;
+}
+
+export { ApiError };

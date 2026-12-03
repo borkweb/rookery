@@ -1,0 +1,222 @@
+// store.mjs — the server's SQLite store, through node:sqlite. Only this module opens the database.
+//
+// One process holds one connection. Every write runs as one synchronous BEGIN IMMEDIATE transaction with no await
+// inside it, so a write's checks and its changes are one atomic step, and writes commit in the order the event loop
+// runs them. A second process on the same file waits on busy_timeout; past it the request gets 503 unavailable.
+//
+// Migrations are an ordered list keyed by PRAGMA user_version. Later parts add tables with new entries; they never
+// change an applied one.
+import { chmodSync, existsSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { ApiError } from './errors.mjs';
+
+export const TEST_MARKER = 'rookery-server-node test store';
+
+const MIGRATIONS = [
+  // 1: the core. Persons, tokens, boards and grants; messages; the event log; idempotency records.
+  `
+  CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE persons (person TEXT PRIMARY KEY, display_name TEXT);
+  -- Bearer tokens, as SHA-256 hashes only (R-CLAIM-4's SHOULD, applied to every token).
+  CREATE TABLE tokens (hash TEXT PRIMARY KEY, person TEXT NOT NULL);
+  CREATE TABLE boards (seq INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, title TEXT NOT NULL, team TEXT NOT NULL, description TEXT);
+  -- One row for each permission a person (or '*', every person) holds on a board (R-PERM-1).
+  CREATE TABLE grants (board TEXT NOT NULL, person TEXT NOT NULL, perm TEXT NOT NULL, PRIMARY KEY (board, person, perm));
+  -- seq is the insertion order that every list uses (R-TIME-5). id is unique on the server, forever (R-ID-1): a moved
+  -- message keeps its row and changes board.
+  CREATE TABLE messages (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    board TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    text TEXT NOT NULL,
+    re TEXT,
+    reply_to TEXT,
+    by TEXT NOT NULL,
+    labels TEXT NOT NULL DEFAULT '{}',
+    reactions TEXT NOT NULL DEFAULT '{}',
+    attachments TEXT NOT NULL DEFAULT '[]',
+    blocks TEXT NOT NULL DEFAULT '[]',
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX messages_board_channel ON messages (board, channel, seq);
+  CREATE INDEX messages_re ON messages (re, seq);
+  -- The event log: one server-wide order, the commit order (R-EVT-2). pos is the cursor position. message is the
+  -- message as stored right after the event (R-EVT-12). root_id and root_status serve id pulls and their stubs
+  -- (R-LINK-6): the thread root and its status after the event.
+  CREATE TABLE events (
+    pos INTEGER PRIMARY KEY,
+    type TEXT NOT NULL,
+    board TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    message_id TEXT,
+    root_id TEXT,
+    root_status TEXT,
+    channel TEXT,
+    payload TEXT NOT NULL DEFAULT '{}',
+    message TEXT
+  );
+  CREATE INDEX events_root ON events (root_id, pos);
+  CREATE INDEX events_message ON events (message_id, pos);
+  CREATE INDEX events_board ON events (board, pos);
+  -- Idempotency records, scoped by (actor, board, kind, target) (R-IDEM-3). A create keeps the object's ID and the
+  -- cursor of its first event; another write keeps its status and body. raw_token holds a claim token only while the
+  -- claim lasts (R-IDEM-9).
+  CREATE TABLE idem (
+    actor TEXT NOT NULL,
+    board TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    object_id TEXT,
+    cursor INTEGER,
+    status INTEGER,
+    body TEXT,
+    raw_token TEXT,
+    PRIMARY KEY (actor, board, kind, target, key)
+  );
+  `,
+];
+
+export class StartError extends Error {}
+
+const isBusy = (e) => e?.code === 'ERR_SQLITE_ERROR' && (e.errcode === 5 || e.errcode === 6 || /locked|busy/i.test(e.message));
+
+export class Store {
+  constructor(path, { testMode }) {
+    this.path = path;
+    // SQLite creates the -wal and -shm files later, with the process umask; owner-only from the start (R-IDEM-9).
+    process.umask(0o077);
+    this.db = new DatabaseSync(path);
+    this.db.exec('PRAGMA busy_timeout = 5000');
+    this.db.exec('PRAGMA journal_mode = WAL');
+    this.db.exec('PRAGMA synchronous = NORMAL');
+    this.statements = new Map();
+    this.inTx = false;
+    const tables = this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
+    const holdsData = tables.length > 0;
+    const marked = tables.includes('store_meta') && this.db.prepare("SELECT 1 FROM store_meta WHERE key = 'test_marker'").get() !== undefined;
+    // R-TEST-10: the store marker is a fence that the data itself keeps.
+    if (testMode && holdsData && !marked) {
+      this.db.close();
+      throw new StartError(`refusing to start in test mode: the store ${path} holds data and has no test marker`);
+    }
+    if (!testMode && marked) {
+      this.db.close();
+      throw new StartError(`refusing to start without test mode: the store ${path} has the test marker`);
+    }
+    this.migrate();
+    if (testMode && !marked) this.run("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)", TEST_MARKER);
+    this.protect();
+  }
+
+  // The store can hold a raw claim token while its claim lasts (R-IDEM-9), so its files get the protection of a
+  // bearer token at rest: readable by the server's user only.
+  protect() {
+    if (this.path === ':memory:') return;
+    for (const f of [this.path, `${this.path}-wal`, `${this.path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
+  }
+
+  migrate() {
+    const have = Number(this.db.prepare('PRAGMA user_version').get().user_version);
+    for (let v = have; v < MIGRATIONS.length; v++) {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        this.db.exec(MIGRATIONS[v]);
+        this.db.exec(`PRAGMA user_version = ${v + 1}`);
+        this.db.exec('COMMIT');
+      } catch (e) {
+        this.db.exec('ROLLBACK');
+        throw e;
+      }
+    }
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  stmt(sql) {
+    let s = this.statements.get(sql);
+    if (!s) {
+      s = this.db.prepare(sql);
+      this.statements.set(sql, s);
+    }
+    return s;
+  }
+
+  get(sql, ...args) {
+    return this.stmt(sql).get(...args);
+  }
+
+  all(sql, ...args) {
+    return this.stmt(sql).all(...args);
+  }
+
+  run(sql, ...args) {
+    return this.stmt(sql).run(...args);
+  }
+
+  meta(key, fallback = null) {
+    const r = this.get('SELECT value FROM store_meta WHERE key = ?', key);
+    return r ? r.value : fallback;
+  }
+
+  setMeta(key, value) {
+    this.run('INSERT INTO store_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, String(value));
+  }
+
+  // The last position the server issued: the cursor of the newest event, or of the last reset.
+  head() {
+    return Number(this.meta('head', '0'));
+  }
+
+  // Runs fn in one write transaction. fn must be synchronous: an await inside it would let another request see a
+  // state between its checks and its writes. Returns fn's result after the commit.
+  write(fn) {
+    return this.tx('BEGIN IMMEDIATE', fn);
+  }
+
+  // Runs fn in one read transaction, so every row it reads, the head included, comes from one snapshot (R-EVT-10).
+  read(fn) {
+    return this.tx('BEGIN', fn);
+  }
+
+  tx(begin, fn) {
+    if (this.inTx) return fn();
+    try {
+      this.db.exec(begin);
+    } catch (e) {
+      throw isBusy(e) ? busyError() : e;
+    }
+    this.inTx = true;
+    let out;
+    try {
+      out = fn();
+      if (out && typeof out.then === 'function') throw new Error('a store transaction must not be async');
+      this.db.exec('COMMIT');
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+      throw isBusy(e) ? busyError() : e;
+    } finally {
+      this.inTx = false;
+    }
+    return out;
+  }
+
+  // POST /test/reset: delete every row of every table except the store's own meta (R-TEST-4).
+  clearAll() {
+    const tables = this.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'store_meta'").map((r) => r.name);
+    for (const t of tables) this.db.exec(`DELETE FROM "${t}"`);
+  }
+}
+
+function busyError() {
+  const e = new ApiError('unavailable', 'the store is busy', 'retry in a moment');
+  e.headers['Retry-After'] = '1';
+  return e;
+}

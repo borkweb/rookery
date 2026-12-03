@@ -1,0 +1,4 @@
+# Stores that a server start makes next to its config.
+*.db
+*.db-wal
+*.db-shm

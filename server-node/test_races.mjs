@@ -1,0 +1,128 @@
+// test_races.mjs — the race groups that B1 serves, each after the two probes of R-TEST-9 (S-7):
+//   R-IDEM-6: 16 posts with one key, 5 times, and a post whose client hangs up before the answer;
+//   R-EVT-3: 8 writers and a paging reader, 3 times.
+// The R-EVT-10 race reads GET /boards/{b}/threads, which B2 serves; it joins this file then.
+// CI runs this file 5 times in a row (C7).
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { CONTROL, testServer } from './testkit.mjs';
+
+let s;
+before(async () => { s = await testServer(); });
+after(async () => { await s.close(); });
+const head = async () => (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
+const pull = (q, person = 'alice') => s.req('GET', `/events?${q}`, { person });
+const post = (o) => s.req('POST', '/boards/alpha/messages', { person: 'alice', ...o });
+
+// Every message.posted event after `from` on alpha, all pages.
+async function postedAfter(from) {
+  const out = [];
+  let c = from;
+  for (;;) {
+    const r = await pull(`boards=alpha&types=message.posted&after=${c}&limit=500`, 'bob');
+    out.push(...r.body.events);
+    c = r.body.cursor;
+    if (!r.body.more) return out;
+  }
+}
+
+// R-TEST-9, the write probe: 16 holds of 2 s at once; all answer 200 {held: 2000}, the last within 3 s of the first.
+async function writeProbe() {
+  const t0 = Date.now();
+  const rs = await Promise.all(Array.from({ length: 16 }, () => s.req('POST', '/test/hold', { token: CONTROL, body: { ms: 2000 } }).then((r) => ({ r, at: Date.now() }))));
+  for (const { r } of rs) assert.deepEqual([r.status, r.body], [200, { held: 2000 }]);
+  const last = Math.max(...rs.map((x) => x.at));
+  assert.ok(last - t0 < 3000, `the last hold answered ${last - t0} ms after the first request`);
+}
+
+// R-TEST-9, the long-poll probe: reset with maxWaitMs 20000; 15 waits, 1 s, then a post on a 16th connection. The post
+// returns within 1 s, and each wait returns that post's event within 1 s of the post's answer.
+async function longPollProbe() {
+  await s.reset({ maxWaitMs: 20000 });
+  const h = await head();
+  const waits = Array.from({ length: 15 }, () => pull(`boards=alpha&after=${h}&wait=10000`).then((r) => ({ r, at: Date.now() })));
+  await new Promise((r) => setTimeout(r, 1000));
+  const t0 = Date.now();
+  const p = await post({ body: { channel: 'probe', text: 'wake all' } });
+  const answered = Date.now();
+  assert.ok(answered - t0 < 1000, `the post took ${answered - t0} ms`);
+  for (const { r, at } of await Promise.all(waits)) {
+    assert.equal(r.body.events[0].cursor, p.body.cursor);
+    assert.equal(r.body.events[0].type, 'message.posted');
+    assert.ok(at - answered < 1000, `a wait woke ${at - answered} ms after the post's answer`);
+  }
+}
+
+async function probes() {
+  await writeProbe();
+  await longPollProbe();
+  await s.reset();
+}
+
+describe('R-IDEM-6 race group', () => {
+  before(probes);
+
+  test('R-IDEM-6: 16 posts with one key at once: all 2xx, one message, 15 replayed, one event (5 runs)', async () => {
+    for (let run = 0; run < 5; run++) {
+      const from = await head();
+      const key = `race:${run}`;
+      const rs = await Promise.all(Array.from({ length: 16 }, () => post({ key, body: { channel: 'race', text: `r${run}` } })));
+      assert.ok(rs.every((r) => r.status === 200 || r.status === 201), JSON.stringify(rs.map((r) => r.status)));
+      assert.equal(new Set(rs.map((r) => r.body.message.id)).size, 1);
+      assert.equal(rs.filter((r) => r.body.replayed === true).length, 15);
+      assert.equal((await postedAfter(from)).filter((e) => e.message.id === rs[0].body.message.id).length, 1);
+    }
+  });
+
+  test('R-IDEM-6, D-56: a post whose client hangs up before the answer, then a retry with its key: one event, never 409', async () => {
+    const from = await head();
+    const ac = new AbortController();
+    const first = s.req('POST', '/boards/alpha/messages', { person: 'alice', key: 'k10', body: { channel: 'gone', text: 'hung up' }, signal: ac.signal }).catch((e) => e);
+    ac.abort();
+    await first;
+    const t0 = Date.now();
+    const retry = await post({ key: 'k10', body: { channel: 'gone', text: 'hung up' } });
+    assert.ok(Date.now() - t0 < 10000);
+    assert.notEqual(retry.status, 409);
+    assert.ok([200, 201, 503].includes(retry.status), `status ${retry.status}`);
+    if (retry.status === 503) assert.ok(retry.headers.get('retry-after'));
+    const evs = (await postedAfter(from)).filter((e) => e.message.channel === 'gone');
+    assert.equal(evs.length, 1);
+  });
+});
+
+describe('R-EVT-3 race group', () => {
+  before(probes);
+
+  test('R-EVT-3: 8 writers post 50 messages each while a reader pages with limit 7; each event arrives once (3 runs)', async () => {
+    for (let run = 0; run < 3; run++) {
+      await s.reset();
+      const start = await head();
+      let done = false;
+      const writers = Array.from({ length: 8 }, async (_, w) => {
+        for (let i = 0; i < 50; i++) {
+          const r = await post({ agent: `writer:${w}`, body: { channel: 'race', text: `w${w} m${i}` } });
+          assert.equal(r.status, 201);
+        }
+      });
+      const seen = [];
+      const reader = (async () => {
+        let cursor = start;
+        for (;;) {
+          const finished = done;
+          const r = await pull(`boards=alpha&after=${cursor}&limit=7`, 'bob');
+          assert.equal(r.status, 200);
+          seen.push(...r.body.events.map((e) => e.cursor));
+          cursor = r.body.cursor;
+          if (finished && !r.body.more && r.body.events.length === 0) break;
+        }
+      })();
+      await Promise.all(writers);
+      done = true;
+      await reader;
+      assert.equal(seen.length, 400, `run ${run}`);
+      assert.equal(new Set(seen).size, 400);
+      assert.deepEqual(seen, (await postedAfter(start)).map((e) => e.cursor));
+    }
+  });
+});

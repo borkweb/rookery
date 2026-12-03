@@ -1,0 +1,98 @@
+// model.mjs — the records the API returns and the event log: messages (R-MSG-1), boards and permissions (R-PERM-1),
+// qualified IDs (R-ID-3), events (R-EVT-2, R-EVT-11, R-EVT-12) and cursors (R-TIME-3).
+import { randomBytes } from 'node:crypto';
+import { iso } from './clock.mjs';
+import { PERMS } from './config.mjs';
+
+export const MESSAGE_ID_RE = /^msg_[0-9a-z]{8,64}$/;
+export const SEGMENT_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const CURSOR_RE = /^c(0|[1-9][0-9]{0,15})$/;
+
+export const cursorOf = (pos) => `c${pos}`;
+export const posOf = (cursor) => (CURSOR_RE.test(cursor) ? Number(cursor.slice(1)) : null);
+
+// msg_ + 9 base-36 characters of time + 10 hex characters, as the local rookery makes them (R-ID-1).
+export function newMessageId(ms) {
+  return `msg_${Math.max(0, ms).toString(36).padStart(9, '0').slice(-9)}${randomBytes(5).toString('hex')}`;
+}
+
+export const qualify = (ctx, board, id) => `${ctx.state.serverName}:${board}:${id}`;
+
+// The 14 keys, in the order of R-MSG-1. from is null and noSync true in this version (R-MSG-2).
+export function messageOf(row) {
+  return {
+    id: row.id,
+    channel: row.channel,
+    text: row.text,
+    re: row.re ?? null,
+    replyTo: row.reply_to ?? null,
+    by: row.by,
+    labels: JSON.parse(row.labels),
+    reactions: JSON.parse(row.reactions),
+    attachments: JSON.parse(row.attachments),
+    blocks: JSON.parse(row.blocks),
+    from: null,
+    noSync: true,
+    revision: Number(row.revision),
+    createdAt: iso(Number(row.created_at)),
+  };
+}
+
+export const messageRow = (store, id) => store.get('SELECT * FROM messages WHERE id = ?', id);
+
+// The status a link target shows (R-LINK-2): deleted, else the card status, else message. B3 puts the task state
+// ahead of the card status.
+export function targetStatus(row) {
+  if (!row) return 'message';
+  if (row.deleted) return 'deleted';
+  const labels = JSON.parse(row.labels);
+  return labels['rookery.status'] ?? 'message';
+}
+
+export function boardRow(store, name) {
+  return store.get('SELECT * FROM boards WHERE name = ?', name);
+}
+
+// A person's effective permissions on a board: the union of their own grants and the grants to '*'.
+export function permissionsOf(store, board, person) {
+  const rows = store.all("SELECT perm FROM grants WHERE board = ? AND (person = ? OR person = '*')", board, person);
+  const have = new Set(rows.map((r) => r.perm));
+  return Object.fromEntries(PERMS.map((p) => [p, have.has(p)]));
+}
+
+export function boardOf(ctx, row) {
+  const out = { name: row.name, ref: `${ctx.state.serverName}:${row.name}`, title: row.title, team: row.team };
+  if (row.description !== null && row.description !== undefined) out.description = row.description;
+  out.permissions = permissionsOf(ctx.store, row.name, ctx.person);
+  return out;
+}
+
+// Appends one event inside the current write transaction and returns its position. The message is stored as it is
+// right after the change (R-EVT-12); root_status is the thread root's status after the change, for stubs (R-LINK-6).
+export function emit(ctx, { type, board, payload = {}, row = null, actor = ctx.actor }) {
+  const pos = ctx.store.head() + 1;
+  ctx.store.setMeta('head', pos);
+  const rootId = row ? (row.re ?? row.id) : null;
+  const root = row ? (row.re ? messageRow(ctx.store, row.re) : row) : null;
+  ctx.store.run(
+    'INSERT INTO events (pos, type, board, actor, created_at, message_id, root_id, root_status, channel, payload, message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    pos, type, board, actor, ctx.now, row?.id ?? null, rootId, root ? targetStatus(root) : null, row?.channel ?? null,
+    JSON.stringify(payload), row ? JSON.stringify(messageOf(row)) : null,
+  );
+  ctx.emitted = true;
+  return pos;
+}
+
+// An event as GET /events shows it. On a board the person cannot read, the event carries a stub of its thread root
+// in place of the message, and an empty payload (R-LINK-6).
+export function eventOf(ctx, r, { readable }) {
+  const e = { cursor: cursorOf(r.pos), type: r.type, createdAt: iso(Number(r.created_at)), board: r.board, actor: r.actor };
+  if (readable) {
+    e.payload = JSON.parse(r.payload);
+    if (r.message !== null) e.message = JSON.parse(r.message);
+  } else {
+    e.payload = {};
+    e.stub = { ref: qualify(ctx, r.board, r.root_id), board: r.board, id: r.root_id, status: r.root_status ?? 'message', stub: true };
+  }
+  return e;
+}
