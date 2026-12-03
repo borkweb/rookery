@@ -54,8 +54,9 @@ jobs:
           node-version: '22'
       # Every Test: line of spec/rules/behavior.md has an entry in conformance/coverage.json.
       - run: npm run conformance -- --check-coverage
-      # The replayer against the randomizing replay double, the mutations it must catch, the probes, the production
-      # fence, the start-up refusals and the coverage check. No server runs here yet.
+      # The self-tests: the replayer against the randomizing replay double, the mutations it must catch, the probes, the
+      # production fence, the start-up refusals and the coverage check. The server-node job runs the suite against a
+      # server.
       - run: npm run conformance -- --self-test
       # A suite run leaves no file behind that the standalone check would scan, such as a .venv or __pycache__.
       - run: node --test client/test_standalone.mjs
