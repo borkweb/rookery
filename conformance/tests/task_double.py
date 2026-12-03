@@ -47,13 +47,15 @@ BUGS = {
     "schema_created_again": "the same schema definition again answers created: true (R-SCHEMA-2)",
     "file_first_name": "an upload shows the first uploader's name, not this person's (R-FILE-3)",
     "leak404": "a non-reader's 404 for a stored file says that the file exists (R-FILE-5)",
+    "leak404_header": "a non-reader's 404 for a stored file carries a header that says the file exists (R-FILE-5)",
+    "reqid": "every error carries a random requestId and Request-Id header, as the contract allows",
 }
 
 
 class Err(Exception):
-    def __init__(self, status, reason, hint=None, message=None):
+    def __init__(self, status, reason, hint=None, message=None, headers=()):
         super().__init__(reason)
-        self.status, self.reason, self.hint = status, reason, hint
+        self.status, self.reason, self.hint, self.headers = status, reason, hint, list(headers)
         self.message = message or reason.replace("_", " ")
 
 
@@ -136,7 +138,13 @@ class TaskDouble:
                     status, out = self.route(method, url.path, query, h, body)
         except Err as e:
             status, out = e.status, {"reason": e.reason, "message": e.message, "hint": e.hint, "next": []}
-        hs = [("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")]
+            extra = e.headers
+            if "reqid" in self.bugs:
+                out["requestId"] = secrets.token_hex(8)
+                extra = extra + [("Request-Id", secrets.token_hex(8))]
+        else:
+            extra = []
+        hs = [("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")] + extra
         if isinstance(out, bytes):
             hs.append(("Content-Type", "application/octet-stream"))
             raw = b"" if method == "HEAD" else out
@@ -917,7 +925,7 @@ class TaskDouble:
         sha = file_id[5:] if isinstance(file_id, str) and file_id.startswith("file_") else ""
         found = self.readable_file(person_of(actor), sha)
         if found is None:
-            raise Err(422, "proof_missing_file")
+            raise Err(422, "proof_missing_file", message=f"no file {file_id} that you may read")
         return {"id": file_id, "name": found["name"], "type": found["type"], "size": found["size"], "sha256": sha}
 
     def attachments(self, actor, items):
@@ -996,9 +1004,11 @@ class TaskDouble:
             return (201 if created else 200), dict(f["uploads"][person], created=created)
         found = self.readable_file(person, sha)
         if found is None:
+            # The message names the hash asked for, as a real server's path echo does.
             message = "a file with this hash exists, but you cannot read it" if sha in self.files and \
-                "leak404" in self.bugs else f"no route {m} /files/<sha256>"
-            raise Err(404, "route_not_found", "check the path", message)
+                "leak404" in self.bugs else f"no route {m} /files/{sha}"
+            leak = [("Rookery-File", "exists")] if sha in self.files and "leak404_header" in self.bugs else []
+            raise Err(404, "route_not_found", "check the path", message, leak)
         return 200, found if m == "HEAD" else self.files[sha]["bytes"]
 
     # --- cards ---

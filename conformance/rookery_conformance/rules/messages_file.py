@@ -57,18 +57,72 @@ def unknown_sha():
     return sha256(b"never uploaded by anyone in this run")
 
 
+# Headers that differ between any two answers: they say nothing about a file.
+NOISE_HEADERS = {"date", "content-length"}
+MISSING = object()
+
+
+def kind(v):
+    return type(v).__name__ if v is not None else "null"
+
+
+def differences(theirs, one, two, at=""):
+    """Where theirs differs from what two answers for an unknown file share. A value the two share must be in theirs
+    and equal. A key in both whose values differ varies on its own: theirs must have it, of the same JSON type. A key
+    in only one of the two is optional, of that type when present. A key in theirs alone is a difference."""
+    if not all(isinstance(x, dict) for x in (theirs, one, two)):
+        if one == two and theirs != one:
+            return [f"{at or '/'}: {json.dumps(theirs)}, expected {json.dumps(one)}"]
+        if one != two and kind(theirs) not in (kind(one), kind(two)):
+            return [f"{at or '/'}: {json.dumps(theirs)}, a {kind(theirs)} where the unknown answers vary as "
+                    f"{kind(one)}"]
+        return []
+    found = []
+    for k in sorted(set(theirs) | set(one) | set(two)):
+        a, b, t = one.get(k, MISSING), two.get(k, MISSING), theirs.get(k, MISSING)
+        where = f"{at}/{k}"
+        if a is MISSING and b is MISSING:
+            found.append(f"{where}: {json.dumps(t)}, which no answer for an unknown file carries")
+        elif t is MISSING:
+            if a is not MISSING and b is not MISSING:
+                found.append(f"{where} is missing, and both answers for an unknown file carry it")
+        elif a is MISSING or b is MISSING:
+            known = a if b is MISSING else b
+            if kind(t) != kind(known):
+                found.append(f"{where}: {json.dumps(t)}, a {kind(t)} where an unknown answer has a {kind(known)}")
+        else:
+            found += differences(t, a, b, where)
+    return found
+
+
+def headers_of(a):
+    """The headers of an answer, by lower-case name, without those that differ on every answer."""
+    names = {k.lower() for k, _ in a.resp.header_list} - NOISE_HEADERS
+    return {n: a.resp.header(n) for n in names}
+
+
+def same_as_unknown(r, theirs, sha, unknown, never, what):
+    """theirs, the answer about a file that exists, against two answers about a file that does not, with the hashes
+    masked: theirs may differ from them only where the two differ from each other (a request ID, a time)."""
+    one, two = (same_but_id(a.body, never) for a in unknown)
+    found = differences(same_but_id(theirs.body, sha), one, two)
+    found += [f"header {x}" for x in differences(headers_of(theirs), *(headers_of(a) for a in unknown))]
+    r.true(not found, f"{what}, hashes masked: " + "; ".join(found))
+
+
 def hidden_as_unknown(r, sha, what):
     """carol's GET and HEAD of a file she may not read get 404, the same answers as for a file nobody uploaded, with
-    the hashes masked: the answer does not show whether the file exists (R-FILE-5, DEFAULT D-42)."""
+    the hashes masked: the answer does not show whether the file exists (R-FILE-5, DEFAULT D-42). The unknown file is
+    asked twice, so what varies from one answer to the next is told apart from what tells the two files apart."""
     never = unknown_sha()
     for method in ("GET", "HEAD"):
         theirs = r.call(method, f"/files/{sha}", who="carol")
-        none = r.call(method, f"/files/{never}", who="carol")
+        unknown = [r.call(method, f"/files/{never}", who="carol") for _ in range(2)]
         reason = "route_not_found" if method == "GET" else None
         if r.expect(theirs, 404, reason, f"{method} {what} as carol") and \
-                r.expect(none, 404, reason, f"{method} a file nobody uploaded as carol"):
-            r.eq(same_but_id(theirs.body, sha), same_but_id(none.body, never),
-                 f"carol's {method} answer for {what} against her answer for a file nobody uploaded, hashes masked")
+                all(r.expect(a, 404, reason, f"{method} a file nobody uploaded as carol") for a in unknown):
+            same_as_unknown(r, theirs, sha, unknown, never,
+                            f"carol's {method} answer for {what} against her answers for a file nobody uploaded")
 
 
 @rule("R-FILE-4 an attachment names a file the person may read; at most 10, else 400; else 422 proof_missing_file",
@@ -83,16 +137,17 @@ def file_4(r):
     never = [{"id": f"file_{unknown_sha()}"}]
     r.expect(r.post(channel="f4", attachments=never, expect=None), 422, "proof_missing_file",
              "a post that attaches a file never uploaded")
-    unknown = r.post(board="beta", channel="f4", who="carol", attachments=never, expect=None)
-    r.expect(unknown, 422, "proof_missing_file", "carol attaches a file never uploaded")
+    unknown = [r.post(board="beta", channel="f4", who="carol", attachments=never, expect=None) for _ in range(2)]
+    for a in unknown:
+        r.expect(a, 422, "proof_missing_file", "carol attaches a file never uploaded")
     sha = sha256(REPORT)
     r.upload(REPORT)
     r.post(channel="f4", attachments=[{"id": f"file_{sha}"}])
     theirs = r.post(board="beta", channel="f4", who="carol", attachments=[{"id": f"file_{sha}"}], expect=None)
     if r.expect(theirs, 422, "proof_missing_file", "carol attaches alice's file from alpha"):
-        # The same body: the two answers may differ only in the file ID they name.
-        r.eq(same_but_id(theirs.body, sha), same_but_id(unknown.body, unknown_sha()),
-             "the body for alice's file against the body for an unknown ID, file IDs masked")
+        # The answers may differ only in the file ID they name and in what differs between any two answers.
+        same_as_unknown(r, theirs, sha, unknown, unknown_sha(),
+                        "carol's answer for alice's file against her answers for an unknown ID")
     hidden_as_unknown(r, sha, "alice's file")
     t = mid(r.task(board="beta", channel="q/f4", who="carol"))
     c = r.claim("beta", t, who="carol")
