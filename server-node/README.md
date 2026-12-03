@@ -319,7 +319,7 @@ Apple-silicon laptop (one run; each answer and its `GET /meta` must come within 
 | Attachments of a result reply, files of proof items included | 10 (R-FILE-4, R-PROOF-9) | `400 usage` | |
 | Label conditions of a claim-ready | 64 (`MAX_CONDITIONS`) | `400 usage` | 64 conditions over 10,000 ready tasks that do not match: 8 ms |
 | The task list | `limit` at most `maxPageSize`; filters on indexed columns or one JSON label | | four filters that match nothing over 10,000 tasks: at most 8 ms |
-| Inbox items | the oldest 1,000 (`MAX_INBOX_ITEMS`) | the rest are not listed | 30,000 open items (cards, blocked, stuck): 49 ms, `GET /meta` 26 ms |
+| Inbox items | none: every open item (the contract has no inbox page) | | 30,001 open items (cards, blocked, stuck): 146 ms, `GET /meta` 105 ms |
 | Lapsed claims that one write records | all of them, in transactions of 500 (`SWEEP_CHUNK`), with a turn of the event loop between | | 10,000 lapses before one post: the post in 650 ms, `GET /meta` meanwhile in 69 ms |
 | Lease values | clamped to `minLeaseMs` and `maxLeaseMs` (a checkout to `maxCheckoutLeaseMs`) (R-LEASE-4) | clamped | |
 | Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
@@ -333,8 +333,9 @@ How each is kept bounded:
   `json_extract` on the row, so 64 conditions cost 64 comparisons for each ready task in the channel.
 - **The inbox.** Open cards are an index range (`messages.inbox_for`). Person-blocked tasks are an index range of the
   owner's tasks. A stuck task is found by a count the server keeps (`tasks.bad_needs`, the waiting task's needs that
-  are failed or canceled), so the inbox reads no needs; the count moves when a need fails, is canceled or reopened,
-  which touches at most `MAX_WAITERS` rows.
+  are failed or canceled), and its failed needs by a mark on those need links (`task_needs.bad`), so the inbox reads
+  no other needs. The count and the marks move when a need fails, is canceled or reopens, which touches at most
+  `MAX_WAITERS` waiting tasks. The work grows with the person's open items only, and the answer lists them all.
 - **A completion.** Readies its waiters in one indexed query, within the same transaction (R-NEEDS-3); `MAX_WAITERS`
   bounds that transaction.
 
@@ -363,8 +364,8 @@ change.
 | How many tasks may wait on one task. R-NEEDS-3 readies them all in the completion's step. | At most 1,000 waiting tasks on one open task; the next gets `422 invalid_needs`, with a message that names the limit. A completed need has no limit: nothing waits on it. |
 | The proof items of a complete. R-CARD-2 limits a card to 20; complete has no limit. | More than 20 gets `400 usage`. |
 | The label conditions of a claim-ready. | More than 64 gets `400 usage`. |
-| `GET /inbox` has no page. | The oldest 1,000 items; the rest are not listed and the answer does not say so. A client that needs more must resolve or close the oldest items first. |
-| R-LEASE-2 records every lapse of a board "first, in its own atomic step". | Each 500 lapses are one transaction, with a turn of the event loop between them, so 10,000 lapses do not stop the server for half a second. All of them are recorded before the write's idempotency lookup, each exactly once. |
+| `GET /inbox` has no page and no sign of a cut. | Every open item, oldest first: server-node leaves nothing out. 30,001 items answer in about 150 ms (see "Resource bounds"). |
+| R-LEASE-2 records every lapse of a board "first", and "the expiry is its own atomic step". | server-node reads "its own atomic step" as: each expiry is atomic, and apart from the write's own step. Each expiry's state change, `task.expired` and `task.ready` commit together, in a transaction of up to 500 expiries, with a turn of the event loop between transactions, so 10,000 lapses do not stop the server for half a second. Every lapse on the board is recorded before the write's idempotency lookup and its own events, and stays recorded when the write fails. Each transaction reads the lapsed claims again inside itself, so a lapse is recorded exactly once, even when another write runs between two transactions and records lapses too. |
 | A card's `links` (R-CARD-7) need links, which B4 serves. | A card with a non-empty `links` gets `400 usage` until B4. |
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
 | A source card update without an `ask`, on a card that was closed (`rookery.inbox=done`). R-SOURCE-2 says to set `rookery.inbox` "from the new content as R-CARD-1 does", which has no `done`. | The card stays `done`; an update with an `ask` opens it again. |

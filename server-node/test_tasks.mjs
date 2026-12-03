@@ -473,6 +473,12 @@ describe('needs (R-NEEDS)', () => {
         assert.equal((await s.req('GET', '/inbox', { person: 'alice' })).body.items.some((i) => i.id.endsWith(w)), false);
       }
     }
+    // A task that needs an already canceled task is stuck from its create, and names that need.
+    const gone = await idOf({});
+    await op(gone, 'cancel', { reason: 'x' });
+    const late = await idOf({ needs: [await idOf({}), gone] });
+    const item = (await s.req('GET', '/inbox', { person: 'alice' })).body.items.find((i) => i.id.endsWith(late));
+    assert.deepEqual([item?.type, item?.needs], ['stuck', [`test:alpha:${gone}`]]);
   });
 
   test('R-NEEDS-5: needs sets ready or waiting; unblock and reopen clear the reason', async () => {

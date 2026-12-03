@@ -169,6 +169,24 @@ describe('the inbox and resolve (R-INBOX)', () => {
     assert.deepEqual(reason(await inbox('?boards=gamma')), [403, 'forbidden']);
   });
 
+  test('R-INBOX-1: the inbox lists every open item; 1,001 open cards give 1,001 items, oldest first', async () => {
+    await s.reset();
+    const first = (await card(ask())).body.message.id;
+    // 1,000 more open cards, copied in SQL: the inbox has no page, so none may be left out.
+    const st = s.app.store;
+    st.write(() => {
+      const m = st.get('SELECT * FROM messages WHERE id = ?', first);
+      for (let i = 0; i < 1000; i++) {
+        st.run('INSERT INTO messages (id, board, channel, text, by, labels, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          `msg_many${i.toString(36).padStart(8, '0')}`, m.board, m.channel, m.text, m.by, m.labels, m.blocks, m.created_at, 'alice');
+      }
+    });
+    const items = (await inbox()).body.items;
+    assert.equal(items.length, 1001);
+    assert.deepEqual([items[0].id.split(':').at(-1), items.at(-1).id.split(':').at(-1)], [first, `msg_many${(999).toString(36).padStart(8, '0')}`]);
+    await s.reset();
+  });
+
   test('R-INBOX-3: the repo filter', async () => {
     await s.reset();
     await card({ ...ask(), repo: 'a' });

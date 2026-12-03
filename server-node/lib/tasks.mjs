@@ -97,6 +97,7 @@ export function setState(ctx, t, state, set = {}) {
   const was = BAD.has(t.state);
   if (was !== BAD.has(state)) {
     ctx.store.run("UPDATE tasks SET bad_needs = bad_needs + ? WHERE state = 'waiting' AND id IN (SELECT task FROM task_needs WHERE need = ?)", was ? -1 : 1, t.id);
+    ctx.store.run("UPDATE task_needs SET bad = ? WHERE need = ? AND EXISTS (SELECT 1 FROM tasks w WHERE w.id = task_needs.task AND w.state = 'waiting')", was ? 0 : 1, t.id);
   }
   return taskRow(ctx.store, t.id);
 }
@@ -295,7 +296,8 @@ export function checkNeeds(ctx, needs, self) {
 export function storeNeeds(ctx, id, needs) {
   ctx.store.run('DELETE FROM task_needs WHERE task = ?', id);
   needs.forEach((n, i) => ctx.store.run('INSERT INTO task_needs (task, pos, need) VALUES (?, ?, ?)', id, i, n.id));
-  ctx.store.run("UPDATE tasks SET bad_needs = (SELECT COUNT(*) FROM task_needs n JOIN tasks x ON x.id = n.need WHERE n.task = ? AND x.state IN ('failed', 'canceled')) WHERE id = ?", id, id);
+  ctx.store.run("UPDATE task_needs SET bad = 1 WHERE task = ? AND need IN (SELECT id FROM tasks WHERE state IN ('failed', 'canceled'))", id);
+  ctx.store.run('UPDATE tasks SET bad_needs = (SELECT COUNT(*) FROM task_needs WHERE task = ? AND bad = 1) WHERE id = ?', id, id);
 }
 
 // ready when every need is completed, else waiting (R-TASK-3, R-NEEDS-5).

@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { MAX_CONDITIONS } from './lib/api/tasks.mjs';
-import { MAX_INBOX_ITEMS } from './lib/api/cards.mjs';
 import { MAX_PROOF_ITEMS } from './lib/proof.mjs';
 import { MAX_NEEDS, MAX_NEEDS_WALK, MAX_WAITERS, SWEEP_CHUNK } from './lib/tasks.mjs';
 import { client, CONTROL, scratchDir, sleep, spawnServer, start, testModeConfig } from './testkit.mjs';
@@ -62,7 +61,8 @@ before(async () => {
     // N ready tasks in scan/ that no condition matches.
     const scan = await task({ channel: 'scan/x', labels: { team: 'a' } });
     // For carol's inbox on beta: N cards, N person-blocked tasks, and N stuck tasks with 100 needs, the last of which
-    // failed. Seeded in SQL, each stuck task gets the count of its failed needs that the server keeps (bad_needs).
+    // failed. Seeded in SQL, each stuck task gets the marks that the server keeps: its count of failed needs
+    // (tasks.bad_needs) and the failed need's link (task_needs.bad).
     const blocked = (await s.req('POST', '/boards/beta/tasks', { person: 'carol', body: { channel: 'inbox/b', text: 't' } })).body.message.id;
     const card = (await s.req('POST', '/boards/beta/cards', { person: 'carol', body: { channel: 'inbox/c', status: 'needs-decision', asked: 'a', did: 'd', question: 'q?' } })).body.message.id;
     st.write(() => {
@@ -79,7 +79,7 @@ before(async () => {
       const opens = clone(st, blocked, 99, { state: 'ready' }, 'inbox/n');
       const failed = clone(st, blocked, 1, { state: 'failed', reason: 'x' }, 'inbox/f');
       const stuck = clone(st, blocked, N, { state: 'waiting', bad_needs: 1 }, 'inbox/s');
-      for (const id of stuck) [...opens, ...failed].forEach((x, i) => st.run('INSERT INTO task_needs (task, pos, need) VALUES (?, ?, ?)', id, i, x));
+      for (const id of stuck) [...opens, ...failed].forEach((x, i) => st.run('INSERT INTO task_needs (task, pos, need, bad) VALUES (?, ?, ?, ?)', id, i, x, i === 99 ? 1 : 0));
       const m = st.get('SELECT * FROM messages WHERE id = ?', card);
       for (let i = 0; i < N; i++) {
         st.run('INSERT INTO messages (id, board, channel, text, by, labels, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -188,10 +188,10 @@ describe('the bounds of one request', () => {
     }
   });
 
-  test(`the inbox: ${N} cards, ${N} blocked and ${N} stuck tasks give the oldest ${MAX_INBOX_ITEMS} items, quickly`, async () => {
-    const r = await beside(() => as('carol', 'GET', '/inbox'), `inbox over ${3 * N} items`);
+  test(`the inbox: ${N} cards, ${N} blocked and ${N} stuck tasks and the seed card give all ${3 * N + 1} items, quickly`, async () => {
+    const r = await beside(() => as('carol', 'GET', '/inbox'), `inbox of ${3 * N + 1} items`);
     assert.equal(r.status, 200);
-    assert.equal(r.body.items.length, MAX_INBOX_ITEMS);
+    assert.equal(r.body.items.length, 3 * N + 1);
     assert.ok(r.ms < LIMIT_MS, `${r.ms} ms`);
   });
 

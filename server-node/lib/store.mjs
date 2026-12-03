@@ -114,8 +114,9 @@ const MIGRATIONS = [
   // (R-CLAIM-4); each task's needs in their order (R-NEEDS-1), indexed by need so that a completion finds its waiters
   // (R-NEEDS-3); the held-claim records (R-CLAIM-6); the source card keys (R-SOURCE-1). messages.inbox_for is the
   // person an open card waits on (R-INBOX-2), set only while rookery.inbox=open, so the inbox reads one index range.
-  // tasks.bad_needs counts a waiting task's needs that are failed or canceled, so the inbox finds stuck tasks (R-INBOX-1)
-  // in one index range instead of reading every need of every waiting task.
+  // tasks.bad_needs counts a waiting task's needs that are failed or canceled, and task_needs.bad marks them, so the
+  // inbox finds stuck tasks (R-INBOX-1) and their failed needs in index ranges instead of reading every need of every
+  // waiting task.
   `
   CREATE TABLE tasks (
     seq INTEGER PRIMARY KEY,
@@ -142,7 +143,8 @@ const MIGRATIONS = [
   CREATE INDEX tasks_owner_state ON tasks (owner_person, state, seq);
   CREATE INDEX tasks_claims ON tasks (board, claim_until) WHERE claim_by IS NOT NULL;
   CREATE INDEX tasks_stuck ON tasks (owner_person, seq) WHERE state = 'waiting' AND bad_needs > 0;
-  CREATE TABLE task_needs (task TEXT NOT NULL, pos INTEGER NOT NULL, need TEXT NOT NULL, PRIMARY KEY (task, pos));
+  CREATE TABLE task_needs (task TEXT NOT NULL, pos INTEGER NOT NULL, need TEXT NOT NULL, bad INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (task, pos));
+  CREATE INDEX task_needs_bad ON task_needs (task, pos) WHERE bad = 1;
   CREATE INDEX task_needs_need ON task_needs (need);
   CREATE TABLE held_claims (actor TEXT NOT NULL, task TEXT NOT NULL, epoch INTEGER NOT NULL, token_hash TEXT NOT NULL, PRIMARY KEY (actor, task));
   CREATE INDEX held_claims_task ON held_claims (task);

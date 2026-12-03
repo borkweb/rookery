@@ -16,9 +16,6 @@ const ASK_KINDS = new Set(['decision', 'review', 'unblock', 'info']);
 const SOURCE_RE = /^[a-z][a-z0-9._-]{0,47}$/;
 const SOURCE_REF_RE = /^[A-Za-z0-9][A-Za-z0-9:._/-]{0,127}$/;
 const REPO_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-// The most items GET /inbox returns, oldest first. The contract names no page for it (see the README, "Resource
-// bounds").
-export const MAX_INBOX_ITEMS = 1000;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const codePoints = (s) => { let n = 0; for (const _ of s) n++; return n; };
 const setKey = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
@@ -236,7 +233,8 @@ function closeSourceCard(ctx, a) {
   return { status: 200, body: { ref: qualify(ctx, ctx.board, next.id), message: messageOf(next), cursor: cursorOf(ctx.store.head()) } };
 }
 
-// GET /inbox (R-INBOX-1 to R-INBOX-3): the open items for the person across the boards, oldest first by insertion.
+// GET /inbox (R-INBOX-1 to R-INBOX-3): every open item for the person across the boards, oldest first by insertion. The
+// contract has no inbox page, so nothing is left out; three index ranges find them (see the README, "Resource bounds").
 function inbox(ctx, a) {
   return ctx.store.read(() => {
     const cursor = cursorOf(ctx.store.head());
@@ -245,17 +243,29 @@ function inbox(ctx, a) {
     const inB = `IN (${boards.map(() => '?').join(', ')})`;
     const repo = a.repo ? " AND json_extract(m.labels, '$.repo') = ?" : '';
     const rp = a.repo ? [a.repo] : [];
-    const cap = MAX_INBOX_ITEMS + 1;
-    const cards = ctx.store.all(`SELECT m.* FROM messages m WHERE m.inbox_for = ? AND m.board ${inB}${repo} ORDER BY m.seq LIMIT ?`, ctx.person, ...boards, ...rp, cap)
+    const cards = ctx.store.all(`SELECT m.* FROM messages m WHERE m.inbox_for = ? AND m.board ${inB}${repo} ORDER BY m.seq`, ctx.person, ...boards, ...rp)
       .map((m) => ({ seq: Number(m.seq), item: cardItem(ctx, m) }));
-    const blocked = ctx.store.all(`SELECT m.*, t.id AS tid FROM tasks t JOIN messages m ON m.id = t.id WHERE t.owner_person = ? AND t.state = 'blocked' AND t.block_kind = 'person' AND t.board ${inB}${repo} ORDER BY m.seq LIMIT ?`, ctx.person, ...boards, ...rp, cap)
+    const blocked = ctx.store.all(`SELECT m.*, t.owner AS t_owner, t.reason AS t_reason FROM tasks t JOIN messages m ON m.id = t.id WHERE t.owner_person = ? AND t.state = 'blocked' AND t.block_kind = 'person' AND t.board ${inB}${repo} ORDER BY m.seq`, ctx.person, ...boards, ...rp)
       .map((m) => ({ seq: Number(m.seq), item: taskItem(ctx, m, 'task') }));
-    const stuck = ctx.store.all(
-      `SELECT m.*, t.id AS tid FROM tasks t JOIN messages m ON m.id = t.id WHERE t.owner_person = ? AND t.state = 'waiting' AND t.bad_needs > 0
-         AND t.board ${inB}${repo} ORDER BY m.seq LIMIT ?`,
-      ctx.person, ...boards, ...rp, cap,
-    ).map((m) => ({ seq: Number(m.seq), item: taskItem(ctx, m, 'stuck') }));
-    const items = [...cards, ...blocked, ...stuck].sort((x, y) => x.seq - y.seq).slice(0, MAX_INBOX_ITEMS).map((x) => x.item);
+    const stuckRows = ctx.store.all(
+      `SELECT m.*, t.owner AS t_owner, t.reason AS t_reason FROM tasks t JOIN messages m ON m.id = t.id WHERE t.owner_person = ? AND t.state = 'waiting' AND t.bad_needs > 0
+         AND t.board ${inB}${repo} ORDER BY m.seq`,
+      ctx.person, ...boards, ...rp,
+    );
+    // The failed or canceled needs of every stuck task, in one read of the marked need links.
+    const bad = new Map();
+    if (stuckRows.length) {
+      for (const r of ctx.store.all(
+        `SELECT n.task, x.id, x.board FROM tasks t JOIN task_needs n ON n.task = t.id AND n.bad = 1 JOIN tasks x ON x.id = n.need
+         WHERE t.owner_person = ? AND t.state = 'waiting' AND t.bad_needs > 0 AND t.board ${inB} ORDER BY n.task, n.pos`,
+        ctx.person, ...boards,
+      )) {
+        if (!bad.has(r.task)) bad.set(r.task, []);
+        bad.get(r.task).push(r);
+      }
+    }
+    const stuck = stuckRows.map((m) => ({ seq: Number(m.seq), item: taskItem(ctx, m, 'stuck', bad.get(m.id) ?? []) }));
+    const items = [...cards, ...blocked, ...stuck].sort((x, y) => x.seq - y.seq).map((x) => x.item);
     return { status: 200, body: { items, cursor } };
   });
 }
@@ -270,16 +280,14 @@ function cardItem(ctx, m) {
   };
 }
 
-function taskItem(ctx, m, type) {
-  const t = taskRow(ctx.store, m.tid);
+// A task or stuck item from a message row joined with its task's owner and reason; `needs` are a stuck task's failed
+// or canceled needs.
+function taskItem(ctx, m, type, needs = null) {
   const item = {
-    id: qualify(ctx, m.board, m.id), type, board: m.board, channel: m.channel, by: m.by, for: personOf(t.owner), createdAt: iso(Number(m.created_at)),
-    question: type === 'task' ? (t.reason ?? '') : 'a need failed or was canceled', options: [], recommendation: null, source: null,
+    id: qualify(ctx, m.board, m.id), type, board: m.board, channel: m.channel, by: m.by, for: personOf(m.t_owner), createdAt: iso(Number(m.created_at)),
+    question: type === 'task' ? (m.t_reason ?? '') : 'a need failed or was canceled', options: [], recommendation: null, source: null,
   };
-  if (type === 'stuck') {
-    const needs = ctx.store.all("SELECT x.id, x.board FROM task_needs n JOIN tasks x ON x.id = n.need WHERE n.task = ? AND x.state IN ('failed', 'canceled') ORDER BY n.pos", t.id);
-    item.needs = qualifiedNeeds(ctx, needs);
-  }
+  if (type === 'stuck') item.needs = qualifiedNeeds(ctx, needs);
   return item;
 }
 
