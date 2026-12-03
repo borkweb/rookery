@@ -101,11 +101,22 @@ FAULTS = {
     "R-INBOX-8": [("resolve_agent_ok", "alice/claude:x resolves: POST")],
     "R-INBOX-9": [("resolve_closed_card", "resolve the card again: POST")],
     "R-INBOX-10": [("notice_resolve_grant", "dave, with resolve and manage, resolves the notice: POST")],
+    "R-SOURCE-1": [("source_key_global", "the same key on beta: POST /boards/beta/cards answered 200, expected 201")],
+    "R-SOURCE-2": [("source_same_edits", "replayed and the ID: [null, "),
+                   ("source_moves_channel", "\"open\", \"other/place\"], expected")],
+    "R-SOURCE-3": [("source_any_actor", "alice/claude:x writes a tracker card: POST")],
+    "R-SOURCE-4": [("source_guard_person", "alice sets team=x: POST")],
+    "R-SOURCE-5": [("close_no_choice", "rookery.inbox and rookery.choice: [\"done\", null]"),
+                   ("close_again_event", "the head after the second close: ")],
+    "R-SOURCE-6": [("resolve_source_ok", "alice resolves her source card: POST")],
+    "R-SOURCE-7": [("inbox_source_null", "the inbox's items and their source: [[")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.
 DOUBLE_GAPS = {
     "R-CLAIM-4": "MCP rookery_brief: route not served: MCP initialize: POST /mcp answered 404",
+    "R-SOURCE-3": "MCP rookery_card: route not served: MCP initialize: POST /mcp answered 404",
+    "R-SOURCE-6": "MCP rookery_resolve: route not served: MCP initialize: POST /mcp answered 404",
 }
 # rule ID -> faults that the contract allows, so the test must still pass (D-42: the hash, values derived from it,
 # and per-request noise)

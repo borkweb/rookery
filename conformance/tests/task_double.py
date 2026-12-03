@@ -128,6 +128,17 @@ BUGS = {
     "resolve_agent_ok": "an agent may resolve an item (R-INBOX-8)",
     "resolve_closed_card": "a resolved card can be resolved again (R-INBOX-9)",
     "notice_resolve_grant": "the resolve grant lets another person resolve a link notice (R-INBOX-10)",
+    "source_key_global": "a source card's key ignores the board, so the same key on another board updates it "
+                         "(R-SOURCE-1)",
+    "source_same_edits": "a source card written again unchanged is edited, with a new revision and an event "
+                         "(R-SOURCE-2)",
+    "source_moves_channel": "a source card update moves the card to the new channel (R-SOURCE-2)",
+    "source_any_actor": "any actor may write a source card (R-SOURCE-3)",
+    "source_guard_person": "the source card guard lets the card's person through, as R-OWN-1 does (R-SOURCE-4)",
+    "close_no_choice": "closing a source card never sets rookery.choice (R-SOURCE-5)",
+    "close_again_event": "closing a closed source card writes its reply and labels again (R-SOURCE-5)",
+    "resolve_source_ok": "resolve answers a source card like any card (R-SOURCE-6)",
+    "inbox_source_null": "every inbox item carries source: null (R-SOURCE-7)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
@@ -515,7 +526,7 @@ class TaskDouble:
         """R-OWN-1; for a source card, R-SOURCE-4: only the exact actor in by."""
         by = rec["m"]["by"]
         if rec["source"]:
-            if actor != by:
+            if actor != by and not ("source_guard_person" in self.bugs and actor == person_of(by)):
                 raise Err(403, "message_not_owned")
             return
         manager = "manage" in self.perms(person_of(actor), rec["board"]) and "own_no_manager" not in self.bugs
@@ -565,7 +576,8 @@ class TaskDouble:
         self.check_labels({k: "" for k in unsets})
         if "reserved_condition_refused" in self.bugs:
             self.check_labels(body.get("if"))
-        if rec["source"] and actor != rec["m"]["by"]:
+        if rec["source"] and actor != rec["m"]["by"] and \
+                not ("source_guard_person" in self.bugs and actor == person_of(rec["m"]["by"])):
             raise Err(403, "message_not_owned")
         if any(rec["m"]["labels"].get(k) != v for k, v in (body.get("if") or {}).items()):
             raise Err(409, "label_conflict")
@@ -1307,7 +1319,8 @@ class TaskDouble:
         if "card_labels_unchecked" not in self.bugs:
             self.check_labels(body.get("labels"))
         data = self.card_data(body)
-        if source[0] is not None and actor != f"{person_of(actor)}/source:{source[0]}":
+        if source[0] is not None and actor != f"{person_of(actor)}/source:{source[0]}" and \
+                "source_any_actor" not in self.bugs:
             raise Err(422, "invalid_card")
         bare = "card_channel_bare" in self.bugs
         channel = body.get("channel") or ((body["repo"] if bare else f"cards/{body['repo']}") if body.get("repo")
@@ -1337,8 +1350,12 @@ class TaskDouble:
             labels["rookery.for"] = body["for"]
         block = {"schema": "rookery-handoff", "version": 1, "data": data}
         if source[0] is not None:
-            existing = next((r for r in self.msgs.values() if r["board"] == b and r["source"] == source), None)
+            anywhere = "source_key_global" in self.bugs
+            existing = next((r for r in self.msgs.values() if (anywhere or r["board"] == b) and r["source"] == source),
+                            None)
             if existing is not None:
+                if "source_moves_channel" in self.bugs:
+                    existing["m"]["channel"] = channel
                 return 200, self.source_update(actor, existing, data, text, block)
             labels.update({"rookery.source": source[0], "rookery.source-ref": source[1]})
         rec = self.add_message(b, actor, channel, text, labels=labels, blocks=[block])
@@ -1362,7 +1379,7 @@ class TaskDouble:
         inbox = "open" if "ask" in data else None
         same = rec["m"]["blocks"] == [block] and rec["m"]["text"] == text and \
             labels.get("rookery.status") == data["status"] and labels.get("rookery.inbox") == inbox
-        if same:
+        if same and "source_same_edits" not in self.bugs:
             return self.write_result(rec, self.head(), replayed=True)
         rec["m"]["blocks"] = [block]
         rec["m"]["text"] = text
@@ -1385,14 +1402,14 @@ class TaskDouble:
             raise Err(404, "message_not_found")
         if actor != rec["m"]["by"]:
             raise Err(403, "message_not_owned")
-        if rec["m"]["labels"].get("rookery.inbox") == "done":
+        if rec["m"]["labels"].get("rookery.inbox") == "done" and "close_again_event" not in self.bugs:
             return self.write_result(rec, self.head(), replayed=True)
         text = body.get("answer") or body.get("note")
         if text:
             reply = self.add_message(b, actor, rec["m"]["channel"], text, re_=rec["id"])
             self.emit(b, "message.posted", actor, {}, reply)
         sets = {"rookery.inbox": "done"}
-        if body.get("answer") in self.option_labels(rec):
+        if body.get("answer") in self.option_labels(rec) and "close_no_choice" not in self.bugs:
             sets["rookery.choice"] = body["answer"]
         return self.write_result(rec, self.set_labels(rec, actor, sets))
 
@@ -1451,7 +1468,7 @@ class TaskDouble:
                     "channel": rec["m"]["channel"], "by": rec["m"]["by"], "for": person,
                     "createdAt": rec["m"]["createdAt"], "question": question, "options": ask.get("options", []),
                     "recommendation": ask.get("recommendation"),
-                    "source": rec["source"][0] if rec["source"] else None}
+                    "source": rec["source"][0] if rec["source"] and "inbox_source_null" not in self.bugs else None}
             if kind == "card":
                 item.update(text=rec["m"]["text"], labels=dict(rec["m"]["labels"]))
             if kind == "stuck":
@@ -1477,7 +1494,7 @@ class TaskDouble:
             raise Err(400, "usage")
         self.sweep(b, actor)
         rec = self.find(b, mid)
-        if rec["source"]:
+        if rec["source"] and "resolve_source_ok" not in self.bugs:
             raise Err(409, "source_card", "a source card is answered in its source tool, which closes it")
         kind = self.item_kind(rec)
         if kind is None:
