@@ -1301,19 +1301,19 @@
   {
    "rule": "R-VIEW-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-VIEW-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-VIEW-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {

@@ -4,12 +4,13 @@ the rule tests.
 It stands in for `Client` under `kit.Run` and the replayer: `send(method, path, headers, body, timeout)` returns a
 `Response`. It serves posts, replies, edits, deletes, reactions, labels, channels and user schemas; files; tasks and
 their operations, claims, leases on the test clock and lapses; needs; proof; cards and source cards; the inbox and
-resolve; links, their removal and `/refs`; events (with a long-poll wait), the head and `/meta`. Every answer passes through the kit's
-schema and record checks, as a server's does.
+resolve; links, their removal, `/refs` and backlinks; board counts and task history; idempotency keys; events (with a
+long-poll wait and pruning), the head and `/meta`. Every answer passes through the kit's schema and record checks, as
+a server's does.
 
-It is built from behavior.md and the schemas, and checked against the recorded task fixtures (test_task_double.py
-replays them). It is not a server: it has no idempotency keys, moves, batches, search, MCP or shared tasks, it checks
-few arguments, and it answers 404 route_not_found for every route it does not serve.
+It is built from behavior.md and the schemas, and checked against the recorded fixtures that test_task_double.py
+replays. It is not a server: it has no moves, batches, search, MCP or shared tasks, it checks few arguments, and it
+answers 404 route_not_found for every route it does not serve.
 
 `bugs` names deliberate faults, one behavior each, so that a rule test can be shown to fail against it (see BUGS).
 """
@@ -28,6 +29,8 @@ from rookery_conformance.http import Response
 from rookery_conformance.replay import CONTROL_LITERAL
 
 FINISHED = ("completed", "failed", "canceled")
+STATES = ("waiting", "ready", "claimed", "blocked", "completed", "failed", "canceled")
+MAX_PAGE = 500
 HOLDER = ("renew", "release", "complete", "fail", "block")
 OWNER = ("unblock", "reopen", "cancel", "assign", "needs")
 DEFAULT_LEASE, MIN_LEASE, MAX_LEASE, MAX_CHECKOUT = 1800000, 1000, 86400000, 259200000
@@ -159,6 +162,18 @@ BUGS = {
     "notice_keeps_first": "a replaced link notice keeps the first notice's previousStatus (R-LINK-7)",
     "link_remove_author": "the source message's author may remove another person's link (R-LINK-8)",
     "link_remove_any_actor": "any actor of the link creator's person may remove the link (R-LINK-8)",
+    "counts_stored_state": "counts show the stored task state, so a lapsed claim counts as claimed (R-VIEW-1)",
+    "counts_record_lapse": "counts record the lapses they count, as a write would (R-VIEW-1)",
+    "counts_deleted_card": "the open card count includes a deleted card (R-VIEW-1)",
+    "counts_forbidden_tells": "a non-reader's 403 for counts says how many tasks the board holds (R-VIEW-1)",
+    "history_never_truncated": "a task's history is never truncated: false, even after its events were pruned "
+                               "(R-VIEW-2)",
+    "history_from_task": "truncated looks only at events from task.created on, not at the root's earlier events "
+                         "(R-VIEW-2)",
+    "history_no_replies": "a task's history leaves out the events of its replies (R-VIEW-2)",
+    "backlinks_link_unreadable": "a backlink from a board the person cannot read shows the link (R-VIEW-3)",
+    "backlinks_newest_first": "backlinks are listed newest first (R-VIEW-3)",
+    "backlinks_any_token": "backlinks take a page token that the server never issued, as the first page (R-VIEW-3)",
     "link_remove_owner_first": "a link removal checks the remover before the link, so an unknown link gets 403 "
                                "(R-LINK-8)",
 }
@@ -224,6 +239,9 @@ class TaskDouble:
         self.notices = {}  # link id -> {"previous", "seq", "at"}
         self.seq = 0
         self.keys = {}  # (actor, board, kind, key) -> what the first request returned
+        self.retention = body.get("eventRetentionMs", 2592000000)
+        self.pruned = 0  # the number of events deleted from the front of the log (the watermark)
+        self.pages = {}  # page token -> (kind, its query, the position the next page starts after)
 
     def now(self):
         return self.frozen if self.frozen is not None else int(time.time() * 1000) + self.offset
@@ -334,6 +352,7 @@ class TaskDouble:
             out = meta(True, CAPABILITIES)
             out["limits"]["maxCheckoutLeaseMs"] = self.max_checkout
             out["limits"]["maxWaitMs"] = self.max_wait
+            out["limits"]["eventRetentionMs"] = self.retention
             out["proofPolicy"] = {"origins": list(self.origins)}
             out["now"] = stamp(self.now())
             return 200, out
@@ -348,6 +367,11 @@ class TaskDouble:
             return 200, self.inbox(person_of(actor), q)
         if m == "GET" and p == "/refs":
             return 200, self.refs(actor, q)
+        if m == "GET" and "counts_forbidden_tells" in self.bugs and p.endswith("/counts"):
+            name = p.split("/")[2]
+            if name in self.boards and not self.can_read(person_of(actor), name):
+                n = sum(1 for r in self.msgs.values() if r["board"] == name and r["task"])
+                raise Err(403, "forbidden", message=f"forbidden ({n} tasks)")
         seg = p.strip("/").split("/")
         if len(seg) < 3 or seg[0] != "boards":
             raise Err(404, "route_not_found")
@@ -371,6 +395,13 @@ class TaskDouble:
             else:
                 self.frozen = parse_stamp(body["now"])
             return 200, self.clock_state()
+        if p == "/test/prune" and m == "POST":
+            old = self.now() - self.retention
+            n = self.pruned
+            while n < len(self.events) and parse_stamp(self.events[n]["createdAt"]) < old:
+                n += 1
+            pruned, self.pruned = n - self.pruned, n
+            return 200, {"pruned": pruned}
         if p == "/test/clock" and m == "GET":
             return 200, self.clock_state()
         if p == "/test/clock/advance" and m == "POST":
@@ -389,6 +420,10 @@ class TaskDouble:
             self.sweep(b, None)
         if rest == ["tasks"]:
             return 200, self.task_list(b, q)
+        if rest == ["counts"]:
+            return 200, self.counts(b)
+        if len(rest) == 3 and rest[0] == "messages" and rest[2] == "backlinks":
+            return 200, self.backlinks(actor, self.find(b, rest[1], live=False), q)
         if rest == ["threads"]:
             return 200, self.channel_page(b, q)
         if rest == ["channels"]:
@@ -407,12 +442,17 @@ class TaskDouble:
                          "cursor": self.head()}
         if len(rest) == 3 and rest[0] == "tasks" and rest[2] == "history":
             rec = self.task_rec(b, rest[1])
-            after = int((q.get("after") or "c0")[1:] or 0)
-            evs = [self.public(e) for e in self.events[after:] if e.get("_root") == rec["id"]]
+            after = max(int((q.get("after") or "c0")[1:] or 0), self.pruned)
+            key = "_mid" if "history_no_replies" in self.bugs else "_root"
+            evs = [self.public(e) for e in self.events[after:] if e.get(key) == rec["id"]]
             limit = int(q.get("limit") or 100)
             more = len(evs) > limit
+            gone = self.events[:self.pruned]
+            if "history_from_task" in self.bugs:
+                gone = [e for e in gone if e["type"].startswith("task.")]
+            truncated = any(e.get("_root") == rec["id"] for e in gone) and "history_never_truncated" not in self.bugs
             return 200, {"events": evs[:limit], "cursor": evs[limit - 1]["cursor"] if more else self.head(),
-                         "more": more, "truncated": False}
+                         "more": more, "truncated": truncated}
         raise Err(404, "route_not_found")
 
     def write_route(self, m, actor, b, rest, body, h):
@@ -691,6 +731,69 @@ class TaskDouble:
             out["task"] = self.view_task(rec)
         return out
 
+    def counts(self, b):
+        """R-VIEW-1: the task states as reads show them, and the open cards, with no write."""
+        if "counts_record_lapse" in self.bugs:
+            self.sweep(b)
+        tasks = dict.fromkeys(STATES, 0)
+        cards = 0
+        for i in self.order:
+            rec = self.msgs[i]
+            if rec["board"] != b:
+                continue
+            if rec["task"]:
+                tasks[rec["task"]["state"] if "counts_stored_state" in self.bugs else self.state_of(rec)] += 1
+            gone = rec["deleted"] and "counts_deleted_card" not in self.bugs
+            if not gone and (rec["m"]["labels"].get("rookery.inbox") == "open" or
+                             (rec["deleted"] and rec["m"]["labels"].get("rookery.card"))):
+                cards += 1
+        return {"board": b, "tasks": tasks, "cards": {"open": cards}, "cursor": self.head()}
+
+    def page_size(self, q, default):
+        raw = q.get("limit")
+        if raw is None:
+            return default
+        if not raw.isdigit() or not 1 <= int(raw) <= MAX_PAGE:
+            raise Err(400, "usage")
+        return int(raw)
+
+    def page_start(self, kind, query, q):
+        """The position after which a page starts: from the page token, which must be one this server issued for this
+        kind and query (R-SEARCH-2, R-VIEW-3), or None for the first page."""
+        token = q.get("page")
+        if token is None:
+            return None
+        known = self.pages.get(token)
+        if known is None or known[:2] != (kind, query):
+            if "backlinks_any_token" in self.bugs and kind == "backlinks":
+                return None
+            raise Err(400, "usage")
+        return known[2]
+
+    def page_token(self, kind, query, position):
+        token = f"p{len(self.pages) + 1}.{secrets.token_hex(4)}"
+        self.pages[token] = (kind, query, position)
+        return token
+
+    def backlinks(self, actor, rec, q):
+        """R-VIEW-3: the links to rec, oldest first, as {link, source}; a stub and no link for an unreadable source."""
+        person = person_of(actor)
+        limit = self.page_size(q, 100)
+        start = self.page_start("backlinks", rec["id"], q)
+        found = [lk for lk in self.links.values() if lk["to"] == rec["id"]]
+        found.sort(key=lambda lk: lk["seq"], reverse="backlinks_newest_first" in self.bugs)
+        if start is not None:
+            found = [lk for lk in found if lk["seq"] > start]
+        page = found[:limit]
+        items = []
+        for lk in page:
+            readable = self.can_read(person, lk["board"]) or "backlinks_link_unreadable" in self.bugs
+            items.append({"link": self.view_link(lk, actor) if readable else None,
+                          "source": self.target(self.msgs[lk["from"]], person)})
+        more = len(found) > limit
+        return {"backlinks": items, "next": self.page_token("backlinks", rec["id"], page[-1]["seq"]) if more else None,
+                "cursor": self.head()}
+
     def in_channel(self, channel, want):
         if want is None:
             return True
@@ -774,6 +877,8 @@ class TaskDouble:
                 if self.can_read(person, x) or "poll_sweeps_unreadable" in self.bugs:
                     self.sweep(x)
         after = int((q.get("after") or "c0")[1:] or 0)
+        if after < self.pruned:
+            raise Err(410, "cursor_expired", "read the boards again")
         types = set(q["types"].split(",")) if q.get("types") else None
         limit = int(q.get("limit") or 100)
         found = []
@@ -1598,7 +1703,7 @@ class TaskDouble:
     def new_link(self, actor, rec, tb, tid):
         lid = f"lnk_{len(self.links) + 1:020d}"
         self.links[lid] = {"id": lid, "board": rec["board"], "from": rec["id"], "to": tid, "to_board": tb,
-                           "by": actor, "createdAt": stamp(self.now()),
+                           "by": actor, "createdAt": stamp(self.now()), "seq": self.next_seq(),
                            "seen": self.status_of(self.msgs[tid], recorded=True)}
         self.emit(rec["board"], "link.added", actor, {"link": self.view_link(self.links[lid], actor)}, rec)
         return lid
