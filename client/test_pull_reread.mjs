@@ -49,7 +49,15 @@ test('W2-2 C24 R-SYNC-C1 400 on after is a re-read, once', async () => {
     await cli(b, ['sync'], {}, r);
     f.answer = (e) => (isPath(e, /^\/events$/) && f.query(e).get('after') ? { status: 400, body: errorBody('usage') } : null);
     f.clear();
-    const s = await cli(b, ['sync'], {}, r);
+    // Bounded: a client that re-reads again on every 400 never ends this sync, so it gets 20 seconds.
+    let child = null;
+    let timer = null;
+    const ended = cli(b, ['sync'], {}, r, { onStart: (p) => { child = p; } });
+    const late = new Promise((res) => { timer = setTimeout(() => res(null), 20_000); });
+    const s = await Promise.race([ended, late]);
+    clearTimeout(timer);
+    if (!s) { child?.kill('SIGKILL'); await ended; }
+    assert.ok(s, `the sync ends: ${f.snapshots(WEB).length} snapshots in 20 seconds`);
     assert.strictEqual(f.snapshots(WEB).length, 1, `one re-read: ${s.out} ${s.err}`);
     assert.strictEqual(f.pulls(WEB).length, 2, 'the pull before the re-read and the one after it');
     assert.strictEqual(boardOf(s)?.status, 'usage', s.out);
