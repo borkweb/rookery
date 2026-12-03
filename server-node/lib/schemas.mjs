@@ -90,6 +90,11 @@ export function validate(def, data, path = '$', budget = matchBudget()) {
   return budget.left < 0 ? [`${path}: ${BUDGET_MESSAGE}`, ...errs] : errs;
 }
 
+// The callers report the first 3 errors, so the walk stops after 3, or once the budget is spent (the data is refused
+// then anyway): a long list of bad items builds no long list of messages.
+const REPORTED = 3;
+const enough = (errs, budget) => errs.length >= REPORTED || budget.left < 0;
+
 function check(def, data, path, budget) {
   const errs = [];
   if (own(def, 'type')) {
@@ -114,12 +119,12 @@ function check(def, data, path, budget) {
   if (Array.isArray(data)) {
     if (own(def, 'minItems') && data.length < def.minItems) errs.push(`${path}: fewer than ${def.minItems} items`);
     if (own(def, 'maxItems') && data.length > def.maxItems) errs.push(`${path}: more than ${def.maxItems} items`);
-    if (own(def, 'items')) data.forEach((x, i) => errs.push(...check(def.items, x, `${path}[${i}]`, budget)));
+    if (own(def, 'items')) for (let i = 0; i < data.length && !enough(errs, budget); i++) errs.push(...check(def.items, data[i], `${path}[${i}]`, budget));
   }
   if (isObject(data)) {
     const props = own(def, 'properties') ? def.properties : {};
     for (const r of own(def, 'required') ? def.required : []) if (!own(data, r)) errs.push(`${path}: missing ${r}`);
-    for (const [p, sub] of Object.entries(props)) if (own(data, p)) errs.push(...check(sub, data[p], `${path}.${p}`, budget));
+    for (const [p, sub] of Object.entries(props)) if (own(data, p) && !enough(errs, budget)) errs.push(...check(sub, data[p], `${path}.${p}`, budget));
     if (def.additionalProperties === false) for (const k of Object.keys(data)) if (!own(props, k)) errs.push(`${path}: unexpected ${k}`);
   }
   return errs;

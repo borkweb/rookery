@@ -237,23 +237,40 @@ Pike VM over code points (a Thompson NFA run breadth first), so matching time is
 times the size of the compiled pattern, with no backtracking. The only JavaScript `RegExp` left in matching tests
 one code point against a `\p{…}` property, so it cannot backtrack. The server needs no V8 flag. A pattern longer
 than 4,096 code points (`MAX_PATTERN`) gets `400 invalid_schema` before it is parsed. A pattern whose compiled program
-would cost more than 2,000 instructions (`MAX_PROGRAM`) gets `400 invalid_schema`, with a message that names the limit.
-A counted repeat copies what it repeats, so `[a-z]{2000}` is at the limit; a class counts one for each item, categories
-included; a repeated body counts at least one, even when it is empty; and a count above 2,000 is refused as it is read.
-A refused pattern is never cached.
+would have more than 2,000 instructions (`MAX_PROGRAM`) gets `400 invalid_schema`, with a message that names the limit.
+A counted repeat copies what it repeats, so `[a-z]{2000}` is at the limit; a class is one instruction, whatever its
+items; a repeated body counts at least one, even when it is empty; and a count above 2,000 is refused as it is read.
+A refused pattern is never cached. So `^[A-Za-z0-9_.-]{0,400}$` (800 instructions), `^[a-zA-Z0-9 ]{0,500}$` and
+`^[\p{L}\p{N}\p{P}\p{Zs}]{1,1000}$` (1,999) are accepted.
 
 Linear time alone does not bound a match, because a block's strings have no length limit below the 16 MiB body, and a
 message has no limit on its blocks. So each request has one match budget (`MATCH_BUDGET`, in the same module, so the
 client refuses the same posts): every pattern match costs (code points of the string + 1) times the cost of the pattern,
-charged before it runs, and summed over every block of the request. The HTTP layer makes the budget and passes it to
-the op (`lib/ops.mjs`, `ctx.budget`); a batch (B4) and an MCP call (B5) pass one budget to all of their ops, and the
-client makes one for each write. A request that needs more than 20,000,000 steps gets `422 invalid_block` for the
+charged before it runs, and summed over every block of the request. The cost of a pattern is the work of one code
+point: its instructions, plus for each distinct class 1 + ceil(log2(ranges + 1)) + its categories (the binary search of
+its sorted ranges; a class is searched at most once a code point), plus 6 (`CATEGORY_WEIGHT`) for each distinct
+`\p{…}` category, which is read from the engine at most once a code point. The weight 6 is measured: a category read
+takes about 15 to 30 ns against about 5 ns for a step, so `\p{N}` costs 9. The HTTP layer makes the budget and passes
+it to the op (`lib/ops.mjs`, `ctx.budget`); the client makes one for each write. The intent for B4 and B5, which are not
+built yet, is that a batch and an MCP call pass one budget to all of their ops. A request that needs more than 20,000,000 steps gets `422 invalid_block` for the
 block that passes the budget, with a message that names it, and no further pattern runs. In a batch that is the
 failing op's result; by R-BATCH-2 and R-BATCH-3 the ops before it stand and the batch goes on unless `stopOnError`,
 but every later op that matches a pattern is refused too, since the budget is spent. Measured on Node 22 on an Apple
-M4 Max, a step costs 4 to 6 ns, so the worst request at the budget takes about 120 ms (`\p{L}{0,999}b` and
-`[^b]{0,999}c` on 10,004 code points; `a{0,999}b` takes 100 ms). A 2,000,000-code-point value under `a{0,999}b`, or
-200 blocks each just inside the budget, are refused in a few milliseconds.
+M4 Max, at the budget (median and highest of 7 runs): the worst request found takes 150 to 172 ms over HTTP, 12
+classes of a category and a letter repeated 40 times (`([\p{L}a][\p{Ll}a]…[\p{Nd}a]){0,40}x`, 31,795 code points);
+`[\p{L}\p{N}\p{P}\p{Zs}]{0,999}#` and a class of 2,000 ranges in `{0,999}` take about 125 ms, `a{0,999}b` 100 to
+150 ms, an unanchored `\p{N}` 33 to 70 ms, and the class of all 34 categories on CJK text 44 to 49 ms. A
+2,000,000-code-point value under `a{0,999}b`, or 200 blocks each just inside the budget, are refused in a few
+milliseconds of matching. The budget does not cover reading the body: parsing and walking a JSON body near 16 MiB, such
+as an array of a million strings, takes about 0.2 to 0.5 s before any pattern runs, as for any route that takes a large
+body.
+
+A stored pattern that a new schema could not have (more than 2,000 instructions, longer than 4,096 code points, or
+outside the I-Regexp subset) is data from before these limits, in a client's local store from B1. It keeps its B1
+meaning and is not charged to the budget: up to 1,000,000 instructions it runs on the linear matcher, and above that
+through the engine (the RFC 9485 form with the `u` flag for a pattern of the subset, else the pattern as written). So
+`^[a-z]{0,5000}$` still accepts 3,000 letters. server-node stores only patterns that pass today's check, so this band
+is empty on a server.
 
 The tests are in `client/test_schemas.mjs` (a differential test on 371 seeded and edge cases against the ECMA
 mapping of RFC 9485, written by the test's own generator and not by the module; a time test; size and length tests;
@@ -284,9 +301,9 @@ change.
 | The length of a pattern. | More than 4,096 characters (code points) gets `invalid_schema` before the pattern is parsed, with a message that names the limit. The contract names no limit. |
 | Nesting in a pattern. | A pattern that nests groups deeper than 100 levels gets `invalid_schema` (the client module's cap). |
 | `^` followed by a quantifier, such as `^*a`. RFC 9485 has no anchors; R-SCHEMA-7 adds them, and engines differ on a quantified anchor. | `invalid_schema`: a quantifier needs something to repeat. |
-| The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"); a class counts one for each of its items. The contract names no limit, so another server may accept a pattern that server-node refuses. |
-| The matching work of one request. The contract names no limit on the length of a string that a pattern is matched against, nor on the blocks of a message. | A request whose pattern matches would take more than 20,000,000 steps ((code points + 1) times pattern size, summed over every block of the request) gets `422 invalid_block`, with a message that names the budget (see "Schema patterns"). Another server may accept such a request. |
-| The unit of the match budget. | One budget for each request: every block of a message, and every op of a batch or MCP call, share it; the client makes one for each write. So 200 blocks, each within the budget alone, are refused together, and a batch op past the budget gets `422 invalid_block` as its result. |
+| The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"); a class is one instruction, and its search is charged to the match budget. The contract names no limit, so another server may accept a pattern that server-node refuses. |
+| The matching work of one request. The contract names no limit on the length of a string that a pattern is matched against, nor on the blocks of a message. | A request whose pattern matches would take more than 20,000,000 steps ((code points + 1) times pattern cost, summed over every block of the request) gets `422 invalid_block`, with a message that names the budget (see "Schema patterns"). Another server may accept such a request. |
+| The unit of the match budget. | One budget for each request: every block of a message shares it, and the intent for B4 and B5 is that every op of a batch or MCP call does too; the client makes one for each write. A pattern costs its instructions plus the search of its classes and the reads of its categories, for each code point. So 200 blocks, each within the budget alone, are refused together, and a batch op past the budget gets `422 invalid_block` as its result. |
 | R-FILE-3 says an upload never shows whether another person uploaded the file. The store keeps one copy of each file, by its SHA-256. | One copy for each SHA-256: an upload of bytes the server already holds skips the write, so it answers faster (about 25 ms against 70 ms for 20 MiB). The answer itself is the uploader's own record either way. Per-uploader copies would close the timing difference at the cost of storage. |
 | R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
 | How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |

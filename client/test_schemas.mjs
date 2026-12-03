@@ -227,22 +227,33 @@ test('a repeat of an empty group or of x{0}, and a count past the limit or past 
   assert.deepEqual(fits.seen.map((r) => r.code), ['ok', 'ok'], 'an empty body counts as one instruction, so these are exactly the limit');
 });
 
-test('each item of a class counts toward the size limit, and a pattern longer than 4,096 code points fails before it is parsed', async () => {
-  const items = Array.from({ length: iregexp.MAX_PROGRAM + 1 }, (_, k) => String.fromCodePoint(0x4E00 + k)).join('');
+test('a class costs its search, not its item count, and a pattern longer than 4,096 code points fails before it is parsed', async () => {
+  const items = Array.from({ length: iregexp.MAX_PROGRAM + 1 }, (_, k) => String.fromCodePoint(0x4E00 + 2 * k)).join(''); // 2,001 ranges
   const props = '\\p{Lu}'.repeat(682);
-  const { timedOut, seen } = await timedChecks([`[${items}]`, `[${items.slice(1)}]`, `[^${items.slice(1)}\\p{L}]`, `[${'b'.repeat(1e6)}]`, `${props}abcd`, `${props}abcde`], 5000);
+  const { timedOut, seen } = await timedChecks([`[${items}]`, `[^${items}\\p{L}\\p{N}]`, `[${'b'.repeat(1e6)}]`, `${props}abcd`, `${props}abcde`], 5000);
   assert.equal(timedOut, false, `stopped after 5 s; finished: ${JSON.stringify(seen)}`);
-  const [over, exact, withCategory, huge, longest, tooLong] = seen;
-  assert.equal(over.code, 'invalid_schema');
-  assert.match(over.message, new RegExp(`the limit is ${iregexp.MAX_PROGRAM} instructions`), over.message);
-  assert.equal(exact.code, 'ok', `${iregexp.MAX_PROGRAM} items is exactly the limit`);
-  assert.equal(withCategory.code, 'invalid_schema', 'a category item counts too');
+  const [many, withCategories, huge, longest, tooLong] = seen;
+  assert.equal(many.code, 'ok', 'one class is one instruction; its binary search is charged to the match budget');
+  assert.equal(withCategories.code, 'ok');
   assert.equal(huge.code, 'invalid_schema');
   assert.match(huge.message, /the limit is 4,096 characters/, huge.message);
   assert.ok(huge.ms < 100, `a 1,000,002-character pattern took ${huge.ms.toFixed(1)} ms to refuse`);
   assert.equal(longest.code, 'ok', '4,096 code points is exactly the length limit');
   assert.equal(tooLong.code, 'invalid_schema');
   assert.match(tooLong.message, /the limit is 4,096 characters/, tooLong.message);
+  // The charge for each code point: the instructions, then each set's search, then each category's lookup.
+  const W = iregexp.CATEGORY_WEIGHT;
+  assert.equal(iregexp.checkPattern(`[${items}]`).cost, 1 + (1 + 11), '1 instruction + a search of 2,001 ranges (11 halvings)');
+  assert.equal(iregexp.checkPattern(`[^${items}\\p{L}\\p{N}]`).cost, 1 + (1 + 11 + 2) + 2 * W);
+  assert.equal(iregexp.checkPattern('\\p{N}').cost, 1 + (1 + 1) + W);
+  assert.equal(iregexp.checkPattern('a{0,999}b').cost, 1999, 'literals cost their instructions only');
+  assert.equal(iregexp.checkPattern('[a-z]{0,999}\\p{L}\\p{L}').cost, 2000 + (1 + 1) * 3 + W, 'each set is searched once a step, and each category is read once a step');
+});
+
+test('realistic repeated classes fit the size limit again (each class is one instruction a copy)', () => {
+  for (const p of ['^[A-Za-z0-9_.-]{0,400}$', '^[a-zA-Z0-9 ]{0,500}$', '^[\\p{L}\\p{N}\\p{P}\\p{Zs}]{1,1000}$']) {
+    assert.equal(codeOf(() => iregexp.checkPattern(p)), 'ok', p);
+  }
 });
 
 test('a class matches through its sorted ranges: members, gaps, both ends and categories', () => {
@@ -264,7 +275,7 @@ test('a refused pattern is not kept: refusing 300 distinct large patterns leaves
   assert.ok(grewMB < 10, `the heap grew by ${grewMB.toFixed(1)} MB`);
 });
 
-test('the match budget: one block may match up to 20,000,000 steps, (code points + 1) x pattern size; past it, invalid_block at once', async () => {
+test('the match budget: one write may match up to 20,000,000 steps, (code points + 1) x pattern cost; past it, invalid_block at once', async () => {
   const b = newRook();
   const h = await inproc(b);
   createSchema(h.ctx, 'near@1', { type: 'string', pattern: 'a{0,999}b' });
@@ -276,7 +287,7 @@ test('the match budget: one block may match up to 20,000,000 steps, (code points
   const over = post('near@1', `${'a'.repeat(fits)}b`);
   assert.equal(over.code, 'invalid_block', 'one more code point');
   assert.match(over.message, /the match budget of 20,000,000 steps/);
-  for (const [schema, data] of [['near@1', 'a'.repeat(2000000)], ['near-all@1', Array(1000000).fill('a')]]) {
+  for (const [schema, data] of [['near@1', 'a'.repeat(2000000)], ['near-all@1', Array(1000000).fill('b')]]) {
     const t = performance.now();
     const r = post(schema, data);
     const ms = performance.now() - t;
@@ -309,6 +320,13 @@ test('the match budget is one for each write: the blocks of one post share it, a
   assert.deepEqual([validate(def, half, '$', budget), validate(def, half, '$', budget)], [[], []]);
   assert.match(validate(def, half, '$', budget)[0], /the match budget of 20,000,000 steps/);
   h.close();
+});
+
+test('validate stops after the 3 errors that are reported, and once the match budget is spent', () => {
+  assert.equal(validate({ type: 'array', items: { type: 'number' } }, Array(1000000).fill('x')).length, 3);
+  const over = validate({ type: 'array', items: { type: 'string', pattern: 'a{0,999}b' } }, Array(1000000).fill('b'));
+  assert.equal(over.length, 1);
+  assert.match(over[0], /the match budget of 20,000,000 steps/);
 });
 
 // A small seeded generator (mulberry32), so the corpus is the same on every run.
@@ -403,6 +421,19 @@ test('a schema stored before the size limit with a larger pattern keeps working,
   const post = (v) => codeOf(() => createMessage(h.ctx, { channel: 'c/x', userBlocks: [{ schema: 'wide@1', data: v }] }));
   assert.deepEqual([post('\u{1F600}'.repeat(n)), post('\u{1F600}'.repeat(n - 1))], ['ok', 'invalid_block'], 'an astral code point is still one character');
   assert.equal(codeOf(() => createSchema(h.ctx, 'wide@2', { type: 'string', pattern: `^\u{1F600}{${n}}$` })), 'invalid_schema', 'a new schema cannot have it');
+  h.close();
+});
+
+test('a stored pattern that a new schema could not have keeps its B1 meaning and is not charged to the match budget', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  h.store.run('INSERT INTO schemas (name, version, definition, description, created_at) VALUES (?, ?, ?, ?, ?)', 'wide5000', 1, JSON.stringify({ type: 'string', pattern: '^[a-z]{0,5000}$' }), '', new Date(0).toISOString());
+  const post = (v) => codeOf(() => createMessage(h.ctx, { channel: 'c/x', userBlocks: [{ schema: 'wide5000@1', data: v }] }));
+  assert.deepEqual([post('a'.repeat(3000)), post('a'.repeat(5000)), post('a'.repeat(5001)), post('A')], ['ok', 'ok', 'invalid_block', 'invalid_block'], 'valid as in B1: the budget does not apply');
+  assert.equal(iregexp.patternMatcher('^[a-z]{0,5000}$').cost, undefined);
+  assert.equal(iregexp.patternMatcher('^.{0,100000}$').cost, undefined, 'over the size limit, on the linear stored path');
+  assert.equal(iregexp.patternMatcher('^.{0,100000}$').test('x'.repeat(100000)), true);
+  assert.equal(typeof iregexp.patternMatcher('^[a-z]{0,500}$').cost, 'number', 'a pattern a new schema could have is charged');
   h.close();
 });
 

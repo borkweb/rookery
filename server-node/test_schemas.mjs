@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { MATCH_BUDGET, matchBudget, MAX_PATTERN, MAX_PROGRAM } from '../client/lib/iregexp.mjs';
 import { BUILTIN } from '../client/lib/schemas.mjs';
 import { routes as messageRoutes } from './lib/api/messages.mjs';
+import { validate } from './lib/schemas.mjs';
 import { runOp } from './lib/ops.mjs';
 import { client, CONTROL, RESET, scratchDir, sleep, spawnServer, testModeConfig, testServer } from './testkit.mjs';
 
@@ -187,15 +188,22 @@ describe('R-SCHEMA-7 over HTTP', () => {
 
   test(`a pattern that compiles to more than ${MAX_PROGRAM} instructions is invalid_schema at once, and the message names the limit`, async () => {
     const nines = '9'.repeat(400);
-    const items = Array.from({ length: MAX_PROGRAM + 1 }, (_, k) => String.fromCodePoint(0x4E00 + k)).join('');
-    // A repeat of an empty group or of x{0} counts each copy, a count is never read as Infinity, and a class counts its items.
-    for (const pattern of [`^[a-z]{${MAX_PROGRAM + 1}}$`, '((){100000}){100000}', '(){1000000000,}', '(a{0}){99999999}', `a{${nines}}`, `a{${nines},${nines}}`, `(){${nines}}`, `[${items}]`]) {
+    // A repeat of an empty group or of x{0} counts each copy, and a count is never read as Infinity.
+    for (const pattern of [`^[a-z]{${MAX_PROGRAM + 1}}$`, '((){100000}){100000}', '(){1000000000,}', '(a{0}){99999999}', `a{${nines}}`, `a{${nines},${nines}}`, `(){${nines}}`]) {
       const t = Date.now();
       const r = await create('big@1', { type: 'string', pattern });
       assert.deepEqual([r.status, r.body.reason], [400, 'invalid_schema'], pattern.slice(0, 40));
       assert.match(r.body.message, new RegExp(`the limit is ${MAX_PROGRAM} instructions`));
       assert.ok(Date.now() - t < 1000, `${pattern.slice(0, 40)}: ${Date.now() - t} ms`);
     }
+  });
+
+  test('realistic repeated classes are accepted: a class is one instruction a copy, and its search is charged to the budget', async () => {
+    let n = 0;
+    for (const pattern of ['^[A-Za-z0-9_.-]{0,400}$', '^[a-zA-Z0-9 ]{0,500}$', '^[\\p{L}\\p{N}\\p{P}\\p{Zs}]{1,1000}$']) {
+      assert.equal((await create(`real${++n}@1`, { type: 'string', pattern })).status, 201, pattern);
+    }
+    assert.equal(await statusOf('real3@1', 'Hello, world 42'), 201);
   });
 
   test(`a pattern longer than ${MAX_PATTERN} code points is invalid_schema before it is parsed`, async () => {
@@ -214,7 +222,7 @@ describe('R-SCHEMA-7 over HTTP', () => {
     assert.ok(Date.now() - t < 2000, `${Date.now() - t} ms`);
   });
 
-  test(`the match budget: a block may match up to ${MATCH_BUDGET} steps, (code points + 1) x pattern size, and no more`, async () => {
+  test(`the match budget: a request may match up to ${MATCH_BUDGET} steps, (code points + 1) x pattern cost, and no more`, async () => {
     assert.equal((await create('near@1', { type: 'string', pattern: 'a{0,999}b' })).status, 201);
     assert.equal((await create('near-all@1', { type: 'array', items: { type: 'string', pattern: 'a{0,999}b' } })).status, 201);
     const fits = Math.floor(MATCH_BUDGET / 1999) - 1; // a{0,999}b costs 1,999
@@ -224,7 +232,7 @@ describe('R-SCHEMA-7 over HTTP', () => {
     assert.deepEqual([over.status, over.body.reason], [422, 'invalid_block'], 'one more code point');
     assert.match(over.body.message, /the match budget of 20,000,000 steps/);
     const t = Date.now();
-    const many = await postBlock('near-all@1', Array(1000000).fill('a'));
+    const many = await postBlock('near-all@1', Array(1000000).fill('b')); // each matches, so the budget is the reason
     assert.deepEqual([many.status, many.body.reason], [422, 'invalid_block'], 'a million short strings share one budget');
     assert.match(many.body.message, /the match budget of 20,000,000 steps/);
     assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
@@ -256,6 +264,13 @@ describe('R-SCHEMA-7 over HTTP', () => {
     const alone = { params: { board: 'alpha' }, query: new URLSearchParams(), headers: {}, body: Buffer.from(JSON.stringify({ channel: 'batch', blocks: [{ schema: 'one@1', data: value }] })) };
     assert.equal((await runOp(s.app, op, alone, { person: 'alice' })).status, 201, 'an op with no budget of its own gets a new one');
   });
+});
+
+test('validate stops after the 3 errors that are reported, and once the match budget is spent', () => {
+  assert.equal(validate({ type: 'array', items: { type: 'number' } }, Array(1000000).fill('x')).length, 3);
+  const over = validate({ type: 'array', items: { type: 'string', pattern: 'a{0,999}b' } }, Array(1000000).fill('b'));
+  assert.equal(over.length, 1);
+  assert.match(over[0], /the match budget of 20,000,000 steps/);
 });
 
 // A server in its own process, so a request that holds its event loop shows in the answer time of another request.

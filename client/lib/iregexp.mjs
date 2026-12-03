@@ -23,13 +23,12 @@ const NORMAL = [[0x00, 0x27], [0x2C, 0x2C], [0x2D, 0x2D], [0x2F, 0x3E], [0x40, 0
 const CCCHAR = [[0x00, 0x2C], [0x2E, 0x5A], [0x5E, 0xD7FF], [0xE000, 0x10FFFF]];
 // The deepest nesting of groups a pattern may have. Deeper nesting fails with its own message, not the engine's stack error.
 const MAX_DEPTH = 100;
-// The most instructions a new pattern may compile to, counted as cost() counts them: a counted repeat copies what it
-// repeats, so `(a{1000}){1000}` would be a million; a repeated body counts at least 1, even when it is empty, so `(){n}`
-// costs n; and a class counts each of its items, categories too, so one class cannot hide a long scan. One step of a match
-// costs at most this much work for each code point of the value. A repeat count above the limit is refused as it is read,
-// so no count reaches the arithmetic as Infinity. The limit still allows a class repeated up to 1,000 times
-// ([a-z]{0,1000} is 2,000), and real patterns are far smaller: `^[a-z0-9]{1,64}(\.[a-z0-9]{1,64}){0,3}$` is 770,
-// `^[^@]{1,64}@[^@]{1,255}$` is 637.
+// The most instructions a new pattern may compile to, counted as instructions() counts them: a counted repeat copies what
+// it repeats, so `(a{1000}){1000}` would be a million; a repeated body counts at least 1, even when it is empty, so
+// `(){n}` costs n. A class is one instruction; the search of its items is charged to the match budget (work()), so one
+// class cannot hide a long scan. A repeat count above the limit is refused as it is read, so no count reaches the
+// arithmetic as Infinity. The limit allows a class repeated up to 1,000 times ([a-z]{0,1000} is 2,000), and real patterns
+// are far smaller: `^[a-z0-9]{1,64}(\.[a-z0-9]{1,64}){0,3}$` is 514, `^[^@]{1,64}@[^@]{1,255}$` is 637.
 export const MAX_PROGRAM = 2000;
 // The longest new pattern, in code points. It is checked before anything else, so a long pattern costs no parse and no
 // memory, and it bounds the work of a refusal.
@@ -186,7 +185,7 @@ function parse(chars, offset, limit) {
 }
 
 // Adds to a class its ranges, sorted and merged, so takes() finds a code point by binary search, and its categories, each
-// once. items stays as written, for ecmaSource() and for cost().
+// once. items stays as written, for ecmaSource().
 function sortClass(set) {
   const ranges = set.items.filter((x) => !x.cat).sort((a, b) => a.lo - b.lo);
   const lo = [];
@@ -210,7 +209,7 @@ const JMP = 2;
 const MATCH = 3;
 
 // How many instructions a tree compiles to, MATCH not counted: the exact length of the program, for its arrays. It is
-// called only after cost() passed, which is never less.
+// called only after instructions() passed, which is never less.
 function size(n) {
   switch (n.t) {
     case 'one': return 1;
@@ -223,19 +222,49 @@ function size(n) {
   }
 }
 
-// What a tree costs, the measure that MAX_PROGRAM limits: its instructions, with a class counted as its items (categories
-// too) and a repeated body as at least 1. It bounds both the work of program() (the copies of an empty body are loop
-// turns too) and the work of one step of a match. It is only compared with a limit, so a huge product is fine.
-function cost(n) {
+// The instructions of a tree, the measure that MAX_PROGRAM limits: a repeated body counts at least 1, so the copies of an
+// empty body, which are loop turns of program(), count too. A class is one instruction, whatever its items: what it costs
+// to search is charged to the match budget by work(). It is only compared with a limit, so a huge product is fine.
+function instructions(n) {
   switch (n.t) {
-    case 'one': return n.set.k === 'cls' ? Math.max(1, n.set.items.length) : 1;
-    case 'seq': return n.items.reduce((s, x) => s + cost(x), 0);
-    case 'alt': return n.items.reduce((s, x) => s + cost(x), 0) + 2 * (n.items.length - 1);
+    case 'one': return 1;
+    case 'seq': return n.items.reduce((s, x) => s + instructions(x), 0);
+    case 'alt': return n.items.reduce((s, x) => s + instructions(x), 0) + 2 * (n.items.length - 1);
     default: {
-      const s = Math.max(1, cost(n.e));
+      const s = Math.max(1, instructions(n.e));
       return n.min * s + (n.max === null ? s + 2 : (n.max - n.min) * (s + 1));
     }
   }
+}
+
+// What a category lookup costs, in steps. A step (one instruction for one code point) takes about 5 ns on Node 22 on an
+// Apple M4 Max. The first RegExp call for a category in a step takes about 15 to 30 ns there: an unanchored \p{N} on a
+// value whose code points change at every step takes 62 to 70 ms for 2,222,221 code points, about 30 ns a code point,
+// and the B2 review measured 36.5 ns. Its charge is 1 instruction + 2 for the set + CATEGORY_WEIGHT = 9 steps, about
+// 45 ns, which covers both. See the README of server-node, "Schema patterns", for the worst cases.
+export const CATEGORY_WEIGHT = 6;
+// The work of one step beyond the instructions, in steps. A set is asked at most once a step (its memo): a class costs 1
+// for the call, one for each halving of its binary search, and one for each category item, a remembered answer after the
+// first. A category is read from the engine at most once a step however many sets name it: CATEGORY_WEIGHT each.
+function work(tree) {
+  const sets = new Set();
+  const walk = (n) => {
+    if (n.t === 'one') { if (n.set.k === 'cls' || n.set.k === 'cat') sets.add(n.set); } else if (n.t === 'rep') walk(n.e);
+    else n.items.forEach(walk);
+  };
+  walk(tree);
+  const names = new Set();
+  let w = 0;
+  for (const set of sets) {
+    if (set.k === 'cat') {
+      w += 2;
+      names.add(set.name);
+    } else {
+      w += 1 + Math.ceil(Math.log2(set.lo.length + 1)) + set.cats.length;
+      for (const c of set.cats) names.add(c.cat);
+    }
+  }
+  return w + CATEGORY_WEIGHT * names.size;
 }
 
 // A general category is read from the engine's Unicode tables, one code point at a time: each RegExp here takes exactly one
@@ -408,10 +437,11 @@ function compile(pattern, limit = MAX_PROGRAM) {
   const parsed = treeOf(pattern, limit);
   if (!parsed.tree) return parsed;
   const { tree, start, end } = parsed;
-  const c = cost(tree);
-  if (!(c <= limit)) return { large: true, tree, start, end, why: `it compiles to more than ${limit} instructions; ${tooLarge(limit)}` };
+  const n = instructions(tree);
+  if (!(n <= limit)) return { large: true, tree, start, end, why: `it compiles to more than ${limit} instructions; ${tooLarge(limit)}` };
   const prog = program(tree, size(tree));
-  return { tree, start, end, matcher: { test: (value) => run(prog, start, end, String(value)), cost: c } };
+  // cost: the steps of one code point, for the match budget.
+  return { tree, start, end, matcher: { test: (value) => run(prog, start, end, String(value)), cost: n + work(tree) } };
 }
 
 // Whether a string has more than max code points. The length in UTF-16 units settles most strings without a count.
@@ -486,9 +516,9 @@ export function chargeMatch(budget, matcher, value) {
   return true;
 }
 
-// The matcher of a stored pattern, { test(value) }. A schema stored before the size limit keeps a linear matcher up to
-// MAX_STORED_PROGRAM instructions; above that, a pattern of the subset keeps its meaning through the engine, which runs
-// its RFC 9485 form (ecmaOf) with the u flag, and has no cost, so the match budget does not charge it. Its counts are read
+// The matcher of a stored pattern, { test(value), cost? }. A schema stored before the size limit keeps a linear matcher up
+// to MAX_STORED_PROGRAM instructions, with no cost; above that, a pattern of the subset keeps its meaning through the
+// engine, which runs its RFC 9485 form (ecmaOf) with the u flag, again with no cost. Its counts are read
 // again without a limit for that; if the engine refuses one of them, the pattern falls back as below. A schema stored
 // before the subset whose pattern is outside it keeps the meaning it had then, an ECMA-262 pattern without the u flag, so
 // its writes go on as before; a new schema cannot have such a pattern. A stored non-string (the old check let new RegExp()
@@ -496,8 +526,15 @@ export function chargeMatch(budget, matcher, value) {
 export function patternMatcher(pattern) {
   if (typeof pattern !== 'string') return new RegExp(pattern);
   return cached(`m\0${pattern}`, () => {
+    // A pattern that checkPattern accepts today is charged to the match budget. One it would refuse (over MAX_PROGRAM,
+    // longer than MAX_PATTERN, or outside the subset) is the local store's own data from before these limits: it keeps
+    // its B1 meaning and B1 cost, with no charge (its matcher has no cost).
+    if (!longer(pattern, MAX_PATTERN)) {
+      const now = compile(pattern);
+      if (now.matcher) return now.matcher;
+    }
     const r = compile(pattern, MAX_STORED_PROGRAM);
-    if (r.matcher) return r.matcher;
+    if (r.matcher) return { test: r.matcher.test };
     if (r.large) {
       const t = r.tree ? r : treeOf(pattern, Number.MAX_SAFE_INTEGER);
       if (t.tree) {
