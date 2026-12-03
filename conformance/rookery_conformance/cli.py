@@ -6,6 +6,7 @@ cannot read, or a usage error).
 import argparse
 import json
 import os
+import re
 import sys
 
 from . import coverage
@@ -22,6 +23,7 @@ AREAS = ["core", "messages", "tasks", "cross-board", "mcp", "shared-tasks"]
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_SHARED = "SKIP (capability shared-tasks off)"
 NOT_A_CLAIM = "NOT A CONFORMANCE CLAIM"
+RULE_ID = re.compile(r"^R-[A-Z]+-[0-9]+$")
 
 
 class Refused(Exception):
@@ -43,6 +45,11 @@ def parser():
     p.add_argument("--fixture", action="append", default=[], metavar="ID", help="replay only this fixture (repeatable)")
     p.add_argument("--area", action="append", default=[], choices=AREAS, metavar="AREA",
                    help="run only the rule tests of this coverage.json area (repeatable); the run is then not a claim")
+    p.add_argument("--rule", action="append", default=[], metavar="ID",
+                   help="run only the rule tests of this rule ID (repeatable); the run is then not a claim")
+    p.add_argument("--rules-file", action="append", default=[], metavar="PATH",
+                   help="run only the rule tests of the rule IDs in this file, one per line, # starts a comment "
+                        "(repeatable); the run is then not a claim")
     p.add_argument("--timeout", type=float, default=30.0, help="seconds to wait for one answer (default 30)")
     p.add_argument("--check-coverage", action="store_true", help="check coverage.json against behavior.md and exit")
     p.add_argument("--behavior", help="the behavior.md for --check-coverage (default: spec/rules/behavior.md)")
@@ -93,11 +100,40 @@ def probes(out, client, control_token, before=None):
                   lambda fn=fn: fn(client, control_token))
 
 
-def selected(tests, args):
-    """The rule tests that --area keeps, in their order."""
-    if not args.area:
+def rule_id(test):
+    """The rule ID a rule test is filed under: the first word of its name."""
+    return test.name.split(" ", 1)[0]
+
+
+def chosen_rules(args):
+    """The rule IDs of --rule and every --rules-file. Refuses an unreadable file, a line that is not one rule ID, and an
+    ID that no rule test has."""
+    ids = list(args.rule)
+    for path in args.rules_file:
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError as e:
+            raise Refused(f"cannot read --rules-file {path}: {e.strerror}") from None
+        for n, line in enumerate(lines, 1):
+            text = line.split("#", 1)[0].strip()
+            if not text:
+                continue
+            if not RULE_ID.match(text):
+                raise Refused(f"--rules-file {path}: line {n} is not one rule ID: {text!r}")
+            ids.append(text)
+    unknown = sorted(set(ids) - {rule_id(t) for t in RULE_TESTS})
+    if unknown:
+        raise Refused(f"no rule test for {unknown}")
+    return set(ids)
+
+
+def selected(tests, args, rules=frozenset()):
+    """The rule tests that --area, --rule and --rules-file keep, in their order: with any of them, a test runs when one
+    of them selects it."""
+    if not (args.area or rules):
         return list(tests)
-    return [t for t in tests if t.area in args.area]
+    return [t for t in tests if t.area in args.area or rule_id(t) in rules]
 
 
 def check_coverage(args, spec, out):
@@ -153,6 +189,7 @@ def run(args, out):
     fixtures, problems = load_fixtures(spec, args)
     if problems:
         raise Refused("the fixtures cannot be replayed as written:\n    " + "\n    ".join(problems))
+    rules = chosen_rules(args)
     cov_problems, counts = coverage.check(spec.behavior_path(), args.coverage, names(),
                                           [os.path.basename(p)[:-5] for p in spec.fixture_paths()])
     startup(args, out, clients)
@@ -196,13 +233,13 @@ def run(args, out):
             run_check(out, name, lambda fn=fn: fn(prod))
         probes(out, clients["test"], args.control_token)
         # Run-wide tests come last: they read what the whole run checked.
-        for t in sorted(selected(RULE_TESTS, args), key=lambda t: t.last):
+        for t in sorted(selected(RULE_TESTS, args, rules), key=lambda t: t.last):
             if t.capability in without:
                 out.line(SKIP_SHARED, t.name)
                 continue
             if t.race:
                 # R-TEST-9: both probes run before each group of race tests.
-                probes(out, clients["test"], args.control_token, before=f"rule test {t.name.split(' ', 1)[0]}")
+                probes(out, clients["test"], args.control_token, before=f"rule test {rule_id(t)}")
             ctx = {"spec": spec, "clients": clients, "args": args, "check": checker.check, "checker": checker}
             run_check(out, t.name, lambda t=t, ctx=ctx: t.fn(ctx))
 
@@ -220,6 +257,10 @@ def run(args, out):
         reasons.append("--fixture selects a subset")
     if args.area:
         reasons.append("--area selects a subset of the rule tests")
+    if args.rule:
+        reasons.append("--rule selects a subset of the rule tests")
+    for path in args.rules_file:
+        reasons.append(f"--rules-file {path} selects a subset of the rule tests")
     if clients["production"] is None:
         reasons.append("no --production-url")
     if counts["pending"]:

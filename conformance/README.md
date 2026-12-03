@@ -27,6 +27,8 @@ npm run conformance -- --base-url http://127.0.0.1:8080 --production-url http://
 | `--fixtures-only` | Replay the fixtures and skip the other tests. |
 | `--fixture <id>` | Replay only this fixture. Repeat it to select more. |
 | `--area <area>` | Run only the rule tests of this `coverage.json` area (`core`, `messages`, `tasks`, `cross-board`, `mcp`, `shared-tasks`). Repeat it to select more. The run is then not a claim. |
+| `--rule <id>` | Run only the rule tests filed under this rule ID, such as `R-EVT-5`. Repeat it to select more. With `--area` or `--rules-file`, a rule test runs when any of them selects it. An ID with no rule test refuses the run. The run is then not a claim. |
+| `--rules-file <path>` | As `--rule`, for each rule ID in the file: one per line, blank lines ignored, `#` starts a comment. A line that is not one rule ID refuses the run. A server part keeps such a file of the rule tests that its routes fully serve, and its CI runs them. |
 | `--timeout <s>` | Seconds to wait for one answer. Default: 30. |
 | `--check-coverage` | Check `coverage.json` against `behavior.md` and exit. |
 | `--self-test [--seed <n>]` | Run the suite's own tests and exit. No server is needed. |
@@ -47,7 +49,7 @@ The suite substitutes the two tokens into every fixture, so a server may use its
    - the write probe and the long-poll probe of R-TEST-9 pass.
 
    A check that meets an answer it did not expect, such as a `contract` that is not an object, fails with the reason, and the run goes on to the summary.
-4. **Rule tests.** Each rule test runs, one server area at a time as the areas land (`--area` selects some). A test implements its rule's `Test:` line as written, with its repeat counts. Before each race test (R-IDEM-6, R-EVT-3, R-EVT-10 and the other race groups of R-TEST-9), both probes run again, named for the test. The run-wide tests (R-VER-7, R-VER-12, R-TIME-1, R-TIME-3 and R-EVT-11, whose `Test:` lines speak of every response) run last: each passes when the checks on every response body found no problem of its rule in this run, and fails when the run checked none of what it is about.
+4. **Rule tests.** Each rule test runs, one server area at a time as the areas land (`--area`, `--rule` and `--rules-file` select some). A test implements its rule's `Test:` line as written, with its repeat counts. Before each race test (R-IDEM-6, R-EVT-3, R-EVT-10 and the other race groups of R-TEST-9), both probes run again, named for the test. The run-wide tests (R-VER-7, R-VER-12, R-TIME-1, R-TIME-3 and R-EVT-11, whose `Test:` lines speak of every response) run last: each passes when the checks on every response body found no problem of its rule in this run, and fails when the run checked none of what it is about.
 
    Every request of a rule test goes through `rules/kit.py`. A JSON request body must match its operation's request schema, or the test stops as a suite bug, unless the test sends a bad body on purpose. Every answer is checked against the OpenAPI response of its operation and status, with the reason-code check, and against the checks on every response body. An answer of `404 route_not_found` where the test needs the route is printed as `route not served`.
 

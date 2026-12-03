@@ -1,6 +1,9 @@
 """The rule-test machinery: the kit's request and answer checks, the race probes, the --area switch and the order of
 the run-wide tests."""
 import argparse
+import os
+import shutil
+import tempfile
 import unittest
 from unittest import mock
 
@@ -111,3 +114,46 @@ class RuleLoop(unittest.TestCase):
         self.assertIn("--area selects a subset of the rule tests", out[-2])
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
 
+
+    def demo_tests(self, ran):
+        def t(name, area):
+            return SuiteTest(name, "rule", "test", lambda ctx: ran.append(name.split(" ")[0]) or [], area=area)
+        return [t("R-ID-1 (demo) one", "core"), t("R-ID-10 (demo) ten", "core"), t("R-MSG-3 (demo) three", "messages"),
+                t("R-EVT-2 (demo) two", "core")]
+
+    def rules_file(self, text):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, "rules.txt")
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def test_rule_and_rules_file_select_rule_tests_by_exact_id_and_name_the_filter(self):
+        ran = []
+        path = self.rules_file("# the rule tests this part serves\n\nR-MSG-3  # messages\n")
+        s = Servers(only=["meta"])
+        try:
+            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo_tests(ran)):
+                code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta",
+                                 "--rule", "R-ID-1", "--rules-file", path])
+        finally:
+            s.close()
+        self.assertEqual(code, 0, "\n".join(out))
+        self.assertEqual(ran, ["R-ID-1", "R-MSG-3"])
+        self.assertIn("--rule selects a subset of the rule tests", out[-2])
+        self.assertIn(f"--rules-file {path} selects a subset of the rule tests", out[-2])
+        self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
+
+    def test_an_id_with_no_rule_test_or_a_malformed_line_refuses_the_run(self):
+        cases = [(["--rule", "R-NOPE-1"], "no rule test for ['R-NOPE-1']"),
+                 (["--rules-file", self.rules_file("R-ID-1\nR-ID-1 R-MSG-3\n")],
+                  "line 2 is not one rule ID: 'R-ID-1 R-MSG-3'"),
+                 (["--rules-file", "/no/such/rules.txt"], "cannot read --rules-file /no/such/rules.txt")]
+        for argv, want in cases:
+            ran = []
+            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo_tests(ran)):
+                code, out = cli(["--base-url", "http://127.0.0.1:9"] + argv)
+            self.assertEqual(code, 2, out)
+            self.assertTrue(out[0].startswith("REFUSED ") and want in out[0], out)
+            self.assertEqual(ran, [])
