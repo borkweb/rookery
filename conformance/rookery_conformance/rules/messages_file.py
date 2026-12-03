@@ -63,7 +63,6 @@ def unknown_sha(n=1):
 NOISE_HEADERS = {"date", "content-length"}
 MISSING = object()
 TOKENS = re.compile(r"[A-Za-z0-9]+|[^A-Za-z0-9]+")
-WORD = re.compile(r"[A-Za-z0-9]+")
 
 
 def kind(v):
@@ -71,21 +70,9 @@ def kind(v):
 
 
 def template(values):
-    """A token template of strings that vary per request: each run of letters and digits that differs between them is
-    a wildcard, and every other token must be the same. When they do not split alike, the tokens they share at the
-    start and the end stay, and what is between them is a wildcard."""
+    """The template of strings that vary: the tokens that they all share at the start and at the end, with anything
+    between them. A token is a run of letters and digits, or a run of other characters."""
     split = [TOKENS.findall(v) for v in values]
-    if len({len(t) for t in split}) == 1:
-        parts = []
-        for column in zip(*split):
-            if len(set(column)) == 1:
-                parts.append((re.escape(column[0]), column[0]))
-            elif all(WORD.fullmatch(t) for t in column):
-                parts.append(("[A-Za-z0-9]+", "*"))
-            else:
-                break
-        else:
-            return re.compile("".join(p for p, _ in parts)), "".join(s for _, s in parts)
     head = 0
     while all(len(t) > head for t in split) and len({t[head] for t in split}) == 1:
         head += 1
@@ -100,9 +87,9 @@ def differences(theirs, one, again, other, at=""):
     """Where carol's answer about a file that exists differs from her answers about files that do not, all masked: one
     and again are two answers about the same unknown hash, other is about a second one (D-42 as ruled).
     - A value that all three share must be in theirs and equal.
-    - A value equal in one and again but not in other is derived from the hash (an ETag): theirs must have its type.
-    - A value that differs between one and again is per-request noise: a string must match their token template;
-      another value must have its type. Lists of one length are compared item by item.
+    - A value that varies, between one and again (per-request noise) or only for other (derived from the hash, such
+      as an ETag): a string must match their template, the tokens that all three share at the start and the end
+      with anything between; another value must have its type. Lists of one length are compared item by item.
     - A key present in only some of the three may be noise or derived: theirs may leave it out. A key in none of the
       three is a difference, because it can tell the two files apart."""
     where = at or "/"
@@ -125,8 +112,8 @@ def differences(theirs, one, again, other, at=""):
         return [p for n, item in enumerate(theirs) for p in differences(item, *(x[n] for x in three), f"{at}/{n}")]
     if one == again == other:
         return [] if theirs == one else [f"{where}: {json.dumps(theirs)}, expected {json.dumps(one)}"]
-    if one == again or not all(isinstance(x, str) for x in (theirs, *three)):
-        # Derived from the hash, or noise that is not a string: only its type is held.
+    if not all(isinstance(x, str) for x in (theirs, *three)):
+        # A value that varies and is not a string: only its type is held.
         return [] if kind(theirs) == kind(one) else [f"{where}: {json.dumps(theirs)}, a {kind(theirs)} where the "
                                                      f"unknown answers carry a {kind(one)}"]
     rx, shown = template(three)

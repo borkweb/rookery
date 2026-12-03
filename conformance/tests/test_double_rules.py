@@ -9,6 +9,8 @@ from support import SPEC
 from task_double import BUGS, TaskDouble
 from rookery_conformance.checks import ResponseChecker
 from rookery_conformance.rules import RULE_TESTS
+from rookery_conformance.rules.kit import sha256
+from rookery_conformance.rules.messages_file import differences, same_but_id
 
 # rule ID -> [(fault, a line of the problem that the fault must cause)]
 GET = "carol's GET answer for alice's file against her answers for files nobody uploaded, hashes masked: "
@@ -18,6 +20,8 @@ LEAKS = [
     ("leak404_header", HEAD + "header /rookery-file: \"exists\", which no answer for an unknown file carries"),
     ("noisyleak", GET + "/message: \"a file with this hash exists (request "),
     ("noisyleak_next", GET + "/next/0: \"a file with this hash exists (request "),
+    ("truncleak", GET + "/message: \"a file "),
+    ("suffixleak", GET + "/message: \"no route GET /files/<sha256> (it exists)\", expected"),
 ]
 FAULTS = {
     "R-MSG-12": [("channels_reversed", "the channels: [[\"y\", 1], [\"x\", 2]], expected [[\"x\", 2], [\"y\", 1]]")],
@@ -32,8 +36,8 @@ FAULTS = {
 # rule ID -> faults that the contract allows, so the test must still pass (D-42: the hash, values derived from it,
 # and per-request noise)
 ALLOWED = {
-    "R-FILE-4": ["reqid", "pathhdr", "etag"],
-    "R-FILE-5": ["reqid", "pathhdr", "etag"],
+    "R-FILE-4": ["reqid", "pathhdr", "etag", "nanoid"],
+    "R-FILE-5": ["reqid", "pathhdr", "etag", "nanoid"],
 }
 
 
@@ -73,9 +77,38 @@ class RulesOnTheDouble(unittest.TestCase):
                     self.assertEqual(run_on(rule_test(rule_id), TaskDouble(bugs={fault})), [], fault)
 
     def test_the_file_tests_mask_the_hash_that_the_404_names(self):
-        # The double's hidden 404 names the hash asked for. Unmasked, its message differs between the two unknown
-        # hashes, so it reads as a value derived from the hash and only its type is held: leak404 then passes.
+        # The double's hidden 404 names the hash asked for. Unmasked, that message varies with the hash, so only its
+        # head is held, and suffixleak passes. Masked, the unknown answers agree, and suffixleak fails.
         test = rule_test("R-FILE-5")
         with mock.patch("rookery_conformance.rules.messages_file.same_but_id", lambda value, sha: value):
-            self.assertEqual(run_on(test, TaskDouble(bugs={"leak404"})), [])
-        self.assertNotEqual(run_on(test, TaskDouble(bugs={"leak404"})), [])
+            self.assertEqual(run_on(test, TaskDouble(bugs={"suffixleak"})), [])
+        self.assertNotEqual(run_on(test, TaskDouble(bugs={"suffixleak"})), [])
+
+class TheComparison(unittest.TestCase):
+    """differences() on fixed answers, as D-42 is ruled: the hash, values derived from it and noise may differ."""
+
+    def unknown(self, rid):
+        return {"reason": "route_not_found", "message": f"no route GET /files/<sha256> (request {rid})"}
+
+    def test_noise_that_splits_otherwise_in_carol_s_answer_passes(self):
+        # A nanoid may hold a '-': carol's does, the three unknown ones do not.
+        mine = self.unknown("aB3x-9Qz")
+        self.assertEqual(differences(mine, self.unknown("aB3x9Qzk"), self.unknown("Zr81mPq0"),
+                                     self.unknown("k2Lw7sXe")), [])
+
+    def test_a_leak_in_a_value_derived_from_the_hash_fails(self):
+        one = {"message": "no route GET /files/fc54daf6865c"}
+        other = {"message": "no route GET /files/8d73a4981a60"}
+        found = differences({"message": "a file 0123456789ab exists"}, one, dict(one), other)
+        self.assertEqual(len(found), 1)
+        self.assertIn('which does not match "no route GET /files/*"', found[0])
+
+    def test_masking_holds_a_message_that_names_the_hash_to_equality(self):
+        # Unmasked, a message that names the hash varies with it, so only its head is held and a leak after the
+        # hash passes. Masked, the three unknown answers agree, and carol's must equal them.
+        a, b, s = (sha256(x) for x in (b"a", b"b", b"s"))
+        unknown = [{"message": f"no route GET /files/{h}"} for h in (a, a, b)]
+        mine = {"message": f"no route GET /files/{s} (it exists)"}
+        self.assertEqual(differences(mine, *unknown), [])
+        masked = [same_but_id(u, h) for u, h in zip(unknown, (a, a, b))]
+        self.assertEqual(len(differences(same_but_id(mine, s), *masked)), 1)

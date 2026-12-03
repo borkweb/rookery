@@ -101,6 +101,7 @@ rest of the rule and still pass. These are follow-ups for the contract's Test li
 ## Known limits
 
 - R-FILE-4 and R-FILE-5 compare carol's answer for a file she may not read with her answers for files nobody uploaded: two about one unknown hash and one about a second (DEFAULT D-42). The answers may differ only in the hash, in values derived from it (such as an ETag) and in per-request noise, matched token by token. A key or header that a correct server sends on some answers and not on others, such as a sampled trace header, is in none of the unknown answers when it happens to come only with carol's, so the test then fails at random.
+- In the same comparison, a string that varies between the unknown answers, as per-request noise or as a value derived from the hash, is matched against the tokens that all three share at its start and its end, with anything between. A leak inside that varying middle span passes.
 
 ## coverage.json
 

@@ -55,6 +55,11 @@ BUGS = {
                       "there that the file exists (R-FILE-5)",
     "pathhdr": "every error carries an X-Request-Path header with the request's path, as the contract allows",
     "etag": "every error carries an ETag over its body, which names the path, as the contract allows",
+    "truncleak": "a 404 for a file names the first 12 digits of its hash, and a non-reader's 404 for a stored file "
+                 "says that the file exists (R-FILE-5)",
+    "suffixleak": "a non-reader's 404 for a stored file names the hash, then says that the file exists (R-FILE-5)",
+    "nanoid": "every error message ends in a random 8-character request ID; the one in a non-reader's 404 for a stored "
+              "file holds a '-', as a nanoid may, the others do not, as the contract allows",
 }
 
 
@@ -155,6 +160,10 @@ class TaskDouble:
                 out["next"] = out["next"] + [f"{e.leak or 'try again'} {noise}"]
             if "pathhdr" in self.bugs:
                 extra = extra + [("X-Request-Path", url.path)]
+            if "nanoid" in self.bugs:
+                alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+                rid = "".join(secrets.choice(alphabet) for _ in range(8))
+                out["message"] = f"{out['message']} (request {rid[:4] + '-' + rid[5:] if e.leak else rid})"
             if "etag" in self.bugs:
                 extra = extra + [("ETag", '"' + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:16] + '"')]
         else:
@@ -1022,6 +1031,10 @@ class TaskDouble:
             # The message names the hash asked for, as a real server's path echo does.
             message = "a file with this hash exists, but you cannot read it" if sha in self.files and \
                 "leak404" in self.bugs else f"no route {m} /files/{sha}"
+            if "suffixleak" in self.bugs and sha in self.files:
+                message = f"no route {m} /files/{sha} (it exists)"
+            if "truncleak" in self.bugs:
+                message = f"a file {sha[:12]} exists" if sha in self.files else f"no route {m} /files/{sha[:12]}"
             leak = [("Rookery-File", "exists")] if sha in self.files and "leak404_header" in self.bugs else []
             said = "a file with this hash exists" if sha in self.files else None
             raise Err(404, "route_not_found", "check the path", message, leak, said)
