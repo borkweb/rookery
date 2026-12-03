@@ -5,12 +5,12 @@ It stands in for `Client` under `kit.Run` and the replayer: `send(method, path, 
 `Response`. It serves posts, replies, edits, deletes, reactions, labels, channels and user schemas; files; tasks and
 their operations, claims, leases on the test clock and lapses; needs; proof; cards and source cards; the inbox and
 resolve; links, their removal, `/refs` and backlinks; board counts, task history, search, moves and batches;
-idempotency keys; events (with a long-poll wait and pruning), the head and `/meta`. Every answer passes through the
-kit's schema and record checks, as a server's does.
+idempotency keys; events (with a long-poll wait and pruning), the head and `/meta`; and the MCP endpoint, from
+task_double_mcp.py. Every answer passes through the kit's schema and record checks, as a server's does.
 
 It is built from behavior.md and the schemas, and checked against the recorded fixtures that test_task_double.py
-replays. It is not a server: it has no MCP or shared tasks, it checks few arguments, and it answers 404
-route_not_found for every route it does not serve.
+replays. It is not a server: it has no shared tasks, it checks few arguments, and it answers 404 route_not_found for
+every route it does not serve.
 
 `bugs` names deliberate faults, one behavior each, so that a rule test can be shown to fail against it (see BUGS).
 """
@@ -26,6 +26,7 @@ import unicodedata
 import urllib.parse
 
 from live_double import CAPABILITIES, meta
+from task_double_mcp import MCP_BUGS, McpMixin, McpReply
 from rookery_conformance.http import Response
 from rookery_conformance.replay import CONTROL_LITERAL
 
@@ -258,6 +259,7 @@ BUGS = {
     "link_remove_owner_first": "a link removal checks the remover before the link, so an unknown link gets 403 "
                                "(R-LINK-8)",
 }
+BUGS.update(MCP_BUGS)
 
 
 class Err(Exception):
@@ -292,7 +294,7 @@ def cut(text, n):
     return text if len(text) <= n else text[:n - 1] + "…"
 
 
-class TaskDouble:
+class TaskDouble(McpMixin):
     def __init__(self, bugs=(), replay_stored=False):
         self.bugs = set(bugs) | ({"replay_stored"} if replay_stored else set())
         self.check_person = None  # with needs_need_read, the person whose needs op is checked
@@ -329,6 +331,7 @@ class TaskDouble:
         self.retention = body.get("eventRetentionMs", 2592000000)
         self.pruned = 0  # the number of events deleted from the front of the log (the watermark)
         self.pages = {}  # page token -> (kind, its query, the position the next page starts after)
+        self.mcp_reset(body)
 
     def now(self):
         return self.frozen if self.frozen is not None else int(time.time() * 1000) + self.offset
@@ -378,6 +381,12 @@ class TaskDouble:
         else:
             extra = list(self.out_headers)
         hs = [("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")] + extra
+        if isinstance(out, McpReply):
+            hs += out.headers
+            if out.body is None:
+                return Response(out.status, hs, b"", 0.0, 0.0)
+            hs.append(("Content-Type", "application/json"))
+            return Response(out.status, hs, json.dumps(out.body).encode(), 0.0, 0.0)
         if isinstance(out, bytes):
             hs.append(("Content-Type", "application/octet-stream"))
             raw = b"" if method == "HEAD" else out
@@ -433,6 +442,8 @@ class TaskDouble:
     # --- routes ---
 
     def route(self, m, p, q, h, raw):
+        if p == "/mcp":
+            return self.mcp_route(m, h, raw)
         if p.startswith("/test/"):
             self.who(h, control=True)
             return self.test_route(m, p, self.json_body(raw))
@@ -449,6 +460,7 @@ class TaskDouble:
             out["limits"]["maxCheckoutLeaseMs"] = self.max_checkout
             out["limits"]["maxWaitMs"] = self.max_wait
             out["limits"]["eventRetentionMs"] = self.retention
+            out["limits"]["mcpSessionIdleMs"] = self.idle_ms
             out["proofPolicy"] = {"origins": list(self.origins)}
             out["now"] = stamp(self.now())
             return 200, out
@@ -566,7 +578,7 @@ class TaskDouble:
         key = h.get("idempotency-key")
         if key is None:
             return self.write_op(m, actor, b, rest, body, h)
-        scope = (actor, b, self.key_kind(m, rest, body), key)
+        scope = (person_of(actor) if h.get("x-mcp-key-person") else actor, b, self.key_kind(m, rest, body), key)
         self.sweep(b, actor)
         if scope in self.keys:
             if "error" in self.keys[scope]:
@@ -689,7 +701,7 @@ class TaskDouble:
         rec = self.msgs.get(mid)
         self.moved_from(rec, b)
         if rec is None or rec["board"] != b:
-            raise Err(404, "message_not_found")
+            raise Err(404, "message_not_found", "ids look like msg_...; read the channel to find one")
         if live and rec["deleted"]:
             raise Err(409, "message_deleted")
         return rec

@@ -11,7 +11,8 @@ from rookery_conformance.replay import Replayer
 FIXTURES = ["claim-and-lose", "claim-lost-after-lapse", "claim-replay-after-end", "same-key-claims",
             "create-claim-replay", "person-matches-actors", "task-history", "link-stub", "post", "events-page",
             "idempotent-replay", "backlinks-stub", "board-counts", "cursor-pruned",
-            "search-text", "batch-partial-failure", "batch-depends-on"]
+            "search-text", "batch-partial-failure", "batch-depends-on", "mcp-initialize-and-call",
+            "mcp-idempotency-key", "mcp-session-lifetime", "mcp-i-json"]
 
 
 class FixturesOnTheDouble(unittest.TestCase):

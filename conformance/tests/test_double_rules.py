@@ -52,7 +52,8 @@ FAULTS = {
     "R-CLAIM-3": [("holder_actor", "bob renews with alice's epoch and token: POST")],
     "R-CLAIM-4": [("token_in_read", "the thread contains the token"),
                   ("token_in_task_item", "a task blocked for a person: the inbox with the blocked task contains its "
-                                         "token")],
+                                         "token"),
+                  ("mcp_brief_token", "MCP rookery_brief: the brief contains the token")],
     "R-CLAIM-5": [("assign_person_only", "bob/claude:y claims a task for bob/claude:x: POST")],
     "R-CLAIM-6": [("record_by_person", "alice/claude:b completes with no credentials: POST")],
     "R-CLAIM-7": [("claim_ready_ignores_for", "the task bob got: "),
@@ -206,20 +207,18 @@ FAULTS = {
     "R-SOURCE-1": [("source_key_global", "the same key on beta: POST /boards/beta/cards answered 200, expected 201")],
     "R-SOURCE-2": [("source_same_edits", "replayed and the ID: [null, "),
                    ("source_moves_channel", "\"open\", \"other/place\"], expected")],
-    "R-SOURCE-3": [("source_any_actor", "alice/claude:x writes a tracker card: POST")],
+    "R-SOURCE-3": [("source_any_actor", "alice/claude:x writes a tracker card: POST"),
+                   ("mcp_card_any_actor", "MCP rookery_card: rookery_card's isError ('invalid_card: ")],
     "R-SOURCE-4": [("source_guard_person", "alice sets team=x: POST")],
     "R-SOURCE-5": [("close_no_choice", "rookery.inbox and rookery.choice: [\"done\", null]"),
                    ("close_again_event", "the head after the second close: ")],
-    "R-SOURCE-6": [("resolve_source_ok", "alice resolves her source card: POST")],
+    "R-SOURCE-6": [("resolve_source_ok", "alice resolves her source card: POST"),
+                   ("mcp_resolve_source_ok", "MCP rookery_resolve: rookery_resolve on the source card: isError False")],
     "R-SOURCE-7": [("inbox_source_null", "the inbox's items and their source: [[")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.
-DOUBLE_GAPS = {
-    "R-CLAIM-4": "MCP rookery_brief: route not served: MCP initialize: POST /mcp answered 404",
-    "R-SOURCE-3": "MCP rookery_card: route not served: MCP initialize: POST /mcp answered 404",
-    "R-SOURCE-6": "MCP rookery_resolve: route not served: MCP initialize: POST /mcp answered 404",
-}
+DOUBLE_GAPS = {}
 # rule ID -> faults that the contract allows, so the test must still pass (D-42: the hash, values derived from it,
 # and per-request noise)
 ALLOWED = {
