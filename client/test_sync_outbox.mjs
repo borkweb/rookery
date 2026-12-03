@@ -38,7 +38,7 @@ test('R-SYNC-C2 an op that cannot be migrated waits in attention; the others are
     for (const text of texts) enqueue(store, { op: 'message.post', board: 'team-web', idempotencyKey: `c2-${text}`, body: { channel: 'c2', text } }, { contract: '0.2.0', remoteKey: KEY });
     store.close?.();
     // The client's contract changed the shape of `two`, and has no way to rewrite it.
-    const migrations = { '0.2.0': { to: '0.3.0', migrate(op) { if (op.body.text === 'two') throw new Error('no 0.3.0 shape'); return op; } } };
+    const migrations = { '0.2.0': { to: '0.3.0', migrate(op) { if (op.body.text === 'two') throw new Error('no 0.3.0 shape'); return op; } }, '0.3.0': { to: '0.4.0', migrate: (op) => op } };
     const entry = await sendOutbox({ home: b.rk, server: 'example', env: tokenEnv(), migrations });
     assert.deepStrictEqual([entry.name, entry.sent, entry.attention, entry.error], ['example', 2, 1, null], JSON.stringify(entry));
     for (const text of ['one', 'three']) {
