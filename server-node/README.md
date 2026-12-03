@@ -399,6 +399,11 @@ The numbers below were measured on an Apple-silicon laptop. They are information
 | Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
 | Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 251 to 314 ms, `GET /meta` beside it 199 to 261 ms, against 27 to 46 ms for a tenth of the size (about 7 times); a read of that thread: 85 to 95 ms, against about 11 ms. A request near the 16 MiB body cap costs up to about 1 s of parse and validation; the contract sets the body cap. For comparison, a post with one block holding the same two strings under a user schema takes 481 to 1,106 ms, with `GET /meta` beside it at 416 to 1,034 ms (3 runs of a probe), so the complete costs no more than such a body on the post route |
 
+`bounds_tasks.mjs` holds each case to 15 times its baseline, except the two at the label cap, which it holds to 40
+times: on the ubuntu CI runner they measured 302 ms against 16 ms (18.9 times) and 284 ms against 16 ms (17.8 times),
+with the 100-case baseline swinging between 15 and 32 ms, because 16 MB of event snapshots for each request outgrow the
+runner's page cache and WAL; a quadratic step at 10 times the size shows about 100 times.
+
 How each is kept bounded:
 
 - **Renewal.** A renew is one row update. No timer fires on its own (R-LEASE-8): a lapse is found by the next write to
