@@ -256,7 +256,7 @@ export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_
 // stalled TLS handshake, and so the process, alive. Redirects are never followed (a 3xx is an answer, step 7). Any failure
 // is { transport }, a fixed value: an error can hold the URL.
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-export function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
+export function request(url, path, { method = 'GET', headers = {}, body, timeoutMs, maxBytes = MAX_BODY_BYTES }) {
   let u;
   try {
     u = new URL(url);
@@ -287,7 +287,7 @@ export function request(url, path, { method = 'GET', headers = {}, body, timeout
         res.on('data', (c) => {
           // N-2: a body over the cap is a transport failure, and the request is destroyed at once.
           size += c.length;
-          if (size > MAX_BODY_BYTES) { finish({ transport: 'too_large' }); return; }
+          if (size > maxBytes) { finish({ transport: 'too_large' }); return; }
           chunks.push(c);
         });
         res.on('error', () => finish({ transport: 'failed' }));

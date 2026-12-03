@@ -445,7 +445,13 @@ export async function runSync(c) {
       s.pulled = await pullServer({ home, name, env: c.env, mode, sent: s });
     } catch (e) {
       s.pulled = { boards: [], inbox: 'unreadable' };
-      const why = typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : 'internal';
+      // R2-N3: a node:sqlite error names its SQLite result code (busy 5, corrupt 11 or not a database 26, full 13).
+      const SQLITE = { 5: 'store_busy', 11: 'store_corrupt', 13: 'disk_full', 26: 'store_corrupt' };
+      // A transaction that cannot start because another process holds the file is store_unwritable, "the store is
+      // busy" (store.mjs tx): that one is store_busy too.
+      const why = Number.isInteger(e?.errcode) && SQLITE[e.errcode & 0xff] ? SQLITE[e.errcode & 0xff]
+        : e?.code === 'store_unwritable' && /\bbusy\b/.test(String(e.message)) ? 'store_busy'
+          : typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : 'internal';
       process.stderr.write(`rookery: the local copy of ${name} could not be used (${why}); its pull was skipped\n`);
     }
     return s;

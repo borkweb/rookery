@@ -24,6 +24,10 @@ const POST_WRITE = { pages: 2, reads: 5 }; // G18
 const CURSOR_RE = /^[A-Za-z0-9._~-]{1,128}$/;
 
 // The statuses of `sync --json` `pulled` (G23).
+// R2-2: a pull read (snapshot, events, thread, inbox) may be up to 20 MiB, so one message at the server's 16 MiB body
+// limit, alone on a page, still fits. The batch send keeps its 8 MiB cap.
+const PULL_MAX_BYTES = 20 * 1024 * 1024;
+
 export const PULL_STATUSES = ['ok', 'reread', 'pending', 'unsynced', 'forbidden', 'board_not_found', 'capability_missing', 'marked', 'backoff', 'locked', 'unreachable', 'too_large', 'cursor_expired', 'usage', 'snapshot_incomplete', 'unreadable'];
 
 // A preflight or answer stop, as a pull status (G22).
@@ -57,6 +61,7 @@ function dropThread(copy, board, root) {
   copy.run('DELETE FROM tasks WHERE board = ? AND id = ?', board, root);
   copy.run('DELETE FROM links WHERE board = ? AND root = ?', board, root);
   copy.run('DELETE FROM dirty WHERE board = ? AND root = ?', board, root);
+  copy.run('DELETE FROM oversized WHERE board = ? AND root = ?', board, root);
 }
 
 const markDirty = (copy, board, root) => copy.run('INSERT INTO dirty (board, root) VALUES (?, ?) ON CONFLICT (board, root) DO NOTHING', board, root);
@@ -103,6 +108,7 @@ function writeThread(copy, board, root, view) {
     if (x && typeof x.id === 'string') copy.run('INSERT INTO links (board, id, root, json) VALUES (?, ?, ?, ?) ON CONFLICT (board, id) DO UPDATE SET root = excluded.root, json = excluded.json', board, x.id, root, JSON.stringify(x));
   }
   copy.run('DELETE FROM dirty WHERE board = ? AND root = ?', board, root);
+  copy.run('DELETE FROM oversized WHERE board = ? AND root = ?', board, root);
 }
 
 // ---- one server's pull ----------------------------------------------------------------------------------------
@@ -127,7 +133,7 @@ class Pull {
       if (left <= 0) return { stop: 'pending' };
       if (left < timeoutMs) { timeoutMs = left; capped = true; }
     }
-    const res = await request(this.entry.url, path, { timeoutMs, headers: { 'Rookery-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
+    const res = await request(this.entry.url, path, { timeoutMs, maxBytes: PULL_MAX_BYTES, headers: { 'Rookery-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
     if (capped && res.transport === 'timeout') return { stop: 'pending' };
     // G6: a body over the cap is the board's problem, never the server's: no back-off.
     if (res.transport === 'too_large') return { tooLarge: true };
@@ -226,7 +232,7 @@ class Pull {
     // The swap: the board's rows become the staged rows, with the first page's cursor, in one transaction.
     const swapped = this.txGen(board, gen, () => {
       const c = this.copy;
-      for (const t of ['messages', 'tasks', 'links', 'dirty']) c.run(`DELETE FROM ${t} WHERE board = ?`, board);
+      for (const t of ['messages', 'tasks', 'links', 'dirty', 'oversized']) c.run(`DELETE FROM ${t} WHERE board = ?`, board);
       c.run("INSERT OR REPLACE INTO messages (board, id, root, json, deleted, pos) SELECT board, id, root, json, deleted, pos FROM staging WHERE board = ? AND generation = ? AND kind = 'message' ORDER BY rowid", board, gen);
       c.run("INSERT OR REPLACE INTO tasks (board, id, json) SELECT board, id, json FROM staging WHERE board = ? AND generation = ? AND kind = 'task' ORDER BY rowid", board, gen);
       c.run("INSERT OR REPLACE INTO links (board, id, root, json) SELECT board, id, root, json FROM staging WHERE board = ? AND generation = ? AND kind = 'link' ORDER BY rowid", board, gen);
@@ -285,17 +291,17 @@ class Pull {
   // Thread reads of the board's dirty roots, oldest mark first, at most `max` (G7, G14).
   async threads(board, gen, max) {
     const roots = this.copy.all('SELECT root FROM dirty WHERE board = ? ORDER BY rowid LIMIT ?', board, max).map((r) => r.root);
-    let tooLarge = false;
+    let oversized = false;
     for (const root of roots) {
       const r = await this.get(`/boards/${enc(board)}/messages/${enc(root)}`);
       if (r.locked) return { stop: 'locked' };
       if (r.tooLarge) {
-        // I4: the root keeps its dirty mark and moves to the back, and the other roots go on; the board reports
-        // too_large at the end of the round.
-        tooLarge = true;
+        // R2-1: the root leaves `dirty` for `oversized`, so it is not read again in every sync; a later event that
+        // touches it marks it dirty for one more try. Its last stored record stays. The other roots go on.
+        oversized = true;
         if (!this.txGen(board, gen, () => {
           this.copy.run('DELETE FROM dirty WHERE board = ? AND root = ?', board, root);
-          this.copy.run('INSERT INTO dirty (board, root) VALUES (?, ?)', board, root);
+          this.copy.run('INSERT INTO oversized (board, root) VALUES (?, ?) ON CONFLICT (board, root) DO NOTHING', board, root);
         })) return { gone: true };
         continue;
       }
@@ -309,7 +315,7 @@ class Pull {
       if (r.http) return this.httpStatus(board, gen, r);
       if (!this.txGen(board, gen, () => writeThread(this.copy, board, root, r.body))) return { gone: true };
     }
-    return tooLarge ? this.setStatus(board, gen, 'too_large') : {};
+    return oversized ? { oversized: true } : {};
   }
 
   // One board: a snapshot when it has no cursor or needs one, then events, then thread reads. Returns
@@ -333,10 +339,12 @@ class Pull {
     if (e.stop || e.expired || e.gone || e.status) return { events: 0, more: false, ...e };
     const t = await this.threads(board, gen, postWrite ? POST_WRITE.reads : DIRTY_READS);
     if (t.stop || t.gone || t.status) return { ...t, events: e.events, more: e.more };
-    // G23: synced_at moves only when the round reached the board's head.
+    // G23: synced_at moves only when the round reached the board's head. R2-1: a thread too large to read is not a
+    // failure of the board: it counts as clean, for synced_at and the inbox, with the reason thread_too_large.
     const status = snap && again ? 'reread' : 'ok';
-    this.setStatus(board, gen, status, null, { synced: !e.more });
-    return { status, reason: null, events: e.events, more: e.more };
+    const reason = t.oversized ? 'thread_too_large' : null;
+    this.setStatus(board, gen, status, reason, { synced: !e.more });
+    return { status, reason, events: e.events, more: e.more };
   }
 
   // The server's inbox for the boards that pulled cleanly this round (G15). A failure keeps the old items.
@@ -413,7 +421,7 @@ export async function pullServer({ home, name, env = process.env, mode = 'sync',
       const oldT = ckvGet(copy, 'token_hash');
       const oldU = ckvGet(copy, 'url_hash');
       if (oldT !== null && oldT !== th) {
-        for (const t of ['messages', 'tasks', 'links', 'dirty', 'inbox']) copy.run(`DELETE FROM ${t}`);
+        for (const t of ['messages', 'tasks', 'links', 'dirty', 'oversized', 'inbox']) copy.run(`DELETE FROM ${t}`);
         copy.run('UPDATE boards SET cursor = NULL, needs_snapshot = 1, synced_at = NULL');
       } else if (oldU !== null && oldU !== uh) {
         copy.run('UPDATE boards SET needs_snapshot = 1');

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS tasks (board TEXT NOT NULL, id TEXT NOT NULL, json TE
 CREATE TABLE IF NOT EXISTS links (board TEXT NOT NULL, id TEXT NOT NULL, root TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (board, id));
 CREATE INDEX IF NOT EXISTS links_root ON links(board, root);
 CREATE TABLE IF NOT EXISTS dirty (board TEXT NOT NULL, root TEXT NOT NULL, PRIMARY KEY (board, root));
+CREATE TABLE IF NOT EXISTS oversized (board TEXT NOT NULL, root TEXT NOT NULL, PRIMARY KEY (board, root));
 CREATE TABLE IF NOT EXISTS staging (
   board TEXT NOT NULL, generation INTEGER NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, root TEXT NOT NULL,
   json TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL DEFAULT 0
@@ -84,7 +85,8 @@ export function nextGeneration(copy) {
 const MESSAGE_KEYS = ['id', 'channel', 'text', 're', 'replyTo', 'by', 'labels', 'reactions', 'attachments', 'blocks', 'from', 'noSync', 'revision', 'createdAt'];
 const TASK_KEYS = ['state', 'owner', 'for', 'needs', 'claim', 'leaseMs', 'result', 'reason', 'blockKind', 'requireVerified', 'participation', 'max', 'completion', 'blind', 'participants', 'results'];
 const LINK_KEYS = ['id', 'ref', 'from', 'to', 'by', 'createdAt', 'target'];
-const TARGET_KEYS = ['ref', 'board', 'id', 'status', 'stub', 'kind', 'message', 'task'];
+// R2-N2: a link target is always the slim R-SNAP-6 form, whether it came from a snapshot or a thread read.
+const TARGET_KEYS = ['ref', 'board', 'id', 'status', 'stub', 'kind'];
 const INBOX_KEYS = ['id', 'type', 'board', 'channel', 'by', 'for', 'createdAt', 'question', 'options', 'recommendation', 'source', 'text', 'labels', 'needs', 'link', 'previousStatus'];
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -95,12 +97,7 @@ export const cleanTask = (t) => pick(t, TASK_KEYS);
 export function cleanLink(l) {
   const out = pick(l, LINK_KEYS);
   if (!out) return null;
-  if (isObj(out.target)) {
-    const t = pick(out.target, TARGET_KEYS);
-    if (isObj(t.message)) t.message = cleanMessage(t.message);
-    if (isObj(t.task)) t.task = cleanTask(t.task);
-    out.target = t;
-  }
+  if (isObj(out.target)) out.target = pick(out.target, TARGET_KEYS);
   return out;
 }
 export function cleanInboxItem(i) {
@@ -150,7 +147,7 @@ export function syncedSet(config, name, state, copy) {
 // Drop one board's copy: its row, messages, task views, links, dirty roots, staged rows and inbox items. One
 // transaction; a pull that read the old generation then commits nothing for the board (G20).
 export function dropBoard(copy, board) {
-  for (const t of ['boards', 'messages', 'tasks', 'links', 'dirty', 'staging', 'inbox']) copy.run(`DELETE FROM ${t} WHERE board = ?`, board);
+  for (const t of ['boards', 'messages', 'tasks', 'links', 'dirty', 'oversized', 'staging', 'inbox']) copy.run(`DELETE FROM ${t} WHERE board = ?`, board);
 }
 
 // ---- follow and unfollow ------------------------------------------------------------------------------------------
