@@ -155,8 +155,8 @@ function writeCard(ctx, a) {
 function updateSourceCard(ctx, old, a, block, text) {
   const labels = old.labels;
   const was = labels['rookery.inbox'];
-  // A closed card stays closed unless the update asks again.
-  const inbox = a.ask ? 'open' : (was === 'done' ? 'done' : undefined);
+  // From the new content, as R-CARD-1 sets it: open with an ask, else none, whatever the card had before.
+  const inbox = a.ask ? 'open' : undefined;
   const same = JSON.stringify(JSON.parse(old.blocks)) === JSON.stringify([block]) && old.text === text && labels['rookery.status'] === a.status && was === inbox;
   if (same) return { status: 200, body: { ref: qualify(ctx, ctx.board, old.id), message: messageOf(old), cursor: cursorOf(ctx.store.head()), replayed: true } };
   labels['rookery.status'] = a.status;

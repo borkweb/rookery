@@ -414,7 +414,6 @@ change.
 | R-LEASE-2 records every lapse of a board "first", and "the expiry is its own atomic step". | server-node reads "its own atomic step" as: each expiry is atomic, and apart from the write's own step. Each expiry's state change, `task.expired` and `task.ready` commit together, in a transaction of up to 500 expiries, with a turn of the event loop between transactions, so 10,000 lapses do not stop the server for half a second. Every lapse on the board is recorded before the write's idempotency lookup and its own events, and stays recorded when the write fails. Each transaction reads the lapsed claims again inside itself, so a lapse is recorded exactly once, even when another write runs between two transactions and records lapses too. |
 | A card's `links` (R-CARD-7) need links, which B4 serves. | A card with a non-empty `links` gets `400 usage` until B4. |
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
-| A source card update without an `ask`, on a card that was closed (`rookery.inbox=done`). R-SOURCE-2 says to set `rookery.inbox` "from the new content as R-CARD-1 does", which has no `done`. | The card stays `done`; an update with an `ask` opens it again. |
 | R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
 
 ## Layout

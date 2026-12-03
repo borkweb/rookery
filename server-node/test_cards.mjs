@@ -100,6 +100,19 @@ describe('source cards (R-SOURCE)', () => {
     assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-2', status: 'done' }, AS_SOURCE)), [409, 'message_deleted']);
   });
 
+  test('R-SOURCE-2, R-CARD-1: an update sets rookery.inbox from the new content: open with an ask, else absent, even on a closed card', async () => {
+    const asked = (await card({ ...SRC, sourceRef: 'T-2b', ...ask() }, AS_SOURCE)).body.message;
+    assert.equal(asked.labels['rookery.inbox'], 'open');
+    assert.equal((await close({ sourceRef: 'T-2b' })).status, 200);
+    const up = await card({ ...SRC, sourceRef: 'T-2b', status: 'in-progress' }, AS_SOURCE);
+    const fresh = await card({ ...SRC, sourceRef: 'T-2c', status: 'in-progress' }, AS_SOURCE);
+    assert.deepEqual([up.status, Object.hasOwn(up.body.message.labels, 'rookery.inbox')], [200, false], JSON.stringify(up.body.message.labels));
+    assert.equal(Object.hasOwn(fresh.body.message.labels, 'rookery.inbox'), false, 'a new card with the same content has none');
+    const again = await card({ ...SRC, sourceRef: 'T-2b', ...ask() }, AS_SOURCE);
+    assert.equal(again.body.message.labels['rookery.inbox'], 'open');
+    assert.equal((await inbox()).body.items.some((i) => i.id.endsWith(asked.id)), true);
+  });
+
   test('R-SOURCE-3: only <person>/source:<source> writes a source card', async () => {
     assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-3' }, { agent: 'claude:x' })), [422, 'invalid_card']);
     assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-3' }, { agent: 'source:other' })), [422, 'invalid_card']);
