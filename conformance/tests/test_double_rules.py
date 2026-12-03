@@ -268,7 +268,11 @@ FAULTS = {
                  ("mcp_no_write_perm", "carol's rookery_post to alpha: a success, expected forbidden"),
                  ("mcp_card_key_ignored", "the second rookery_card's replayed and message ID: [null, "),
                  ("mcp_resolve_key_ignored", "rookery_resolve with idempotencyKey r1 again: an error: invalid_card"),
-                 ("mcp_rpc_key_on_ops", "the JSON-RPC id: the second claim's epoch and replayed: [1, true]")],
+                 ("mcp_rpc_key_on_ops", "the JSON-RPC id: the second claim's epoch and replayed: [1, true]"),
+                 ("mcp_read_not_write", "carol's rookery_post to alpha: a success, expected forbidden"),
+                 ("mcp_no_cursor_others", "rookery_tasks's result matches no 2xx answer of its sync route: sync.yaml "
+                                          "POST /boards/{board}/tasks/{id}/release 200: /: 'cursor' is a required "
+                                          "property")],
     "R-MCP-13": [("mcp_idle_real_time", "the first session after a day and a millisecond idle: POST /mcp answered 200"),
                  ("mcp_idle_short", "MCP tools/call: POST /mcp answered 404, expected 200"),
                  ("mcp_ttl_from_init", "the first session 23 hours after its renew: POST /mcp answered 404")],

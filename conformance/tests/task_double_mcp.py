@@ -91,6 +91,9 @@ MCP_BUGS = {
     "mcp_foreign_ping": "ping and notifications with another person's session are answered (R-MCP-3)",
     "mcp_odd_session_400": "an empty, long or non-ASCII Mcp-Session-Id gets 400, not 404 (R-MCP-3)",
     "mcp_protocol_header_ignored": "an unsupported MCP-Protocol-Version is ignored (R-MCP-3)",
+    "mcp_read_not_write": "a tool checks read on the board where its sync op checks write (R-MCP-12)",
+    "mcp_no_cursor_others": "rookery_resolve and rookery_tasks create, release, fail and block results lose cursor "
+                            "(R-MCP-5)",
 }
 
 
@@ -418,6 +421,9 @@ class McpMixin:
             if isinstance(out.get("message"), dict):
                 out["message"] = {**out["message"], "extra": 1,
                                   "createdAt": out["message"]["createdAt"].replace("Z", "+00:00")}
+        if "mcp_no_cursor_others" in self.bugs and isinstance(out, dict) and (name == "rookery_resolve" or (
+                name == "rookery_tasks" and args.get("op") in ("create", "release", "fail", "block"))):
+            out = {k: v for k, v in out.items() if k != "cursor"}
         result = {"content": [{"type": "text", "text": json.dumps(out)}], "isError": False}
         n = self.mcp_stub_replies
         if n is not None and "mcp_meta_leak" in self.bugs:
@@ -461,10 +467,11 @@ class McpMixin:
         q = {k: v for k, v in (query or {}).items() if v is not None}
         raw = None if body is None else json.dumps(body).encode()
         self.mcp_skip_write = "mcp_no_write_perm" in self.bugs
+        self.mcp_write_as_read = "mcp_read_not_write" in self.bugs
         try:
             return self.route(m, path, q, hh, raw)[1]
         finally:
-            self.mcp_skip_write = False
+            self.mcp_skip_write = self.mcp_write_as_read = False
 
     def key_of(self, args, rid, name="id"):
         rpc = "mcp_jsonrpc_id_key" in self.bugs or ("mcp_rpc_key_on_ops" in self.bugs and name == "idempotencyKey")

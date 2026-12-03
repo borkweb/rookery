@@ -61,7 +61,56 @@ class Mcp:
             self.rid = rid - 1
         a = self.request("tools/call", {"name": name, "arguments": arguments}, **kw)
         self.last = a
-        return tool_result(self.r, a, name)
+        got = tool_result(self.r, a, name)
+        if not got[0]:
+            sync_shape(self.r, name, arguments, got[1])
+        return got
+
+
+def sync_route(name, args):
+    """The sync route that a write tool runs (R-MCP-12), as (method, path), or None for a tool that writes nothing."""
+    b, x = "b", "x"
+    if name == "rookery_post":
+        return "POST", f"/boards/{b}/messages/{x}/replies" if args.get("re") else f"/boards/{b}/messages"
+    if name == "rookery_card":
+        return "POST", f"/boards/{b}/cards"
+    if name == "rookery_resolve":
+        return "POST", f"/boards/{b}/links/{x}/resolve" if str(args.get("id", "")).startswith("lnk_") else \
+            f"/boards/{b}/messages/{x}/resolve"
+    if name == "rookery_tasks":
+        op = args.get("op")
+        if op == "create":
+            return "POST", f"/boards/{b}/tasks"
+        if op == "list":
+            return "GET", f"/boards/{b}/tasks"
+        if op == "claim" and args.get("ready"):
+            return "POST", f"/boards/{b}/tasks/claim-ready"
+        return "POST", f"/boards/{b}/tasks/{x}/{op}"
+    return None
+
+
+def sync_shape(r, name, args, result):
+    """A write tool's result is the sync API's JSON (R-MCP-5): it must validate against a 2xx response schema that
+    sync.yaml declares for the tool's sync route. A route the contract does not declare is a problem, so no op goes
+    unchecked."""
+    route = sync_route(name, args)
+    if route is None:
+        return
+    method, path = route
+    found = r.spec.openapi.operation(method, path)
+    if found is None:
+        r.fail(f"{name}'s result: no sync route {method} {path} in the contract")
+        return
+    errors = []
+    for status in sorted(k for k in found[3].get("responses", {}) if k.startswith("2")):
+        d = r.spec.openapi.response(method, path, int(status))
+        if d is None or d.kind != "schema":
+            continue
+        said = r.spec.errors_for(d.schema, result)
+        if not said:
+            return
+        errors.append(f"{d.where}: {said[0][:200]}")
+    r.fail(f"{name}'s result matches no 2xx answer of its sync route: " + "; ".join(errors))
 
 
 def tool_result(r, a, name):

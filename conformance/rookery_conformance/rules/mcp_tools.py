@@ -7,7 +7,7 @@ import os
 import re
 
 from .cross_link import qid, without_carol
-from .kit import URL_PROOF, mid, rule
+from .kit import EVERY, URL_PROOF, board, mid, rule
 from .mcp_session import Mcp, failed, ok
 from .messages_file import differences, header_differences, same_but_id
 from .tasks_inbox import ask_card
@@ -318,9 +318,21 @@ def mcp_12(r):
         r.eq(again.get("replayed"), True, "the second rookery_resolve's replayed")
     r.part("rookery_resolve keys on idempotencyKey", resolve_key)
 
+    def fail_block():
+        # A successful fail and block, so their results meet the sync answers' schemas (Mcp.tool checks them).
+        for op_name, extra in (("fail", {"reason": "it broke"}), ("block", {"reason": "waits on a vendor",
+                                                                             "kind": "external"})):
+            t = mid(r.task(channel=f"q/m12{op_name}"))
+            ok(r, s.tool("rookery_tasks", {"op": "claim", "board": "alpha", "id": t}), f"the claim before {op_name}")
+            got = ok(r, s.tool("rookery_tasks", {"op": op_name, "board": "alpha", "id": t, **extra}), op_name)
+            r.eq((got.get("task") or {}).get("state"), "failed" if op_name == "fail" else "blocked",
+                 f"the task's state after {op_name}")
+    r.part("fail and block", fail_block)
+
     def permission():
-        # The same rules: carol may not write to alpha, through a tool as over HTTP.
-        r.reset(boards=without_carol())
+        # The same rules: carol, who may read alpha but not write to it, may not post there through a tool either.
+        r.reset(boards=[board("alpha", {"alice": EVERY, "bob": EVERY, "dave": EVERY, "carol": ["read"]}),
+                        board("beta")])
         head = r.head()
         failed(r, Mcp(r, who="carol").tool("rookery_post", {"board": "alpha", "channel": "m12/p", "text": "x"}),
                "forbidden", "carol's rookery_post to alpha")
