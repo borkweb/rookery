@@ -105,6 +105,8 @@ BUGS = {
     "claim_ready_ignores_for": "claim-ready picks a task assigned to someone else (R-CLAIM-7)",
     "idem_kind_by_route": "the key scope's kind is the route with its IDs masked, so claims of two tasks, or "
                           "claim-ready in two channels, share one scope (R-IDEM-3)",
+    "card_cursor_first_event": "a card with links answers the cursor of its message.posted, not of its last link.added "
+                               "(R-EVT-9)",
     "card_extra_key": "the message in a card's result carries a 15th key (R-MSG-1)",
     "reserved_condition_refused": "a label condition that names a reserved key gets 400 reserved_label (R-LABEL-5)",
     "claim_ready_newest": "claim-ready takes the newest matching ready task, not the oldest (R-CLAIM-7)",
@@ -1923,8 +1925,9 @@ class TaskDouble(McpMixin):
         if late:
             targets = [self.parse_ref(x, b) for x in body.get("links") or []]
         for tb, tid in targets:
-            cursor = self.new_link(actor, rec, tb, tid)
-        out = self.write_result(rec, cursor)
+            self.new_link(actor, rec, tb, tid)
+        # R-EVT-9: the cursor of the last event the write emitted, its link.added events included.
+        out = self.write_result(rec, cursor if "card_cursor_first_event" in self.bugs else self.head())
         if "card_extra_key" in self.bugs:
             out["message"]["extra"] = 1
         return 201, out

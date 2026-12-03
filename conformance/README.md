@@ -95,6 +95,7 @@ its rule, a server can break the rest of the rule and still pass. These are foll
 
 | Rule | What the rule says that the Test line does not check |
 | --- | --- |
+| R-CARD-7 | A card's write result carries the cursor of the last event it emitted, its `link.added` events included (R-EVT-9). The line checks only the links. The suite tests it in a part past the line: a card with two links answers the head after it. |
 | R-CLAIM-7 | Claim-ready takes the oldest matching ready task. The line never has two ready tasks that the actor may claim, so it cannot see the order. The suite tests the rule here: a part past the line makes two ready tasks in `o/` and expects claim-ready to take the older. |
 | R-INBOX-6 | A resolve with neither `answer` nor `dismiss` gets `400 usage`. The line checks only a dismiss. The suite tests the clause on the link notice route in a part past the line: `{}` gets `400 usage` for a notice and for an unknown link, before `link_not_found`, as `errors.md` orders it. That part needs the link routes (`POST .../links`), so a server that does not serve them fails R-INBOX-6 there with "route not served". |
 | R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |

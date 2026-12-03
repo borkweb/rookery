@@ -96,3 +96,14 @@ def card_7(r):
     r.expect(card(r, channel="c7-bad", links=[f"other:beta:{target}"]), 400, "cross_server_reference",
              "a card with links [other:beta:<id>]")
     r.eq(r.threads(channel="c7-bad").at("threads"), [], "the threads of channel c7-bad")
+
+    def cursor():
+        # R-EVT-9: a write answers the cursor of the last event it emitted, and a card's link.added events are its own.
+        two = [mid(r.post(board="beta", channel="c7c")) for _ in range(2)]
+        head = r.head()
+        a = card(r, channel="c7c", links=[f"beta:{x}" for x in two])
+        if r.expect(a, 201, what="a card with two links"):
+            r.eq([e.get("type") for e in r.all_events(after=head)], ["message.posted", "link.added", "link.added"],
+                 "the events of the card")
+            r.eq(a.at("cursor"), r.head(), "the card's cursor against the head after it")
+    r.part("the cursor of a card with links", cursor)
