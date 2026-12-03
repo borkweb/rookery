@@ -1,0 +1,94 @@
+"""C9 and C10: coverage.json maps every Test line, and the check fails on a deleted entry, a new Test line, an entry
+for a rule that is gone, and an http entry marked tested without a test."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from support import SPEC
+from rookery_conformance import coverage
+from rookery_conformance.registry import names
+
+FIXTURES = [os.path.basename(p)[:-5] for p in SPEC.fixture_paths()]
+
+
+class Coverage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.beh = os.path.join(self.tmp, "behavior.md")
+        self.cov = os.path.join(self.tmp, "coverage.json")
+        shutil.copy(SPEC.behavior_path(), self.beh)
+        shutil.copy(coverage.COVERAGE, self.cov)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_check(self):
+        return coverage.check(self.beh, self.cov, names(), FIXTURES)
+
+    def edit_coverage(self, fn):
+        with open(self.cov) as f:
+            doc = json.load(f)
+        fn(doc["entries"])
+        with open(self.cov, "w") as f:
+            json.dump(doc, f)
+
+    def test_the_real_files_pass(self):
+        problems, counts = self.run_check()
+        self.assertEqual(problems, [])
+        self.assertEqual(counts["lines"], 285)
+        self.assertEqual(counts["tested"] + counts["pending"], counts["http"])
+        self.assertGreater(counts["pending"], 0)
+        print("\n    " + coverage.describe(counts))
+
+    def test_only_the_a1_checks_are_tested(self):
+        tested = sorted({e["rule"] for e in coverage.entries() if e.get("status") == "tested"})
+        self.assertEqual(tested, ["R-TEST-1", "R-TEST-10", "R-TEST-2", "R-TEST-9"])
+
+    def test_a_deleted_entry_fails(self):
+        self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-CLAIM-2")))
+        problems, _ = self.run_check()
+        self.assertEqual(problems, ["R-CLAIM-2: Test line 1 has no entry in coverage.json"])
+
+    def test_a_new_test_line_fails(self):
+        with open(self.beh, "a") as f:
+            f.write("\n**R-TEST-99** A new rule.\nTest: Something new.\n")
+        problems, counts = self.run_check()
+        self.assertEqual(problems, ["R-TEST-99: Test line 1 has no entry in coverage.json"])
+        self.assertEqual(counts["lines"], 286)
+
+    def test_a_second_test_line_in_a_rule_fails(self):
+        text = open(self.beh).read().replace("Test: The suite refuses to run unless",
+                                             "Test: Another line.\nTest: The suite refuses to run unless")
+        with open(self.beh, "w") as f:
+            f.write(text)
+        problems, _ = self.run_check()
+        self.assertEqual(problems, ["R-TEST-1: Test line 2 has no entry in coverage.json"])
+
+    def test_an_entry_for_a_removed_rule_fails(self):
+        self.edit_coverage(lambda es: es.append({"rule": "R-GONE-1", "category": "http", "status": "pending"}))
+        problems, _ = self.run_check()
+        self.assertEqual(problems, ["R-GONE-1: coverage.json has an entry for Test line 1, which behavior.md does "
+                                    "not have"])
+
+    def test_tested_without_a_test_and_pending_with_one_fail(self):
+        def edit(es):
+            next(e for e in es if e["rule"] == "R-CLAIM-2")["status"] = "tested"
+            next(e for e in es if e["rule"] == "R-TEST-9")["status"] = "pending"
+        self.edit_coverage(edit)
+        problems, _ = self.run_check()
+        self.assertEqual(problems, ["R-CLAIM-2: marked tested, but no test name contains R-CLAIM-2",
+                                    "R-TEST-9: marked pending, but 2 tests name R-TEST-9; mark it tested"])
+
+    def test_the_categories_are_checked(self):
+        def edit(es):
+            next(e for e in es if e["rule"] == "R-CLAIM-2").update(category="not-http", reason="x")
+            next(e for e in es if e["rule"] == "R-ID-6")["category"] = "covered-by:R-NOPE-1"
+            next(e for e in es if e["rule"] == "R-MSG-3").update(category="client")
+        self.edit_coverage(edit)
+        problems, _ = self.run_check()
+        self.assertEqual(sorted(problems), [
+            "R-CLAIM-2: not-http only for a line that says so or a rule of README item 4",
+            "R-ID-6: covered by R-NOPE-1, which has no http entry",
+            "R-MSG-3: client only for a -C rule or a line that says Client test or Client rule"])

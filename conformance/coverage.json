@@ -1,0 +1,1679 @@
+{
+ "about": "One entry for each Test: line of spec/rules/behavior.md, or one for each part of a line that mixes kinds. conformance/README.md explains the categories. Check it with: npm run conformance -- --check-coverage",
+ "entries": [
+  {
+   "rule": "R-VER-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-2",
+   "category": "covered-by:R-VER-3"
+  },
+  {
+   "rule": "R-VER-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-7",
+   "part": "client: ignore unknown fields, event types, capabilities and codes",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-7",
+   "part": "server: every message has exactly the 14 keys",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-10",
+   "part": "release review of CHANGES.md",
+   "category": "review"
+  },
+  {
+   "rule": "R-VER-10",
+   "part": "server: GET /meta reports contract.minimum 0.2.0 or above",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-11",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-VER-12",
+   "part": "server: every record validates against its closed schema",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-12",
+   "part": "client: drop unknown keys before validating",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-13",
+   "part": "GET /meta lists every capability of the version",
+   "category": "http",
+   "status": "pending",
+   "area": "B1",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-VER-13",
+   "part": "release review of optional fields and capability names",
+   "category": "review"
+  },
+  {
+   "rule": "R-VER-14",
+   "part": "range shapes at POST /test/reset and the deprecation headers",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-VER-14",
+   "part": "the deprecation window",
+   "category": "not-http",
+   "reason": "An operator rule that the suite cannot see; the server's README says how its operators keep it (spec/README.md, conformance item 4)."
+  },
+  {
+   "rule": "R-VER-C1",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C2",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C3",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C4",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C5",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C6",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C7",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C8",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C9",
+   "category": "client"
+  },
+  {
+   "rule": "R-VER-C10",
+   "category": "client"
+  },
+  {
+   "rule": "R-TIME-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TIME-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TIME-3",
+   "part": "a client never parses or compares cursors",
+   "category": "not-http",
+   "reason": "The Test line says it is not a server test beyond the schema."
+  },
+  {
+   "rule": "R-TIME-3",
+   "part": "every cursor in every response is a string",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TIME-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TIME-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-AUTH-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-AUTH-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-AUTH-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-AUTH-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-AUTH-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-AUTH-6",
+   "category": "client"
+  },
+  {
+   "rule": "R-AUTH-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PERM-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PERM-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PERM-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PERM-4",
+   "category": "covered-by:R-PERM-3"
+  },
+  {
+   "rule": "R-PERM-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PERM-6",
+   "category": "covered-by:R-PERM-3"
+  },
+  {
+   "rule": "R-ID-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-ID-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-ID-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-ID-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-ID-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-ID-6",
+   "category": "covered-by:R-ID-4,R-MSG-1"
+  },
+  {
+   "rule": "R-MSG-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-MSG-2",
+   "category": "covered-by:fixture:post"
+  },
+  {
+   "rule": "R-MSG-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-10",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-11",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-12",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-MSG-13",
+   "category": "covered-by:R-LEASE-1"
+  },
+  {
+   "rule": "R-MSG-14",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-OWN-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-OWN-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-OWN-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-REV-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-REV-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-REV-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-REV-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-IDEM-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-IDEM-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-LABEL-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-LABEL-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-LABEL-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-LABEL-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-LABEL-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-LABEL-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-LABEL-7",
+   "category": "covered-by:R-CARD-1,R-SOURCE-1,R-MSG-8,R-INBOX-4,R-PROOF-6"
+  },
+  {
+   "rule": "R-SCHEMA-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-SCHEMA-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-SCHEMA-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-SCHEMA-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-SCHEMA-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-SCHEMA-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-SCHEMA-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-TASK-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-TASK-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-TASK-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-TASK-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-TASK-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-TASK-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-TASK-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-TASK-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PREC-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PREC-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PREC-3",
+   "category": "covered-by:R-REV-4"
+  },
+  {
+   "rule": "R-PREC-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PREC-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-PREC-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-CLAIM-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CLAIM-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CLAIM-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CLAIM-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CLAIM-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CLAIM-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CLAIM-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CLAIM-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-LEASE-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-NEEDS-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-NEEDS-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-NEEDS-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-NEEDS-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-NEEDS-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-NEEDS-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SHARE-1",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-2",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-3",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-4",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-5",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-6",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-7",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-8",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-9",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-10",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-11",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-12",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-13",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-14",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-15",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SHARE-16",
+   "category": "http",
+   "status": "pending",
+   "area": "wave 4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-PROOF-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-PROOF-10",
+   "category": "covered-by:R-PREC-2"
+  },
+  {
+   "rule": "R-PROOF-11",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CARD-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CARD-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CARD-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CARD-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CARD-5",
+   "category": "covered-by:R-TASK-3"
+  },
+  {
+   "rule": "R-CARD-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-CARD-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-2",
+   "part": "covered",
+   "category": "covered-by:R-INBOX-1,R-CARD-6"
+  },
+  {
+   "rule": "R-INBOX-2",
+   "part": "a blocked task's item is in the owner's inbox",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-INBOX-10",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-7",
+   "part": "server: GET /inbox lists both cards with their source",
+   "category": "http",
+   "status": "pending",
+   "area": "B3"
+  },
+  {
+   "rule": "R-SOURCE-7",
+   "part": "client: rookery inbox --json",
+   "category": "client"
+  },
+  {
+   "rule": "R-LINK-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-LINK-9",
+   "category": "covered-by:R-ID-5"
+  },
+  {
+   "rule": "R-MOVE-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-MOVE-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-MOVE-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-MOVE-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-MOVE-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-MOVE-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-EVT-1",
+   "category": "covered-by:R-IDEM-2,R-PREC-6"
+  },
+  {
+   "rule": "R-EVT-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-6",
+   "category": "covered-by:R-PERM-5"
+  },
+  {
+   "rule": "R-EVT-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-10",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-11",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-12",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-EVT-13",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-SEARCH-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-SEARCH-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-SEARCH-3",
+   "part": "deleted messages and unreadable boards",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-SEARCH-3",
+   "part": "a blind result's reply",
+   "category": "http",
+   "status": "pending",
+   "area": "B4",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-VIEW-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-VIEW-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-VIEW-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-VIEW-4",
+   "category": "review"
+  },
+  {
+   "rule": "R-FILE-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-FILE-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-FILE-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-FILE-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-FILE-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-FILE-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B2"
+  },
+  {
+   "rule": "R-BATCH-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-BATCH-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B4"
+  },
+  {
+   "rule": "R-MCP-1",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-2",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-6",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-7",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-8",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-9",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-10",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-11",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-12",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-MCP-13",
+   "category": "http",
+   "status": "pending",
+   "area": "B5"
+  },
+  {
+   "rule": "R-TEST-1",
+   "category": "http",
+   "status": "tested",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-2",
+   "category": "http",
+   "status": "tested",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-3",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-4",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-5",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-6",
+   "category": "covered-by:R-LEASE-8"
+  },
+  {
+   "rule": "R-TEST-7",
+   "category": "not-http",
+   "reason": "Not black-box testable: the server's README states how it meets the rule, and the operator checks it."
+  },
+  {
+   "rule": "R-TEST-8",
+   "category": "client"
+  },
+  {
+   "rule": "R-TEST-9",
+   "category": "http",
+   "status": "tested",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-10",
+   "part": "the suite refuses a control token shorter than 32 characters",
+   "category": "http",
+   "status": "tested",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-10",
+   "part": "the test marker and the start-up refusals",
+   "category": "not-http",
+   "reason": "Not black-box testable: the server's README states how it meets the rule, and the operator checks it."
+  },
+  {
+   "rule": "R-TEST-11",
+   "category": "http",
+   "status": "pending",
+   "area": "B1"
+  },
+  {
+   "rule": "R-TEST-12",
+   "category": "covered-by:R-EVT-13,fixture:cursor-pruned"
+  },
+  {
+   "rule": "R-SYNC-C1",
+   "category": "client"
+  },
+  {
+   "rule": "R-SYNC-C2",
+   "category": "client"
+  },
+  {
+   "rule": "R-SYNC-C3",
+   "category": "client"
+  },
+  {
+   "rule": "R-SYNC-C4",
+   "category": "client"
+  },
+  {
+   "rule": "R-SYNC-C5",
+   "category": "client"
+  },
+  {
+   "rule": "R-SYNC-C6",
+   "category": "client"
+  },
+  {
+   "rule": "R-SYNC-C7",
+   "category": "client"
+  },
+  {
+   "rule": "R-LOCAL-C1",
+   "category": "client"
+  },
+  {
+   "rule": "R-LOCAL-C2",
+   "category": "client"
+  },
+  {
+   "rule": "R-LOCAL-C3",
+   "category": "client"
+  },
+  {
+   "rule": "R-LOCAL-C4",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C1",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C2",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C3",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C4",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C5",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C6",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C7",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C8",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C9",
+   "category": "client"
+  },
+  {
+   "rule": "R-UI-C10",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C1",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C2",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C3",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C10",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C4",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C5",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C6",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C7",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C8",
+   "category": "client"
+  },
+  {
+   "rule": "R-ROUTE-C9",
+   "category": "client"
+  }
+ ]
+}
