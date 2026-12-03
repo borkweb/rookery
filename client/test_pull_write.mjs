@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorBody, HANG, taskView } from './fakeserver.mjs';
-import { WEB, box, cli, isPath, keys } from './test_pull_kit.mjs';
+import { WEB, box, cli, isPath, keys, refusePosts, until } from './test_pull_kit.mjs';
 
 const SENT_KEYS = ['cursor', 'message', 'op', 'ref', 'state', 'where'];
 const isEvents = (e) => isPath(e, /^\/events$/);
@@ -13,8 +13,9 @@ const afterBatch = (f) => f.log.slice(f.log.findLastIndex(isBatch) + 1);
 
 test('W2-2 C41 R-ROUTE-C9 post-write pull', async () => {
   {
-    const { b, f, r } = await box();
+    const { b, f, r } = await box({ boards: [WEB, 'ops'] });
     try {
+      assert.strictEqual((await cli(b, ['follow', 'example:ops'])).code, 0);
       await cli(b, ['sync'], {}, r);
       f.clear();
       const w = await cli(b, ['post', 'c41', 'sent'], {}, r);
@@ -23,6 +24,14 @@ test('W2-2 C41 R-ROUTE-C9 post-write pull', async () => {
       assert.ok(f.log.some(isBatch), 'the write went out');
       const pulls = afterBatch(f).filter((e) => isEvents(e) && f.query(e).get('boards') === WEB);
       assert.strictEqual(pulls.length, 1, `exactly one /events for ${WEB} after the /batch: ${f.log.map((e) => e.path).join(' ')}`);
+      assert.deepStrictEqual(f.pulls('ops'), [], 'and none for the other synced board');
+
+      // A refused write got an op-level result in a 200 batch, so it pulls too.
+      refusePosts(f);
+      f.clear();
+      const no = await cli(b, ['post', 'c41', 'refused'], {}, r);
+      assert.strictEqual(no.result?.state, 'refused', `${no.out} ${no.err}`);
+      assert.strictEqual(afterBatch(f).filter(isEvents).length, 1, 'a refused write pulls its board once');
 
       f.answer = (e) => (isEvents(e) ? { status: 503, body: errorBody('unavailable') } : null);
       f.clear();
@@ -45,6 +54,22 @@ test('W2-2 C41 R-ROUTE-C9 post-write pull', async () => {
       assert.deepStrictEqual(f.log.filter(isEvents), [], 'a queued write makes no pull');
     } finally { await f.close(); }
   }
+  // A write queued because another process is sending (the send lock), with the server up and no back-off.
+  {
+    const { b, f, r } = await box();
+    try {
+      await cli(b, ['sync'], {}, r);
+      f.answer = (e) => (isBatch(e) ? { status: 200, body: { results: e.body.ops.map((op, i) => ({ index: i, op: op.op, ...f.opResult(op, i, e) })), cursor: f.cursor() }, delayMs: 5000 } : null);
+      f.clear();
+      const slow = cli(b, ['post', 'c41', 'slow'], {}, r);
+      await until(() => f.log.some(isBatch), 15_000, 'the slow batch');
+      const q = await cli(b, ['post', 'c41', 'locked out'], {}, r);
+      assert.deepStrictEqual([q.result?.state, q.result?.reason], ['queued', 'locked'], `${q.out} ${q.err}`);
+      const during = f.log.filter(isEvents).length;
+      assert.strictEqual((await slow).result?.state, 'sent');
+      assert.strictEqual(during, 0, 'the write that the send lock queued made no pull');
+    } finally { await f.close(); }
+  }
 });
 
 test('W2-2 C42 R-ROUTE-C9 post-write pull is bounded', async () => {
@@ -64,5 +89,13 @@ test('W2-2 C42 R-ROUTE-C9 post-write pull is bounded', async () => {
     assert.ok(f.pulls(WEB).length >= 1, 'the write pulled its board');
     assert.ok(f.threadReads(WEB).length <= 5, `at most 5 thread reads: ${f.threadReads(WEB).length}`);
     assert.deepStrictEqual(f.snapshots().map((e) => e.path), [], 'and no snapshot');
+
+    // At most 2 events pages after a write.
+    f.pageSize.events = 1;
+    for (let i = 0; i < 6; i++) f.post(WEB, { text: `e${i}` });
+    f.clear();
+    const y = await cli(b, ['post', 'c42', 'six events behind'], {}, r);
+    assert.strictEqual(y.result?.state, 'sent', `${y.out} ${y.err}`);
+    assert.strictEqual(f.pulls(WEB).length, 2, `2 events pages: ${f.pulls(WEB).length}`);
   } finally { await f.close(); }
 });

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOB, writeRouting } from './testkit.mjs';
 import { HANG, errorBody } from './fakeserver.mjs';
-import { KEY, T0, WEB, at, afters, box, boardOf, cli, copyIds, isPath, killWhen, qid, refusePosts, snapFake } from './test_pull_kit.mjs';
+import { KEY, T0, WEB, at, afters, box, boardOf, cli, copyIds, isPath, killWhen, qid, refusePosts, serverItem, snapFake } from './test_pull_kit.mjs';
 
 const isSnap = (e) => isPath(e, /^\/boards\/[^/]+\/snapshot$/);
 const boardIn = (e) => decodeURIComponent(e.path.split('?')[0].split('/')[2]);
@@ -31,6 +31,8 @@ test('W2-2 C23 R-SYNC-C1 410 re-reads every synced board', async () => {
 
     const a = f.post(WEB, { text: 'web 2' }).id;
     const o = f.post('ops', { text: 'ops 2' }).id;
+    const item = serverItem('card');
+    f.inboxItems = [item];
     f.expireNext = WEB;
     f.clear();
     const s = await cli(b, ['sync'], {}, r);
@@ -39,6 +41,7 @@ test('W2-2 C23 R-SYNC-C1 410 re-reads every synced board', async () => {
     assert.deepStrictEqual([afterSnapshot(f, WEB), afterSnapshot(f, 'ops')], [head, head], "each board continues from its new first page's cursor");
     assert.strictEqual(boardOf(s)?.status, 'reread', s.out);
     assert.ok(copyIds(b).includes(a) && copyIds(b, 'ops').includes(o), 'both copies hold the new posts');
+    assert.ok(((await cli(b, ['inbox'])).result?.items ?? []).some((i) => i.id === item.id), 'the inbox of the boards read again is refreshed');
     assert.strictEqual((await cli(b, ['outbox'], at(T0), r)).out, before.out, 'outbox --json is byte-equal');
   } finally { await f.close(); }
 });
@@ -91,8 +94,14 @@ test('W2-2 C44 R-ROUTE-C10 a URL change snapshots again', async () => {
   const g = await snapFake({ name: 'example' });
   try {
     const old = f.post(WEB, { text: 'from the first store' }).id;
+    const item = serverItem('card');
+    f.inboxItems = [item];
     await cli(b, ['sync'], {}, r);
     assert.strictEqual((await cli(b, ['read', qid(old)])).code, 0, 'sync 1 copied it');
+    const items = async () => ((await cli(b, ['inbox'])).result?.items ?? []).map((i) => i.id);
+    assert.ok((await items()).includes(item.id), 'and the inbox item');
+    // The second store's inbox fails, so only the URL change can drop the first store's items.
+    g.answer = (e) => (isPath(e, /^\/inbox$/) ? { status: 500, body: errorBody('internal') } : null);
     const fresh = g.post(WEB, { text: 'from the second store' }).id;
     writeRouting(b, { servers: { example: { url: g.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: WEB }] });
     await cli(b, ['sync'], {}, r);
@@ -100,6 +109,7 @@ test('W2-2 C44 R-ROUTE-C10 a URL change snapshots again', async () => {
     assert.deepStrictEqual(copyIds(b), [fresh], 'no message of the first store is left');
     const gone = await cli(b, ['read', qid(old)]);
     assert.strictEqual(gone.error?.reason, 'message_not_found', `${gone.out} ${gone.err}`);
+    assert.deepStrictEqual(await items(), [], "no inbox item of the first store is left");
   } finally { await f.close(); await g.close(); }
 });
 
@@ -109,8 +119,12 @@ test('W2-2 C45 R-SYNC-C1 a token change drops the copy', async () => {
     assert.strictEqual((await cli(b, ['follow', 'example:ops'])).code, 0);
     const w = f.post(WEB, { text: 'web' }).id;
     f.post('ops', { text: 'only alice may read this' });
+    const item = serverItem('card', { board: 'ops' });
+    f.inboxItems = [item];
     await cli(b, ['sync'], {}, r);
     assert.strictEqual(copyIds(b, 'ops').length, 1, 'sync 1 copied ops');
+    const items = async () => ((await cli(b, ['inbox'])).result?.items ?? []).map((i) => i.id);
+    assert.ok((await items()).includes(item.id), "and alice's inbox item on ops");
     const bobOnOps = (e) => e.headers.authorization === `Bearer ${BOB}` && (f.query(e).get('boards') === 'ops' || /^\/boards\/ops\//.test(e.path));
     f.answer = (e) => (bobOnOps(e) ? { status: 403, body: errorBody('forbidden') } : null);
     f.clear();
@@ -118,5 +132,6 @@ test('W2-2 C45 R-SYNC-C1 a token change drops the copy', async () => {
     assert.strictEqual(f.snapshots(WEB).length, 1, 'every board is read again');
     assert.deepStrictEqual(copyIds(b, 'ops'), [], 'a board the new token cannot read has no rows');
     assert.deepStrictEqual(copyIds(b), [w], 'the board it can read is copied again');
+    assert.ok(!(await items()).includes(item.id), "the old token's inbox item is gone");
   } finally { await f.close(); }
 });

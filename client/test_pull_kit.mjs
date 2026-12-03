@@ -35,7 +35,7 @@ export const MESSAGE_KEYS = ['attachments', 'blocks', 'by', 'channel', 'createdA
 export const isPath = (e, re) => re.test(e.path.split('?')[0]);
 
 // One item of the server inbox (inbox-item.schema.json): its id is qualified.
-export const serverItem = (type, extra = {}) => ({ id: `example:${WEB}:${type === 'link' ? 'lnk' : 'msg'}_${newId().slice(4)}`, type, board: WEB, channel: 'c', by: 'bob', for: 'alice', createdAt: new Date().toISOString(), question: `a ${type}?`, options: [], recommendation: null, source: null, ...extra });
+export const serverItem = (type, extra = {}) => ({ id: `example:${extra.board ?? WEB}:${type === 'link' ? 'lnk' : 'msg'}_${newId().slice(4)}`, type, board: WEB, channel: 'c', by: 'bob', for: 'alice', createdAt: new Date().toISOString(), question: `a ${type}?`, options: [], recommendation: null, source: null, ...extra });
 
 // A post that the server refuses at op level (422): it stays in the outbox as `refused`.
 export function refusePosts(f, text = 'refused') {
@@ -73,7 +73,7 @@ export const copyIds = (b, board = WEB, server = 'example') => (copyRows(b, 'SEL
 // Every row of every table that names `board` (the tables of the frozen copy.db schema that have a board column).
 export function rowsNaming(b, board, server = 'example') {
   const out = {};
-  for (const t of ['boards', 'messages', 'tasks', 'links', 'follows', 'dirty', 'staging']) {
+  for (const t of ['boards', 'messages', 'tasks', 'links', 'follows', 'dirty', 'staging', 'inbox']) {
     const rows = copyRows(b, `SELECT * FROM ${t} WHERE board = ?`, [board], server);
     if (rows?.length) out[t] = rows.length;
   }

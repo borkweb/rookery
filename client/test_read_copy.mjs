@@ -91,6 +91,17 @@ test('W2-2 C49 R-VER-C6 brief --json servers copy', async () => {
   try {
     const before = await cli(b, ['brief'], {}, r);
     assert.strictEqual(serverOf(before)?.copy, null, `copy is null with no copy.db: ${before.out}`);
+    // Two boards synced at different times: the server's time is the older one.
+    f.addBoard('ops');
+    assert.strictEqual((await cli(b, ['follow', 'example:ops'])).code, 0);
+    await cli(b, ['sync'], at(T0), r);
+    f.forbid.add('ops');
+    await cli(b, ['sync'], at(T0 + MIN), r);
+    const two = serverOf(await cli(b, ['brief'], at(T0 + 2 * MIN), r))?.copy;
+    assert.deepStrictEqual(Object.fromEntries(two.boards.map((x) => [x.board, Date.parse(x.syncedAt)])), { ops: T0, [WEB]: T0 + MIN }, JSON.stringify(two));
+    assert.strictEqual(Date.parse(two.syncedAt), T0, "the server's syncedAt is its oldest board's");
+    f.forbid.delete('ops');
+    assert.strictEqual((await cli(b, ['unfollow', 'example:ops'])).code, 0);
     await cli(b, ['sync'], {}, r);
     const after = await cli(b, ['brief'], {}, r);
     const copy = serverOf(after)?.copy;
@@ -129,7 +140,15 @@ test('W2-2 C50 R-ROUTE-C8 inbox server items by type', async () => {
       stuck: serverItem('stuck'),
       link: serverItem('link'),
     };
-    f.inboxItems = Object.values(items);
+    // Items that the client must drop (review r1 I3): an id that is not a qualified ID, an id whose board part is not
+    // the item's board, a board that breaks the board pattern, and an unknown type.
+    const bad = [
+      serverItem('card', { id: `example:${WEB}:msg_aaaaaaaa$(touch ${b.root}/pwned)` }),
+      serverItem('card', { id: `example:other:msg_${'b'.repeat(12)}` }),
+      serverItem('card', { id: `example:Bad:msg_${'c'.repeat(12)}`, board: 'Bad' }),
+      serverItem('verdict', { id: `example:${WEB}:msg_${'d'.repeat(12)}` }),
+    ];
+    f.inboxItems = [...Object.values(items), ...bad];
     await cli(b, ['sync'], {}, r);
     const all = (await cli(b, ['inbox'])).result?.items ?? [];
     const mine = all.filter((i) => !('where' in i));
@@ -149,6 +168,17 @@ test('W2-2 C50 R-ROUTE-C8 inbox server items by type', async () => {
     assert.strictEqual(got[items.stuck.id].answer, `${p} tasks needs ${items.stuck.id} --none`);
     assert.deepStrictEqual(got[items.stuck.id].fix, [`${p} tasks needs ${items.stuck.id} --none`, `${p} tasks cancel ${items.stuck.id} "<reason>"`]);
     assert.strictEqual(got[items.link.id].answer, null);
+    assert.strictEqual(all.length, 1 + Object.keys(items).length, `the bad items are dropped: ${all.map((i) => i.id).join(' ')}`);
+    assert.ok(!JSON.stringify(all).includes('$('), 'no item carries the shell text');
+    // An item already in copy.db is checked again before it is shown.
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const db = new DatabaseSync(copyPath(b));
+    try {
+      db.exec('PRAGMA busy_timeout=5000');
+      db.prepare('INSERT INTO inbox (board, json) VALUES (?, ?)').run(WEB, JSON.stringify(serverItem('card', { id: `example:${WEB}:msg_aaaaaaaa$(touch ${b.root}/pwned)` })));
+    } finally { db.close(); }
+    const shown = (await cli(b, ['inbox'])).result?.items ?? [];
+    assert.ok(!JSON.stringify(shown).includes('$('), 'an item planted in copy.db with shell text is not shown');
   } finally { await f.close(); }
 });
 

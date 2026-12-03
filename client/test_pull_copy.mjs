@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HANG, taskView } from './fakeserver.mjs';
-import { MESSAGE_KEYS, WEB, afters, box, boardOf, cli, copyIds, copyRows, isPath, keys, killWhen, msg, qid, replay, rowsNaming } from './test_pull_kit.mjs';
+import { MESSAGE_KEYS, MIN, T0, WEB, afters, at, box, boardOf, cli, copyIds, copyRows, isPath, keys, killWhen, msg, qid, replay, rowsNaming } from './test_pull_kit.mjs';
 
 const isSnap = (e) => isPath(e, /^\/boards\/[^/]+\/snapshot$/);
 const isEvents = (e) => isPath(e, /^\/events$/);
@@ -81,17 +81,20 @@ test('W2-2 C20 R-SYNC-C1 event page and cursor commit together', async () => {
 test('W2-2 C21 R-ROUTE-C9 page cap advances the cursor', async () => {
   const { b, f, r } = await box();
   try {
-    await cli(b, ['sync'], {}, r);
+    await cli(b, ['sync'], at(T0), r);
     for (let i = 0; i < 25; i++) f.post(WEB, { text: `p${i}` });
     f.pageSize.events = 1;
     f.clear();
-    const s = await cli(b, ['sync'], {}, r);
+    const s = await cli(b, ['sync'], at(T0 + MIN), r);
+    const syncedAt = () => copyRows(b, 'SELECT synced_at FROM boards WHERE board = ?', [WEB])[0].synced_at;
+    assert.strictEqual(Number(syncedAt()), T0, 'a round that stops at the page cap does not move synced_at');
     assert.strictEqual(f.pulls(WEB).length, 20, 'one sync makes 20 /events requests');
     assert.deepStrictEqual([boardOf(s)?.more, boardOf(s)?.events], [true, 20], s.out);
     const page20 = replay(f, f.pulls(WEB)[19]).cursor;
     f.clear();
-    await cli(b, ['sync'], {}, r);
+    await cli(b, ['sync'], at(T0 + 2 * MIN), r);
     assert.strictEqual(afters(f)[0], page20, "the next sync starts at page 20's cursor");
+    assert.strictEqual(Number(syncedAt()), T0 + 2 * MIN, 'the round that reaches the head moves it');
   } finally { await f.close(); }
 });
 
@@ -179,5 +182,10 @@ test('W2-2 C47 R-VER-12 copied records drop unknown keys', async () => {
     const read = await readQ(b, m.id);
     assert.strictEqual(read.code, 0, `${read.out} ${read.err}`);
     assert.deepStrictEqual(keys(read.result.message), MESSAGE_KEYS);
+    // A task view that a thread read brings has its unknown keys dropped too.
+    f.setTask(WEB, m.id, taskView('ready', { later: 'a key from a later contract' }));
+    await cli(b, ['sync'], {}, r);
+    const t = await readQ(b, m.id);
+    assert.deepStrictEqual(keys(t.result?.task), keys(taskView('ready')), `the thread read's task view: ${t.out}`);
   } finally { await f.close(); }
 });

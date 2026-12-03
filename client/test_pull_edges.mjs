@@ -1,0 +1,250 @@
+// W2-2 pull edges from review r1: a thread read that is too large (I4), a copy.db from a newer rookery (I5), and the
+// rulings that no other test pins (N1): thread reads that drop a thread, lose a reply or meet 403 (G12, G14), link
+// events (G4, G7), a snapshot that repeats `next`, halves its limit or restarts after a 400 (G6, G9), a reason that is a
+// code only (G36), a pull success that ends the back-off, the 24-hour meta refresh (G3), and follow's state.db (G24).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { errorBody, HANG, taskView } from './fakeserver.mjs';
+import { MIN, T0, WEB, at, box, boardOf, cli, copyIds, copyPath, copyRows, isPath, msg, pulledOf, qid } from './test_pull_kit.mjs';
+
+const HOUR = 60 * MIN;
+const isSnap = (e) => isPath(e, /^\/boards\/[^/]+\/snapshot$/);
+const threadOf = (e) => (isPath(e, /^\/boards\/[^/]+\/messages\/[^/]+$/) ? decodeURIComponent(e.path.split('?')[0].split('/')[4]) : null);
+const route = (e) => `${e.method} ${e.path.split('?')[0]}`;
+
+// A sync that must end: a client that loops gets `ms` and is then killed.
+async function bounded(b, args, extra, r, ms = 20_000) {
+  let child = null;
+  let timer = null;
+  const ended = cli(b, args, extra, r, { onStart: (p) => { child = p; } });
+  const late = new Promise((res) => { timer = setTimeout(() => res(null), ms); });
+  const s = await Promise.race([ended, late]);
+  clearTimeout(timer);
+  if (!s) { child?.kill('SIGKILL'); await ended; }
+  return s;
+}
+
+// Roots that sync copied, then a task event on each, so each is a dirty root at the next sync.
+async function dirtyRoots(b, f, r, n) {
+  const roots = Array.from({ length: n }, (_, i) => f.post(WEB, { text: `t${i}` }).id);
+  await cli(b, ['sync'], {}, r);
+  for (const id of roots) f.setTask(WEB, id, taskView('ready'));
+  return roots;
+}
+
+test('W2-2 I4 R-ROUTE-C9 a thread read over the cap does not hold up the other dirty roots', async () => {
+  const { b, f, r } = await box();
+  try {
+    const roots = await dirtyRoots(b, f, r, 3);
+    const pad = 'x'.repeat(9 * 1024 * 1024);
+    f.answer = (e) => (threadOf(e) === roots[0] ? { status: 200, body: { pad } } : null);
+    f.clear();
+    const s = await cli(b, ['sync'], {}, r);
+    assert.strictEqual(boardOf(s)?.status, 'too_large', `${s.out} ${s.err}`);
+    const reads = roots.map((id) => f.threadReads(WEB).filter((e) => threadOf(e) === id).length);
+    assert.deepStrictEqual(reads.map((n) => n >= 1), [true, true, true], `each root is read in this sync: ${reads}`);
+    assert.deepStrictEqual(copyRows(b, 'SELECT root FROM dirty WHERE board = ?', [WEB]).map((x) => x.root), [roots[0]], 'only the large root keeps its dirty row');
+    for (const id of roots.slice(1)) assert.strictEqual((await cli(b, ['read', qid(id)])).result?.task?.state, 'ready', `${id} has its task view`);
+  } finally { await f.close(); }
+});
+
+test('W2-2 I4 R-ROUTE-C9 a too-large root goes to the back of the dirty roots', async () => {
+  const { b, f, r } = await box();
+  try {
+    // 51 dirty roots and a cap of 50 thread reads: the large root, first in line, is read and goes to the back, so
+    // one other root and the large root are left, the other first.
+    const roots = await dirtyRoots(b, f, r, 51);
+    const pad = 'x'.repeat(9 * 1024 * 1024);
+    f.answer = (e) => (threadOf(e) === roots[0] ? { status: 200, body: { pad } } : null);
+    await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(copyRows(b, 'SELECT root FROM dirty WHERE board = ? ORDER BY rowid', [WEB]).map((x) => x.root), [roots[50], roots[0]]);
+    f.clear();
+    await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(f.threadReads(WEB).map(threadOf), [roots[50], roots[0]], 'the next sync reads the other root first');
+  } finally { await f.close(); }
+});
+
+test('W2-2 I5 R-SYNC-C1 a copy.db from a newer rookery does not hide the send', async () => {
+  const { b, f, r } = await box();
+  try {
+    await cli(b, ['sync'], at(T0), r);
+    f.answer = (e) => (e.method === 'POST' && isPath(e, /^\/batch$/) ? HANG : null);
+    const q = await cli(b, ['post', 'i5', 'queued'], { ...at(T0 + 1000), ROOKERY_NET_TIMEOUT_MS: '500' }, r);
+    assert.strictEqual(q.result?.state, 'queued', `${q.out} ${q.err}`);
+    f.answer = null;
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const db = new DatabaseSync(copyPath(b));
+    try { db.exec('PRAGMA user_version=99'); } finally { db.close(); }
+    const s = await cli(b, ['sync'], at(T0 + HOUR), r);
+    const entry = s.result?.servers?.find((x) => x.name === 'example');
+    assert.strictEqual(entry?.sent, 1, `the send result is printed: ${s.out} ${s.err}`);
+    assert.deepStrictEqual(pulledOf(s), { boards: [], inbox: 'unreadable' }, s.out);
+    assert.strictEqual(s.code, 1, 'an unreadable copy exits 1, as unreachable does');
+    assert.strictEqual(s.err.split('\n').filter((l) => l.includes('store_too_new')).length, 1, `one stderr line names the code: ${s.err}`);
+  } finally { await f.close(); }
+});
+
+test('W2-2 N1 R-SYNC-C1 thread reads: 404 drops the thread, a reply it no longer lists goes, 403 is forbidden', async () => {
+  const { b, f, r } = await box();
+  try {
+    const [gone, kept, closed] = await dirtyRoots(b, f, r, 3);
+    const reply = f.post(WEB, { text: 'a reply', re: kept }).id;
+    await cli(b, ['sync'], {}, r);
+    assert.ok(copyIds(b).includes(reply), 'the reply is copied');
+    for (const id of [gone, kept]) f.setTask(WEB, id, taskView('claimed'), 'task.claimed');
+    f.answer = (e) => {
+      if (threadOf(e) === gone) return { status: 404, body: errorBody('message_not_found') };
+      if (threadOf(e) === kept) {
+        const out = f.serve(e);
+        return { ...out, body: { ...out.body, replies: [] } };
+      }
+      return null;
+    };
+    const s = await cli(b, ['sync'], {}, r);
+    assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
+    assert.ok(!copyIds(b).includes(gone), 'a thread read that gets 404 drops the thread');
+    assert.ok(!copyIds(b).includes(reply), 'a reply that the thread read no longer lists leaves the copy');
+
+    f.setTask(WEB, closed, taskView('claimed'), 'task.claimed');
+    f.answer = (e) => (threadOf(e) === closed ? { status: 403, body: errorBody('forbidden') } : null);
+    const x = await cli(b, ['sync'], {}, r);
+    assert.strictEqual(boardOf(x)?.status, 'forbidden', `a thread read that gets 403: ${x.out}`);
+  } finally { await f.close(); }
+});
+
+test('W2-2 N1 R-SYNC-C1 a link event marks its root for a thread read', async () => {
+  const { b, f, r } = await box();
+  try {
+    const root = f.post(WEB, { text: 'root' }).id;
+    const other = f.post(WEB, { text: 'target' }).id;
+    await cli(b, ['sync'], {}, r);
+    const link = { id: `lnk_${'e'.repeat(12)}`, ref: `example:${WEB}:lnk_${'e'.repeat(12)}`, from: qid(root), to: qid(other), by: 'bob', createdAt: new Date().toISOString(), target: { ref: qid(other), board: WEB, id: other, status: null, stub: false } };
+    f.addLink(WEB, root, link);
+    f.clear();
+    await cli(b, ['sync'], {}, r);
+    assert.ok(f.threadReads(WEB).some((e) => threadOf(e) === root), 'the root is read');
+    assert.deepStrictEqual((await cli(b, ['read', qid(root)])).result?.links?.map((l) => l.id), [link.id]);
+  } finally { await f.close(); }
+});
+
+test('W2-2 N1 R-SYNC-C1 a snapshot: a repeated next ends it, too_large halves the limit, a 400 restarts it once', async () => {
+  {
+    const { b, f, r } = await box();
+    try {
+      const one = msg('the only message');
+      f.answer = (e) => (isSnap(e) ? { status: 200, body: { board: WEB, cursor: f.cursor(), messages: [one], tasks: [], links: [], next: 'p1', more: true } } : null);
+      const s = await bounded(b, ['sync'], {}, r);
+      assert.ok(s, `the sync ends: ${f.snapshots(WEB).length} snapshot requests`);
+      assert.strictEqual(boardOf(s)?.status, 'snapshot_incomplete', s.out);
+      assert.ok(f.snapshots(WEB).length <= 3, `${f.snapshots(WEB).length} snapshot requests`);
+    } finally { await f.close(); }
+  }
+  {
+    const { b, f, r } = await box();
+    try {
+      const ids = Array.from({ length: 3 }, (_, i) => f.post(WEB, { text: `m${i}` }).id).sort();
+      const pad = 'x'.repeat(9 * 1024 * 1024);
+      f.answer = (e) => (isSnap(e) && Number(f.query(e).get('limit')) > 25 ? { status: 200, body: { pad } } : null);
+      const s = await cli(b, ['sync'], {}, r);
+      assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
+      assert.deepStrictEqual(f.snapshots(WEB).map((e) => f.query(e).get('limit')).slice(0, 3), ['100', '50', '25'], 'the limit halves');
+      assert.deepStrictEqual(copyIds(b), ids);
+    } finally { await f.close(); }
+  }
+  {
+    const { b, f, r } = await box();
+    try {
+      const ids = Array.from({ length: 3 }, (_, i) => f.post(WEB, { text: `m${i}` }).id).sort();
+      f.pageSize.snapshot = 1;
+      let refused = 0;
+      f.answer = (e) => (isSnap(e) && f.query(e).get('after') && !refused++ ? { status: 400, body: errorBody('usage') } : null);
+      const s = await cli(b, ['sync'], {}, r);
+      assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
+      assert.strictEqual(f.snapshots(WEB).filter((e) => !f.query(e).get('after')).length, 2, 'the snapshot starts again from page 1, once');
+      assert.deepStrictEqual(copyIds(b), ids);
+    } finally { await f.close(); }
+  }
+});
+
+test('W2-2 N1 R-ROUTE-C9 a board reason is a code, never the server text', async () => {
+  const { b, f, r } = await box();
+  try {
+    const TEXT = 'words-from-the-server-0c4f';
+    f.answer = (e) => (isSnap(e) ? { status: 422, body: { reason: 'snapshot_refused', message: TEXT, hint: TEXT, next: [] } } : null);
+    const s = await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual([boardOf(s)?.status, boardOf(s)?.reason], ['usage', 'snapshot_refused'], s.out);
+    const br = await cli(b, ['brief'], {}, r);
+    assert.ok(!`${s.out}${br.out}`.includes(TEXT), 'no server text in sync or brief');
+  } finally { await f.close(); }
+});
+
+test('W2-2 N1 R-VER-C4 a pull success clears a 401 token mark', async () => {
+  const { b, f, r } = await box();
+  try {
+    await cli(b, ['sync'], at(T0), r);
+    f.post(WEB, { text: 'second' });
+    let once = true;
+    f.answer = (e) => (isPath(e, /^\/events$/) && once ? ((once = false), { status: 401, body: errorBody('unauthorized') }) : null);
+    await cli(b, ['sync'], at(T0 + 1000), r);
+    const marks = async (t) => ((await cli(b, ['brief'], at(t), r)).result?.servers?.find((x) => x.name === 'example')?.marks ?? []).map((m) => m.kind);
+    assert.ok((await marks(T0 + 1500)).includes('token'), 'the 401 set a token mark');
+    const s = await cli(b, ['sync'], at(T0 + 2000), r);
+    assert.strictEqual(boardOf(s)?.status, 'ok', `a 401 mark does not stop the pull: ${s.out} ${s.err}`);
+    assert.ok(!f.log.some((e) => e.method === 'POST'), 'no batch went out to clear it');
+    assert.ok(!(await marks(T0 + 2500)).includes('token'), 'the pull success cleared the token mark');
+  } finally { await f.close(); }
+});
+
+test('W2-2 N1 R-VER-C4 a pull reads GET /meta again after a day', async () => {
+  const { b, f, r } = await box();
+  try {
+    await cli(b, ['sync'], at(T0), r);
+    f.clear();
+    await cli(b, ['sync'], at(T0 + 25 * HOUR), r);
+    assert.strictEqual(route(f.log[0] ?? { method: '', path: '' }), 'GET /meta', `the first request a day later: ${f.log.map(route)}`);
+  } finally { await f.close(); }
+});
+
+test('W2-2 N1 R-LOCAL-C1 follow makes the server store, with no network', async () => {
+  const { b, f } = await box({ boards: [WEB, 'ops'] });
+  try {
+    assert.strictEqual((await cli(b, ['follow', 'example:ops'])).code, 0);
+    assert.ok(existsSync(join(b.rk, 'servers', 'example', 'state.db')), 'state.db exists');
+    assert.deepStrictEqual(f.log, []);
+  } finally { await f.close(); }
+});
+
+test('W2-2 N2 R-ROUTE-C9 the post-write pull has one deadline: cut, it is pending and starts no back-off', async () => {
+  const { b, f, r } = await box();
+  try {
+    await cli(b, ['sync'], {}, r);
+    f.pageSize.events = 1;
+    const e = Array.from({ length: 4 }, (_, i) => f.post(WEB, { text: `e${i}` }).id);
+    // Each events page takes 0.7 s, so the second page runs past the pull's 1 s deadline.
+    f.answer = (x) => (isPath(x, /^\/events$/) ? { ...f.serve(x), delayMs: 700 } : null);
+    f.clear();
+    const w = await cli(b, ['post', 'n2', 'a slow pull'], { ROOKERY_NET_TIMEOUT_MS: '1000' }, r);
+    assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);
+    assert.strictEqual(f.pulls(WEB).length, 2, 'the pull asked for a second page');
+    assert.deepStrictEqual([copyIds(b).includes(e[0]), copyIds(b).includes(e[1])], [true, false], 'the deadline cut the second page: only the first is applied');
+    f.answer = null;
+    const next = await cli(b, ['post', 'n2', 'no back-off'], {}, r);
+    assert.strictEqual(next.result?.state, 'sent', `no back-off: ${next.out} ${next.err}`);
+  } finally { await f.close(); }
+});
+
+test('W2-2 N5 R-SYNC-C1 the snapshot limit doubles after each page that fits, up to 100', async () => {
+  const { b, f, r } = await box();
+  try {
+    Array.from({ length: 100 }, (_, i) => f.post(WEB, { text: `m${i}` }));
+    const pad = 'x'.repeat(9 * 1024 * 1024);
+    let large = 2;
+    f.answer = (e) => (isSnap(e) && large > 0 ? (large--, { status: 200, body: { pad } }) : null);
+    const s = await cli(b, ['sync'], {}, r);
+    assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
+    assert.deepStrictEqual(f.snapshots(WEB).map((e) => f.query(e).get('limit')), ['100', '50', '25', '50', '100']);
+    assert.strictEqual(copyIds(b).length, 100);
+  } finally { await f.close(); }
+});

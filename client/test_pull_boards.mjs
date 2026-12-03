@@ -34,6 +34,8 @@ test('W2-2 C32 R-ROUTE-C9 403 on one board', async () => {
   try {
     assert.strictEqual((await cli(b, ['follow', 'example:ops'])).code, 0);
     const m = f.post(WEB, { text: 'kept' }).id;
+    const item = serverItem('card');
+    f.inboxItems = [item];
     await cli(b, ['sync'], {}, r);
     f.forbid.add(WEB);
     f.post('ops', { text: 'ops' });
@@ -46,6 +48,8 @@ test('W2-2 C32 R-ROUTE-C9 403 on one board', async () => {
     const inbox = f.inboxReads();
     assert.strictEqual(inbox.length, 1, 'one /inbox request');
     assert.strictEqual(f.query(inbox[0]).get('boards'), 'ops', '/inbox names only the boards that pulled ok');
+    const items = ((await cli(b, ['inbox'])).result?.items ?? []).map((i) => i.id);
+    assert.ok(items.includes(item.id), "the forbidden board's inbox item is kept: the refresh replaced only ops");
   } finally { await f.close(); }
 });
 
@@ -73,11 +77,17 @@ test('W2-2 C38 R-ROUTE-C9 unfollow', async () => {
 
     assert.strictEqual((await cli(b, ['follow', 'example:ops'])).code, 0);
     f.post('ops', { text: 'ops' });
+    const item = serverItem('card', { board: 'ops' });
+    f.inboxItems = [item];
     await cli(b, ['sync'], {}, r);
     assert.strictEqual(copyIds(b, 'ops').length, 1, 'sync copied ops');
+    const listed = async () => ((await cli(b, ['inbox'])).result?.items ?? []).map((i) => i.id);
+    assert.ok((await listed()).includes(`example:ops:${item.id.split(':')[2]}`), 'and its inbox item');
     const u = await cli(b, ['unfollow', 'example:ops']);
     assert.strictEqual(u.code, 0, `${u.out} ${u.err}`);
     assert.deepStrictEqual(rowsNaming(b, 'ops'), {}, 'no row of ops is left');
+    assert.deepStrictEqual((await listed()).filter((id) => id.startsWith('example:ops:')), [], 'and inbox lists no item of ops');
+    f.inboxItems = [];
 
     // A pull that is applying a board's page when unfollow drops it commits nothing for that board.
     assert.strictEqual((await cli(b, ['follow', 'example:dev'])).code, 0);
