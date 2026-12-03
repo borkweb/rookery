@@ -147,22 +147,16 @@ describe('the bounds of the MCP endpoint', () => {
     assert.deepEqual([over.status, over.body?.reason], [413, 'request_too_large']);
   });
 
-  test(`sessions: ${MAX_SESSIONS_PER_PERSON} live sessions of one person, the next is 429 rate_limited; an open beside ${MAX_SESSIONS_PER_PERSON - 1} costs at most 3 times one beside ${MAX_SESSIONS_PER_PERSON / 10}`, async () => {
+  // No time gate on open: the work that grows with live sessions is an in-memory sweep of at most
+  // MAX_SESSIONS_PER_PERSON entries, well under a millisecond, which no ratio over a request can see (a median of a
+  // few ms falls to FLOOR_MS). What bounds an open is that cap and the query-plan pin of its mcp_prefixes statements
+  // in before(). The last open under the cap and the refused one each have a GET /meta beside them.
+  test(`sessions: ${MAX_SESSIONS_PER_PERSON} live sessions of one person, the next is 429 rate_limited`, async () => {
     const open = (person) => srv.req('POST', '/mcp', { version: null, person, body: initBody });
     // A day on, every earlier session of alice is idle and ends: she holds none.
     assert.equal((await srv.req('POST', '/test/clock/advance', { token: CONTROL, body: { ms: 86400001 } })).status, 200);
-    const fill = async (n) => { for (let i = 0; i < n; i++) assert.equal((await open('alice')).status, 200); };
-    await fill(MAX_SESSIONS_PER_PERSON / 10 - BASE_RUNS);
-    const bases = [];
-    for (let i = 0; i < BASE_RUNS; i++) bases.push(await beside(() => open('alice'), `an open beside ${MAX_SESSIONS_PER_PERSON / 10 - BASE_RUNS + i} live sessions`));
-    await fill(MAX_SESSIONS_PER_PERSON - MAX_SESSIONS_PER_PERSON / 10 - CASE_RUNS);
-    const cases = [];
-    for (let i = 0; i < CASE_RUNS; i++) {
-      const r = await beside(() => open('alice'), `an open beside ${MAX_SESSIONS_PER_PERSON - CASE_RUNS + i} live sessions`);
-      assert.equal(r.status, 200);
-      cases.push(r);
-    }
-    within(`an open beside ${MAX_SESSIONS_PER_PERSON - 1} live sessions`, cases, bases, 3);
+    for (let i = 0; i < MAX_SESSIONS_PER_PERSON - 1; i++) assert.equal((await open('alice')).status, 200);
+    assert.equal((await beside(() => open('alice'), `an open beside ${MAX_SESSIONS_PER_PERSON - 1} live sessions`)).status, 200);
     const r = await beside(() => open('alice'), `an open beside ${MAX_SESSIONS_PER_PERSON} live sessions`);
     assert.deepEqual([r.status, r.body.error.code, r.body.error.data.reason], [429, -32000, 'rate_limited']);
     assert.equal(r.headers.get('retry-after'), '60');
@@ -173,7 +167,7 @@ describe('the bounds of the MCP endpoint', () => {
     assert.equal((await open('alice')).status, 200);
   });
 
-  test(`sessions opened: ${MAX_OPENED_PER_WINDOW} in the prefix window, the next is 429 rate_limited`, async () => {
+  test(`sessions opened: ${MAX_OPENED_PER_WINDOW} in the prefix window, the next is 429 rate_limited, with Retry-After until the oldest open leaves the window`, async () => {
     const open = () => srv.req('POST', '/mcp', { version: null, person: 'dave', body: initBody });
     // dave was seeded one short of the cap, at the reset time; the clock has since moved by two days, inside the window.
     const last = await beside(open, `the open that reaches ${MAX_OPENED_PER_WINDOW}`);
@@ -181,6 +175,17 @@ describe('the bounds of the MCP endpoint', () => {
     const refused = await beside(open, `an open past ${MAX_OPENED_PER_WINDOW}`);
     assert.deepEqual([refused.status, refused.body.error.data.reason], [429, 'rate_limited']);
     assert.match(refused.body.error.message, new RegExp(`opened ${MAX_OPENED_PER_WINDOW} MCP sessions`));
+    // B5 review NIT-3: Retry-After is the time until the oldest row (opened at T0) leaves the window, not a fixed 60 s.
+    const { limits } = (await srv.req('GET', '/meta', { version: null })).body;
+    const now = Date.parse((await srv.req('GET', '/test/clock', { token: CONTROL })).body.now);
+    const wait = Math.ceil((T0 + Math.max(limits.maxCheckoutLeaseMs, limits.idempotencyRetentionMs) - now) / 1000);
+    assert.ok(wait > 86400, `the lockout here lasts days: ${wait} s`);
+    assert.equal(refused.headers.get('retry-after'), String(wait));
+    assert.match(refused.body.error.data.hint, new RegExp(`the next place frees in ${wait} s`));
+    assert.equal((await srv.req('POST', '/test/clock/advance', { token: CONTROL, body: { ms: (wait - 1) * 1000 } })).status, 200);
+    assert.equal((await open()).status, 429, 'a second before Retry-After, still refused');
+    assert.equal((await srv.req('POST', '/test/clock/advance', { token: CONTROL, body: { ms: 1000 } })).status, 200);
+    assert.equal((await open()).status, 200, 'at Retry-After, a place is free');
   });
 
   test(`fan-out: a tool call uploads at most ${MAX_ATTACHMENTS} inline files; ${MAX_ATTACHMENTS + 1}, or ${MAX_PROOF_ITEMS + 1} proof items, store nothing; inline files that fill the body are uploaded in turns, and GET /meta answers in under half the call's time`, async () => {

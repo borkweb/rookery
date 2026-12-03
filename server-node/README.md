@@ -509,7 +509,8 @@ Each input of the MCP endpoint whose size or count drives work has a bound: a co
 that is a departure (see "Spec questions"). `bounds_mcp.mjs` (in `npm run test:bounds`) tests each over HTTP to a
 server in its own process, with a `GET /meta` beside each request, under the rules of `bounds_tasks.mjs`: medians
 against a baseline in the same run, chunked work under half its time for `GET /meta`, and no fixed time below a 5 s
-hang guard. It pins the statements of a session open and of the brief's card read to their indexes by query plan.
+hang guard. It pins the statements of a session open and of the brief's card read to their indexes by query plan. A session
+open has no time gate: the cap of live sessions and that plan pin bound it.
 The times below are from one run on an Apple laptop with Node 24.
 
 - **Request size.** The body cap of every route, 16 MiB (`MAX_JSON_BYTES`). A tools/call of 16 MiB is read and
@@ -518,8 +519,12 @@ The times below are from one run on an Apple laptop with Node 24.
 - **Sessions per person.** At most 1,000 live sessions (`MAX_SESSIONS_PER_PERSON`). The next `initialize` gets HTTP
   429 with `Retry-After: 60` and JSON-RPC error `-32000`, whose `data` is the `rate_limited` body, and opens no
   session. A session idle past `mcpSessionIdleMs` frees its place. At most 10,000 sessions opened in the prefix
-  window (`MAX_OPENED_PER_WINDOW`), with the same refusal; the count that finds the cap stops there. An open beside
-  999 live sessions takes about 6 ms, the same as one beside 100.
+  window (`MAX_OPENED_PER_WINDOW`), with the same refusal, except that its `Retry-After` is the time until the
+  oldest of those opens leaves the window. That lockout can last up to the whole window (at least
+  `idempotencyRetentionMs`, 7 days). The count that finds the cap stops there. An open is
+  bounded by these caps and by the query-plan pin of its `mcp_prefixes` statements, not by a time gate: the work
+  that grows with live sessions is a sweep of at most 1,000 entries in memory, well under a millisecond, which no
+  ratio over a request of a few ms can see.
 - **Tool-call fan-out.** A call runs one op of the sync API, plus one upload for each inline file. `rookery_brief`
   runs the inbox, one page of the task list (`maxPageSize`, with a warning past it) and the card read. At most 10
   inline files in one call, the attachments a message takes (a card's file proofs become its attachments); 11 get
@@ -587,7 +592,7 @@ change.
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
 | R-SOURCE-2 lists what a source card update replaces (the block, the text, the status and the inbox) and says nothing of attachments. R-MSG-7 makes attachments immutable apart from that update. | An update sets the attachments as a new card with the same content would: the request's attachments, then each file of its proof (R-PROOF-9), with their file references. So the card attaches the file its block names, and a reader of the board reads that file through it. Test: `test_cards.mjs`, "an update with file proof attaches the file, as a new card does, and the board reads it". |
 | Where MCP sessions live. | In memory: a restart ends every session, and its client gets `404` and starts a new one. The prefixes issued to each person are kept in the store (`mcp_prefixes`) for max(`maxCheckoutLeaseMs`, `idempotencyRetentionMs`), so a restart does not issue a default actor again within that window (R-MCP-3). |
-| How many MCP sessions one person may hold or open. The contract names no limit. | 1,000 live, and 10,000 opened within the prefix window. Past either, `initialize` gets HTTP 429 with `Retry-After: 60` and JSON-RPC error `-32000`, whose `data` is the `rate_limited` body. The contract names a JSON-RPC code only for a version refusal (`-32001`). |
+| How many MCP sessions one person may hold or open. The contract names no limit. | 1,000 live, and 10,000 opened within the prefix window. Past either, `initialize` gets HTTP 429 and JSON-RPC error `-32000`, whose `data` is the `rate_limited` body. `Retry-After` is 60 on the live cap; on the window cap it is the time until the oldest open in the window leaves it, which can be up to the window (at least 7 days). The contract names a JSON-RPC code only for a version refusal (`-32001`). |
 | How many inline files one tool call may carry. R-MCP-8 bounds the size of each, not their number. | At most 10, the attachments a message takes: more gets `400 usage` before any upload (see "Resource bounds (B5)"). |
 | A body over 16 MiB on `/mcp`. | `413 request_too_large` with the plain error body, as on every route (step 4); not a JSON-RPC error. |
 | `rookery_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |

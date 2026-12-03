@@ -20,6 +20,8 @@ import { ApiError } from './errors.mjs';
 // window. Past either, initialize gets 429 rate_limited (see the README, "Resource bounds (B5)").
 export const MAX_SESSIONS_PER_PERSON = 1000;
 export const MAX_OPENED_PER_WINDOW = 10000;
+// Retry-After on the live-session cap. On the window cap it is the time until the oldest prefix row leaves the window,
+// which can be the whole window.
 export const SESSION_RETRY_AFTER_S = 60;
 // How many random prefixes initialize draws before it gives up; each draw collides with probability at most
 // MAX_OPENED_PER_WINDOW / 2^32.
@@ -32,9 +34,9 @@ export function cleanClientName(name) {
   return s || 'client';
 }
 
-const rateLimited = (message, hint) => {
+const rateLimited = (message, hint, retryAfterS = SESSION_RETRY_AFTER_S) => {
   const e = new ApiError('rate_limited', message, hint);
-  e.headers['Retry-After'] = String(SESSION_RETRY_AFTER_S);
+  e.headers['Retry-After'] = String(retryAfterS);
   return e;
 };
 
@@ -106,7 +108,11 @@ export class Sessions {
       // The count stops at the cap, so an open reads at most MAX_OPENED_PER_WINDOW index entries.
       const n = Number(store.get('SELECT COUNT(*) AS n FROM (SELECT 1 FROM mcp_prefixes WHERE person = ? LIMIT ?)', person, MAX_OPENED_PER_WINDOW).n);
       if (n >= MAX_OPENED_PER_WINDOW) {
-        throw rateLimited(`${person} opened ${MAX_OPENED_PER_WINDOW} MCP sessions within ${this.windowMs} ms; the limit is ${MAX_OPENED_PER_WINDOW}`, 'reuse an open session instead of opening a new one');
+        // A place frees when the oldest row leaves the window, at opened_at + windowMs (rows at or before
+        // now - windowMs are deleted above).
+        const oldest = Number(store.get('SELECT MIN(opened_at) AS t FROM mcp_prefixes WHERE person = ?', person).t);
+        const wait = Math.max(1, Math.ceil((oldest + this.windowMs - now) / 1000));
+        throw rateLimited(`${person} opened ${MAX_OPENED_PER_WINDOW} MCP sessions within ${this.windowMs} ms; the limit is ${MAX_OPENED_PER_WINDOW}`, `reuse an open session instead of opening a new one; the next place frees in ${wait} s`, wait);
       }
       for (let i = 0; i < DRAWS; i++) {
         const p = this.draw();
