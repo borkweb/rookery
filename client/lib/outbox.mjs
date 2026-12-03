@@ -744,7 +744,7 @@ function attentionOf(store, root, outcomes, out) {
 
 // The claims this client holds, for the holder ops that follow (brief "Claims").
 function keepClaim(store, r, result) {
-  const task = result?.message?.id;
+  const task = result?.message?.id ?? r.target; // a result without a message still names its task by the op's target
   const agent = r.agent ?? '';
   if (!task) return;
   // A join keeps its participation as a claim (R-SHARE-14: one per actor and task), and a rejoin replaces it. A finish
