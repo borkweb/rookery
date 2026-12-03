@@ -9,7 +9,9 @@ import { matchBudget, MATCH_BUDGET } from '../client/lib/iregexp.mjs';
 import { routes as messageRoutes } from './lib/api/messages.mjs';
 import { MAX_LABELS } from './lib/labels.mjs';
 import { runOp } from './lib/ops.mjs';
-import { callTool } from './lib/tools.mjs';
+import { callTool, inlineSchema } from './lib/tools.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { mcpClient, scratchDir, start, testModeConfig, testServer, TOKENS } from './testkit.mjs';
 
 let s;
@@ -172,5 +174,150 @@ describe('tool writes run the sync ops', () => {
       assert.match((await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'x', text: 'y', as })).text, /^invalid_profile: /, as);
     }
     assert.equal(TOKENS.alice.length > 0, true);
+  });
+});
+
+describe('the envelope and the tools', () => {
+  const ping = (id = 1) => ({ jsonrpc: '2.0', id, method: 'ping' });
+
+  test('R-MCP-1, R-MCP-11: POST one message as application/json; a notification or a client response is 202 with no body; GET is 405; no token is 401 before JSON-RPC', async () => {
+    const sid = await init('alice');
+    const r = await rpc('alice', sid, ping());
+    assert.deepEqual([r.status, r.headers.get('content-type'), r.body], [200, 'application/json', { jsonrpc: '2.0', id: 1, result: {} }]);
+    for (const msg of [{ jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 5, result: {} }]) {
+      const n = await rpc('alice', sid, msg);
+      assert.deepEqual([n.status, n.text], [202, ''], JSON.stringify(msg));
+    }
+    const get = await rpc('alice', sid, undefined, { method: 'GET' });
+    assert.deepEqual([get.status, get.headers.get('allow')], [405, 'POST, DELETE']);
+    const anon = await s.req('POST', '/mcp', { version: null, body: ping() });
+    assert.deepEqual([anon.status, anon.body.reason], [401, 'unauthenticated']);
+    assert.match(anon.headers.get('www-authenticate'), /^Bearer/);
+  });
+
+  test('R-MCP-2, R-MCP-3: initialize echoes a supported protocolVersion, else 2025-11-25, and issues a session; a missing one is 400, DELETE ends it', async () => {
+    for (const [asked, got] of [['2025-03-26', '2025-03-26'], ['1999-01-01', '2025-11-25']]) {
+      const r = await rpc('alice', null, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: asked, clientInfo: { name: 'x' } } });
+      assert.equal(r.body.result.protocolVersion, got);
+      assert.deepEqual(r.body.result.capabilities, { tools: { listChanged: false } });
+      assert.deepEqual(r.body.result._meta, { 'rookery/contract': { minimum: '0.2.0', current: '0.3.0' }, 'rookery/server': 'test' });
+      assert.match(r.headers.get('mcp-session-id'), /^[0-9a-f]{8}[0-9a-f]{24}$/);
+    }
+    const none = await rpc('alice', null, ping(3));
+    assert.deepEqual([none.status, none.body.error.code, none.body.id], [400, -32600, 3]);
+    const sid = await init('alice');
+    assert.equal((await rpc('alice', sid, undefined, { method: 'DELETE' })).status, 204);
+    assert.equal((await rpc('alice', sid, ping())).status, 404);
+    assert.equal((await rpc('alice', null, undefined, { method: 'DELETE' })).status, 400);
+  });
+
+  test('R-MCP-6: not I-JSON is -32700 with id null; not a request -32600; an unknown method -32601; an unknown tool -32602; a bad session comes first', async () => {
+    const sid = await init('alice');
+    for (const raw of ['{"jsonrpc":"2.0","id":4,', '{"jsonrpc":"2.0","id":4,"method":"ping","x":1e999}', '{"jsonrpc":"2.0","id":4,"method":"\\ud800"}']) {
+      const r = await rpc('alice', sid, undefined, { raw });
+      assert.deepEqual([r.status, r.body.id, r.body.error.code], [400, null, -32700], raw);
+    }
+    assert.equal((await rpc('alice', `${'0'.repeat(32)}`, undefined, { raw: '{' })).status, 404, 'the session before the body');
+    for (const [msg, code] of [[[ping()], -32600], [{ jsonrpc: '1.0', id: 1, method: 'ping' }, -32600], [{ jsonrpc: '2.0', id: 1, method: 7 }, -32600], [{ jsonrpc: '2.0', id: 1, method: 'nope' }, -32601], [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'nope' } }, -32602], [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'rookery_read', arguments: [] } }, -32602]]) {
+      const r = await rpc('alice', sid, msg);
+      assert.deepEqual([r.status, r.body.error.code], [400, code], JSON.stringify(msg));
+    }
+    const bad = await rpc('alice', sid, ping(), { headers: { 'MCP-Protocol-Version': '1999-01-01' } });
+    assert.deepEqual([bad.status, bad.body.error.code], [400, -32600]);
+  });
+
+  test('R-MCP-4: exactly the eight tools, each input schema self-contained, with no $ref and no $schema, $id, title or x-rookery-changed keyword at any level', async () => {
+    const sid = await init('alice');
+    const { tools } = (await rpc('alice', sid, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body.result;
+    assert.deepEqual(tools.map((t) => t.name), ['rookery_brief', 'rookery_inbox', 'rookery_resolve', 'rookery_card', 'rookery_post', 'rookery_read', 'rookery_tasks', 'rookery_events']);
+    const walk = (node, path) => {
+      if (Array.isArray(node)) return node.forEach((x, i) => walk(x, `${path}/${i}`));
+      if (node === null || typeof node !== 'object') return;
+      for (const [k, v] of Object.entries(node)) {
+        assert.ok(!['$ref', '$schema', '$id', 'title', 'x-rookery-changed'].includes(k), `${path}/${k}`);
+        if (['properties', 'patternProperties', '$defs'].includes(k)) for (const [n, sub] of Object.entries(v)) walk(sub, `${path}/${k}/${n}`);
+        else walk(v, `${path}/${k}`);
+      }
+    };
+    for (const t of tools) walk(t.inputSchema, t.name);
+    const tasks = tools.find((t) => t.name === 'rookery_tasks').inputSchema;
+    assert.equal(JSON.stringify(tasks).includes('quorum'), true, 'the completion rule is inlined');
+  });
+
+  test('R-MCP-4 (brief ruling 8): a key is removed only where it is a keyword; a name under properties, patternProperties or $defs stays', () => {
+    const { dir, cleanup } = scratchDir();
+    try {
+      writeFileSync(join(dir, 'target.schema.json'), JSON.stringify({ $id: 't', $defs: { rule: { title: 'Rule', type: 'string', 'x-rookery-changed': '0.3.0' } } }));
+      const top = { $schema: 's', $id: 'x', title: 'Tool', type: 'object', properties: { title: { title: 'T', $ref: 'target.schema.json#/$defs/rule', description: 'mine' }, $id: { type: 'string' } }, patternProperties: { '^title$': { title: 'P' } }, $defs: { title: { type: 'integer' } } };
+      writeFileSync(join(dir, 'tool.schema.json'), JSON.stringify(top));
+      assert.deepEqual(inlineSchema(join(dir, 'tool.schema.json'), top), {
+        type: 'object',
+        properties: { title: { type: 'string', description: 'mine' }, $id: { type: 'string' } },
+        patternProperties: { '^title$': {} },
+        $defs: { title: { type: 'integer' } },
+      });
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('R-MCP-5, R-MCP-10: an error is an isError result with a hint line; a success is the sync JSON; a tasks op without its arguments names them', async () => {
+    const sid = await init('alice');
+    const missing = await tool('alice', sid, 'rookery_read', { board: 'alpha', id: 'msg_missing00' });
+    assert.equal(missing.isError, true);
+    assert.match(missing.text, /^message_not_found: [^\n]+\nhint: /);
+    const posted = await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'mcp/x', text: 'hi' });
+    const read = await tool('alice', sid, 'rookery_read', { board: 'alpha', id: posted.json.message.id });
+    assert.deepEqual(read.json, (await s.req('GET', `/boards/alpha/messages/${posted.json.message.id}`, { person: 'alice' })).body);
+    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'complete' })).text, /^usage: rookery_tasks op=complete needs: id, proof/);
+    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'fail', board: 'alpha', id: 'msg_x0000000' })).text, /^usage: rookery_tasks op=fail needs: reason/);
+  });
+
+  test('R-MCP-9: rookery_brief gives the actor and its step, the open tasks of the repo, and the latest cards, with no claim token', async () => {
+    const sid = await init('bob', 'Brief Client');
+    const t = await tool('bob', sid, 'rookery_tasks', { op: 'create', board: 'alpha', channel: 'brief/x', text: 'line one\nline two', repo: 'demo', claim: true });
+    assert.equal(t.isError, false, t.text);
+    await tool('bob', sid, 'rookery_card', { board: 'alpha', repo: 'demo', status: 'done', asked: 'a', did: 'd', next: 'n', proof: [{ kind: 'url', url: 'https://ci.example.test/1' }] });
+    const b = await tool('bob', sid, 'rookery_brief', { board: 'alpha', repo: 'demo' });
+    assert.deepEqual(b.json.actor, { name: `bob/mcp:brief-client:${sid.slice(0, 8)}`, person: 'bob', agent: `mcp:brief-client:${sid.slice(0, 8)}`, step: 'session' });
+    assert.deepEqual(b.json.tasks.map((x) => [x.id, x.state, x.text, x.by]), [[t.json.ref, 'claimed', 'line one', `bob/mcp:brief-client:${sid.slice(0, 8)}`]]);
+    assert.deepEqual(b.json.cards.map((c) => [c.status, c.next, c.proofKinds]), [['done', 'n', ['url']]]);
+    assert.equal(JSON.stringify(b.json).includes(t.json.token), false, 'no claim token');
+    assert.equal((await tool('bob', sid, 'rookery_brief', { as: 'user' })).json.actor.agent, null);
+  });
+
+  test('R-MCP-12: id keys posts and creates, idempotencyKey the other ops; the JSON-RPC id is never a key; Rookery-Machine is ignored', async () => {
+    await s.reset({ proofPolicy: { origins: ['server', 'client'] } });
+    const sid = await init('alice');
+    const a = await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'k/x', text: 'once', id: 'k1' });
+    const b = await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'k/x', text: 'once', id: 'k1' });
+    assert.deepEqual([b.json.replayed, b.json.message.id], [true, a.json.message.id]);
+    const c = await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'k/x', text: 'once' });
+    assert.notEqual(c.json.message.id, a.json.message.id);
+    const t = (await tool('alice', sid, 'rookery_tasks', { op: 'create', board: 'alpha', channel: 'k/t', text: 't', id: 'c1', idempotencyKey: 'ignored' })).json;
+    assert.equal((await tool('alice', sid, 'rookery_tasks', { op: 'create', board: 'alpha', channel: 'k/t', text: 't', id: 'c1' })).json.replayed, true);
+    const id = t.message.id;
+    const claim1 = (await tool('alice', sid, 'rookery_tasks', { op: 'claim', board: 'alpha', id })).json;
+    await tool('alice', sid, 'rookery_tasks', { op: 'release', board: 'alpha', id });
+    const claim2 = (await tool('alice', sid, 'rookery_tasks', { op: 'claim', board: 'alpha', id })).json;
+    assert.deepEqual([claim1.epoch, claim2.epoch, claim2.replayed], [1, 2, undefined]);
+    const proof = [{ kind: 'command', command: 'npm test', exitCode: 0, verified: true }];
+    const done = await tool('alice', sid, 'rookery_tasks', { op: 'complete', board: 'alpha', id, proof, idempotencyKey: 'd1' }, { headers: { 'Rookery-Machine': 'laptop-1' } });
+    assert.equal(done.isError, false, done.text);
+    assert.equal((await tool('alice', sid, 'rookery_tasks', { op: 'complete', board: 'alpha', id, proof, idempotencyKey: 'd1' })).json.replayed, true);
+    const thread = JSON.stringify((await s.req('GET', `/boards/alpha/messages/${id}`, { person: 'alice' })).body);
+    assert.match(thread, /"command":"npm test"[^}]*"verified":false/, 'the stored command item is not verified');
+    assert.equal(thread.includes('"verified":true'), false);
+    assert.equal(thread.includes('rookery.origin'), false, 'no client-verified origin');
+  });
+
+  test('R-MCP-13: a session lives while idle for mcpSessionIdleMs on the server clock, and not a millisecond more', async () => {
+    await s.reset();
+    const sid = await init('alice');
+    const idle = s.app.state.limits.mcpSessionIdleMs;
+    await s.req('POST', '/test/clock/advance', { token: 'test-control-token-0000000000001', body: { ms: idle } });
+    assert.equal((await rpc('alice', sid, ping())).status, 200, 'idle for exactly mcpSessionIdleMs');
+    await s.req('POST', '/test/clock/advance', { token: 'test-control-token-0000000000001', body: { ms: idle + 1 } });
+    assert.equal((await rpc('alice', sid, ping())).status, 404);
   });
 });
