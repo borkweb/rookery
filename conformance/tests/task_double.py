@@ -111,6 +111,13 @@ BUGS = {
     "output_head": "a command's output keeps its first 4,000 characters (R-PROOF-8)",
     "attach_dupes": "a file named twice in the proof is attached twice (R-PROOF-9)",
     "unknown_kind_note": "a proof item of an unknown kind is stored as a note (R-PROOF-11)",
+    "card_text_plain": "a card's text is did's first line, with no [<status>] (R-CARD-1)",
+    "card_no_length_limits": "a card's asked, did and next have no length limit (R-CARD-2)",
+    "card_recommendation_unchecked": "a card's recommendation need not be an option label (R-CARD-2)",
+    "card_channel_bare": "a card with no channel goes to the channel <repo>, not cards/<repo> (R-CARD-3)",
+    "card_labels_unchecked": "a card's caller labels may name reserved keys (R-CARD-4)",
+    "card_for_ignored": "a card's inbox item is for its author's person even with for (R-CARD-6)",
+    "card_links_after_write": "a card is written before its link targets are checked (R-CARD-7)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
@@ -1249,10 +1256,11 @@ class TaskDouble:
     def card_data(self, body):
         def bad():
             raise Err(422, "invalid_card")
+        limits = "card_no_length_limits" not in self.bugs
         for k, n in (("asked", 2000), ("did", 4000)):
-            if not isinstance(body.get(k), str) or not body[k] or len(body[k]) > n:
+            if not isinstance(body.get(k), str) or not body[k] or (limits and len(body[k]) > n):
                 bad()
-        if len(body.get("next") or "") > 2000:
+        if limits and len(body.get("next") or "") > 2000:
             bad()
         if body.get("status") not in ("done", "in-progress", "blocked", "needs-decision", "failed"):
             bad()
@@ -1267,7 +1275,8 @@ class TaskDouble:
         labels = [o.get("label") for o in body.get("options") or []]
         if any(not isinstance(x, str) or not x for x in labels) or len(set(labels)) != len(labels):
             bad()
-        if "recommendation" in body and body["recommendation"] not in labels:
+        if "recommendation" in body and body["recommendation"] not in labels and \
+                "card_recommendation_unchecked" not in self.bugs:
             bad()
         data = {"asked": body["asked"], "did": body["did"], "status": body["status"]}
         if asks:
@@ -1284,11 +1293,14 @@ class TaskDouble:
             raise Err(400, "usage")
         if source[0] is not None and not (SOURCE_NAME.match(source[0]) and SOURCE_REF.match(source[1])):
             raise Err(400, "invalid_label")
-        self.check_labels(body.get("labels"))
+        if "card_labels_unchecked" not in self.bugs:
+            self.check_labels(body.get("labels"))
         data = self.card_data(body)
         if source[0] is not None and actor != f"{person_of(actor)}/source:{source[0]}":
             raise Err(422, "invalid_card")
-        channel = body.get("channel") or (f"cards/{body['repo']}" if body.get("repo") else None)
+        bare = "card_channel_bare" in self.bugs
+        channel = body.get("channel") or ((body["repo"] if bare else f"cards/{body['repo']}") if body.get("repo")
+                                          else None)
         if channel is None:
             raise Err(400, "no_repo")
         if body.get("proof"):
@@ -1296,11 +1308,14 @@ class TaskDouble:
             self.proof_rules(data["proof"], done=body["status"] == "done")
         elif body["status"] == "done":
             raise Err(422, "proof_required")
-        targets = [self.parse_ref(x, b) for x in body.get("links") or []]
+        late = "card_links_after_write" in self.bugs
+        targets = [] if late else [self.parse_ref(x, b) for x in body.get("links") or []]
         for tb, tid in targets:
             self.find(tb, tid, live=False)
         self.sweep(b, actor)
         text = f"[{body['status']}] {cut(body['did'].splitlines()[0], 300)}"
+        if "card_text_plain" in self.bugs:
+            text = cut(body["did"].splitlines()[0], 300)
         labels = dict(body.get("labels") or {})
         labels.update({"rookery.card": "handoff", "rookery.status": body["status"]})
         if "ask" in data:
@@ -1318,6 +1333,8 @@ class TaskDouble:
         rec = self.add_message(b, actor, channel, text, labels=labels, blocks=[block])
         rec["source"] = source if source[0] is not None else None
         cursor = self.emit(b, "message.posted", actor, {}, rec)
+        if late:
+            targets = [self.parse_ref(x, b) for x in body.get("links") or []]
         for tb, tid in targets:
             cursor = self.new_link(actor, rec, tb, tid)
         out = self.write_result(rec, cursor)
@@ -1396,6 +1413,8 @@ class TaskDouble:
 
     def item_for(self, rec, kind):
         if kind == "card":
+            if "card_for_ignored" in self.bugs:
+                return person_of(rec["m"]["by"])
             return rec["m"]["labels"].get("rookery.for") or person_of(rec["m"]["by"])
         return person_of(rec["task"]["owner"])
 

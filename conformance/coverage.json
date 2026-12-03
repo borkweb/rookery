@@ -958,25 +958,25 @@
   {
    "rule": "R-CARD-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CARD-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CARD-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CARD-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
@@ -986,13 +986,13 @@
   {
    "rule": "R-CARD-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CARD-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {

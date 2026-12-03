@@ -84,6 +84,13 @@ FAULTS = {
     "R-PROOF-8": [("output_head", "the stored output is not the last 4,000 characters")],
     "R-PROOF-9": [("attach_dupes", "the reply's attachments: [")],
     "R-PROOF-11": [("unknown_kind_note", "answered 422 proof_required, expected 422 invalid_block")],
+    "R-CARD-1": [("card_text_plain", "the card's text: 'd', expected '[needs-decision] d'")],
+    "R-CARD-2": [("card_no_length_limits", "asked of 2,001 characters: POST"),
+                 ("card_recommendation_unchecked", "a recommendation that is no option's label: POST")],
+    "R-CARD-3": [("card_channel_bare", "the card's channel: 'demo', expected 'cards/demo'")],
+    "R-CARD-4": [("card_labels_unchecked", "a card with the label rookery.source=tracker: POST")],
+    "R-CARD-6": [("card_for_ignored", "bob's inbox does not list the card")],
+    "R-CARD-7": [("card_links_after_write", "the threads of channel c7-bad: [")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.
