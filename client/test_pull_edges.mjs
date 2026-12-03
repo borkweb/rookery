@@ -1,13 +1,14 @@
-// W2-2 pull edges from review r1: a thread read that is too large (I4), a copy.db from a newer rookery (I5), and the
-// rulings that no other test pins (N1): thread reads that drop a thread, lose a reply or meet 403 (G12, G14), link
-// events (G4, G7), a snapshot that repeats `next`, halves its limit or restarts after a 400 (G6, G9), a reason that is a
-// code only (G36), a pull success that ends the back-off, the 24-hour meta refresh (G3), and follow's state.db (G24).
+// W2-2 pull edges from reviews r1 and r2: a thread read that is too large (I4, R2-1), a body between 8 and 20 MiB
+// (R2-2), a copy.db from a newer rookery (I5), slim link targets (R2-N2), the clock read late (N3), and the rulings
+// that no other test pins (N1): thread reads that drop a thread, lose a reply or meet 403 (G12, G14), link events (G4,
+// G7), a snapshot that repeats `next`, halves its limit or restarts after a 400 (G6, G9), a reason that is a code only
+// (G36), a pull success that ends the back-off, the 24-hour meta refresh (G3), and follow's state.db (G24).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorBody, HANG, taskView } from './fakeserver.mjs';
-import { MIN, T0, WEB, at, box, boardOf, cli, copyIds, copyPath, copyRows, isPath, msg, pulledOf, qid } from './test_pull_kit.mjs';
+import { MIN, T0, WEB, at, box, boardOf, cli, copyIds, copyPath, copyRows, isPath, msg, overCap, pulledOf, qid, serverItem } from './test_pull_kit.mjs';
 
 const HOUR = 60 * MIN;
 const isSnap = (e) => isPath(e, /^\/boards\/[^/]+\/snapshot$/);
@@ -34,35 +35,65 @@ async function dirtyRoots(b, f, r, n) {
   return roots;
 }
 
-test('W2-2 I4 R-ROUTE-C9 a thread read over the cap does not hold up the other dirty roots', async () => {
+// R2-1 (Revision 4): a root whose thread read is over the cap is set aside in `oversized`, out of `dirty`, and the
+// board counts as clean: `ok` with the reason thread_too_large, its /inbox read and its synced_at moved.
+test('W2-2 R2-1 R-ROUTE-C9 a thread read over the cap sets the root aside: the board is ok, its inbox and synced_at move', async () => {
   const { b, f, r } = await box();
   try {
-    const roots = await dirtyRoots(b, f, r, 3);
-    const pad = 'x'.repeat(9 * 1024 * 1024);
+    const roots = Array.from({ length: 3 }, (_, i) => f.post(WEB, { text: `t${i}` }).id);
+    const [old, fresh] = [serverItem('card'), serverItem('card')];
+    f.inboxItems = [old];
+    await cli(b, ['sync'], at(T0), r);
+    for (const id of roots) f.setTask(WEB, id, taskView('ready'));
+    const pad = overCap();
     f.answer = (e) => (threadOf(e) === roots[0] ? { status: 200, body: { pad } } : null);
+    f.inboxItems = [fresh];
     f.clear();
-    const s = await cli(b, ['sync'], {}, r);
-    assert.strictEqual(boardOf(s)?.status, 'too_large', `${s.out} ${s.err}`);
+    const s = await cli(b, ['sync'], at(T0 + MIN), r);
+    assert.deepStrictEqual([boardOf(s)?.status, boardOf(s)?.reason], ['ok', 'thread_too_large'], `${s.out} ${s.err}`);
     const reads = roots.map((id) => f.threadReads(WEB).filter((e) => threadOf(e) === id).length);
-    assert.deepStrictEqual(reads.map((n) => n >= 1), [true, true, true], `each root is read in this sync: ${reads}`);
-    assert.deepStrictEqual(copyRows(b, 'SELECT root FROM dirty WHERE board = ?', [WEB]).map((x) => x.root), [roots[0]], 'only the large root keeps its dirty row');
+    assert.deepStrictEqual(reads, [1, 1, 1], 'each root is read once in this sync');
     for (const id of roots.slice(1)) assert.strictEqual((await cli(b, ['read', qid(id)])).result?.task?.state, 'ready', `${id} has its task view`);
+    assert.deepStrictEqual(copyRows(b, 'SELECT root FROM dirty WHERE board = ?', [WEB]), [], 'no root keeps a dirty row');
+    assert.deepStrictEqual(copyRows(b, 'SELECT board, root FROM oversized').map((x) => [x.board, x.root]), [[WEB, roots[0]]]);
+    assert.ok(f.inboxReads().some((e) => (f.query(e).get('boards') ?? '').split(',').includes(WEB)), 'the sync asks /inbox for the board');
+    assert.deepStrictEqual(((await cli(b, ['inbox'])).result?.items ?? []).map((x) => x.id), [fresh.id], 'the inbox shows the new server item, not the old one');
+    const syncedAt = () => Number(copyRows(b, 'SELECT synced_at FROM boards WHERE board = ?', [WEB])[0].synced_at);
+    assert.strictEqual(syncedAt(), T0 + MIN, 'synced_at moves');
+    const shown = await cli(b, ['read', qid(roots[0])]);
+    assert.strictEqual(shown.result?.message?.text, 't0', `read shows the root's last stored record: ${shown.out} ${shown.err}`);
+
+    f.clear();
+    const again = await cli(b, ['sync'], at(T0 + 2 * MIN), r);
+    assert.strictEqual(boardOf(again)?.status, 'ok', again.out);
+    assert.deepStrictEqual(f.threadReads(WEB).map(threadOf), [], 'the next sync does not read the set-aside root');
+    assert.strictEqual(syncedAt(), T0 + 2 * MIN);
+
+    // A new event on the root makes it dirty again, for one more try.
+    f.setTask(WEB, roots[0], taskView('claimed'), 'task.claimed');
+    f.clear();
+    const retry = await cli(b, ['sync'], at(T0 + 3 * MIN), r);
+    assert.deepStrictEqual([boardOf(retry)?.status, boardOf(retry)?.reason], ['ok', 'thread_too_large'], retry.out);
+    assert.deepStrictEqual(f.threadReads(WEB).map(threadOf), [roots[0]], 'the touched root is read once more');
+    f.clear();
+    await cli(b, ['sync'], at(T0 + 4 * MIN), r);
+    assert.deepStrictEqual(f.threadReads(WEB).map(threadOf), [], 'and then set aside again');
   } finally { await f.close(); }
 });
 
-test('W2-2 I4 R-ROUTE-C9 a too-large root goes to the back of the dirty roots', async () => {
+test('W2-2 R2-1 R-ROUTE-C9 a set-aside root does not take a thread read from the next sync', async () => {
   const { b, f, r } = await box();
   try {
-    // 51 dirty roots and a cap of 50 thread reads: the large root, first in line, is read and goes to the back, so
-    // one other root and the large root are left, the other first.
+    // 51 dirty roots and a cap of 50 thread reads: the large root, first in line, is read once and set aside, so the
+    // next sync reads only the roots left, never the large one.
     const roots = await dirtyRoots(b, f, r, 51);
-    const pad = 'x'.repeat(9 * 1024 * 1024);
+    const pad = overCap();
     f.answer = (e) => (threadOf(e) === roots[0] ? { status: 200, body: { pad } } : null);
     await cli(b, ['sync'], {}, r);
-    assert.deepStrictEqual(copyRows(b, 'SELECT root FROM dirty WHERE board = ? ORDER BY rowid', [WEB]).map((x) => x.root), [roots[50], roots[0]]);
-    f.clear();
     await cli(b, ['sync'], {}, r);
-    assert.deepStrictEqual(f.threadReads(WEB).map(threadOf), [roots[50], roots[0]], 'the next sync reads the other root first');
+    const reads = roots.map((id) => f.threadReads(WEB).filter((e) => threadOf(e) === id).length);
+    assert.deepStrictEqual(reads, roots.map(() => 1), `each root is read once over two syncs: ${reads}`);
+    assert.deepStrictEqual(copyRows(b, 'SELECT root FROM dirty WHERE board = ?', [WEB]), []);
   } finally { await f.close(); }
 });
 
@@ -145,7 +176,7 @@ test('W2-2 N1 R-SYNC-C1 a snapshot: a repeated next ends it, too_large halves th
     const { b, f, r } = await box();
     try {
       const ids = Array.from({ length: 3 }, (_, i) => f.post(WEB, { text: `m${i}` }).id).sort();
-      const pad = 'x'.repeat(9 * 1024 * 1024);
+      const pad = overCap();
       f.answer = (e) => (isSnap(e) && Number(f.query(e).get('limit')) > 25 ? { status: 200, body: { pad } } : null);
       const s = await cli(b, ['sync'], {}, r);
       assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
@@ -240,12 +271,123 @@ test('W2-2 N5 R-SYNC-C1 the snapshot limit doubles after each page that fits, up
   const { b, f, r } = await box();
   try {
     Array.from({ length: 100 }, (_, i) => f.post(WEB, { text: `m${i}` }));
-    const pad = 'x'.repeat(9 * 1024 * 1024);
+    const pad = overCap();
     let large = 2;
     f.answer = (e) => (isSnap(e) && large > 0 ? (large--, { status: 200, body: { pad } }) : null);
     const s = await cli(b, ['sync'], {}, r);
     assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
     assert.deepStrictEqual(f.snapshots(WEB).map((e) => f.query(e).get('limit')), ['100', '50', '25', '50', '100']);
     assert.strictEqual(copyIds(b).length, 100);
+  } finally { await f.close(); }
+});
+
+test('W2-2 R2-2 R-SYNC-C1 a message of 9 MiB is copied; a pull body over 20 MiB is still too_large', async () => {
+  const big = 'y'.repeat(9 * 1024 * 1024);
+  const textOf = (b, id) => JSON.parse(copyRows(b, 'SELECT json FROM messages WHERE board = ? AND id = ?', [WEB, id])[0]?.json ?? '{}').text;
+  {
+    const { b, f, r } = await box();
+    try {
+      // The snapshot page that holds the message is about 9 MB: past the 8 MiB send cap, inside the 20 MiB pull cap.
+      const one = f.post(WEB, { text: big }).id;
+      const s = await cli(b, ['sync'], {}, r);
+      assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
+      assert.deepStrictEqual(f.snapshots(WEB).map((e) => f.query(e).get('limit')), ['100'], 'one snapshot page, at the first limit');
+      assert.strictEqual(textOf(b, one)?.length, big.length, 'the copy holds the whole message');
+      // An events page of about 9 MB.
+      const two = f.post(WEB, { text: big }).id;
+      f.clear();
+      const e = await cli(b, ['sync'], {}, r);
+      assert.strictEqual(boardOf(e)?.status, 'ok', `${e.out} ${e.err}`);
+      assert.strictEqual(textOf(b, two)?.length, big.length, 'the events page is applied');
+      // A thread read of about 9 MB.
+      f.setTask(WEB, one, taskView('ready'));
+      f.clear();
+      const t = await cli(b, ['sync'], {}, r);
+      assert.deepStrictEqual([boardOf(t)?.status, boardOf(t)?.reason ?? null], ['ok', null], `${t.out} ${t.err}`);
+      assert.strictEqual(f.threadReads(WEB).length, 1);
+      const task = copyRows(b, 'SELECT json FROM tasks WHERE board = ? AND id = ?', [WEB, one]);
+      assert.strictEqual(JSON.parse(task[0]?.json ?? '{}').state, 'ready', 'the thread read is applied');
+    } finally { await f.close(); }
+  }
+  {
+    const { b, f, r } = await box();
+    try {
+      f.post(WEB, { text: 'small' });
+      const pad = overCap();
+      f.answer = (e) => (isSnap(e) ? { status: 200, body: { pad } } : null);
+      const s = await cli(b, ['sync'], {}, r);
+      assert.strictEqual(boardOf(s)?.status, 'too_large', `${s.out} ${s.err}`);
+      const limits = f.snapshots(WEB).map((e) => f.query(e).get('limit'));
+      assert.deepStrictEqual([limits[0], limits[limits.length - 1]], ['100', '1'], `the limit halves down to 1: ${limits}`);
+    } finally { await f.close(); }
+  }
+});
+
+test('W2-2 N2 R-ROUTE-C9 the post-write deadline is one for the pull: two pages that each take 60% of it pass it', async () => {
+  const { b, f, r } = await box();
+  try {
+    await cli(b, ['sync'], {}, r);
+    f.pageSize.events = 1;
+    const e = Array.from({ length: 2 }, (_, i) => f.post(WEB, { text: `e${i}` }).id);
+    // A 4 s deadline, and each events page answers after 2.4 s: the second page is cut at 4 s, though no one request
+    // takes 4 s.
+    f.answer = (x) => (isPath(x, /^\/events$/) ? { ...f.serve(x), delayMs: 2400 } : null);
+    f.clear();
+    const w = await cli(b, ['post', 'n2', 'two slow pages'], { ROOKERY_NET_TIMEOUT_MS: '4000' }, r);
+    assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);
+    assert.strictEqual(f.pulls(WEB).length, 2, 'the pull asked for a second page');
+    assert.deepStrictEqual([copyIds(b).includes(e[0]), copyIds(b).includes(e[1])], [true, false], 'the shared deadline cut the second page');
+  } finally { await f.close(); }
+});
+
+test('W2-2 N3 R-SYNC-C1 synced_at and the back-off read the clock when they are set, not when the pull starts', async () => {
+  {
+    const { b, f, r } = await box();
+    try {
+      f.post(WEB, { text: 'slow' });
+      let asked = 0;
+      f.answer = (e) => (isSnap(e) ? ((asked = Date.now()), { ...f.serve(e), delayMs: 1500 }) : null);
+      const s = await cli(b, ['sync'], { ROOKERY_JITTER: '0' }, r);
+      assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
+      const synced = Number(copyRows(b, 'SELECT synced_at FROM boards WHERE board = ?', [WEB])[0]?.synced_at);
+      assert.ok(synced >= asked + 1400, `synced_at ${synced} is after the slow page came back, ${asked} + 1.5 s`);
+    } finally { await f.close(); }
+  }
+  {
+    const { b, f, r } = await box();
+    try {
+      await cli(b, ['sync'], { ROOKERY_JITTER: '0' }, r);
+      f.post(WEB, { text: 'second' });
+      let asked = 0;
+      f.answer = (e) => (isPath(e, /^\/events$/) ? ((asked = Date.now()), { status: 503, body: errorBody('unavailable'), delayMs: 2000 }) : null);
+      await cli(b, ['sync'], { ROOKERY_JITTER: '0' }, r);
+      assert.ok(asked > 0, 'the sync pulled the board');
+      f.answer = null;
+      // The first transport back-off is 30 s from the 503, which came 2 s after the request: at 31 s it still holds.
+      const w = await cli(b, ['post', 'n3', 'in the back-off'], at(asked + 31_000), r);
+      assert.deepStrictEqual([w.result?.state, w.result?.reason], ['queued', 'backoff'], `${w.out} ${w.err}`);
+    } finally { await f.close(); }
+  }
+});
+
+test('W2-2 R2-N2 R-SYNC-C1 a link that a thread read gives is stored with the slim target of a snapshot', async () => {
+  const { b, f, r } = await box();
+  try {
+    const root = f.post(WEB, { text: 'root' }).id;
+    const other = f.post(WEB, { text: 'target task' }).id;
+    f.setTask(WEB, other, taskView('ready'));
+    await cli(b, ['sync'], {}, r);
+    const id = `lnk_${'f'.repeat(12)}`;
+    // A thread read keeps the full target (R-SNAP-6): with its message and its task view.
+    const target = { ref: qid(other), board: WEB, id: other, status: 'ready', stub: false, kind: 'task', message: f.message(WEB, other), task: taskView('ready') };
+    f.addLink(WEB, root, { id, ref: qid(id), from: qid(root), to: qid(other), by: 'bob', createdAt: new Date().toISOString(), target });
+    f.clear();
+    await cli(b, ['sync'], {}, r);
+    assert.ok(f.threadReads(WEB).some((e) => threadOf(e) === root), 'the root is read');
+    const SLIM = ['board', 'id', 'kind', 'ref', 'status', 'stub'];
+    const stored = copyRows(b, 'SELECT json FROM links WHERE board = ?', [WEB]).map((x) => JSON.parse(x.json));
+    assert.deepStrictEqual(stored.map((l) => [l.id, Object.keys(l.target ?? {}).sort()]), [[id, SLIM]], 'copy.db holds the slim target');
+    const shown = (await cli(b, ['read', qid(root)])).result?.links ?? [];
+    assert.deepStrictEqual(shown.map((l) => Object.keys(l.target ?? {}).sort()), [SLIM], 'read shows the slim target');
   } finally { await f.close(); }
 });

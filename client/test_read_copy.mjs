@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { refusal } from './fakeserver.mjs';
 import { ALICE, newRook, rkAsync, routedRepo, tokenEnv, writeRouting } from './testkit.mjs';
-import { MIN, T0, WEB, at, box, cli, copyPath, keys, qid, serverItem } from './test_pull_kit.mjs';
+import { MIN, T0, WEB, at, box, cli, copyPath, copyRows, keys, qid, serverItem } from './test_pull_kit.mjs';
 
 const LOCAL_KEYS = ['age', 'answer', 'board', 'by', 'channel', 'createdAt', 'id', 'options', 'question', 'recommendation', 'source', 'type'];
 const SERVER_KEYS = [...LOCAL_KEYS, 'where'].sort();
@@ -150,6 +150,8 @@ test('W2-2 C50 R-ROUTE-C8 inbox server items by type', async () => {
     ];
     f.inboxItems = [...Object.values(items), ...bad];
     await cli(b, ['sync'], {}, r);
+    const stored = copyRows(b, 'SELECT json FROM inbox').map((x) => JSON.parse(x.json).id).sort();
+    assert.deepStrictEqual(stored, Object.values(items).map((x) => x.id).sort(), 'copy.db stores no bad item (review r2 F03)');
     const all = (await cli(b, ['inbox'])).result?.items ?? [];
     const mine = all.filter((i) => !('where' in i));
     assert.strictEqual(mine.length, 1, 'the local card');
@@ -179,6 +181,23 @@ test('W2-2 C50 R-ROUTE-C8 inbox server items by type', async () => {
     } finally { db.close(); }
     const shown = (await cli(b, ['inbox'])).result?.items ?? [];
     assert.ok(!JSON.stringify(shown).includes('$('), 'an item planted in copy.db with shell text is not shown');
+  } finally { await f.close(); }
+});
+
+test('W2-2 N4 R-VER-C6 the server copy age leaves out an unsynced board', async () => {
+  const { b, f, r } = await box({ boards: [WEB, 'ops'] });
+  try {
+    const servers = { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } };
+    const web = { remotes: ['git.example.test/org/web'], server: 'example', board: WEB };
+    writeRouting(b, { servers, projects: [web, { remotes: ['git.example.test/org/ops'], server: 'example', board: 'ops' }] });
+    await cli(b, ['sync'], at(T0), r);
+    // ops leaves the routing, and so the synced set, by no unfollow: it keeps its copy with the status unsynced.
+    writeRouting(b, { servers, projects: [web] });
+    await cli(b, ['sync'], at(T0 + MIN), r);
+    const copy = serverOf(await cli(b, ['brief'], at(T0 + 2 * MIN), r))?.copy;
+    const ops = copy?.boards?.find((x) => x.board === 'ops');
+    assert.deepStrictEqual([ops?.status, Date.parse(ops?.syncedAt)], ['unsynced', T0], JSON.stringify(copy));
+    assert.strictEqual(Date.parse(copy.syncedAt), T0 + MIN, "the server's syncedAt is that of its synced boards only");
   } finally { await f.close(); }
 });
 

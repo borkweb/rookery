@@ -12,7 +12,9 @@ export const MIN = 60_000;
 export const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
 export const keys = (o) => Object.keys(o ?? {}).sort();
 export const STATUSES = ['ok', 'reread', 'pending', 'unsynced', 'forbidden', 'board_not_found', 'capability_missing', 'marked', 'backoff', 'locked', 'unreachable', 'too_large', 'cursor_expired', 'usage', 'snapshot_incomplete'];
-export const BASE_CAPS = ['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move'];
+// A body text past the 20 MiB that a pull read accepts (Revision 4): too large for any pull read.
+export const overCap = () => 'x'.repeat(21 * 1024 * 1024);
+export const BASE_CAPS =['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move'];
 
 // A fake server that lists board-snapshot (G26: a test turns it on explicitly), with the boards given.
 export async function snapFake({ name = 'example', boards = [WEB], snapshot = true } = {}) {

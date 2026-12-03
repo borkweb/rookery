@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorBody, HANG } from './fakeserver.mjs';
-import { WEB, box, boardOf, cli, copyIds, copyPath, fileBytes, isPath, qid, rowsNaming, serverItem, until } from './test_pull_kit.mjs';
+import { WEB, box, boardOf, cli, copyIds, copyPath, fileBytes, isPath, overCap, qid, rowsNaming, serverItem, until } from './test_pull_kit.mjs';
 
 const isEvents = (e) => isPath(e, /^\/events$/);
 
@@ -14,7 +14,7 @@ test('W2-2 C29 R-ROUTE-C9 too_large is a board status', async () => {
     await cli(b, ['sync'], {}, r);
     f.post(WEB, { text: 'web' });
     const o = f.post('ops', { text: 'ops' }).id;
-    const pad = 'x'.repeat(9 * 1024 * 1024);
+    const pad = overCap();
     f.answer = (e) => (isEvents(e) && f.query(e).get('boards') === WEB ? { status: 200, body: { events: [], cursor: f.cursor(), more: false, pad } } : null);
     f.clear();
     const s = await cli(b, ['sync'], {}, r);
