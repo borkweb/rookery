@@ -61,7 +61,7 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
+              anyOf:
               - $ref: ../schemas/mcp.schema.json#/$defs/initialize
               - $ref: ../schemas/mcp.schema.json#/$defs/toolCall
               - $ref: ../schemas/mcp.schema.json#/$defs/request
@@ -79,7 +79,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                 - $ref: ../schemas/mcp.schema.json#/$defs/initializeResult
                 - $ref: ../schemas/mcp.schema.json#/$defs/toolsListResult
                 - $ref: ../schemas/mcp.schema.json#/$defs/toolResult

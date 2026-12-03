@@ -1336,7 +1336,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                 - $ref: ../schemas/envelopes.schema.json#/$defs/writeResult
                 - $ref: ../schemas/claim.schema.json#/$defs/result
         '200':
@@ -1353,7 +1353,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                 - $ref: ../schemas/envelopes.schema.json#/$defs/writeResult
                 - $ref: ../schemas/claim.schema.json#/$defs/result
         '426':
