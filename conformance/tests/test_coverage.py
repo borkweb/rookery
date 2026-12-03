@@ -42,16 +42,13 @@ class Coverage(unittest.TestCase):
         self.assertGreater(counts["pending"], 0)
         print("\n    " + coverage.describe(counts))
 
-    def test_every_core_entry_and_the_landed_messages_families_are_tested_and_no_other_entry(self):
-        # The messages rule tests land one family at a time.
-        landed = ("R-MSG-", "R-OWN-", "R-REV-", "R-LABEL-", "R-SCHEMA-")
+    def test_every_core_and_messages_entry_is_tested_and_no_entry_of_another_area(self):
         http = [e for e in coverage.entries() if e.get("category") == "http"]
-
-        def done(e):
-            return e["area"] == "core" or (e["area"] == "messages" and e["rule"].startswith(landed))
-
-        self.assertEqual([e["rule"] for e in http if done(e) and e["status"] != "tested"], [])
-        self.assertEqual([e["rule"] for e in http if not done(e) and e["status"] != "pending"], [])
+        done = ("core", "messages")
+        self.assertEqual([e["rule"] for e in http if e["area"] in done and e["status"] != "tested"], [])
+        self.assertEqual([e["rule"] for e in http if e["area"] not in done and e["status"] != "pending"], [])
+        self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
+                         (102, 126))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-CLAIM-2")))

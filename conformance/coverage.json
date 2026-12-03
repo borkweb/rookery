@@ -1323,37 +1323,37 @@
   {
    "rule": "R-FILE-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-FILE-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-FILE-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-FILE-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-FILE-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-FILE-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
