@@ -1,9 +1,12 @@
 // iregexp.mjs — a schema `pattern` is an I-Regexp (RFC 9485) with an optional leading `^` and an optional trailing `$`
-// (contract R-SCHEMA-7, DEFAULT D-69). The parser follows the RFC's ABNF and writes the ECMA-262 form of RFC 9485 section 5.3:
-// the `u` flag, so every construct works on code points; `.` outside a class as `[^\n\r]`; and the pattern wrapped as
-// `^(?:P)$`, so the anchors apply to the whole pattern, not to one branch. Inside the pattern, `^` and `$` are plain
-// characters, as the ABNF says. Anything else (backreferences, lookaround, lazy quantifiers, flags, \d, \w, \s, \b and more)
-// fails with invalid_schema.
+// (contract R-SCHEMA-7, DEFAULT D-69). The parser follows the RFC's ABNF and builds a tree. The anchors apply to the whole
+// pattern, not to one branch; inside the pattern, `^` and `$` are plain characters, as the ABNF says. Anything else
+// (backreferences, lookaround, lazy quantifiers, flags, \d, \w, \s, \b and more) fails with invalid_schema.
+//
+// Matching is linear in the length of the value: the tree compiles to a small program that a breadth-first simulation runs
+// over the value's code points (Thompson's construction), so no pattern can make a match backtrack. Every construct works
+// on code points; `.` is any code point but U+000A and U+000D. These are the meanings of the ECMA-262 form of RFC 9485
+// section 5.3 (the `u` flag and `^(?:P)$`), which ecmaSource() writes for comparison; nothing matches a value with it.
 import { fail } from './errors.mjs';
 
 const HINT = 'a pattern is an I-Regexp (RFC 9485) with an optional leading ^ and trailing $: no backreferences, lookaround, lazy quantifiers, \\d, \\w, \\s or \\b; write [0-9] for \\d';
@@ -20,33 +23,49 @@ const NORMAL = [[0x00, 0x27], [0x2C, 0x2C], [0x2D, 0x2D], [0x2F, 0x3E], [0x40, 0
 const CCCHAR = [[0x00, 0x2C], [0x2E, 0x5A], [0x5E, 0xD7FF], [0xE000, 0x10FFFF]];
 // The deepest nesting of groups a pattern may have. Deeper nesting fails with its own message, not the engine's stack error.
 const MAX_DEPTH = 100;
+// The most instructions a new pattern may compile to. A counted repeat copies what it repeats, so `(a{1000}){1000}` would be
+// a million instructions. A match costs at most (code points of the value) x (instructions) steps of about 4 ns, so the cap
+// bounds every match: at 2,000, the worst pattern takes about 80 ms on 10,000 code points and 0.5 s on 65,536. It still
+// allows a class repeated up to 1,000 times ([a-z]{0,1000} is 2,000), and real patterns are far smaller:
+// `^[a-z0-9]{1,64}(\.[a-z0-9]{1,64}){0,3}$` is 514, `^[^@]{1,64}@[^@]{1,255}$` is 637.
+export const MAX_PROGRAM = 2000;
+// A schema stored before the cap may have a larger pattern; it keeps a linear matcher up to this size.
+const MAX_STORED_PROGRAM = 1000000;
 const show = (c) => (c === undefined ? 'the end' : /^[\x21-\x7E]$/.test(c) ? JSON.stringify(c) : `U+${cp(c).toString(16).toUpperCase().padStart(4, '0')}`);
 
-// Returns the ECMA-262 source of an I-Regexp body, or throws an Error whose message says what is outside the subset.
+// The tree:
+//   { t: 'alt', items }  { t: 'seq', items }  { t: 'rep', min, max (null: no upper bound), e }  { t: 'one', set }
+// where a set of code points is { k: 'lit', code } | { k: 'dot' } | { k: 'cat', name, neg } | { k: 'cls', neg, items }, and a
+// class item is { lo, hi } or { cat, neg }.
+
+// Parses an I-Regexp body into a tree, or throws an Error whose message says what is outside the subset.
 // offset: the code points before the body (1 after a leading ^), so a position counts from the start of the pattern.
-function toEcma(chars, offset) {
+function parse(chars, offset) {
   let i = 0;
   let depth = 0; // open groups; the parser recurses once for each, so a cap keeps it off the end of the stack
   const bad = (why) => { throw new Error(`${why} at position ${offset + i + 1}`); };
   const peek = (k = 0) => chars[i + k];
 
   function regexp() {
-    const branches = [branch()];
-    while (peek() === '|') { i++; branches.push(branch()); }
-    return branches.join('|');
+    const items = [branch()];
+    while (peek() === '|') { i++; items.push(branch()); }
+    return items.length === 1 ? items[0] : { t: 'alt', items };
   }
   function branch() {
-    let out = '';
-    while (i < chars.length && peek() !== '|' && peek() !== ')') out += piece();
-    return out;
+    const items = [];
+    while (i < chars.length && peek() !== '|' && peek() !== ')') items.push(piece());
+    return { t: 'seq', items };
   }
   function piece() {
-    const a = atom();
-    return a + (quantifier() ?? '');
+    const e = atom();
+    const q = quantifier();
+    return q ? { t: 'rep', ...q, e } : e;
   }
   function quantifier() {
     const c = peek();
-    if (c === '*' || c === '+' || c === '?') { i++; return c; }
+    if (c === '*') { i++; return { min: 0, max: null }; }
+    if (c === '+') { i++; return { min: 1, max: null }; }
+    if (c === '?') { i++; return { min: 0, max: 1 }; }
     if (c !== '{') return null;
     i++;
     const digits = () => { let d = ''; while (/^[0-9]$/.test(peek() ?? '')) { d += peek(); i++; } return d; };
@@ -58,7 +77,7 @@ function toEcma(chars, offset) {
     if (peek() !== '}') bad('a { quantifier ends with }');
     i++;
     if (hi && Number(hi) < Number(lo)) bad(`the quantifier {${lo},${hi}} is out of order`);
-    return `{${lo}${comma ? `,${hi}` : ''}}`;
+    return { min: Number(lo), max: !comma ? Number(lo) : hi ? Number(hi) : null };
   }
   // \p{..} or \P{..}, at a backslash.
   function category() {
@@ -69,15 +88,15 @@ function toEcma(chars, offset) {
     while (j < chars.length && chars[j] !== '}') name += chars[j++];
     if (chars[j] !== '}' || !CATEGORIES.has(name)) bad(`\\${neg ? 'P' : 'p'}{${name}} is not a general category of the subset`);
     i = j + 1;
-    return `\\${neg ? 'P' : 'p'}{${name}}`;
+    return { cat: name, neg };
   }
-  // A SingleCharEsc, at a backslash: returns the escaped character.
+  // A SingleCharEsc, at a backslash: returns the code point it stands for.
   function singleEscape() {
     const c = peek(1);
     if (c === undefined) bad('a pattern cannot end with \\');
     if (!SINGLE_ESC.has(c)) bad(`\\${c} is not in the I-Regexp subset`);
     i += 2;
-    return c;
+    return c === 'n' ? 10 : c === 'r' ? 13 : c === 't' ? 9 : cp(c);
   }
   function atom() {
     const c = peek();
@@ -89,31 +108,28 @@ function toEcma(chars, offset) {
       if (peek() !== ')') bad('a ( has no )');
       i++;
       depth--;
-      return `(?:${inner})`;
+      return inner;
     }
-    if (c === '.') { i++; return '[^\\n\\r]'; }
-    if (c === '[') return charClass();
+    if (c === '.') { i++; return { t: 'one', set: { k: 'dot' } }; }
+    if (c === '[') return { t: 'one', set: charClass() };
     if (c === '\\') {
-      if (peek(1) === 'p' || peek(1) === 'P') return category();
-      const e = singleEscape();
-      return e === '-' ? '-' : `\\${e}`; // \- outside a class is a SyntaxError under the u flag
+      if (peek(1) === 'p' || peek(1) === 'P') { const { cat, neg } = category(); return { t: 'one', set: { k: 'cat', name: cat, neg } }; }
+      return { t: 'one', set: { k: 'lit', code: singleEscape() } };
     }
-    if (c !== undefined && inRanges(c, NORMAL)) { i++; return c === '^' || c === '$' ? `\\${c}` : c; }
+    if (c !== undefined && inRanges(c, NORMAL)) { i++; return { t: 'one', set: { k: 'lit', code: cp(c) } }; }
     if (c === '?' || c === '*' || c === '+' || c === '{') bad(`${show(c)} has nothing to repeat, or follows another quantifier (lazy and possessive quantifiers are not in the subset)`);
     return bad(`${show(c)} is not allowed here`);
   }
-  // CCchar: a plain character or a SingleCharEsc. Returns { code, src } with src safe inside an ECMA-262 class.
+  // CCchar: a plain character or a SingleCharEsc. Returns its code point.
   function ccChar() {
     const c = peek();
     if (c === '\\') {
       if (peek(1) === 'p' || peek(1) === 'P') bad('a category escape cannot end a range');
-      const e = singleEscape();
-      const code = e === 'n' ? 10 : e === 'r' ? 13 : e === 't' ? 9 : cp(e);
-      return { code, src: `\\${e}` };
+      return singleEscape();
     }
     if (c === undefined || !inRanges(c, CCCHAR)) bad(`${show(c)} is not allowed in a character class`);
     i++;
-    return { code: cp(c), src: c === '^' ? '\\^' : c };
+    return cp(c);
   }
   function cce1() {
     if (peek() === '\\' && (peek(1) === 'p' || peek(1) === 'P')) return category();
@@ -121,50 +137,203 @@ function toEcma(chars, offset) {
     if (peek() === '-' && peek(1) !== ']' && peek(1) !== undefined) {
       i++;
       const hi = ccChar();
-      if (hi.code < lo.code) bad('a class range is out of order');
-      return `${lo.src}-${hi.src}`;
+      if (hi < lo) bad('a class range is out of order');
+      return { lo, hi };
     }
-    return lo.src;
+    return { lo, hi: lo };
   }
   function charClass() {
     i++;
-    let out = '[';
-    if (peek() === '^') { i++; out += '^'; }
-    if (peek() === '-') { i++; out += '\\-'; } else out += cce1();
+    const set = { k: 'cls', neg: false, items: [] };
+    if (peek() === '^') { i++; set.neg = true; }
+    if (peek() === '-') { i++; set.items.push({ lo: 0x2D, hi: 0x2D }); } else set.items.push(cce1());
     for (;;) {
       const c = peek();
-      if (c === ']') { i++; return `${out}]`; }
+      if (c === ']') { i++; return set; }
       if (c === undefined) bad('a [ has no ]');
       if (c === '-') {
         if (peek(1) !== ']') bad('a - in a class is first, last or part of a range');
         i++;
-        out += '\\-';
+        set.items.push({ lo: 0x2D, hi: 0x2D });
         continue;
       }
-      out += cce1();
+      set.items.push(cce1());
     }
   }
 
-  const body = regexp();
+  const tree = regexp();
   if (i < chars.length) bad(`${show(peek())} has no matching (`);
-  return body;
+  return tree;
 }
 
-// Parse and compile a pattern, or return the reason it is outside the subset.
-function compile(pattern) {
+// The instructions of a compiled program, in parallel arrays: CHAR consumes one code point that its set takes and goes on
+// at x, SPLIT goes on at both x and y, JMP goes on at x, MATCH accepts.
+const CHAR = 0;
+const SPLIT = 1;
+const JMP = 2;
+const MATCH = 3;
+
+// How many instructions a tree compiles to, MATCH not counted. It is only compared with MAX_PROGRAM, so a huge product is fine.
+function size(n) {
+  switch (n.t) {
+    case 'one': return 1;
+    case 'seq': return n.items.reduce((s, x) => s + size(x), 0);
+    case 'alt': return n.items.reduce((s, x) => s + size(x), 0) + 2 * (n.items.length - 1);
+    default: {
+      const s = size(n.e);
+      return n.min * s + (n.max === null ? s + 2 : (n.max - n.min) * (s + 1));
+    }
+  }
+}
+
+// A general category is read from the engine's Unicode tables, one code point at a time: each RegExp here takes exactly one
+// code point, so it cannot backtrack.
+const categoryTests = new Map();
+function inCategory(name, code) {
+  let rx = categoryTests.get(name);
+  if (!rx) categoryTests.set(name, (rx = new RegExp(`^\\p{${name}}$`, 'u')));
+  return rx.test(String.fromCodePoint(code));
+}
+function takes(set, code) {
+  switch (set.k) {
+    case 'lit': return code === set.code;
+    case 'dot': return code !== 10 && code !== 13;
+    default: {
+      // A repeat copies one set into many instructions, and every thread of one step reads the same code point: remember
+      // the last answer, so each set is asked once per step.
+      if (set.memo === code) return set.memoTakes;
+      const r = set.k === 'cat'
+        ? inCategory(set.name, code) !== set.neg
+        : set.items.some((x) => (x.cat ? inCategory(x.cat, code) !== x.neg : code >= x.lo && code <= x.hi)) !== set.neg;
+      set.memo = code;
+      set.memoTakes = r;
+      return r;
+    }
+  }
+}
+
+function program(tree, n) {
+  const op = new Uint8Array(n + 1);
+  const x = new Int32Array(n + 1);
+  const y = new Int32Array(n + 1);
+  const lit = new Int32Array(n + 1).fill(-1); // a CHAR of one literal code point, compared without a call
+  const sets = new Array(n + 1);
+  let pc = 0;
+  const emit = (o) => { op[pc] = o; return pc++; };
+  function gen(node) {
+    switch (node.t) {
+      case 'one': {
+        const at = emit(CHAR);
+        sets[at] = node.set;
+        if (node.set.k === 'lit') lit[at] = node.set.code;
+        x[at] = at + 1;
+        return;
+      }
+      case 'seq': for (const item of node.items) gen(item); return;
+      case 'alt': {
+        const jumps = [];
+        node.items.forEach((item, k) => {
+          if (k === node.items.length - 1) return void gen(item);
+          const split = emit(SPLIT);
+          x[split] = pc;
+          gen(item);
+          jumps.push(emit(JMP));
+          y[split] = pc;
+        });
+        for (const j of jumps) x[j] = pc;
+        return;
+      }
+      default: {
+        for (let k = 0; k < node.min; k++) gen(node.e);
+        if (node.max === null) {
+          const split = emit(SPLIT);
+          x[split] = pc;
+          gen(node.e);
+          x[emit(JMP)] = split;
+          y[split] = pc;
+          return;
+        }
+        const splits = [];
+        for (let k = node.min; k < node.max; k++) {
+          const split = emit(SPLIT);
+          x[split] = pc;
+          splits.push(split);
+          gen(node.e);
+        }
+        for (const s of splits) y[s] = pc;
+      }
+    }
+  }
+  gen(tree);
+  emit(MATCH);
+  if (pc !== n + 1) throw new Error(`iregexp: the program has ${pc} instructions, not ${n + 1}`);
+  return { op, x, y, lit, sets, length: pc };
+}
+
+// Runs a program over the value's code points with every live thread at once, so a match costs at most
+// (code points) x (instructions). start: the match begins at the first code point; end: it ends after the last.
+function run(prog, start, end, value) {
+  const { op, x, y, lit, sets, length } = prog;
+  let cur = new Int32Array(length);
+  let next = new Int32Array(length);
+  const mark = new Uint32Array(length);
+  const stack = new Int32Array(2 * length + 2);
+  let gen = 1;
+  let matched = false;
+  // Adds the thread at `at`, and every thread it reaches without consuming, to list; returns the new count.
+  function add(list, count, at) {
+    let sp = 0;
+    stack[sp++] = at;
+    while (sp > 0) {
+      const p = stack[--sp];
+      if (mark[p] === gen) continue;
+      mark[p] = gen;
+      const o = op[p];
+      if (o === SPLIT) { stack[sp++] = y[p]; stack[sp++] = x[p]; } else if (o === JMP) stack[sp++] = x[p];
+      else {
+        if (o === MATCH) matched = true;
+        list[count++] = p;
+      }
+    }
+    return count;
+  }
+  let nc = add(cur, 0, 0);
+  let i = 0;
+  const len = value.length;
+  for (;;) {
+    if (matched && (!end || i >= len)) return true;
+    if (i >= len) return false;
+    const code = value.codePointAt(i);
+    i += code > 0xFFFF ? 2 : 1;
+    gen++;
+    matched = false;
+    let nn = 0;
+    for (let k = 0; k < nc; k++) {
+      const p = cur[k];
+      if (op[p] === CHAR && (lit[p] >= 0 ? lit[p] === code : takes(sets[p], code))) nn = add(next, nn, x[p]);
+    }
+    // Unanchored at the start, so a match may also begin here.
+    if (!start) nn = add(next, nn, 0);
+    [cur, next] = [next, cur];
+    nc = nn;
+    if (nc === 0) return false;
+  }
+}
+
+// Parses and compiles a pattern, or returns the reason it is refused. limit: the most instructions it may have.
+function compile(pattern, limit = MAX_PROGRAM) {
   if (typeof pattern !== 'string') return { why: 'a pattern is a string' };
   let chars = Array.from(pattern);
   const start = chars[0] === '^';
   if (start) chars = chars.slice(1);
   const end = chars.length > 0 && chars.at(-1) === '$';
   if (end) chars = chars.slice(0, -1);
-  let body;
-  try { body = toEcma(chars, start ? 1 : 0); } catch (e) { return { why: e.message }; }
-  try {
-    return { rx: new RegExp(`${start ? '^' : ''}(?:${body})${end ? '$' : ''}`, 'u') };
-  } catch (e) {
-    return { why: `the engine refuses it: ${e.message}` };
-  }
+  let tree;
+  try { tree = parse(chars, start ? 1 : 0); } catch (e) { return { why: e.message }; }
+  const n = size(tree);
+  if (n > limit) return { large: true, tree, start, end, why: `it compiles to more than ${limit} instructions; the limit is ${limit} instructions, and a counted repeat such as {n,m} copies what it repeats` };
+  const prog = program(tree, n);
+  return { tree, start, end, matcher: { test: (value) => run(prog, start, end, String(value)) } };
 }
 
 const cache = new Map();
@@ -177,20 +346,44 @@ function cached(key, make) {
   return v;
 }
 
-// Create-time check: fails with invalid_schema when the pattern is outside the subset.
-// The cache is keyed on strings only: a template key would read ["a"] or 8 as "a" or "8", so a non-string is refused here,
-// before any lookup.
+// Create-time check: fails with invalid_schema when the pattern is outside the subset or over the size limit. Returns the
+// matcher. The cache is keyed on strings only: a template key would read ["a"] or 8 as "a" or "8", so a non-string is refused
+// here, before any lookup.
 export function checkPattern(pattern, path = '$') {
   if (typeof pattern !== 'string') fail('invalid_schema', `${path}.pattern is not an I-Regexp: a pattern is a string, not ${Array.isArray(pattern) ? 'a list' : typeof pattern}`, HINT);
   const r = cached(`i\0${pattern}`, () => compile(pattern));
-  if (!r.rx) fail('invalid_schema', `${path}.pattern is not an I-Regexp: ${r.why}`, HINT);
-  return r.rx;
+  if (r.large) fail('invalid_schema', `${path}.pattern is too large: ${r.why}`, 'use smaller repeat counts, or fewer of them');
+  if (!r.matcher) fail('invalid_schema', `${path}.pattern is not an I-Regexp: ${r.why}`, HINT);
+  return r.matcher;
 }
 
-// The matcher of a stored pattern. A schema stored before the subset whose pattern is outside it keeps the meaning it had
-// then, an ECMA-262 pattern without the u flag, so its writes go on as before; a new schema cannot have such a pattern.
-// A stored non-string (the old check let new RegExp() coerce it) is compiled as before and never cached.
+// The matcher of a stored pattern, { test(value) }. A schema stored before the size limit keeps a linear matcher up to
+// MAX_STORED_PROGRAM instructions. A schema stored before the subset whose pattern is outside it keeps the meaning it had
+// then, an ECMA-262 pattern without the u flag, so its writes go on as before; a new schema cannot have such a pattern. A
+// stored non-string (the old check let new RegExp() coerce it) is compiled as before and never cached.
 export function patternMatcher(pattern) {
   if (typeof pattern !== 'string') return new RegExp(pattern);
-  return cached(`m\0${pattern}`, () => compile(pattern).rx ?? new RegExp(pattern));
+  return cached(`m\0${pattern}`, () => compile(pattern, MAX_STORED_PROGRAM).matcher ?? new RegExp(pattern));
+}
+
+// The ECMA-262 source of RFC 9485 section 5.3 for a pattern of the subset, to compile with the u flag: `^(?:P)$` with the
+// anchors the pattern has, `.` as [^\n\r] and every literal as \u{...}. For tests and comparisons with other engines only.
+export function ecmaSource(pattern) {
+  const r = compile(pattern);
+  if (!r.tree) throw new Error(`not a pattern of the subset: ${r.why}`);
+  const u = (code) => `\\u{${code.toString(16)}}`;
+  const cat = (name, neg) => `\\${neg ? 'P' : 'p'}{${name}}`;
+  const set = (s) => {
+    if (s.k === 'lit') return u(s.code);
+    if (s.k === 'dot') return '[^\\n\\r]';
+    if (s.k === 'cat') return cat(s.name, s.neg);
+    return `[${s.neg ? '^' : ''}${s.items.map((x) => (x.cat ? cat(x.cat, x.neg) : x.lo === x.hi ? u(x.lo) : `${u(x.lo)}-${u(x.hi)}`)).join('')}]`;
+  };
+  const src = (n) => {
+    if (n.t === 'one') return set(n.set);
+    if (n.t === 'seq') return n.items.map((m) => (m.t === 'alt' ? `(?:${src(m)})` : src(m))).join('');
+    if (n.t === 'alt') return n.items.map(src).join('|');
+    return `(?:${src(n.e)}){${n.min},${n.max === null ? '' : n.max}}`;
+  };
+  return `${r.start ? '^' : ''}(?:${src(r.tree)})${r.end ? '$' : ''}`;
 }

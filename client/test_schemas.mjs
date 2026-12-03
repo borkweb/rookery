@@ -2,6 +2,8 @@
 // points (contract R-SCHEMA-7, DEFAULT D-69), and a schema stored before that rule keeps working.
 import assert from 'node:assert';
 import test from 'node:test';
+import { Worker } from 'node:worker_threads';
+import * as iregexp from './lib/iregexp.mjs';
 import { createMessage, readThread } from './lib/messages.mjs';
 import { createSchema, getSchema, listSchemas } from './lib/schemas.mjs';
 import { inproc, newRook, rk } from './testkit.mjs';
@@ -129,5 +131,124 @@ test('a schema stored before the subset with a pattern outside it: reads work, i
   h.store.run('INSERT INTO schemas (name, version, definition, description, created_at) VALUES (?, ?, ?, ?, ?)', 'branches', 1, JSON.stringify({ type: 'string', pattern: '^a|b$' }), '', new Date(0).toISOString());
   const branch = (v) => codeOf(() => createMessage(h.ctx, { channel: 'c/x', userBlocks: [{ schema: 'branches@1', data: v }] }));
   assert.deepEqual([branch('b'), branch('xb'), branch('ax')], ['ok', 'invalid_block', 'invalid_block']);
+  h.close();
+});
+
+// Runs patternMatcher in a worker, so a match that backtracks for ever cannot hang the test run: the worker is stopped at
+// the deadline, and the cases it did not finish count as failures.
+function timedMatches(cases, deadlineMs) {
+  return new Promise((resolve) => {
+    const w = new Worker(`
+      const { parentPort, workerData } = require('node:worker_threads');
+      import(workerData.url).then(({ patternMatcher }) => {
+        for (const [p, v] of workerData.cases) {
+          const t = performance.now();
+          const r = patternMatcher(p).test(v);
+          parentPort.postMessage({ p, r, ms: performance.now() - t });
+        }
+        parentPort.postMessage({ done: true });
+      });`, { eval: true, workerData: { url: new URL('./lib/iregexp.mjs', import.meta.url).href, cases } });
+    const seen = [];
+    const timer = setTimeout(() => { w.terminate(); resolve({ timedOut: true, seen }); }, deadlineMs);
+    w.on('message', (m) => {
+      if (!m.done) return void seen.push(m);
+      clearTimeout(timer);
+      w.terminate();
+      resolve({ timedOut: false, seen });
+    });
+  });
+}
+
+test('matching is linear: patterns that make a backtracking engine explode answer within 100 ms on 10,000 characters', async () => {
+  const value = `${'a'.repeat(10000)}c`;
+  const patterns = ['^(a*)*b$', '^(a|a)*b$', '(a+)+$'];
+  const { timedOut, seen } = await timedMatches(patterns.map((p) => [p, value]), 5000);
+  assert.equal(timedOut, false, `stopped after 5 s; finished: ${JSON.stringify(seen)}`);
+  for (const { p, r, ms } of seen) {
+    assert.equal(r, false, p);
+    assert.ok(ms < 100, `${p} took ${ms.toFixed(1)} ms`);
+  }
+});
+
+test('a pattern whose compiled program is over the size limit fails with invalid_schema, and the message names the limit', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  for (const pattern of ['(a{1000}){1000}', 'a{100000}', 'a{99999999999999999999}', `^[a-z]{${iregexp.MAX_PROGRAM + 1}}$`]) {
+    let err = null;
+    try { createSchema(h.ctx, 'big@1', { type: 'string', pattern }); } catch (e) { err = e; }
+    assert.equal(err?.code, 'invalid_schema', pattern);
+    assert.match(err.message, new RegExp(`the limit is ${iregexp.MAX_PROGRAM} instructions`), err.message);
+  }
+  assert.equal(codeOf(() => createSchema(h.ctx, 'fits@1', { type: 'string', pattern: '^[a-z0-9]{1,64}(\\.[a-z0-9]{1,64}){0,3}$' })), 'ok');
+  assert.equal(codeOf(() => createSchema(h.ctx, 'edge@1', { type: 'string', pattern: `^[a-z]{${iregexp.MAX_PROGRAM}}$` })), 'ok', 'exactly the limit');
+  assert.equal(getSchema(h.store, 'big', 1), null);
+  h.close();
+});
+
+// A small seeded generator (mulberry32), so the corpus is the same on every run.
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function corpus() {
+  const r = rng(20261202);
+  const pick = (xs) => xs[Math.floor(r() * xs.length)];
+  const ATOMS = ['a', 'b', 'é', '\u{1F600}', '\\.', '.', '[ab]', '[^a]', '[a-c]', '[\u{1F600}-\u{1F602}]', '\\p{L}', '\\P{L}', '\\p{Nd}', '[\\p{Lu}x]', '[^\\p{L}a]', '\\n', ' ', '-', '[\\-a]'];
+  const QUANTS = ['', '', '', '?', '*', '+', '{2}', '{1,3}', '{0,2}', '{2,}', '{0}'];
+  const gen = (depth) => {
+    const branches = [];
+    for (let i = 0, nb = 1 + Math.floor(r() * 2); i < nb; i++) {
+      let s = '';
+      for (let j = 0, np = Math.floor(r() * 3) + (i === 0 ? 1 : 0); j < np; j++) s += (depth > 0 && r() < 0.25 ? `(${gen(depth - 1)})` : pick(ATOMS)) + pick(QUANTS);
+      branches.push(s);
+    }
+    return branches.join('|');
+  };
+  const CHARS = ['a', 'b', 'c', 'é', '\u{1F600}', '\u{1F601}', '.', '1', '\n', '\r', ' ', 'X', '-'];
+  const word = () => Array.from({ length: Math.floor(r() * 7) }, () => pick(CHARS)).join('');
+  const pairs = [];
+  for (let i = 0; i < 80; i++) {
+    const p = `${r() < 0.4 ? '^' : ''}${gen(2)}${r() < 0.4 ? '$' : ''}`;
+    for (let k = 0; k < 4; k++) pairs.push([p, word()]);
+  }
+  const edges = [
+    ['^[a-z]+$', 'abc'], ['^[a-z]+$', 'A'], ['^[a-z]+$', 'abc\n'], ['[0-9]', 'x1y'], ['^a|b$', 'b'], ['^a|b$', 'xb'], ['^a|b$', 'ax'],
+    ['^a|b$', 'ab'], ['^a|b', 'xb'], ['^.$', '\u{1F600}'], ['^.$', ' '], ['^.$', ' '], ['^.$', '\n'], ['^.$', '\r'], ['^.$', 'ab'],
+    ['^a$b$', 'a$b'], ['', ''], ['', 'x'], ['^', 'x'], ['$', 'x'], ['^$', ''], ['^$', '\n'], ['a{0}', ''], ['^a{0}$', 'a'], ['^(a|)$', ''],
+    ['^()$', ''], ['^a{2,}$', 'aaaa'], ['^a{2,}$', 'a'], ['^a{2,3}$', 'aaaa'], ['^\u{1F600}{2}$', '\u{1F600}\u{1F600}'], ['^\u{1F600}{2}$', '\u{1F600}'],
+    ['^[\u{1F600}-\u{1F602}]$', '\u{1F603}'], ['^\\p{L}+$', '\u{10400}éa'], ['^\\p{L}+$', 'a1'], ['^[\\-a]+$', '-a-'], ['^[a-]$', '-'],
+    ['^\\.$', '.'], ['^\\.$', 'x'], ['^[^\\p{L}a]$', '1'], ['^[^\\p{L}a]$', 'a'], ['\\P{Nd}', '123'], ['^(a|ab)(c|bcd)(d*)$', 'abcd'],
+    ['^(a*)*b$', 'aaab'], ['(a+)+$', 'aaa'], ['^[\\n\\r\\t]$', '\t'], ['^\\{\\}\\(\\)\\[\\]\\|\\*\\+\\?\\^\\\\$', '{}()[]|*+?^\\'],
+  ];
+  return [...pairs, ...edges];
+}
+
+test('the linear matcher agrees with the u-flag RegExp of RFC 9485 section 5.3 on a seeded corpus and the edge cases', () => {
+  const cases = corpus();
+  assert.ok(cases.length >= 200, `${cases.length} pairs`);
+  const differ = [];
+  for (const [p, v] of cases) {
+    iregexp.checkPattern(p);
+    const want = new RegExp(iregexp.ecmaSource(p), 'u').test(v);
+    if (iregexp.patternMatcher(p).test(v) !== want) differ.push({ p, v, want });
+  }
+  assert.deepEqual(differ, []);
+});
+
+test('a schema stored before the size limit with a larger pattern keeps working, with a linear matcher and the same meaning', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  const n = iregexp.MAX_PROGRAM + 1;
+  h.store.run('INSERT INTO schemas (name, version, definition, description, created_at) VALUES (?, ?, ?, ?, ?)', 'wide', 1, JSON.stringify({ type: 'string', pattern: `^\u{1F600}{${n}}$` }), '', new Date(0).toISOString());
+  const post = (v) => codeOf(() => createMessage(h.ctx, { channel: 'c/x', userBlocks: [{ schema: 'wide@1', data: v }] }));
+  assert.deepEqual([post('\u{1F600}'.repeat(n)), post('\u{1F600}'.repeat(n - 1))], ['ok', 'invalid_block'], 'an astral code point is still one character');
+  assert.equal(codeOf(() => createSchema(h.ctx, 'wide@2', { type: 'string', pattern: `^\u{1F600}{${n}}$` })), 'invalid_schema', 'a new schema cannot have it');
   h.close();
 });
