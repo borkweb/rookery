@@ -16,10 +16,8 @@
 #                                 is 422 proof_required (R-PROOF-1)
 #
 # Messages rule tests left out:
-#   R-FILE-4                      B3: to check
-#   R-LABEL-5                     B3: to check
-#   R-MSG-8                       B3: to check
-#   R-OWN-2                       B3: to check
+#   R-LABEL-5                     parked: suite bug, as in R-MSG-1. It posts the card {status: done, asked, did},
+#                                 which R-CARD-3 refuses with 400 no_repo and R-PROOF-1 with 422 proof_required
 #   R-REV-3                       B4: move (POST /messages/{id}/move)
 #   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
 
@@ -91,6 +89,7 @@ R-VER-14
 R-FILE-1
 R-FILE-2
 R-FILE-3
+R-FILE-4
 R-FILE-5
 R-FILE-6
 
@@ -105,12 +104,14 @@ R-MSG-4
 R-MSG-5
 R-MSG-6
 R-MSG-7
+R-MSG-8
 R-MSG-9
 R-MSG-10
 R-MSG-11
 R-MSG-12
 
 R-OWN-1
+R-OWN-2
 R-OWN-3
 
 R-REV-1

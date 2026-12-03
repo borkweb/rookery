@@ -369,7 +369,6 @@ change.
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
 | A source card update without an `ask`, on a card that was closed (`rookery.inbox=done`). R-SOURCE-2 says to set `rookery.inbox` "from the new content as R-CARD-1 does", which has no `done`. | The card stays `done`; an update with an `ask` opens it again. |
 | R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
-| The 201 of a task create is a `oneOf` of `writeResult` and the claim result in `openapi/sync.yaml`, and `writeResult` allows any property, so a claim result matches both. | Returns the claim result for `claim: true`. The conformance suite's response check fails on it (R-PERM-3). |
 
 ## Layout
 
