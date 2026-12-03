@@ -40,9 +40,10 @@ node server-node/server.mjs --config server-node/ci/production.json --store /tmp
 ```
 
 `server-node/ci/conformance.sh` starts both on port 0, each on a new store, and runs the conformance suite against
-them with `--fixtures-only --without-capability shared-tasks`, on the fixtures listed in `server-node/ci/fixtures.txt`:
-the fixtures of the parts that have landed. Each part adds its own. Set `CONFORMANCE_DIR` to run the suite from another
-checkout.
+them with `--without-capability shared-tasks`. It replays the fixtures listed in `server-node/ci/fixtures.txt` and runs
+the rule tests of the rule IDs in `server-node/ci/rules.txt` (`--rules-file`), the ones of the parts that have landed,
+with the start-up checks and the probes. Each part adds its own; `rules.txt` names what each left-out core rule test
+waits for. Set `CONFORMANCE_DIR` to run the suite from another checkout.
 
 The Node tests are smoke and unit tests: `npm run test:server`. The acceptance gate is the conformance suite.
 `test_fixtures_smoke.mjs` replays the B1 fixtures with a small Node replayer that checks no JSON Schema; it is not

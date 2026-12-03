@@ -1,0 +1,70 @@
+# The rule tests that ci/conformance.sh runs against server-node: every core rule test that passes in full on the parts
+# that have landed (B1, B2). Each part adds the rule IDs it makes pass. A run without --fixtures-only always runs the
+# start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9, R-TEST-10) as well.
+#
+# Core rule tests left out, and what each waits for:
+#   R-AUTH-4, R-AUTH-7            B3: task create (POST /tasks)
+#   R-IDEM-2                      B4: move (POST /messages/{id}/move)
+#   R-IDEM-3 to R-IDEM-9          B3: task create, claims
+#   R-ID-4, R-ID-5                B3: task create
+#   R-MSG-1                       B3: cards and task create
+#   R-MSG-14                      B5: MCP (POST /mcp)
+#   R-PERM-3                      B3 (tasks, cards, claims, resolve) and B4 (links, counts, backlinks, search, move)
+#   R-PERM-5                      B4: links
+#   R-PREC-4                      B3: cards
+#   R-PREC-5                      B3: resolve, cards
+#   R-PREC-6                      B3: task create, claims
+#   R-TIME-2, R-TIME-4, R-TIME-5  B3: task create
+#   R-VER-4                       B3: task create
+#   R-VER-12                      parked: suite bug on main, where the record walk reads the `task` property of the
+#                                 built-in handoff@1 schema in GET /schemas as a task record. The conformance branch
+#                                 already skips a schema's definition (USER_DATA in checks.py); list R-VER-12 when that
+#                                 lands.
+
+R-AUTH-1
+R-AUTH-2
+R-AUTH-3
+R-AUTH-5
+
+R-EVT-2
+R-EVT-3
+R-EVT-4
+R-EVT-5
+R-EVT-7
+R-EVT-8
+R-EVT-9
+R-EVT-10
+R-EVT-11
+R-EVT-12
+R-EVT-13
+
+R-ID-1
+R-ID-2
+R-ID-3
+
+R-IDEM-1
+
+R-PERM-1
+R-PERM-2
+
+R-PREC-1
+
+R-TEST-3
+R-TEST-4
+R-TEST-5
+R-TEST-11
+
+R-TIME-1
+R-TIME-3
+
+R-VER-1
+R-VER-3
+R-VER-5
+R-VER-6
+R-VER-7
+R-VER-8
+R-VER-9
+R-VER-10
+# R-VER-13: its shared-tasks half skips under --without-capability shared-tasks.
+R-VER-13
+R-VER-14
