@@ -320,4 +320,7 @@ export function readyWaiters(ctx, needId) {
   return rows.length;
 }
 
+// The boards of the waiting tasks that wait on a task: the boards whose tasks its completion may ready.
+export const waiterBoards = (store, id) => store.all("SELECT DISTINCT w.board FROM task_needs n JOIN tasks w ON w.id = n.task WHERE n.need = ? AND w.state = 'waiting'", id).map((r) => r.board);
+
 export const qualifiedNeeds = (ctx, needs) => needs.map((n) => qualify(ctx, n.board, n.id));

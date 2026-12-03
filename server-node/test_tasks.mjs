@@ -309,6 +309,25 @@ describe('leases (R-LEASE)', () => {
     assert.deepEqual((await events(h)).map((e) => e.type), ['task.expired', 'task.ready']);
   });
 
+  test('R-LEASE-2: a lease that lapses after the lapse check, before the write reads its clock, is recorded first, and a claim gets the task', async () => {
+    const id = await idOf({ channel: 'l/window' });
+    await op(id, 'claim', { leaseMs: 1000 }, { person: 'bob' });
+    // The clock reads 500 ms on outside a transaction and 2 s on from the first transaction: the lease lapses between
+    // the lapse check that runs before the write and the write's own clock.
+    const { clock, store } = s.app;
+    const base = clock.now();
+    let late = false;
+    clock.now = () => { late ||= store.inTx; return base + (late ? 2000 : 500); };
+    try {
+      const h = await head();
+      const r = await op(id, 'claim', {}, { person: 'alice' });
+      assert.deepEqual([r.status, r.body.epoch], [200, 2], JSON.stringify(r.body));
+      assert.deepEqual((await events(h)).map((e) => e.type), ['task.expired', 'task.ready', 'task.claimed']);
+    } finally {
+      delete clock.now;
+    }
+  });
+
   test('R-LEASE-3: a holder operation after the lapse is claim_lost, and the task is ready', async () => {
     const id = await idOf({});
     const c = (await op(id, 'claim', { leaseMs: 60000 }, { person: 'bob' })).body;
@@ -453,6 +472,19 @@ describe('needs (R-NEEDS)', () => {
     const beta = await s.req('GET', `/events?boards=beta&after=${done.body.cursor.replace(/\d+$/, (n) => String(Number(n) - 2))}`, { person: 'bob' });
     assert.equal(beta.body.events.some((e) => e.type === 'task.ready' && e.message.id === w), true);
     assert.equal((await read(w, { board: 'beta', person: 'bob' })).body.task.state, 'ready');
+  });
+
+  test('R-NEEDS-3, R-LEASE-2: a completion that readies a waiter on another board records that board\'s lapses first', async () => {
+    const a = await idOf({});
+    const w = await idOf({ needs: [`alpha:${a}`] }, { board: 'beta', person: 'bob' });
+    const l = await idOf({}, { board: 'beta', person: 'carol' });
+    await op(l, 'claim', { leaseMs: 1000 }, { board: 'beta', person: 'carol' });
+    const c = (await op(a, 'claim', {}, { person: 'bob' })).body;
+    await advance(2000);
+    const h = await head();
+    assert.equal((await op(a, 'complete', { epoch: c.epoch, token: c.token, proof: URL_PROOF }, { person: 'bob' })).status, 200);
+    const beta = (await events(h, 'beta')).map((e) => [e.type, e.message.id]);
+    assert.deepEqual(beta, [['task.expired', l], ['task.ready', l], ['task.ready', w]]);
   });
 
   test('R-NEEDS-4: a failed or canceled need readies nothing; the waiter is stuck until the need completes', async () => {

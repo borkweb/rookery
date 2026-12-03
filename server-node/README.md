@@ -217,7 +217,14 @@ therefore runs writes one after another, and each write's checks and changes are
   claims of one task cannot both win, and a completion's proof checks and its reply are one step. The race groups in
   `test_races.mjs` show it with 16 concurrent requests.
 - R-LEASE-2: an expiry is recorded in its own transactions before the write's idempotency lookup (see "Resource
-  bounds"); each re-reads the lapsed claims inside its transaction, so concurrent writes record each lapse once.
+  bounds"); each re-reads the lapsed claims inside its transaction, so concurrent writes record each lapse once. The
+  write then reads its own clock inside its transaction and checks the board for a lapse again. A lease that lapsed
+  between the two reads of the clock makes the write change nothing, record that lapse in its own transaction, and run
+  again, so a claim never gets a false `409 task_claimed` from a lapse that is not yet recorded (`runOp` in
+  `lib/ops.mjs`). A completion does the same for each board of the waiting tasks that it can ready (R-NEEDS-3), so
+  that board's older lapses come before its `task.ready`. Tests: `test_tasks.mjs`, "a lease that lapses after the
+  lapse check, before the write reads its clock, is recorded first, and a claim gets the task", and "a completion
+  that readies a waiter on another board records that board's lapses first".
 
 The HTTP server takes requests concurrently, so `POST /test/hold` and long-polls wait without holding the store
 (R-TEST-9): 16 holds of 2 s answer together. A long-poll is woken right after a commit that emitted events.

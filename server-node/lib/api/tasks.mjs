@@ -9,7 +9,7 @@ import { machineOf, MAX_ATTACHMENTS, prepareProof, checkProofList } from '../pro
 import {
   ACTOR_RE, assertClaimable, assertHolder, assertNotFinished, assertTaskOwner, checkNeeds, claimInTx, clampLease, endClaim,
   MAX_NEEDS, needTask, parseNeeds, qualifiedNeeds, readiness, readyWaiters, rootView, setState, storeNeeds, taskEvent, taskOf,
-  taskRow, viewMessage,
+  taskRow, viewMessage, waiterBoards,
 } from '../tasks.mjs';
 import { addFileRefs, resolveAttachments } from './files.mjs';
 import { CHANNEL_FILTER_RE, checkAttachments, checkCallerLabels, checkChannel, checkText, insertMessage, LABEL_KEY_RE, parsePathId } from './messages.mjs';
@@ -377,6 +377,8 @@ export const routes = [
     idempotent: true,
     write: true,
     idem: byTask('complete'),
+    // R-LEASE-2 for each board where the completion readies a waiting task (R-NEEDS-3).
+    lapseBoards: (ctx, a) => (a.id ? waiterBoards(ctx.store, a.id) : []),
     args(ctx, input) {
       const b = input.body;
       const result = checkText(b.result);

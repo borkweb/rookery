@@ -31,11 +31,12 @@
 //               that the end of the claim finds the record); rawToken is a claim's token, which the record keeps only
 //               while the claim lasts and never in its body (R-IDEM-9); keep stores the body of a create too
 //   replay      (ctx, record) => {status, body}, for a create (R-IDEM-2)
+//   lapseBoards (ctx, args) => the other boards whose tasks the write may change, whose lapses it records first too
 import { matchBudget } from '../../client/lib/iregexp.mjs';
 import { ApiError, fail, usage } from './errors.mjs';
 import { IJsonError, parseIJson } from './ijson.mjs';
 import { boardRow, permissionsOf } from './model.mjs';
-import { recordLapses } from './tasks.mjs';
+import { hasLapse, recordLapses } from './tasks.mjs';
 
 export const PROFILE_RE = /^[a-z][a-z0-9:._-]{0,63}$/;
 export const SOURCE_NAME_RE = /^[a-z][a-z0-9._-]{0,47}$/;
@@ -112,30 +113,42 @@ export async function runOp(app, op, input, identity) {
     return out;
   }
   // R-LEASE-2: the board's lapsed claims are recorded first, in transactions of their own that stay when the write
-  // fails.
-  if (ctx.board) await recordLapses(ctx, [ctx.board]);
-  // Steps 8 to 10, in one transaction.
-  const out = ctx.store.write(() => {
-    ctx.now = ctx.clock.now();
-    const scope = key && op.idem ? { ...op.idem(ctx, args), key } : null;
-    if (scope) {
-      const prior = ctx.store.get('SELECT * FROM idem WHERE actor = ? AND board = ? AND kind = ? AND target = ? AND key = ?', ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key);
-      if (prior) return scope.create ? op.replay(ctx, prior, args) : { status: prior.status, body: storedBody(prior) };
-    }
-    const res = op.run(ctx, args);
-    if (scope) {
-      ctx.store.run(
-        'INSERT INTO idem (actor, board, kind, target, key, created_at, object_id, cursor, status, body, raw_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key, ctx.now,
-        res.created?.objectId ?? null, res.created?.cursor ?? null,
-        scope.create && !res.keep ? null : res.status, scope.create && !res.keep ? null : JSON.stringify(res.rawToken ? { ...res.body, token: null } : res.body),
-        res.rawToken ?? null,
-      );
-    }
-    return res;
-  });
+  // fails. So are those of each other board whose tasks the write changes (op.lapseBoards: a completion readies
+  // waiting tasks on other boards). The write then reads its own clock, which is later: a lease that lapsed in between
+  // is found inside the write's transaction, before anything else. The write then changes nothing, records that lapse
+  // in its own transaction, and runs again, so every lapse up to the write's own clock is recorded before it.
+  const boards = () => (ctx.board ? [...new Set([ctx.board, ...(op.lapseBoards ? op.lapseBoards(ctx, args) : [])])] : []);
+  let out = LAPSED;
+  while (out === LAPSED) {
+    await recordLapses(ctx, boards());
+    out = ctx.store.write(() => writeStep(ctx, op, args, key, boards));
+  }
   if (ctx.emitted) app.notifier.committed();
   return out;
+}
+
+const LAPSED = Symbol('a lease lapsed before the write');
+
+// Steps 8 to 10, in one transaction.
+function writeStep(ctx, op, args, key, boards) {
+  ctx.now = ctx.clock.now();
+  if (boards().some((b) => hasLapse(ctx.store, b, ctx.now))) return LAPSED;
+  const scope = key && op.idem ? { ...op.idem(ctx, args), key } : null;
+  if (scope) {
+    const prior = ctx.store.get('SELECT * FROM idem WHERE actor = ? AND board = ? AND kind = ? AND target = ? AND key = ?', ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key);
+    if (prior) return scope.create ? op.replay(ctx, prior, args) : { status: prior.status, body: storedBody(prior) };
+  }
+  const res = op.run(ctx, args);
+  if (scope) {
+    ctx.store.run(
+      'INSERT INTO idem (actor, board, kind, target, key, created_at, object_id, cursor, status, body, raw_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key, ctx.now,
+      res.created?.objectId ?? null, res.created?.cursor ?? null,
+      scope.create && !res.keep ? null : res.status, scope.create && !res.keep ? null : JSON.stringify(res.rawToken ? { ...res.body, token: null } : res.body),
+      res.rawToken ?? null,
+    );
+  }
+  return res;
 }
 
 // The body of a stored result as a replay returns it: replayed: true, and a claim result's token while the claim lasts,
