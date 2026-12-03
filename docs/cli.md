@@ -247,7 +247,7 @@ It gains `servers` when `routing.json` or a server outbox exists: for each serve
 
 ```text
 ok                   pulled to the head (or to the page cap, with more true)
-reread               read again from the snapshot after a 410 or 400, then pulled
+reread               read again from the snapshot (after a 410 or 400, or a change of URL or token), then pulled
 pending              not pulled yet (a post-write pull never takes a first copy)
 unsynced             left the synced set; the copy stays and is not pulled
 forbidden            the server refused the board (403); its copy stays

@@ -293,7 +293,10 @@ class Pull {
     const row = this.copy.get('SELECT generation, cursor, needs_snapshot FROM boards WHERE board = ?', board);
     if (!row) return { status: 'unsynced', reason: null, events: 0, more: false };
     const gen = Number(row.generation);
-    const snap = row.cursor === null || row.needs_snapshot === 1;
+    // A board that had a copy and must be read again (a 410 or 400, a URL or token change, a crash part-way through a
+    // re-read) reports `reread`; a first copy reports `ok`.
+    const again = row.needs_snapshot === 1;
+    const snap = row.cursor === null || again;
     // G18: a post-write pull never takes a snapshot.
     if (snap && postWrite) return { status: 'pending', reason: null, events: 0, more: false };
     this.txGen(board, gen, () => this.copy.run('UPDATE boards SET attempted_at = ? WHERE board = ?', this.now, board));
@@ -306,8 +309,9 @@ class Pull {
     const t = await this.threads(board, gen, postWrite ? POST_WRITE.reads : DIRTY_READS);
     if (t.stop || t.gone || t.status) return { ...t, events: e.events, more: e.more };
     // G23: synced_at moves only when the round reached the board's head.
-    this.setStatus(board, gen, 'ok', null, { synced: !e.more });
-    return { status: 'ok', reason: null, events: e.events, more: e.more };
+    const status = snap && again ? 'reread' : 'ok';
+    this.setStatus(board, gen, status, null, { synced: !e.more });
+    return { status, reason: null, events: e.events, more: e.more };
   }
 
   // The server's inbox for the boards that pulled cleanly this round (G15). A failure keeps the old items.
@@ -399,7 +403,7 @@ export async function pullServer({ home, name, env = process.env, mode = 'sync',
 
     const order = postWrite ? [only] : [...set];
     const results = new Map();
-    let reread = null;
+    let reread = false;
     let stopped = null;
     for (let i = 0; i < order.length; i++) {
       const b = order[i];
@@ -416,17 +420,13 @@ export async function pullServer({ home, name, env = process.env, mode = 'sync',
           stopped = 'expired';
           break;
         }
-        reread = new Set(set);
+        reread = true;
         copy.tx(() => { for (const x of set) copy.run('UPDATE boards SET needs_snapshot = 1 WHERE board = ?', x); });
         results.clear();
         i = -1;
         continue;
       }
       if (r.gone) { results.set(b, { status: 'unsynced', reason: null, events: 0, more: false }); continue; }
-      if (r.status === 'ok' && reread?.has(b)) {
-        p.setStatus(b, Number(copy.get('SELECT generation FROM boards WHERE board = ?', b)?.generation), 'reread', null);
-        r.status = 'reread';
-      }
       results.set(b, { status: r.status, reason: r.reason ?? null, events: r.events ?? 0, more: r.more ?? false });
     }
 
