@@ -286,6 +286,47 @@ test('R-VER-C10 a stripped header keeps the mark and sends one probe for each ba
   } finally { await f.close(); }
 });
 
+// The config moves `example` to another server with the same name, so the next write runs a name check (R-ROUTE-C10)
+// before the mark's step is due.
+const moveTo = (b, url) => writeRouting(b, { servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
+
+test('R-VER-C10 a name check run before the step is due sends no probe, and the step stays (C-NIT-2)', async () => {
+  const { b, f, r } = await box();
+  const g = await startFake({ name: 'example' });
+  try {
+    f.answer = () => refusal({ upgrade: 'client', minimum: '0.2.0', current: '0.3.0', clientVersion: null });
+    const w = await writeAsync(b, ['post', 'c10', 'stripped'], at(T0), r);
+    assert.deepStrictEqual([w.result?.state, w.result?.reason], ['queued', 'header_stripped'], `${w.out} ${w.err}`);
+    const mark = markOf(b, r, 'header_stripped', at(T0));
+    assert.ok(Date.parse(mark?.nextCheckAt) > T0 + 1000, JSON.stringify(mark));
+    moveTo(b, g.url);
+    const again = await writeAsync(b, ['post', 'c10', 'after the move'], at(T0 + 1000), r);
+    assert.deepStrictEqual([again.result?.state, again.result?.reason], ['queued', 'header_stripped'], `${again.out} ${again.err}`);
+    assert.ok(g.log.some(isMeta), 'the name check asked the new server for meta');
+    assert.deepStrictEqual(g.nonMeta(), [], 'no probe before the step is due');
+    assert.deepStrictEqual(markOf(b, r, 'header_stripped', at(T0 + 1000)), mark, 'the mark keeps its step and next check');
+  } finally { await f.close(); await g.close(); }
+});
+
+test('R-VER-C4 a name check run before the step is due keeps the upgrade schedule', async () => {
+  const { b, f, r } = await box();
+  const g = await startFake({ name: 'example' });
+  try {
+    refuse(f);
+    const w = await writeAsync(b, ['post', 'c4', 'refused'], at(T0), r);
+    assert.strictEqual(w.result?.reason, 'upgrade_required', `${w.out} ${w.err}`);
+    const mark = markOf(b, r, 'upgrade_required', at(T0));
+    assert.ok(Date.parse(mark?.nextCheckAt) > T0 + 1000, JSON.stringify(mark));
+    g.meta.contract = { minimum: '0.5.0', current: '0.6.0' };
+    moveTo(b, g.url);
+    const again = await writeAsync(b, ['post', 'c4', 'after the move'], at(T0 + 1000), r);
+    assert.deepStrictEqual([again.result?.state, again.result?.reason], ['queued', 'upgrade_required'], `${again.out} ${again.err}`);
+    assert.ok(g.log.some(isMeta), 'the name check asked the new server for meta');
+    assert.deepStrictEqual(g.nonMeta(), [], 'nothing is sent to a server that still refuses');
+    assert.deepStrictEqual(markOf(b, r, 'upgrade_required', at(T0 + 1000)), mark, 'the early check does not step the mark');
+  } finally { await f.close(); await g.close(); }
+});
+
 test('R-AUTH-6 op agent', async () => {
   const { b, f, r } = await box();
   try {
