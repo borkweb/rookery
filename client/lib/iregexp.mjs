@@ -237,11 +237,15 @@ function instructions(n) {
   }
 }
 
-// What a category lookup costs, in steps. A step (one instruction for one code point) takes about 5 ns on Node 22 on an
-// Apple M4 Max. The first RegExp call for a category in a step takes about 15 to 30 ns there: an unanchored \p{N} on a
-// value whose code points change at every step takes 62 to 70 ms for 2,222,221 code points, about 30 ns a code point,
-// and the B2 review measured 36.5 ns. Its charge is 1 instruction + 2 for the set + CATEGORY_WEIGHT = 9 steps, about
-// 45 ns, which covers both. See the README of server-node, "Schema patterns", for the worst cases.
+// What a category lookup costs, in steps. Measured 2026-12-03 on Node 22.22 on an Apple M4 Max, as the median of 7
+// timed calls of test() after a warm-up, each on the longest value the match budget allows:
+// - a step (one instruction for one code point): [a-y]{0,999}z on 9,994 code points takes 123 ms for 20,000,000
+//   steps, 6.1 ns a step;
+// - a category: an unanchored \p{N} on 2,222,221 code points, which change at every step so that each step asks the
+//   engine, takes 43 ms on "abab…" (\p{L} on "1-1-…": 49 ms) and 62 ms on "acac…": 19.5 to 28 ns a code point. The
+//   B2 review measured 36.5 ns.
+// The charge of \p{N} is 1 instruction + 2 for the set + CATEGORY_WEIGHT = 9 steps, about 55 ns at 6.1 ns a step,
+// which covers each measure. See the README of server-node, "Schema patterns", for the worst cases.
 export const CATEGORY_WEIGHT = 6;
 // The work of one step beyond the instructions, in steps. A set is asked at most once a step (its memo): a class costs 1
 // for the call, one for each halving of its binary search, and one for each category item, a remembered answer after the
