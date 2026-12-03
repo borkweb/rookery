@@ -144,7 +144,7 @@ test('R-VER-C7 Deprecation and Sunset: the write works, and brief warns with the
     assert.deepStrictEqual([w.code, w.result?.state], [0, 'sent'], w.err);
     const lines = () => warningsOf(b, r).filter((l) => l.includes('example') && l.includes('2027-03-01'));
     assert.strictEqual(lines().length, 1, `one warning names the server and the date: ${JSON.stringify(warningsOf(b, r))}`);
-    assert.ok(markOf(b, r, 'deprecation')?.sunset?.startsWith('2027-03-01'), 'the deprecation mark has the sunset');
+    assert.ok(String(markOf(b, r, 'deprecation')?.sunset).includes('2027-03-01'), 'the deprecation mark has the sunset');
     w = await writeAsync(b, ['post', 'c7', 'still works'], {}, r);
     assert.deepStrictEqual([w.code, w.result?.state], [0, 'sent'], `a deprecation mark does not block: ${w.err}`);
     delete f.headers.Deprecation;

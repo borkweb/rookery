@@ -179,6 +179,8 @@ test('R-ROUTE-C5 routing covers every write verb', async () => {
   for (const [name, args, ops, input] of [...Object.entries(ROUTED).map(([k, v]) => [k, ...v]), ...FORMS]) {
     const w = write(b, args, {}, r, input);
     assert.deepStrictEqual([w.code, w.result?.state, w.result?.where], [0, 'queued', 'example:team-web'], `${name}: ${w.err}`);
+    if (['card close', 'schemas create', 'tasks claim --ready'].includes(name)) assert.strictEqual(w.result.ref, null, `${name}: a queued result with no ref yet`);
+    else assert.match(w.result.ref ?? '', /^example:team-web:msg_[0-9a-z]+$/, `${name}: the qualified ref`);
     const all = outboxOps(b, {}, r);
     const added = all.slice(seen);
     seen = all.length;
@@ -261,8 +263,10 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     const b2 = newRook();
     const r2 = mkRepo(b2, 'web', { origin: ORIGIN });
     writeRouting(b2, valid(f.url));
-    const ref = refusal({ upgrade: 'client' });
-    f.answer = () => ref;
+    f.answer = () => {
+      f.meta.contract = { minimum: '0.4.0', current: '0.5.0' };
+      return refusal({ upgrade: 'client', minimum: '0.4.0', current: '0.5.0' });
+    };
     await writeAsync(b2, ['post', 'c14', 'refused'], {}, r2);
     f.clear();
     w = await writeAsync(b2, ['post', 'c14', 'while marked'], {}, r2);

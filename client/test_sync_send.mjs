@@ -114,6 +114,13 @@ test('R-ROUTE-C9 concurrent writers', async () => {
 });
 
 test('R-VER-C3 brief --json servers and routing keys', async () => {
+  // A fresh home has neither key (ruling 9), so the integration pins hold.
+  const fresh = newRook();
+  const plain = mkRepo(fresh, 'plain');
+  assert.ok(!('routing' in briefJson(fresh, {}, plain)) && !('servers' in briefJson(fresh, {}, plain)), 'a fresh home: brief --json has no routing or servers');
+  const freshInbox = await rkAsync(fresh, ['inbox', '--json'], tokenEnv(), { cwd: plain });
+  assert.ok(!('servers' in JSON.parse(freshInbox.out)), 'a fresh home: inbox --json has no servers');
+
   const b = newRook();
   const f = await startFake({ name: 'example' });
   const up = await startFake({ name: 'up' });
