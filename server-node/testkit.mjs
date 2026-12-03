@@ -102,6 +102,30 @@ export function spawnServer(config, file) {
   });
 }
 
+// An MCP client for test_mcp.mjs and bounds_mcp.mjs, on a server {req}. rpc sends one JSON-RPC message to /mcp as
+// person, with the session sid when given, and no Rookery-Contract header unless o.version; init opens a session and
+// returns its ID; tool calls a tool and returns {isError, text, json}.
+export function mcpClient(srv) {
+  const check = (ok, text) => { if (!ok) throw new Error(text); };
+  const rpc = (person, sid, msg, o = {}) => srv.req(o.method ?? 'POST', '/mcp', {
+    version: o.version ?? null, person, raw: o.raw ?? (msg === undefined ? undefined : JSON.stringify(msg)),
+    headers: { ...(sid ? { 'Mcp-Session-Id': sid } : {}), ...(o.headers ?? {}) },
+  });
+  const init = async (person, name = 'Test Client') => {
+    const r = await rpc(person, null, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name, version: '1' } } });
+    check(r.status === 200, `initialize: ${r.status} ${r.text}`);
+    return r.headers.get('mcp-session-id');
+  };
+  let id = 100;
+  const tool = async (person, sid, name, args, o = {}) => {
+    const r = await rpc(person, sid, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, o);
+    check(r.status === 200, `tools/call ${name}: ${r.status} ${r.text}`);
+    const { isError, content: [{ text }] } = r.body.result;
+    return { isError, text, json: isError ? null : JSON.parse(text) };
+  };
+  return { rpc, init, tool };
+}
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Seeding in SQL, for the work and bounds tests (test_work.mjs, bounds_tasks.mjs), where seeding over HTTP would take

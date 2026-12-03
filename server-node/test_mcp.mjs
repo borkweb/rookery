@@ -10,32 +10,11 @@ import { routes as messageRoutes } from './lib/api/messages.mjs';
 import { MAX_LABELS } from './lib/labels.mjs';
 import { runOp } from './lib/ops.mjs';
 import { callTool } from './lib/tools.mjs';
-import { scratchDir, start, testModeConfig, testServer, TOKENS } from './testkit.mjs';
+import { mcpClient, scratchDir, start, testModeConfig, testServer, TOKENS } from './testkit.mjs';
 
 let s;
 before(async () => { s = await testServer(); });
 after(async () => { await s.close(); });
-
-// One JSON-RPC message to /mcp as person, with the session sid when given. No Rookery-Contract header unless version.
-export function mcpClient(srv) {
-  const rpc = (person, sid, msg, o = {}) => srv.req(o.method ?? 'POST', '/mcp', {
-    version: o.version ?? null, person, raw: o.raw ?? (msg === undefined ? undefined : JSON.stringify(msg)),
-    headers: { ...(sid ? { 'Mcp-Session-Id': sid } : {}), ...(o.headers ?? {}) },
-  });
-  const init = async (person, name = 'Test Client') => {
-    const r = await rpc(person, null, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name, version: '1' } } });
-    assert.equal(r.status, 200, r.text);
-    return r.headers.get('mcp-session-id');
-  };
-  let id = 100;
-  const tool = async (person, sid, name, args, o = {}) => {
-    const r = await rpc(person, sid, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, o);
-    assert.equal(r.status, 200, r.text);
-    const { isError, content: [{ text }] } = r.body.result;
-    return { isError, text, json: isError ? null : JSON.parse(text) };
-  };
-  return { rpc, init, tool };
-}
 
 const { rpc, init, tool } = mcpClient({ req: (...a) => s.req(...a) });
 const createSchema = (schema, definition) => s.req('POST', '/boards/alpha/schemas', { person: 'alice', body: { schema, definition } });

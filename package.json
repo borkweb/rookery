@@ -20,6 +20,6 @@
     "check:spec": "uv run --with jsonschema --with openapi-spec-validator --with pyyaml --with markdown-it-py python tools/check-spec.py",
     "conformance": "uv run --with 'jsonschema>=4.23,<5' --with 'pyyaml>=6,<7' python -B conformance/run.py",
     "test:server": "node --test 'server-node/test_*.mjs'",
-    "test:bounds": "node --test --test-concurrency=1 server-node/bounds_tasks.mjs server-node/bounds_cross.mjs"
+    "test:bounds": "node --test --test-concurrency=1 server-node/bounds_tasks.mjs server-node/bounds_cross.mjs server-node/bounds_mcp.mjs"
   }
 }

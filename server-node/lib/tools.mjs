@@ -154,9 +154,12 @@ const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=
 // R-MCP-8: inline file content. Every item is checked first (base64, then at most maxInlineFileBytes once decoded:
 // proof_too_large), then each is uploaded through the upload op and named by its fileId. Returns the items with
 // fileId in place of contentBase64. A list longer than its op takes (count) is passed on as it is, so that the op
-// refuses it with its own error and no file is stored: the uploads of one call are at most count.
+// refuses it with its own error. More inline items than a message takes attachments is usage. Either way no file is
+// stored, and the uploads of one call are at most MAX_ATTACHMENTS (see the README, "Resource bounds (B5)").
 async function inlineFiles(call, items, what, count) {
   if (!Array.isArray(items) || items.length > count) return items;
+  const inline = items.filter((it) => isObject(it) && it.contentBase64 !== undefined).length;
+  if (inline > MAX_ATTACHMENTS) usage(`${inline} inline files; at most ${MAX_ATTACHMENTS} for each tool call, as a message takes at most ${MAX_ATTACHMENTS} attachments`, 'upload the others with PUT /files/{sha256} and pass their fileId');
   const most = call.app.state.limits.maxInlineFileBytes;
   const plan = items.map((it, i) => {
     if (!isObject(it) || it.contentBase64 === undefined) return null;
@@ -179,6 +182,8 @@ async function inlineFiles(call, items, what, count) {
     const up = await runOp(call.app, opNamed('uploadFile'), { ...input(call, { params: { sha }, body: bytes }), headers }, { person: call.person });
     const { contentBase64, ...rest } = it;
     out[i] = { ...rest, fileId: up.body.id };
+    // One turn of the event loop between uploads, so that other requests are answered between them.
+    await new Promise((r) => setImmediate(r));
   }
   return out;
 }
