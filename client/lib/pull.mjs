@@ -85,6 +85,24 @@ function applyEvent(copy, board, ev) {
   return 1;
 }
 
+// Follow-up A2: the shape a 200 thread read must have before it replaces the stored thread (threadView): an object whose
+// message is the root, with replies and links as arrays and task an object or null when they are present.
+function validThread(view, root) {
+  if (!isObj(view)) return false;
+  const m = cleanMessage(view.message);
+  if (!isMessage(m) || m.id !== root) return false;
+  if (view.replies !== undefined && !Array.isArray(view.replies)) return false;
+  if (view.links !== undefined && !Array.isArray(view.links)) return false;
+  return view.task === undefined || view.task === null || isObj(view.task);
+}
+
+// A root set aside (R2-1, A2): out of `dirty`, into `oversized` with why. Its last stored record stays; a later event
+// that marks it dirty gives it one more read, and a read that succeeds removes the row (writeThread).
+function setAside(copy, board, root, why) {
+  copy.run('DELETE FROM dirty WHERE board = ? AND root = ?', board, root);
+  copy.run('INSERT INTO oversized (board, root, why) VALUES (?, ?, ?) ON CONFLICT (board, root) DO UPDATE SET why = excluded.why', board, root, why);
+}
+
 // A thread read refreshes the root, its replies (tombstones kept, with deleted = 1), its task view and its links, and
 // clears its dirty mark (G7, G13). Its cursor is never used (G14).
 function writeThread(copy, board, root, view) {
@@ -304,18 +322,13 @@ class Pull {
   // Thread reads of the board's dirty roots, oldest mark first, at most `max` (G7, G14).
   async threads(board, gen, max) {
     const roots = this.copy.all('SELECT root FROM dirty WHERE board = ? ORDER BY rowid LIMIT ?', board, max).map((r) => r.root);
-    let oversized = false;
     for (const root of roots) {
       const r = await this.get(`/boards/${enc(board)}/messages/${enc(root)}`);
       if (r.locked) return { stop: 'locked' };
       if (r.tooLarge) {
         // R2-1: the root leaves `dirty` for `oversized`, so it is not read again in every sync; a later event that
         // touches it marks it dirty for one more try. Its last stored record stays. The other roots go on.
-        oversized = true;
-        if (!this.txGen(board, gen, () => {
-          this.copy.run('DELETE FROM dirty WHERE board = ? AND root = ?', board, root);
-          this.copy.run('INSERT INTO oversized (board, root) VALUES (?, ?) ON CONFLICT (board, root) DO NOTHING', board, root);
-        })) return { gone: true };
+        if (!this.txGen(board, gen, () => setAside(this.copy, board, root, 'too_large'))) return { gone: true };
         continue;
       }
       if (r.stop) return { stop: r.stop };
@@ -326,9 +339,18 @@ class Pull {
       }
       if (r.http === 403) return this.setStatus(board, gen, 'forbidden');
       if (r.http) return this.httpStatus(board, gen, r);
-      if (!this.txGen(board, gen, () => writeThread(this.copy, board, root, r.body))) return { gone: true };
+      // A2: a 200 whose body is not a thread view keeps the stored thread and sets the root aside as invalid.
+      const valid = validThread(r.body, root);
+      if (!this.txGen(board, gen, () => (valid ? writeThread(this.copy, board, root, r.body) : setAside(this.copy, board, root, 'invalid')))) return { gone: true };
     }
-    return oversized ? { oversized: true } : {};
+    return {};
+  }
+
+  // A1: the board's reason while any root of it is set aside, in every sync and not only the one that set it aside.
+  // thread_too_large comes before thread_invalid.
+  asideReason(board) {
+    const whys = new Set(this.copy.all('SELECT DISTINCT why FROM oversized WHERE board = ?', board).map((x) => x.why));
+    return whys.has('too_large') ? 'thread_too_large' : whys.has('invalid') ? 'thread_invalid' : null;
   }
 
   // One board: a snapshot when it has no cursor or needs one, then events, then thread reads. Returns
@@ -353,9 +375,10 @@ class Pull {
     const t = await this.threads(board, gen, postWrite ? POST_WRITE.reads : DIRTY_READS);
     if (t.stop || t.gone || t.status) return { ...t, events: e.events, more: e.more };
     // G23: synced_at moves only when the round reached the board's head. R2-1: a thread too large to read is not a
-    // failure of the board: it counts as clean, for synced_at and the inbox, with the reason thread_too_large.
+    // failure of the board: it counts as clean, for synced_at and the inbox, with the reason thread_too_large (A2: or
+    // thread_invalid), in every sync while the root stays set aside (A1).
     const status = snap && again ? 'reread' : 'ok';
-    const reason = t.oversized ? 'thread_too_large' : null;
+    const reason = this.asideReason(board);
     this.setStatus(board, gen, status, reason, { synced: !e.more });
     return { status, reason, events: e.events, more: e.more };
   }

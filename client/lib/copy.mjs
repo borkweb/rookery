@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS tasks (board TEXT NOT NULL, id TEXT NOT NULL, json TE
 CREATE TABLE IF NOT EXISTS links (board TEXT NOT NULL, id TEXT NOT NULL, root TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (board, id));
 CREATE INDEX IF NOT EXISTS links_root ON links(board, root);
 CREATE TABLE IF NOT EXISTS dirty (board TEXT NOT NULL, root TEXT NOT NULL, PRIMARY KEY (board, root));
-CREATE TABLE IF NOT EXISTS oversized (board TEXT NOT NULL, root TEXT NOT NULL, PRIMARY KEY (board, root));
+CREATE TABLE IF NOT EXISTS oversized (board TEXT NOT NULL, root TEXT NOT NULL, why TEXT NOT NULL DEFAULT 'too_large', PRIMARY KEY (board, root));
 CREATE TABLE IF NOT EXISTS staging (
   board TEXT NOT NULL, generation INTEGER NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, root TEXT NOT NULL,
   json TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL DEFAULT 0
@@ -43,7 +43,17 @@ export const copyFile = (home, name) => join(serversDir(home), name, 'copy.db');
 // Open (and on first use create) the copy of one server, for a write: sync, follow, unfollow, the post-write pull.
 export function openCopy(home, name) {
   if (typeof name !== 'string' || !SERVER_NAME_RE.test(name) || name === 'local') usage(`invalid server name ${JSON.stringify(String(name).slice(0, 80))}`);
-  return openPrivateStore(join(serversDir(home), name), copyFile(home, name), name, SCHEMA);
+  const store = openPrivateStore(join(serversDir(home), name), copyFile(home, name), name, SCHEMA);
+  try { migrateCopy(store); } catch (e) { store.close(); throw e; }
+  return store;
+}
+
+// Follow-up A2: `oversized` gains `why` (too_large or invalid). A copy.db made before it has the table without the
+// column; every row in it was set aside for its size. Only a write opens run this, so the read-only reads never need it.
+function migrateCopy(store) {
+  const has = () => store.all('PRAGMA table_info(oversized)').some((c) => c.name === 'why');
+  if (has()) return;
+  store.tx(() => { if (!has()) store.run("ALTER TABLE oversized ADD COLUMN why TEXT NOT NULL DEFAULT 'too_large'"); });
 }
 
 // Open the copy read-only, for read, inbox and brief: null when it does not exist, and { unreadable: true } when a newer
