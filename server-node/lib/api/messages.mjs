@@ -387,7 +387,7 @@ export const routes = [
       if (typeof conds !== 'object' || Array.isArray(conds)) usage('if must be an object of key to value');
       for (const [k, v] of Object.entries(conds)) {
         checkKey(k, { reserved: true });
-        if (typeof v !== 'string') fail('invalid_label', `the condition on ${k} must be a string`);
+        if (typeof v !== 'string' || Buffer.byteLength(v, 'utf8') > 256 || CONTROL.test(v)) fail('invalid_label', `invalid value in the condition on ${k}`, 'a value is at most 256 bytes of UTF-8 with no control characters');
       }
       const ifUnset = keyList(b.ifUnset, 'ifUnset', { reserved: true });
       for (const k of unset) if (Object.hasOwn(set, k)) usage(`${k} is both set and unset`, 'set or unset a key, not both');

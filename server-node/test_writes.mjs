@@ -225,6 +225,8 @@ describe('reactions and labels', () => {
     assert.equal((await label(id, { set: { 'a\nb': 'v' } })).body.reason, 'invalid_label');
     assert.equal((await label(id, { unset: ['Bad'] })).body.reason, 'invalid_label');
     assert.equal((await label(id, { if: { k: 1 } })).body.reason, 'invalid_label');
+    assert.equal((await label(id, { set: { a: 'b' }, if: { k: 'x'.repeat(257) } })).body.reason, 'invalid_label');
+    assert.equal((await label(id, { set: { a: 'b' }, if: { k: 'a\u0007b' } })).body.reason, 'invalid_label');
     assert.equal((await label('msg_000000000missing00', { set: { 'rookery.x': 'y' } })).body.reason, 'reserved_label');
     assert.equal((await label('msg_000000000missing00', { set: { a: 'b' }, if: { k: 'x' } })).body.reason, 'message_not_found');
     assert.equal((await label(id, { set: { a: 'b' }, unset: ['a'] })).body.reason, 'usage');

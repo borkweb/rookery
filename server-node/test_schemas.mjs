@@ -188,7 +188,7 @@ describe('R-SCHEMA-7 over HTTP', () => {
     assert.match(r.body.message, new RegExp(`the limit is ${MAX_PROGRAM} instructions`));
   });
 
-  test('matching is linear: (a+)+$ on 10,000 a and a c answers at once', async () => {
+  test('matching is linear: ^(a|a)*b$ on 10,000 a and a c answers at once', async () => {
     assert.equal((await create('evil@1', { type: 'string', pattern: '^(a|a)*b$' })).status, 201);
     const t = Date.now();
     assert.equal(await statusOf('evil@1', `${'a'.repeat(10000)}c`), 422);
