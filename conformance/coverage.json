@@ -423,55 +423,55 @@
   {
    "rule": "R-IDEM-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-IDEM-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
