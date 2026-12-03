@@ -184,6 +184,8 @@ BUGS = {
     "stub_event_board_only": "GET /events?ids= leaves out the events of a thread's replies (R-LINK-6)",
     "notice_on_lapse": "an inbox read opens a link notice for a lapse that no write has recorded (R-LINK-7)",
     "notice_keeps_first": "a replaced link notice keeps the first notice's previousStatus (R-LINK-7)",
+    "batch_link_remove_leaks": "a batch link.remove finds the link's source on any board, so a hidden link answers "
+                               "about its source message and a moved one with 409 message_moved (R-BATCH-5, D-42)",
     "link_remove_author": "the source message's author may remove another person's link (R-LINK-8)",
     "link_remove_any_actor": "any actor of the link creator's person may remove the link (R-LINK-8)",
     "counts_stored_state": "counts show the stored task state, so a lapsed claim counts as claimed (R-VIEW-1)",
@@ -1180,6 +1182,12 @@ class TaskDouble(McpMixin):
         if "/" in target or not isinstance(target, str):
             raise Err(400, "usage")
         source = (self.links.get(target) or {}).get("from", "msg_00000000")
+        # D-42 (SQ-1): a link.remove names only a link. Its source counts only when it is on the op's board now; else
+        # the op answers as an unknown link does, with the link ID alone, not the source's ID or its new board.
+        hidden = o["op"] == "link.remove" and (self.msgs.get(source) or {}).get("board") != o.get("board") and \
+            "batch_link_remove_leaks" not in self.bugs
+        if hidden:
+            source = "msg_00000000"
         path = f"/boards/{o.get('board')}/" + route.format(t=target.rsplit(":", 1)[-1], m=source)
         hh = {"authorization": h.get("authorization", ""), "idempotency-key": o.get("idempotencyKey"),
               "x-batch-op": "1"}
@@ -1192,7 +1200,12 @@ class TaskDouble(McpMixin):
             hh["rookery-machine"] = o["machine"]
         if hh["idempotency-key"] is None:
             del hh["idempotency-key"]
-        return self.route(method, path, {}, hh, json.dumps(o["body"]).encode())
+        try:
+            return self.route(method, path, {}, hh, json.dumps(o["body"]).encode())
+        except Err as e:
+            if hidden and e.reason == "message_not_found":
+                raise Err(404, "link_not_found", message=f"no link {target}") from None
+            raise
 
     def in_channel(self, channel, want):
         if want is None:

@@ -122,7 +122,7 @@ failure there names the clause:
 | R-BATCH-1 | The ops' `message.posted` events come in the order of the ops. |
 | R-BATCH-9 | An op that depends on a skipped op is skipped, also when `stopOnError` skipped it, a reply that depends on a post that succeeded is applied, and a `dependsOn` that names a later op refuses the batch. |
 | R-BATCH-4 | The batch's own `Rookery-Agent` is ignored. |
-| R-BATCH-5 | An op's error and a replayed op are compared too, beside the line's post. |
+| R-BATCH-5 | An op's error and a replayed op are compared too, beside the line's post. A `link.remove` names only a link, and the single endpoint needs its source too, so the suite reads the rule as: a link whose source is not on the op's board now, because carol cannot read its board or it moved there, answers `404 link_not_found` as an unknown link does. Under D-42, carol's answers for both are compared with those for unknown links, IDs masked. |
 | R-BATCH-6 | An op that failed runs again, so it succeeds once its condition holds. |
 | R-BATCH-8 | A permission error fails only its op; an old version and no token refuse the whole batch. |
 | R-MOVE-1 | Links move with the root, earlier events stay on the old board, and a blocked task keeps its state. |

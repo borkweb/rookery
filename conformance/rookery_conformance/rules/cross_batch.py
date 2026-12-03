@@ -3,7 +3,10 @@
 import re
 import secrets
 
+from .cross_link import link
+from .cross_move import move
 from .kit import EVERY, board, mid, rule
+from .messages_file import differences, masked
 
 AREA = "cross-board"
 
@@ -129,10 +132,36 @@ def batch_5(r):
     def without_cursor(v):
         return {k: x for k, x in v.items() if k != "cursor"} if isinstance(v, dict) else v
 
-    batched, single = run(False), run(True)
-    for what, b, s in zip(("the post", "the edit of an unknown message", "the post again"), batched, single):
-        r.eq((b[0], without_cursor(b[1])), (s[0], without_cursor(s[1])),
-             f"{what}: the batch's status and result against the single endpoint's, cursors aside")
+    def ops_as_single():
+        batched, single = run(False), run(True)
+        for what, b, s in zip(("the post", "the edit of an unknown message", "the post again"), batched, single):
+            r.eq((b[0], without_cursor(b[1])), (s[0], without_cursor(s[1])),
+                 f"{what}: the batch's status and result against the single endpoint's, cursors aside")
+    r.part("each op as its single endpoint", ops_as_single)
+
+    def hidden_link():
+        # D-42 (SQ-1): a link.remove names only a link, and the single endpoint would need its source. A link whose
+        # source is on a board carol cannot read, or has moved there, answers as an unknown link does: 404
+        # link_not_found about the link ID alone, not the source's ID and not 409 message_moved with its new board.
+        r.reset(boards=[board("alpha", {"alice": EVERY, "bob": EVERY}),
+                        board("beta", {"*": ["read", "write"], "alice": EVERY})])
+        to = mid(r.post(board="beta", channel="b5l"))
+        hidden = link(r, "alpha", mid(r.post(channel="b5l")), f"beta:{to}").at("link", "id")
+        gone = mid(r.post(board="beta", channel="b5m"))
+        moved = link(r, "beta", gone, f"beta:{to}").at("link", "id")
+        r.need(move(r, gone, to="alpha", frm="beta"), 200, what="the move of the linked source to alpha")
+        one, other = f"lnk_{secrets.token_hex(8)}", f"lnk_{secrets.token_hex(8)}"
+        ids = [hidden, moved, one, one, other]
+        a = send(r, [op("link.remove", f"b5l:{n}", {}, "beta", target=x) for n, x in enumerate(ids)], who="carol")
+        r.eq(outcomes(a), [(n, 404, "link_not_found") for n in range(5)], "carol's link.remove results")
+        got = [masked({k: v for k, v in x.items() if k != "index"}, [i])
+               for x, i in zip(a.at("results") or [], ids)]
+        if len(got) == 5:
+            for what, theirs in (("a link from alpha", got[0]), ("a link whose source moved to alpha", got[1])):
+                found = differences(theirs, *got[2:])
+                r.true(not found, f"carol's link.remove of {what} against those of unknown links, IDs masked: "
+                       + "; ".join(found))
+    r.part("a link carol cannot see", hidden_link)
 
 
 @rule("R-BATCH-6 the same batch again replays each op that succeeded and runs each op that failed again", area=AREA)

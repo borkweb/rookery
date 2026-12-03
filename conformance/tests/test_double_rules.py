@@ -138,7 +138,9 @@ FAULTS = {
     "R-BATCH-4": [("batch_key_optional", "a batch whose op 2 has no idempotencyKey: POST"),
                   ("batch_header_agent", "the by of each op's message, sent as alice/claude:zz: ")],
     "R-BATCH-5": [("batch_status_200", "the post: the batch's status and result against the single endpoint's"),
-                  ("batch_undo_on_error", "the post again: the batch's status and result against the single")],
+                  ("batch_undo_on_error", "the post again: the batch's status and result against the single"),
+                  ("batch_link_remove_leaks", "carol's link.remove results: [[0, 404, \"message_not_found\"], "
+                                              "[1, 409, \"message_moved\"]")],
     "R-BATCH-6": [("batch_keys_store_errors", "a failed op runs again: the second send, at revision 2: ")],
     "R-BATCH-7": [("batch_limit_after", "the posts after the refused batch: [{")],
     "R-BATCH-8": [("batch_board_whole", "the batch: POST /batch answered 404 board_not_found"),
