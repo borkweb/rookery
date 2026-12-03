@@ -328,6 +328,8 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
   Object.defineProperty(out, 'outcomes', { value: outcomes, enumerable: false });
   Object.defineProperty(out, 'reason', { value: null, enumerable: false, writable: true });
   Object.defineProperty(out, 'detail', { value: null, enumerable: false, writable: true });
+  // The preflight result of this send, for the pull that follows it (G3): null when the send ran none.
+  Object.defineProperty(out, 'pre', { value: null, enumerable: false, writable: true });
   const store = openServerStore(e.ROOKERY_HOME, name);
   try {
     const holder = takeLock(store);
@@ -404,103 +406,15 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
   if (kvGet(store, 'url_hash') !== urlHash(entry.url)) store.tx(() => kvSet(store, 'url_hash', urlHash(entry.url)));
   if (!store.get("SELECT 1 AS x FROM ops WHERE state = 'queued' AND COALESCE(reason, '') != 'no_project' LIMIT 1")) return;
 
-  // The token is read first, on every send: a source that cannot be read is a blocking mark, and nothing goes out, not
-  // even GET /meta (brief "Sending" step 3, C14).
-  const tok = readToken(env, entry.token);
-  if (tok.error) {
-    store.tx(() => setMark(store, 'token', { source: tok.source, blocking: true }));
-    stop('token', `the token of ${name} cannot be read from its ${tok.source} source`);
+  const pre = await preflight({ store, name, entry, env, mode, now });
+  out.pre = pre;
+  if (!pre.ok) {
+    stop(pre.reason, pre.detail, pre.error);
     return;
   }
-  if (getMark(store, 'token')?.blocking) store.tx(() => clearMark(store, 'token'));
-
-  const timeoutMs = netTimeoutMs(env);
-  const backoff = kvGet(store, 'backoff');
-  const inBackoff = mode !== 'now' && backoff && backoff.until > now;
-  const startBackoff = (min = 0) => {
-    const step = (kvGet(store, 'backoff')?.step ?? 0) + 1;
-    const until = now + Math.max(jitter(env, transportDelayMs(step)), min);
-    store.tx(() => kvSet(store, 'backoff', { step, until }));
-    return until;
-  };
-
-  // The meta check (R-VER-C4, R-VER-C5, R-VER-C10) and the name check (R-ROUTE-C10): both read GET /meta, so one request
-  // serves both.
-  const eh = entryHash(name, entry.url);
-  const upgrade = getMark(store, 'upgrade_required');
-  const stripped = getMark(store, 'header_stripped');
-  const markDue = (m) => m && (mode === 'now' || Date.parse(m.nextCheckAt) <= now);
-  const nameDue = kvGet(store, 'name_checked') !== eh;
-  let probe = false;
-  // Brief step 3: a due R-VER-C4 check runs first, even in a transport back-off (C-NIT-1); a meta answer ends the back-off.
-  // Otherwise the back-off holds the whole send, with no request at all (C8).
-  if (inBackoff && !markDue(upgrade) && !markDue(stripped)) {
-    stop('backoff', `${name} did not answer; the next try is after ${iso(backoff.until)}`);
-    return;
-  }
-  if (mode === 'now' || !meta || nameDue || markDue(upgrade) || markDue(stripped)) {
-    const r = await request(entry.url, '/meta', { timeoutMs });
-    const m = r.json;
-    if (r.transport || r.status !== 200 || !m || typeof m.server?.name !== 'string' || !m.contract) {
-      const until = startBackoff();
-      // N-1: the due check ran and the server did not answer, so each due mark's next check waits for the back-off.
-      // Otherwise the mark stays due, and every later write inside the back-off would ask for meta again and wait for
-      // its time-out. The mark's step does not change: the check was not answered.
-      store.tx(() => {
-        for (const mk of [upgrade, stripped]) {
-          if (!mk || !markDue(mk) || !(Date.parse(mk.nextCheckAt) < until)) continue;
-          const { kind, ...data } = mk;
-          setMark(store, kind, { ...data, nextCheckAt: iso(until) });
-        }
-      });
-      stop('unreachable', `${name} did not answer`, `${name} did not answer GET /meta`);
-      return;
-    }
-    store.tx(() => {
-      kvSet(store, 'meta', { contract: m.contract, capabilities: Array.isArray(m.capabilities) ? m.capabilities : [], limits: m.limits ?? {}, server: m.server.name });
-      kvSet(store, 'name_checked', eh);
-      kvSet(store, 'backoff', null);
-    });
-    if (m.server.name !== name) {
-      store.tx(() => setMark(store, 'name_mismatch', { configName: name, serverName: String(m.server.name).slice(0, 64) }));
-      stop('name_mismatch', `the config names ${name}, but the server reports ${String(m.server.name).slice(0, 64)}`, `${name} reports the name ${String(m.server.name).slice(0, 64)}`);
-      return;
-    }
-    store.tx(() => clearMark(store, 'name_mismatch'));
-    const side = rangeAccepts(m.contract, ours);
-    if (side !== 'ok' && upgrade && !markDue(upgrade)) {
-      // A check run for another reason (a config change) before the mark's step is due: the schedule stays.
-      stop('upgrade_required', markText(name, upgrade));
-      return;
-    }
-    if (side !== 'ok') {
-      // Still refused, or refused for the first time: keep the mark, one more step (R-VER-C4).
-      const prev = upgrade ?? (stripped ? { step: stripped.step } : null);
-      const step = prev ? (prev.step ?? 0) + 1 : 1;
-      store.tx(() => {
-        setMark(store, 'upgrade_required', { range: { min: m.contract.minimum, current: m.contract.current }, upgrade: side, hint: HINTS[side], nextCheckAt: iso(now + jitter(env, metaDelayMs(step))), step });
-        clearMark(store, 'header_stripped');
-      });
-      stop('upgrade_required', `${name} accepts contract ${m.contract.minimum} to ${m.contract.current}; ${HINTS[side]}`);
-      return;
-    }
-    if (upgrade) store.tx(() => clearMark(store, 'upgrade_required')); // R-VER-C5: the range accepts this client now
-    if (stripped) {
-      // R-VER-C10: one probe for each back-off step, only when the step is due (C-NIT-2). A check run for another reason
-      // leaves the mark blocking until then.
-      if (!markDue(stripped)) {
-        stop('header_stripped', markText(name, stripped));
-        return;
-      }
-      probe = true;
-    }
-  } else {
-    const blocking = getMarks(store).find((k) => BLOCKING.includes(k.kind));
-    if (blocking) {
-      stop(blocking.kind, markText(name, blocking));
-      return;
-    }
-  }
+  const { tok, timeoutMs } = pre;
+  let { probe } = pre;
+  const startBackoff = (min = 0) => backoffStart(store, env, now, min);
 
   const known = kvGet(store, 'meta');
   const caps = new Set(known?.capabilities ?? []);
@@ -530,6 +444,101 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
     if (!more || mode === 'write') return;
     probe = false;
   }
+}
+
+// Start or extend the transport back-off: 30 s, doubling, stops growing at 10 minutes (or `min`, a Retry-After).
+export function backoffStart(store, env, now, min = 0) {
+  const step = (kvGet(store, 'backoff')?.step ?? 0) + 1;
+  const until = now + Math.max(jitter(env, transportDelayMs(step)), min);
+  store.tx(() => kvSet(store, 'backoff', { step, until }));
+  return until;
+}
+
+// The preflight that a send and a pull share (W2-2 G3): the token read, the back-off, the due mark checks, GET /meta with
+// the name check (R-ROUTE-C10) and the range check (R-VER-C4, R-VER-C5, R-VER-C10), and the stop on a blocking mark.
+// Returns { ok: true, tok, timeoutMs, probe } or { ok: false, reason, detail, error }. It stores marks, meta and the
+// back-off, and never changes an op: the caller decides what a stop means for its ops.
+export async function preflight({ store, name, entry, env, mode = 'sync', now = clock(env)() }) {
+  const ours = CONTRACT;
+  const no = (reason, detail, error = null) => ({ ok: false, reason, detail, error });
+  const meta = kvGet(store, 'meta');
+
+  // The token is read first, every time: a source that cannot be read is a blocking mark, and nothing goes out, not
+  // even GET /meta (brief "Sending" step 3, C14).
+  const tok = readToken(env, entry.token);
+  if (tok.error) {
+    store.tx(() => setMark(store, 'token', { source: tok.source, blocking: true }));
+    return no('token', `the token of ${name} cannot be read from its ${tok.source} source`);
+  }
+  if (getMark(store, 'token')?.blocking) store.tx(() => clearMark(store, 'token'));
+
+  const timeoutMs = netTimeoutMs(env);
+  const backoff = kvGet(store, 'backoff');
+  const inBackoff = mode !== 'now' && backoff && backoff.until > now;
+
+  // The meta check (R-VER-C4, R-VER-C5, R-VER-C10) and the name check (R-ROUTE-C10): both read GET /meta, so one request
+  // serves both.
+  const eh = entryHash(name, entry.url);
+  const upgrade = getMark(store, 'upgrade_required');
+  const stripped = getMark(store, 'header_stripped');
+  const markDue = (m) => m && (mode === 'now' || Date.parse(m.nextCheckAt) <= now);
+  const nameDue = kvGet(store, 'name_checked') !== eh;
+  let probe = false;
+  // Brief step 3: a due R-VER-C4 check runs first, even in a transport back-off (C-NIT-1); a meta answer ends the back-off.
+  // Otherwise the back-off holds the whole send, with no request at all (C8).
+  if (inBackoff && !markDue(upgrade) && !markDue(stripped)) return no('backoff', `${name} did not answer; the next try is after ${iso(backoff.until)}`);
+  if (mode === 'now' || !meta || nameDue || markDue(upgrade) || markDue(stripped)) {
+    const r = await request(entry.url, '/meta', { timeoutMs });
+    const m = r.json;
+    if (r.transport || r.status !== 200 || !m || typeof m.server?.name !== 'string' || !m.contract) {
+      const until = backoffStart(store, env, now);
+      // N-1: the due check ran and the server did not answer, so each due mark's next check waits for the back-off.
+      // Otherwise the mark stays due, and every later write inside the back-off would ask for meta again and wait for
+      // its time-out. The mark's step does not change: the check was not answered.
+      store.tx(() => {
+        for (const mk of [upgrade, stripped]) {
+          if (!mk || !markDue(mk) || !(Date.parse(mk.nextCheckAt) < until)) continue;
+          const { kind, ...data } = mk;
+          setMark(store, kind, { ...data, nextCheckAt: iso(until) });
+        }
+      });
+      return no('unreachable', `${name} did not answer`, `${name} did not answer GET /meta`);
+    }
+    store.tx(() => {
+      kvSet(store, 'meta', { contract: m.contract, capabilities: Array.isArray(m.capabilities) ? m.capabilities : [], limits: m.limits ?? {}, server: m.server.name });
+      kvSet(store, 'name_checked', eh);
+      kvSet(store, 'backoff', null);
+    });
+    if (m.server.name !== name) {
+      store.tx(() => setMark(store, 'name_mismatch', { configName: name, serverName: String(m.server.name).slice(0, 64) }));
+      return no('name_mismatch', `the config names ${name}, but the server reports ${String(m.server.name).slice(0, 64)}`, `${name} reports the name ${String(m.server.name).slice(0, 64)}`);
+    }
+    store.tx(() => clearMark(store, 'name_mismatch'));
+    const side = rangeAccepts(m.contract, ours);
+    // A check run for another reason (a config change) before the mark's step is due: the schedule stays.
+    if (side !== 'ok' && upgrade && !markDue(upgrade)) return no('upgrade_required', markText(name, upgrade));
+    if (side !== 'ok') {
+      // Still refused, or refused for the first time: keep the mark, one more step (R-VER-C4).
+      const prev = upgrade ?? (stripped ? { step: stripped.step } : null);
+      const step = prev ? (prev.step ?? 0) + 1 : 1;
+      store.tx(() => {
+        setMark(store, 'upgrade_required', { range: { min: m.contract.minimum, current: m.contract.current }, upgrade: side, hint: HINTS[side], nextCheckAt: iso(now + jitter(env, metaDelayMs(step))), step });
+        clearMark(store, 'header_stripped');
+      });
+      return no('upgrade_required', `${name} accepts contract ${m.contract.minimum} to ${m.contract.current}; ${HINTS[side]}`);
+    }
+    if (upgrade) store.tx(() => clearMark(store, 'upgrade_required')); // R-VER-C5: the range accepts this client now
+    if (stripped) {
+      // R-VER-C10: one probe for each back-off step, only when the step is due (C-NIT-2). A check run for another reason
+      // leaves the mark blocking until then.
+      if (!markDue(stripped)) return no('header_stripped', markText(name, stripped));
+      probe = true;
+    }
+  } else {
+    const blocking = getMarks(store).find((k) => BLOCKING.includes(k.kind));
+    if (blocking) return no(blocking.kind, markText(name, blocking));
+  }
+  return { ok: true, tok, timeoutMs, probe };
 }
 
 // The next batch: queued ops in outbox order, without held ones (no_project), ops whose dependency is refused, in
