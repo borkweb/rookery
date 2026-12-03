@@ -3,6 +3,7 @@
 // a write), C17 (write result states and exits) and C18 (brief, outbox and inbox stay offline). Every test that uses the
 // fake server runs the CLI with rkAsync, because the fake server answers from this process.
 import assert from 'node:assert';
+import { createServer as netServer } from 'node:net';
 import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -16,7 +17,7 @@ const keys = (o) => Object.keys(o ?? {}).sort();
 const config = (url) => ({ servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
 const unavailable = () => ({ status: 503, body: errorBody('unavailable') });
 
-test('R-ROUTE-C9 immediate send is bounded', async () => {
+test('C8 immediate send is bounded (R-ROUTE-C9)', async () => {
   const b = newRook();
   const f = await startFake({ name: 'example' });
   try {
@@ -37,6 +38,30 @@ test('R-ROUTE-C9 immediate send is bounded', async () => {
   } finally { await f.close(); }
 });
 
+test('C8 immediate send is bounded when the TLS handshake never answers (R-ROUTE-C9)', async () => {
+  const b = newRook();
+  const sockets = [];
+  const hole = netServer((sock) => { sockets.push(sock); sock.on('error', () => {}); });
+  await new Promise((res) => hole.listen(0, '127.0.0.1', res));
+  try {
+    const r = routedRepo(b, { url: `https://127.0.0.1:${hole.address().port}/` });
+    const SHORT = { ROOKERY_NET_TIMEOUT_MS: '500' };
+    const started = Date.now();
+    const w = await writeAsync(b, ['post', 'c8', 'tls black hole'], SHORT, r);
+    const exited = Date.now() - started;
+    assert.deepStrictEqual([w.code, w.result?.state], [0, 'queued'], `${w.out} ${w.err}`);
+    const conns = sockets.length;
+    assert.ok(conns >= 1 && conns <= 3, `1 to 3 connections: ${conns}`);
+    assert.ok(exited < conns * 500 + 3000, `the process exited after ${exited} ms`);
+    const again = await writeAsync(b, ['post', 'c8', 'inside the back-off'], SHORT, r);
+    assert.strictEqual(again.result?.state, 'queued', again.err);
+    assert.strictEqual(sockets.length, conns, 'a write inside the transport back-off makes no connection');
+  } finally {
+    for (const sock of sockets) sock.destroy();
+    await new Promise((res) => hole.close(res));
+  }
+});
+
 // Every file under `dir`, with its path.
 function filesUnder(dir) {
   const out = [];
@@ -48,24 +73,29 @@ function filesUnder(dir) {
   return out;
 }
 
-test('R-ROUTE-C1 secrets never leak', async () => {
+test('F32 secrets never leak, and the key drops user information (R-ROUTE-C1)', async () => {
   const b = newRook();
   const f = await startFake({ name: 'example' });
   const g = await startFake({ name: 'filed' });
+  const h = await startFake({ name: 'hang' });
   try {
     const ENV_TOKEN = 'sentinel-env-token-7f3a9c';
     const FILE_TOKEN = 'sentinel-file-token-1b2c4d';
     const tokenFile = join(b.root, 'filed-token');
     writeFileSync(tokenFile, `${FILE_TOKEN}\n`);
     chmodSync(tokenFile, 0o600);
-    writeRouting(b, {
-      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, filed: { url: g.url, token: `file:${tokenFile}` } },
-      projects: [{ remotes: ['git.example.test/o/r'], server: 'example', board: 'team-web' }, { remotes: ['git.example.test/o/s'], server: 'filed', board: 'team-web' }],
-    });
-    const r = mkRepo(b, 'r', { origin: 'https://user:secret@git.example.test/o/r.git' });
-    const s = mkRepo(b, 's', { origin: 'https://user:secret@git.example.test/o/s.git' });
+    const dead = await deadUrl();
+    h.answer = () => HANG;
+    h.metaAnswer = () => HANG;
+    const valid = {
+      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, filed: { url: g.url, token: `file:${tokenFile}` }, dead: { url: dead, token: 'env:ROOKERY_TOKEN' }, hang: { url: h.url, token: 'env:ROOKERY_TOKEN' } },
+      projects: [['r', 'example'], ['s', 'filed'], ['d', 'dead'], ['h', 'hang']].map(([x, server]) => ({ remotes: [`git.example.test/o/${x}`], server, board: 'team-web' })),
+    };
+    writeRouting(b, valid);
+    const repo = (x) => mkRepo(b, x, { origin: `https://user:secret@git.example.test/o/${x}.git` });
+    const [r, s, d, hr] = ['r', 's', 'd', 'h'].map(repo);
     const E = { ROOKERY_TOKEN: ENV_TOKEN };
-    const DEBUG = { ...E, ROOKERY_DEBUG: '1' };
+    const DEBUG = { ...E, ROOKERY_DEBUG: '1', ROOKERY_NET_TIMEOUT_MS: '500' };
     const runs = [];
     const run = async (args, extra, cwd) => { const x = await rkAsync(b, args, tokenEnv(ENV_TOKEN, extra), { cwd }); runs.push(x); return x; };
 
@@ -75,17 +105,33 @@ test('R-ROUTE-C1 secrets never leak', async () => {
     g.answer = () => ({ status: 401, body: errorBody('unauthorized') });
     await run(['post', 'c10', 'a forced error', '--json'], DEBUG, r);
     await run(['post', 'c10', 'a forced error'], DEBUG, s);
+    // The transport-error paths: nothing listens, and a server that never answers.
+    for (const cwd of [d, hr]) {
+      await run(['post', 'c10', 'no answer', '--json'], DEBUG, cwd);
+      await run(['post', 'c10', 'no answer'], DEBUG, cwd);
+      await run(['sync', '--now', '--json'], DEBUG, cwd);
+      await run(['sync', '--now'], DEBUG, cwd);
+    }
     await run(['sync', '--now', '--json'], DEBUG, r);
     await run(['sync', '--now'], DEBUG, s);
-    for (const args of [['brief'], ['brief', '--json'], ['outbox'], ['outbox', '--json'], ['inbox'], ['inbox', '--json']]) await run(args, DEBUG, r);
+    for (const cwd of [r, d, hr]) for (const args of [['brief'], ['brief', '--json'], ['outbox'], ['outbox', '--json'], ['inbox'], ['inbox', '--json']]) await run(args, DEBUG, cwd);
     await run(['post', 'c10', 'no token', '--json'], { ROOKERY_TOKEN: undefined, ROOKERY_DEBUG: '1' }, r);
+
+    // A config that is not valid, with a credential URL where a remote key belongs.
+    writeRouting(b, { ...valid, projects: [{ remotes: ['https://user:secret@git.example.test/o/r'], server: 'example', board: 'team-web' }] });
+    await run(['post', 'c10', 'with a bad config', '--json'], DEBUG, r);
+    await run(['post', 'c10', 'with a bad config'], DEBUG, r);
+    for (const args of [['brief'], ['brief', '--json'], ['inbox', '--json'], ['sync', '--now', '--json']]) await run(args, DEBUG, r);
+    writeRouting(b, valid);
 
     assert.ok(f.log.some((e) => e.headers.authorization === `Bearer ${ENV_TOKEN}`), 'the env: token was used');
     assert.ok(g.log.some((e) => e.headers.authorization === `Bearer ${FILE_TOKEN}`), 'the file: token was used');
+    assert.ok(h.log.length > 0, 'the server that never answers was asked');
     assert.strictEqual(briefJson(b, E, r).routing.key, 'git.example.test/o/r', 'the key has no user information');
     const secrets = [ENV_TOKEN, FILE_TOKEN, 'secret'];
+    const urls = [f.url, g.url, h.url, dead].flatMap((u) => [u, new URL(u).host]);
     for (const [i, x] of runs.entries()) {
-      for (const sec of [...secrets, f.url, g.url, `127.0.0.1:${f.port}`, `127.0.0.1:${g.port}`]) {
+      for (const sec of [...secrets, ...urls]) {
         assert.ok(!x.out.includes(sec) && !x.err.includes(sec), `run ${i} prints ${sec}: ${x.out} ${x.err}`);
       }
     }
@@ -93,7 +139,28 @@ test('R-ROUTE-C1 secrets never leak', async () => {
       const bytes = readFileSync(file);
       for (const sec of secrets) assert.ok(!bytes.includes(sec), `${file} holds ${sec}`);
     }
-  } finally { await f.close(); await g.close(); }
+  } finally { await f.close(); await g.close(); await h.close(); }
+});
+
+test('R-ROUTE-C9 per-server state is private, and a file token must be too (F32)', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  try {
+    const tokenFile = join(b.root, 'open-token');
+    writeFileSync(tokenFile, 'alice-token-000000000001\n');
+    chmodSync(tokenFile, 0o644);
+    writeRouting(b, { servers: { example: { url: f.url, token: `file:${tokenFile}` } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+    const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
+    let w = await writeAsync(b, ['post', 'modes', 'open token'], {}, r);
+    assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'token'], `a token file at 0644 is refused: ${w.out} ${w.err}`);
+    assert.deepStrictEqual(serverOf(briefJson(b, {}, r), 'example')?.marks.filter((m) => m.kind === 'token'), [{ kind: 'token', source: 'file' }]);
+    assert.deepStrictEqual(f.log, [], 'nothing is sent with it');
+    chmodSync(tokenFile, 0o600);
+    w = await writeAsync(b, ['post', 'modes', 'private token'], {}, r);
+    assert.strictEqual(w.result?.state, 'sent', `at 0600 it is read: ${w.err}`);
+    const mode = (p) => statSync(p).mode & 0o777;
+    assert.deepStrictEqual([mode(join(b.rk, 'servers')), mode(join(b.rk, 'servers', 'example')), mode(join(b.rk, 'servers', 'example', 'state.db'))], [0o700, 0o700, 0o600], 'servers/, servers/example/ and state.db');
+  } finally { await f.close(); }
 });
 
 test('R-ROUTE-C9 concurrent writers', async () => {
@@ -169,7 +236,7 @@ test('R-VER-C3 brief --json servers and routing keys', async () => {
   } finally { for (const x of [f, up, strip, acme]) await x.close(); }
 });
 
-test('R-SYNC-C2 outbox is durable before send', async () => {
+test('F13 outbox is durable before send, and a killed send replays (R-ROUTE-C9)', async () => {
   const b = newRook();
   const f = await startFake({ name: 'example' });
   let s;
@@ -254,7 +321,7 @@ test('R-ROUTE-C8 write result states and exits', async () => {
   } finally { await f.close(); }
 });
 
-test('R-VER-C4 brief and outbox stay offline', async () => {
+test('C18 brief, outbox and inbox stay offline, with checks due (R-VER-C4)', async () => {
   const b = newRook();
   const f = await startFake({ name: 'example' });
   const g = await startFake({ name: 'group' });
