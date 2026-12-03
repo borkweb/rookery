@@ -5,7 +5,7 @@ import urllib.parse
 from .cross_link import without_carol
 from .cross_view import same_as_other_boards
 from .kit import mid, rule
-from .messages_file import differences
+from .messages_file import differences, header_differences, same_but_id
 
 AREA = "cross-board"
 
@@ -101,11 +101,13 @@ def search_3(r):
     r.need(r.call("DELETE", f"/boards/alpha/messages/{gone}"), 200, what="delete a match")
     r.eq(texts(search(r, q="walrus")), ["walrus three", "walrus two"], "q=walrus after the delete")
     r.eq(texts(search(r, who="carol", q="walrus")), [], "carol's q=walrus, which is only on alpha")
-    # D-42: with one hit a page, her answer for a word on alpha equals her answers for words nobody wrote.
-    theirs = search(r, who="carol", q="walrus", limit="1").body
-    one, again, other = (search(r, who="carol", q=q, limit="1").body for q in ("narwhal", "narwhal", "manatee"))
-    found = differences(theirs, one, again, other)
-    r.true(not found, "carol's search for a word on alpha against her searches for words nobody wrote: "
+    # D-42: with one hit a page, her answer for a word on alpha, body and headers, equals her answers for words nobody
+    # wrote, each masked by its own word.
+    theirs = search(r, who="carol", q="walrus", limit="1")
+    others = [(search(r, who="carol", q=q, limit="1"), q) for q in ("narwhal", "narwhal", "manatee")]
+    found = differences(same_but_id(theirs.body, "walrus"), *(same_but_id(a.body, q) for a, q in others))
+    found += header_differences(theirs, ["walrus"], [(a, [q]) for a, q in others])
+    r.true(not found, "carol's search for a word on alpha against her searches for words nobody wrote, words masked: "
            + "; ".join(found))
 
     t = mid(r.task(channel="q/s3", text="walrus task"))

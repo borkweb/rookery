@@ -117,6 +117,15 @@ def inbox_6(r):
     r.eq(reply_texts(r, m), ["Dismissed: dupe"], "the card's replies")
     r.eq(r.thread("alpha", m).at("message", "labels").get("rookery.inbox"), "done", "rookery.inbox")
 
+    def link_notice():
+        # The usage error holds on the link notice route too, and comes before link_not_found (errors.md).
+        lid = linked_notice(r, "i6")
+        for what, x in (("the notice", lid), ("an unknown link", "lnk_nosuchlink0")):
+            r.expect(r.call("POST", f"/boards/alpha/links/{x}/resolve", body={}), 400, "usage",
+                     f"resolve {what} with neither answer nor dismiss")
+        r.eq(len([x for x in inbox(r) if x.get("type") == "link"]), 1, "alice's link items after the refusals")
+    r.part("a link notice", link_notice)
+
 
 @rule("R-INBOX-7 only the item's person or a person with resolve may resolve it", area=AREA)
 def inbox_7(r):

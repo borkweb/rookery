@@ -188,19 +188,28 @@ def batch_9(r):
     r.reset()
     taken = pid("b9")
     r.post(channel="taken", text="bob was first", who="bob", id=taken)
+    # Op 1 depends on op 0, which fails; op 2 depends on op 1, which is skipped; op 4, a reply to op 3's post, depends
+    # on op 3, which succeeds, so it is applied.
+    later, root = pid("b9"), pid("b9")
     a = send(r, [post_op("b9:1", taken, channel="offline"),
                  op("message.reply", "b9:2", {"text": "a reply"}, target=taken, dependsOn=[0]),
-                 post_op("b9:3", pid("b9"), channel="offline")])
-    r.eq(outcomes(a), [(0, 409, "message_exists"), (1, 424, "dependency_failed"), (2, 201, None)], "the results")
+                 post_op("b9:3", later, channel="offline", dependsOn=[1]),
+                 post_op("b9:4", root, channel="offline"),
+                 op("message.reply", "b9:5", {"text": "a reply to op 3"}, target=root, dependsOn=[3])])
+    r.eq(outcomes(a), [(0, 409, "message_exists"), (1, 424, "dependency_failed"), (2, 424, "dependency_failed"),
+                       (3, 201, None), (4, 201, None)], "the results")
+    r.eq(exists(r, later), False, "op 2's message, which depends on the skipped op 1")
+    r.eq([x.get("text") for x in r.thread("alpha", root).at("replies") or []], ["a reply to op 3"],
+         "the replies of op 3's post")
     results = a.at("results") or []
-    if len(results) == 3:
+    if len(results) == 5:
         r.eq(results[1].get("skipped"), True, "op 1's skipped")
         said = (results[1].get("error") or {}).get("message") or ""
         r.true(re.search(r"\b0\b", said), f"op 1's error does not name op 0: {said!r}")
     r.eq(r.thread("alpha", taken).at("replies"), [], "bob's message's replies")
 
-    for what, deps, at in (("op 0 names itself", [0], 0), ("[0, 0]", [0, 0], 1), ("[-1]", [-1], 1),
-                           ('["0"]', ["0"], 1)):
+    for what, deps, at in (("op 0 names itself", [0], 0), ("op 0 names op 1", [1], 0), ("[0, 0]", [0, 0], 1),
+                           ("[-1]", [-1], 1), ('["0"]', ["0"], 1)):
         m = pid("b9")
         ops = [post_op(f"b9s:{what}:0", m), post_op(f"b9s:{what}:1", pid("b9"))]
         ops[at]["dependsOn"] = deps

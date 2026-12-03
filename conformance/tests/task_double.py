@@ -222,6 +222,20 @@ BUGS = {
     "batch_board_whole": "a batch op on a board that does not exist refuses the whole batch (R-BATCH-8)",
     "batch_depends_ignored": "dependsOn is ignored (R-BATCH-9)",
     "batch_depends_shape": "dependsOn takes any list (R-BATCH-9)",
+    "skipped_dep_applies": "an op whose dependency was skipped, not failed, is applied (R-BATCH-9)",
+    "always_skip_dependents": "an op with any dependsOn is skipped, even when its dependencies succeeded (R-BATCH-9)",
+    "forward_dep_allowed": "dependsOn may name a later op (R-BATCH-9)",
+    "search_total_header": "a search answer has X-Total-Count, the hits before unreadable boards are left out "
+                           "(R-SEARCH-3)",
+    "links_thread_header": "a link list has X-Thread-Size, the replies of its targets, stubs included (R-LINK-4)",
+    "backlinks_thread_header": "a backlinks answer has X-Thread-Size, the replies of its sources, stubs included "
+                               "(R-VIEW-3)",
+    "link_resolve_any_body": "a link notice resolve takes a body with neither answer nor dismiss (R-INBOX-6)",
+    "link_resolve_target_first": "a link notice resolve checks the link before the arguments (R-INBOX-6)",
+    "backlinks_exists_first": "backlinks check that the message exists before the person may read the board "
+                              "(R-VIEW-3)",
+    "history_exists_first": "a task's history checks that the task exists before the person may read the board "
+                            "(R-VIEW-2)",
     "batch_stop_wins": "with stopOnError, an op that depends on a failed op gets usage, not dependency_failed "
                        "(R-BATCH-9)",
     "move_root_only": "a move leaves the root's replies on the old board (R-MOVE-1)",
@@ -283,6 +297,7 @@ class TaskDouble:
         if unknown:
             raise ValueError(f"unknown bugs {sorted(unknown)}")
         self.base_url = "http://double.invalid"
+        self.out_headers = []  # headers that a route adds to a success
         self.lock = threading.RLock()
         self.reset({})
 
@@ -331,6 +346,7 @@ class TaskDouble:
         h = {k.lower(): v for k, v in (headers or {}).items()}
         url = urllib.parse.urlsplit(path)
         query = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query, keep_blank_values=True).items()}
+        self.out_headers = []
         try:
             if method == "GET" and url.path == "/events" and int(query.get("wait") or 0) > 0:
                 status, out = self.long_poll(h, query)
@@ -357,7 +373,7 @@ class TaskDouble:
             if "etag" in self.bugs:
                 extra = extra + [("ETag", '"' + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:16] + '"')]
         else:
-            extra = []
+            extra = list(self.out_headers)
         hs = [("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")] + extra
         if isinstance(out, bytes):
             hs.append(("Content-Type", "application/octet-stream"))
@@ -460,6 +476,8 @@ class TaskDouble:
         rest = seg[2:]
         body = self.json_body(raw) if m in ("POST", "PATCH", "PUT") else {}
         if m == "GET":
+            if len(rest) == 3 and rest[0] in ("messages", "tasks") and f"{rest[2]}_exists_first" in self.bugs:
+                self.find(b, rest[1], live=False)
             self.need_perm(actor, b, "read")
             return self.read_route(actor, b, rest, q)
         return self.write_route(m, actor, b, rest, body, h)
@@ -519,8 +537,10 @@ class TaskDouble:
             return 200, self.thread_view(self.find(b, rest[1], live=False), actor)
         if len(rest) == 3 and rest[0] == "messages" and rest[2] == "links":
             rec = self.find(b, rest[1], live=False)
-            return 200, {"links": [self.view_link(lk, actor) for lk in self.links.values() if lk["from"] == rec["id"]],
-                         "cursor": self.head()}
+            mine = [lk for lk in self.links.values() if lk["from"] == rec["id"]]
+            if "links_thread_header" in self.bugs:
+                self.out_headers.append(("X-Thread-Size", str(sum(self.replies_of(lk["to"]) for lk in mine))))
+            return 200, {"links": [self.view_link(lk, actor) for lk in mine], "cursor": self.head()}
         if len(rest) == 3 and rest[0] == "tasks" and rest[2] == "history":
             rec = self.task_rec(b, rest[1])
             after = max(int((q.get("after") or "c0")[1:] or 0), self.pruned)
@@ -894,6 +914,9 @@ class TaskDouble:
         self.pages[token] = (kind, query, position)
         return token
 
+    def replies_of(self, mid):
+        return sum(1 for i in self.order if self.msgs[i]["m"]["re"] == mid and not self.msgs[i]["deleted"])
+
     def backlinks(self, actor, rec, q):
         """R-VIEW-3: the links to rec, oldest first, as {link, source}; a stub and no link for an unreadable source."""
         person = person_of(actor)
@@ -904,6 +927,8 @@ class TaskDouble:
         if start is not None:
             found = [lk for lk in found if lk["seq"] > start]
         page = found[:limit]
+        if "backlinks_thread_header" in self.bugs:
+            self.out_headers.append(("X-Thread-Size", str(sum(self.replies_of(lk["from"]) for lk in page))))
         items = []
         for lk in page:
             readable = self.can_read(person, lk["board"]) or "backlinks_link_unreadable" in self.bugs
@@ -961,7 +986,7 @@ class TaskDouble:
             for x in readable:
                 self.sweep(x)
         want = self.fold(text)
-        hits = []
+        hits, total = [], 0
         for i in reversed(self.order):
             rec = self.msgs[i]
             if not self.in_channel(rec["m"]["channel"], channel):
@@ -973,6 +998,7 @@ class TaskDouble:
                 said += " " + " ".join(str(v) for v in rec["m"]["labels"].values())
             if want not in self.fold(said):
                 continue
+            total += 1
             if rec["board"] in readable or "search_unreadable" in self.bugs:
                 hits.append(rec)
             elif "search_next_counts_hidden" in self.bugs and not names:
@@ -983,6 +1009,8 @@ class TaskDouble:
             else:
                 hits = [h for h in hits if h is None or h["seq"] < start]
         page = hits[:limit]
+        if "search_total_header" in self.bugs:
+            self.out_headers.append(("X-Total-Count", str(total)))
         more = len(hits) > limit
         shown = [h for h in page if h is not None]
         token = None
@@ -1068,7 +1096,8 @@ class TaskDouble:
             if not o.get("idempotencyKey") and "batch_key_optional" not in self.bugs:
                 raise Err(400, "usage", message=f"op {i} has no idempotencyKey")
             deps = o.get("dependsOn", [])
-            good = isinstance(deps, list) and all(type(d) is int and 0 <= d < i for d in deps) and \
+            good = isinstance(deps, list) and all(type(d) is int and 0 <= d and (d < i or (
+                "forward_dep_allowed" in self.bugs and d != i)) for d in deps) and \
                 len(set(deps)) == len(deps)
             if not good and "batch_depends_shape" not in self.bugs:
                 raise Err(400, "usage", message=f"op {i}: dependsOn must list distinct earlier op indexes")
@@ -1083,12 +1112,16 @@ class TaskDouble:
             if i >= MAX_BATCH:
                 raise Err(400, "usage", message=f"a batch holds at most {MAX_BATCH} ops")
             o = ops[i]
-            deps = [] if "batch_depends_ignored" in self.bugs else [d for d in o.get("dependsOn") or [] if d in gone]
+            deps = [] if "batch_depends_ignored" in self.bugs else [
+                d for d in o.get("dependsOn") or [] if d in gone and not (
+                    "skipped_dep_applies" in self.bugs and gone[d] == "was skipped")]
+            if "always_skip_dependents" in self.bugs:
+                deps = list(o.get("dependsOn") or [])
             if deps and not (stop and first is not None and "batch_stop_wins" in self.bugs):
                 d = deps[0]
                 results[i] = {"index": i, "op": o["op"], "status": 424, "skipped": True, "error": error_body(Err(
                     424, "dependency_failed", f"fix op {d} and send the batch again",
-                    message=f"op {i} depends on op {d}, which {gone[d]}"))}
+                    message=f"op {i} depends on op {d}, which {gone.get(d, 'did not fail')}"))}
                 gone[i] = "was skipped"
                 continue
             if stop and first is not None and "batch_ignores_stop" not in self.bugs:
@@ -2103,12 +2136,18 @@ class TaskDouble:
         return {"link": view, "cursor": self.emit(b, "link.removed", actor, {"link": view}, rec)}
 
     def link_resolve(self, actor, b, lid, body):
+        """R-INBOX-10, checked in the order of errors.md: as_required and the arguments, then link_not_found, then
+        forbidden."""
         self.need_perm(actor, b, "read")
         lk = self.links.get(lid)
-        if lk is None or lk["board"] != b:
+        if "link_resolve_target_first" in self.bugs and (lk is None or lk["board"] != b):
             raise Err(404, "link_not_found")
         if "/" in actor:
             raise Err(403, "as_required")
+        if "answer" not in body and not body.get("dismiss") and "link_resolve_any_body" not in self.bugs:
+            raise Err(400, "usage", message="pass answer or dismiss")
+        if lk is None or lk["board"] != b:
+            raise Err(404, "link_not_found")
         if person_of(lk["by"]) != actor and not ("notice_resolve_grant" in self.bugs and
                                                  "resolve" in self.perms(actor, b)):
             raise Err(403, "forbidden")

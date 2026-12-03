@@ -1,6 +1,6 @@
 """Cross-board rule tests: links, their targets and stubs, change notices and removal (R-LINK-1 to R-LINK-8)."""
 from .kit import EVERY, URL_PROOF, board, mid, rule
-from .messages_file import differences, same_but_id
+from .messages_file import differences, header_differences, same_but_id
 from .tasks_inbox import ask_card, inbox
 from .tasks_task import hold, op
 
@@ -28,9 +28,13 @@ def unlink(r, b, source, lid, who="alice", agent=None):
     return r.call("DELETE", f"/boards/{b}/messages/{source}/links/{lid}", who=who, agent=agent)
 
 
-def links_of(r, b, source, who="alice"):
+def links_answer(r, b, source, who="alice"):
     return r.need(r.get(f"/boards/{b}/messages/{source}/links", who=who), 200,
-                  what=f"{who} lists the links of {source}").at("links") or []
+                  what=f"{who} lists the links of {source}")
+
+
+def links_of(r, b, source, who="alice"):
+    return links_answer(r, b, source, who).at("links") or []
 
 
 def target_of(r, b, source, who="alice"):
@@ -149,14 +153,18 @@ def link_4(r):
     r.eq(sorted(got), STUB_KEYS, "the keys of carol's target")
     r.eq([got.get("ref"), got.get("stub"), got.get("status")], [qid("alpha", x), True, "ready"],
          "the stub's ref, stub and status")
-    # D-42: up to its ID, the stub of bob's task must be the stub of any other ready task of alpha.
+    # D-42: up to its ID, the stub of bob's task must be the stub of any other ready task of alpha, and the headers of
+    # carol's link list must be the headers of her lists of links to those tasks.
     y, z = (mid(r.task(channel="q/l4", text=f"plain {n}")) for n in (1, 2))
-    others = []
+    sources = []
     for target in (y, y, z):
         o = mid(r.post(board="beta", channel="l4", who="carol"))
         link(r, "beta", o, f"alpha:{target}", who="carol")
-        others.append(same_but_id(target_of(r, "beta", o, who="carol"), target))
-    found = differences(same_but_id(got, x), *others)
+        sources.append((o, target))
+    lists = [(links_answer(r, "beta", o, "carol"), [o, t]) for o, t in [(s, x)] + sources]
+    stubs = [(((a.at("links") or [{}])[0] or {}).get("target") or {}, ids) for a, ids in lists]
+    found = differences(*(same_but_id(stub, ids[1]) for stub, ids in stubs))
+    found += header_differences(lists[0][0], lists[0][1], lists[1:])
     r.true(not found, "carol's stub of bob's task against her stubs of other ready tasks, IDs masked: "
            + "; ".join(found))
 
@@ -214,10 +222,10 @@ def link_7(r):
     if r.eq(len(got), 1, "the number of alice's link notices"):
         r.eq([got[0].get("previousStatus"), ((got[0].get("link") or {}).get("target") or {}).get("status")],
              ["claimed", "completed"], "the notice's previousStatus and status")
-    r.need(r.post_json(f"/boards/alpha/links/{lid}/resolve", {}), 200, what="alice resolves the notice")
+    r.need(r.post_json(f"/boards/alpha/links/{lid}/resolve", {"dismiss": True}), 200, what="alice resolves the notice")
     r.eq(notices(r), [], "alice's link notices after resolve")
     unknown = "lnk_" + "0" * 19 + "9"
-    r.expect(r.post_json(f"/boards/alpha/links/{unknown}/resolve", {}), 404, "link_not_found",
+    r.expect(r.post_json(f"/boards/alpha/links/{unknown}/resolve", {"dismiss": True}), 404, "link_not_found",
              "resolve an unknown link")
 
     s2, t = mid(r.post(channel="l7b")), mid(r.task(channel="q/l7b"))

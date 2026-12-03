@@ -1,7 +1,7 @@
 """Cross-board rule tests: board counts, task history and backlinks (R-VIEW-1 to R-VIEW-3)."""
 from .cross_link import STUB_KEYS, link, qid, without_carol
 from .kit import EVERY, URL_PROOF, board, mid, rule
-from .messages_file import differences, headers_of, same_but_id
+from .messages_file import differences, header_differences, headers_of, masked, same_but_id
 from .tasks_inbox import ask_card
 from .tasks_task import hold, op
 
@@ -53,8 +53,11 @@ def view_1(r):
     r.part("carol, who cannot read alpha", hidden)
 
 
-def history(r, t, query="", expect=200, what="the history"):
-    a = r.get(f"/boards/alpha/tasks/{t}/history{query}")
+NO_SUCH = "msg_nosuchmessage0"
+
+
+def history(r, t, query="", expect=200, what="the history", who="alice"):
+    a = r.get(f"/boards/alpha/tasks/{t}/history{query}", who=who)
     if expect is not None:
         r.need(a, expect, what=what)
     return a
@@ -91,6 +94,14 @@ def view_2(r):
         r.need(r.call("POST", "/test/prune", who="control", body={}), 200, what="prune")
         r.eq(history(r, t).at("truncated"), True, "truncated after the task's events were pruned")
     r.part("a task whose events were pruned", pruned)
+
+    def non_reader():
+        # R-PREC-1: permission comes before the target, so a missing ID gets the same 403 as a task.
+        r.reset(boards=without_carol())
+        t = mid(r.task(channel="q/v2"))
+        for what, x in (("a task", t), ("an ID that does not exist", NO_SUCH)):
+            r.expect(history(r, x, expect=None, who="carol"), 403, "forbidden", f"carol's history of {what} on alpha")
+    r.part("a person who cannot read the board", non_reader)
 
     def older_root():
         r.reset(eventRetentionMs=WEEK)
@@ -176,3 +187,30 @@ def view_3(r):
             r.true(not found, "carol's backlink from bob's task against her backlinks from plain tasks, IDs masked: "
                    + "; ".join(found))
     r.part("stubs that say nothing else", same_stubs)
+
+    def same_answers():
+        # D-42 on the whole answer, headers included: carol's backlinks of a message that only bob's labelled task
+        # with a reply links to, against her backlinks of messages that only alice's plain tasks link to (one of them
+        # read twice). Each answer is masked by its message's ID and its source's ID.
+        x = mid(r.task(channel="q/v3a", text="the launch is on Friday", who="bob", labels={"team": "red"}))
+        r.need(r.post_json(f"/boards/alpha/messages/{x}/replies", {"text": "more"}, who="bob"), 201, what="reply")
+        y, z = (mid(r.task(channel="q/v3a", text=f"plain {n}")) for n in (1, 2))
+        pairs = []
+        for source, who in ((x, "bob"), (y, "alice"), (z, "alice")):
+            m = mid(r.post(board="beta", channel="v3/a", who="carol"))
+            link(r, "alpha", source, f"beta:{m}", who=who)
+            pairs.append((m, source))
+        reads = [(backlinks(r, "beta", m, who="carol"), [m, s]) for m, s in (pairs[0], pairs[1], pairs[1], pairs[2])]
+        found = differences(*(masked(a.body, ids) for a, ids in reads))
+        found += header_differences(reads[0][0], reads[0][1], reads[1:])
+        r.true(not found, "carol's backlinks of a message that bob's task links to against her backlinks of messages "
+               "that plain tasks link to, IDs masked: " + "; ".join(found))
+    r.part("whole answers", same_answers)
+
+    def non_reader():
+        # R-PREC-1: permission comes before the target, so a missing ID gets the same 403 as a message.
+        m = mid(r.post(channel="v3/n"))
+        for what, x in (("a message", m), ("an ID that does not exist", NO_SUCH)):
+            r.expect(backlinks(r, "alpha", x, who="carol", expect=None), 403, "forbidden",
+                     f"carol's backlinks of {what} on alpha")
+    r.part("a person who cannot read the board", non_reader)

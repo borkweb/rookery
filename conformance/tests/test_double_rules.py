@@ -102,7 +102,10 @@ FAULTS = {
     "R-INBOX-3": [("inbox_repo_ignored", "the inbox with repo=a: [")],
     "R-INBOX-4": [("choice_any_answer", "answer maybe: rookery.inbox and rookery.choice: [\"done\", \"maybe\"]")],
     "R-INBOX-5": [("resolve_reply_first", "the events of the resolve: [\"message.posted\"")],
-    "R-INBOX-6": [("dismiss_no_note", "the card's replies: [\"Dismissed\"]")],
+    "R-INBOX-6": [("dismiss_no_note", "the card's replies: [\"Dismissed\"]"),
+                  ("link_resolve_any_body", "a link notice: resolve the notice with neither answer nor dismiss: POST"),
+                  ("link_resolve_target_first", "a link notice: resolve an unknown link with neither answer nor "
+                                                "dismiss: POST")],
     "R-INBOX-7": [("resolve_any_reader", "bob resolves alice's card: POST")],
     "R-INBOX-8": [("resolve_agent_ok", "alice/claude:x resolves: POST")],
     "R-INBOX-9": [("resolve_closed_card", "resolve the card again: POST")],
@@ -114,7 +117,9 @@ FAULTS = {
     "R-LINK-3": [("full_without_task", "a task: the task's task against its thread view: null")],
     "R-LINK-4": [("stub_kind", "the keys of carol's target: [\"board\", \"id\", \"kind\""),
                  ("stub_author", "carol's stub of bob's task against her stubs of other ready tasks, IDs masked: "
-                                 "/ref: \"bob:alpha:<sha256>\"")],
+                                 "/ref: \"bob:alpha:<sha256>\""),
+                 ("links_thread_header", "carol's stub of bob's task against her stubs of other ready tasks, IDs "
+                                         "masked: header /x-thread-size: \"1\", expected \"0\"")],
     "R-LINK-5": [("refs_unknown_skipped", "GET /refs with an unknown ID: GET"),
                  ("refs_sorted", "carol's refs of B and A, in that order: "),
                  ("refs_full_unreadable", "carol's refs of A and B: ")],
@@ -138,7 +143,10 @@ FAULTS = {
                   ("batch_no_version", "a batch with an old version: POST /batch answered 200")],
     "R-BATCH-9": [("batch_depends_ignored", "the results: [[0, 409, \"message_exists\"], [1, 201, null]"),
                   ("batch_depends_shape", "a batch whose dependsOn is [0, 0]: POST /batch answered 200"),
-                  ("batch_stop_wins", "with stopOnError: the results with stopOnError: ")],
+                  ("batch_stop_wins", "with stopOnError: the results with stopOnError: "),
+                  ("skipped_dep_applies", "op 2's message, which depends on the skipped op 1: true, expected false"),
+                  ("always_skip_dependents", "the replies of op 3's post: [], expected [\"a reply to op 3\"]"),
+                  ("forward_dep_allowed", "a batch whose dependsOn is op 0 names op 1: POST /batch answered 200")],
     "R-MOVE-1": [("move_root_only", "a waiting task with replies and a link: the moved thread's replies: []"),
                  ("move_drops_links", "a waiting task with replies and a link: the moved root's links: []"),
                  ("move_resets_task", "a blocked task: the moved blocked task: {\"state\": \"ready\"")],
@@ -165,7 +173,9 @@ FAULTS = {
     "R-SEARCH-3": [("search_deleted", "q=walrus after the delete: "),
                    ("search_unreadable", "carol's q=walrus, which is only on alpha: "),
                    ("search_next_counts_hidden", "carol's search for a word on alpha against her searches for words "
-                                                 "nobody wrote: /next: "),
+                                                 "nobody wrote, words masked: /next: "),
+                   ("search_total_header", "carol's search for a word on alpha against her searches for words nobody "
+                                           "wrote, words masked: header /x-total-count: \"2\", expected \"0\""),
                    ("search_sweeps", "the head after a search over a lapsed claim: ")],
     "R-VIEW-1": [("counts_stored_state", "the task counts after the lapse: "),
                  ("counts_record_lapse", "the head after the lapse and the counts: "),
@@ -174,12 +184,17 @@ FAULTS = {
                                             "403s for boards that hold nothing, board names masked: /message: ")],
     "R-VIEW-2": [("history_never_truncated", "a task whose events were pruned: truncated after the task's events"),
                  ("history_from_task", "a task made from a root whose events were pruned: truncated after the root's"),
-                 ("history_no_replies", "a task's whole history: the history's event types: ")],
+                 ("history_no_replies", "a task's whole history: the history's event types: "),
+                 ("history_exists_first", "carol's history of an ID that does not exist on alpha: GET")],
     "R-VIEW-3": [("backlinks_link_unreadable", "the Test line: the link of carol's backlink: {"),
                  ("backlinks_newest_first", "pages: the first page of two: "),
                  ("backlinks_any_token", "pages: a page token the server never issued: GET"),
                  ("stub_author", "stubs that say nothing else: carol's backlink from bob's task against her backlinks "
-                                 "from plain tasks, IDs masked: /source/ref: \"bob:alpha:<sha256>\"")],
+                                 "from plain tasks, IDs masked: /source/ref: \"bob:alpha:<sha256>\""),
+                 ("backlinks_thread_header", "whole answers: carol's backlinks of a message that bob's task links to "
+                                             "against her backlinks of messages that plain tasks link to, IDs masked: "
+                                             "header /x-thread-size: \"1\", expected \"0\""),
+                 ("backlinks_exists_first", "carol's backlinks of an ID that does not exist on alpha: GET")],
     "R-LINK-8": [("link_remove_author", "alice, the root's author, removes bob's link: DELETE"),
                  ("link_remove_any_actor", "alice/claude:x removes alice's link: DELETE"),
                  ("link_remove_owner_first", "bob removes the removed link: DELETE")],

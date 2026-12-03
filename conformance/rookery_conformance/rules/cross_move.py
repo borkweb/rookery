@@ -97,7 +97,7 @@ def move_2(r):
         r.expect(move(r, card, agent="source:tracker"), 409, "message_exists", "move T-3 to beta")
         r.eq(on(r, card, "alpha"), True, "T-3 is still on alpha")
         four = mid(r.need(source_card(r, "T-4"), 201, what="T-4 on alpha"))
-        r.expect(move(r, four, agent="source:tracker"), 200, what="move T-4 to beta")
+        r.need(move(r, four, agent="source:tracker"), 200, what="move T-4 to beta")
         again = r.need(source_card(r, "T-4", board="beta", did="more"), 200, what="T-4 on beta after the move")
         r.eq(again.at("message", "id"), four, "the card that T-4 on beta updates")
         fresh = r.need(source_card(r, "T-4", did="new"), 201, what="T-4 on alpha after the move")

@@ -121,10 +121,23 @@ def differences(theirs, one, again, other, at=""):
                                             f"the template of the unknown answers"]
 
 
-def headers_of(a, sha):
-    """The headers of an answer by lower-case name, the hash masked, without those that differ on every answer."""
+def masked(value, ids):
+    """value with each of the IDs masked in every string."""
+    for i in ids:
+        value = same_but_id(value, i)
+    return value
+
+
+def headers_of(a, *ids):
+    """The headers of an answer by lower-case name, the IDs (or hash) masked, without those that differ on every
+    answer."""
     names = {k.lower() for k, _ in a.resp.header_list} - NOISE_HEADERS
-    return {n: same_but_id(a.resp.header(n), sha) for n in names}
+    return {n: masked(a.resp.header(n), ids) for n in names}
+
+
+def header_differences(theirs, ids, others):
+    """D-42 on headers: theirs, masked by its IDs, against others, [(answer, its IDs)], each masked by its own."""
+    return [f"header {x}" for x in differences(headers_of(theirs, *ids), *(headers_of(a, *i) for a, i in others))]
 
 
 def same_as_unknown(r, theirs, sha, unknown, what):
