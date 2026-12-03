@@ -12,8 +12,11 @@ let s;
 before(async () => { s = await testServer(); });
 after(async () => { await s.close(); });
 
-// Copies one real message.posted event n times, as if alice had posted that often to alpha.
-function seed(cursor, n = EVENTS) {
+// Copies one real message.posted event n times, as if alice had posted that often to alpha. The copy blocks this
+// process's event loop, server included; under a loaded machine that can pass the server's keep-alive timeout. The
+// pause at the end lets the server close that idle connection first, so the next request opens a new one instead of
+// meeting a reset.
+async function seed(cursor, n = EVENTS) {
   const store = s.app.store;
   store.write(() => {
     const row = store.get('SELECT * FROM events WHERE pos = ?', Number(cursor.slice(1)));
@@ -25,6 +28,7 @@ function seed(cursor, n = EVENTS) {
     }
     store.setMeta('head', pos);
   });
+  await new Promise((r) => setTimeout(r, 50));
 }
 
 // A filter that matches one event past 100,000 that do not match: the pull scans to the head in one answer, so the
@@ -35,7 +39,7 @@ test(`R-EVT-4: a pull over more than ${LONG} positions returns the match, the he
   await s.reset();
   const start = (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
   const first = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'noise' } });
-  seed(first.body.cursor, LONG + 1000);
+  await seed(first.body.cursor, LONG + 1000);
   const hit = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'rare', text: 'the one' } });
   const tail = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'after' } });
   const p = await s.req('GET', `/events?boards=alpha&channel=rare&after=${start}`, { person: 'bob' });
@@ -47,7 +51,7 @@ test(`R-EVT-4: a pull over more than ${LONG} positions returns the match, the he
 test(`R-EVT-7: ${WAITERS} waiting pulls with a channel filter over ${EVENTS} events do not stall a request sent after a post`, async (t) => {
   const start = (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
   const first = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'noise' } });
-  seed(first.body.cursor);
+  await seed(first.body.cursor);
   const ac = new AbortController();
   // Spread over the three readers of alpha, so no person passes the limit of open long-polls (MAX_WAITS_PER_PERSON).
   const readers = ['alice', 'bob', 'dave'];
