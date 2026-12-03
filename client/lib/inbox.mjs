@@ -76,9 +76,15 @@ export async function inboxAll(ctx, opts, openGeneral) {
 
 // ---- resolve -----------------------------------------------------------------------------------------------
 
-export function resolveItem(ctx, id, { answer, dismiss = false, note } = {}) {
+// The arguments of a resolve, and the actor's right to resolve: returns the reply's text. A caller that looks up an
+// idempotency key runs this first (R-PREC-1).
+export function resolveArgs(ctx, { answer, dismiss = false, note } = {}) {
   if (ctx.actor !== 'user' && !ctx.explicit) fail('as_required', `${ctx.actor} cannot resolve an item without saying so`, "pass --as user when you relay the user's words, unchanged");
-  const text = dismiss ? `Dismissed: ${checkText(note ?? 'no reason given')}` : checkText(answer, { required: true });
+  return dismiss ? `Dismissed: ${checkText(note ?? 'no reason given')}` : checkText(answer, { required: true });
+}
+
+export function resolveItem(ctx, id, o = {}) {
+  const text = resolveArgs(ctx, o);
   return write(ctx, () => {
     const row = needMessage(ctx, id);
     if (row.deleted) fail('message_deleted', `${id} is deleted`);

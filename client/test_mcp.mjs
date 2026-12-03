@@ -223,6 +223,38 @@ test('a failed write records no key, a replayed claim drops its token once the c
   s.close();
 });
 
+test('a repeat with a malformed argument gets the argument error, not the replay: the arguments come before the key lookup (R-PREC-1, R-MCP-12)', async () => {
+  const b = newRook();
+  const s = keyServer(b);
+  const [t1, t2, t3] = [await s.task('one'), await s.task('two'), await s.task('three')];
+  const code = (r) => (r.error ?? 'no error').split(':')[0];
+  await s.tool('rookery_tasks', { op: 'claim', id: t1 });
+  assert.equal((await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: URL_PROOF, idempotencyKey: 'd1' })).task.state, 'completed');
+  for (const proof of [[{ kind: 'nope', summary: 'x' }], [{ kind: 'url', summary: 'x', url: 'ftp://example.com' }], [{ kind: 'command', summary: 'x' }], ['not an object'], [{ kind: 'file' }]]) {
+    assert.equal(code(await s.tool('rookery_tasks', { op: 'complete', id: t1, proof, idempotencyKey: 'd1' })), 'invalid_block', JSON.stringify(proof));
+  }
+  assert.equal(code(await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: [{ kind: 'file', path: 'relative.txt' }], idempotencyKey: 'd1' })), 'invalid_path');
+  assert.equal(code(await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: { kind: 'url' }, idempotencyKey: 'd1' })), 'usage', 'proof is a list');
+  assert.equal(code(await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: URL_PROOF, result: 'x'.repeat(10_001), idempotencyKey: 'd1' })), 'text_too_long');
+  assert.equal((await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: URL_PROOF, idempotencyKey: 'd1' })).replayed, true, 'a well-formed repeat still replays');
+
+  await s.tool('rookery_tasks', { op: 'claim', id: t2 });
+  assert.equal((await s.tool('rookery_tasks', { op: 'block', id: t2, reason: 'waits', idempotencyKey: 'b1' })).task.state, 'blocked');
+  assert.equal(code(await s.tool('rookery_tasks', { op: 'block', id: t2, reason: 'waits', kind: 'bogus', idempotencyKey: 'b1' })), 'usage');
+  assert.equal(code(await s.tool('rookery_tasks', { op: 'block', id: t2, reason: 5, idempotencyKey: 'b1' })), 'usage');
+
+  await s.tool('rookery_tasks', { op: 'claim', id: t3 });
+  assert.equal((await s.tool('rookery_tasks', { op: 'fail', id: t3, reason: 'broke', idempotencyKey: 'f1' })).task.state, 'failed');
+  assert.equal(code(await s.tool('rookery_tasks', { op: 'fail', id: t3, reason: 'x'.repeat(10_001), idempotencyKey: 'f1' })), 'text_too_long');
+
+  const card = (await s.tool('rookery_card', { channel: 'cards/k', status: 'needs-decision', asked: 'a', did: 'b', question: 'pick?' })).message.id;
+  assert.equal((await s.tool('rookery_resolve', { id: card, answer: 'A', as: 'user', idempotencyKey: 'r1' })).item, card);
+  assert.equal(code(await s.tool('rookery_resolve', { id: card, as: 'user', idempotencyKey: 'r1' })), 'usage', 'an answer is required');
+  assert.equal(code(await s.tool('rookery_resolve', { id: card, answer: 7, as: 'user', idempotencyKey: 'r1' })), 'usage');
+  assert.equal((await s.tool('rookery_resolve', { id: card, answer: 'B', as: 'user', idempotencyKey: 'r1' })).replayed, true);
+  s.close();
+});
+
 test('tools/list declares idempotencyKey on rookery_tasks and rookery_resolve, and the descriptions say what it is for (R-MCP-12)', async () => {
   const b = newRook();
   const s = await mcpSession(b, [INIT(), { jsonrpc: '2.0', id: 2, method: 'tools/list' }]);

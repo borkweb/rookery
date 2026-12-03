@@ -6,14 +6,14 @@ import { writeCard, writeSourceCard } from './cards.mjs';
 import { RookeryError, errorText, fail, usage } from './errors.mjs';
 import { queryEvents } from './events.mjs';
 import { storeFile } from './files.mjs';
-import { briefOf, inboxAll, resolveItem } from './inbox.mjs';
+import { briefOf, inboxAll, resolveArgs, resolveItem } from './inbox.mjs';
 import { createMessage, readChannel, readThread } from './messages.mjs';
 import { makeCtx } from './model.mjs';
-import { prepareProof } from './proof.mjs';
+import { checkProofShapes, prepareProof } from './proof.mjs';
 import { openStore } from './store.mjs';
 import * as T from './tasks.mjs';
 import { createReplays } from './replays.mjs';
-import { checkIdemKey, parseDuration } from './util.mjs';
+import { checkChannel, checkIdemKey, checkLabels, checkText, parseDuration } from './util.mjs';
 
 const STR = { type: 'string' };
 const common = { as: { type: 'string', description: 'Act as this profile; pass "user" only to relay the user\'s own words, unchanged.' }, board: STR };
@@ -78,7 +78,9 @@ export function makeServer(env, getClientName) {
       case 'rookery_inbox': { const slug = args.repo ? slugOf(env, args) : null; return { items: await inboxAll(ctx, slug ? { repo: slug } : {}, openGeneral) }; }
       case 'rookery_resolve': {
         const key = checkIdemKey(args.idempotencyKey);
-        return keyed(ctx, 'resolve', args.id, key, () => resolveItem(ctx, args.id, { answer: args.answer, dismiss: !!args.dismiss, note: args.note }));
+        const o = { answer: args.answer, dismiss: !!args.dismiss, note: args.note };
+        resolveArgs(ctx, o); // the arguments before the key lookup (R-PREC-1)
+        return keyed(ctx, 'resolve', args.id, key, () => resolveItem(ctx, args.id, o));
       }
       case 'rookery_card': {
         const proof = await prepareProof(ctx, { items: args.proof ?? [], home });
@@ -118,6 +120,7 @@ export function makeServer(env, getClientName) {
 
   // A stored claim result keeps its token only while that claim lasts (R-IDEM-9): once the claim has ended, the record drops
   // the token, and this replay and every later one carry token: null.
+  // The drop is lazy: the in-memory record holds the raw token until a replay sees the claim has ended or the record is pruned.
   function replayOf(ctx, record) {
     const out = record.out;
     if (typeof out.token === 'string') {
@@ -132,7 +135,8 @@ export function makeServer(env, getClientName) {
     const op = args.op;
     const lease = args.lease === undefined ? undefined : parseDuration(args.lease);
     const creds = { epoch: args.epoch, token: args.token };
-    // create keys on id and list reads, so both ignore idempotencyKey (R-MCP-12).
+    // create keys on id and list reads, so both ignore idempotencyKey (R-MCP-12). Every write op below checks all of its
+    // arguments before keyed() looks the key up (R-PREC-1, steps 7 and 8); only the proof files are copied after it.
     const key = op === 'create' || op === 'list' ? null : checkIdemKey(args.idempotencyKey);
     switch (op) {
       case 'create': {
@@ -143,20 +147,34 @@ export function makeServer(env, getClientName) {
       case 'list': return T.listTasks(ctx, { channel: args.channel, states: args.state, forProfile: args.for, repo: args.repo ? slugOf(e, args) : undefined });
       case 'claim':
         // claim-ready targets its channel, a claim of one task the task (R-IDEM-3).
-        if (args.ready) return keyed(ctx, 'claim-ready', args.ready, key, () => T.claimReady(ctx, { channel: args.ready, labels: args.labels ?? {}, lease }));
+        if (args.ready) {
+          if (typeof args.ready !== 'string') usage('ready is a channel');
+          checkChannel(args.ready.replace(/\/$/, ''));
+          checkLabels(args.labels ?? {});
+          return keyed(ctx, 'claim-ready', args.ready, key, () => T.claimReady(ctx, { channel: args.ready, labels: args.labels ?? {}, lease }));
+        }
         need(args, op, ['id']);
         return keyed(ctx, op, args.id, key, () => T.claimTask(ctx, args.id, { lease }));
       case 'renew': need(args, op, ['id']); return keyed(ctx, op, args.id, key, () => T.renewTask(ctx, args.id, { lease, ...creds }));
       case 'release': need(args, op, ['id']); return keyed(ctx, op, args.id, key, () => T.releaseTask(ctx, args.id, creds));
       case 'complete': {
         need(args, op, ['id', 'proof']);
+        checkProofShapes(home, args.proof, ctx.surface);
+        checkText(args.result);
         return keyed(ctx, op, args.id, key, async () => {
           const proof = await prepareProof(ctx, { items: args.proof, home });
           return T.completeTask(ctx, args.id, { text: args.result, items: proof.items, attachments: proof.attachments, ...creds });
         });
       }
-      case 'fail': need(args, op, ['id', 'reason']); return keyed(ctx, op, args.id, key, () => T.failTask(ctx, args.id, args.reason, { creds }));
-      case 'block': need(args, op, ['id', 'reason']); return keyed(ctx, op, args.id, key, () => T.blockTask(ctx, args.id, args.reason, { creds, kind: args.kind }));
+      case 'fail':
+        need(args, op, ['id', 'reason']);
+        checkText(args.reason, { required: true });
+        return keyed(ctx, op, args.id, key, () => T.failTask(ctx, args.id, args.reason, { creds }));
+      case 'block':
+        need(args, op, ['id', 'reason']);
+        checkText(args.reason, { required: true });
+        T.checkBlockKind(args.kind);
+        return keyed(ctx, op, args.id, key, () => T.blockTask(ctx, args.id, args.reason, { creds, kind: args.kind }));
       default: return usage(`rookery_tasks needs op: create, list, claim, renew, release, complete, fail or block`);
     }
   }

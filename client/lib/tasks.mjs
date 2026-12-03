@@ -244,9 +244,13 @@ function reasoned(op, event, state) {
 }
 export const failTask = reasoned('fail', 'task.failed', 'failed');
 const blockTask_ = reasoned('block', 'task.blocked', 'blocked');
-export function blockTask(ctx, id, reason, { creds = {}, kind = 'person' } = {}) {
+// A block's kind: person (the default) or external. A caller that looks up an idempotency key checks it first (R-PREC-1).
+export function checkBlockKind(kind = 'person') {
   if (!['person', 'external'].includes(kind)) usage('--kind is person or external');
-  return blockTask_(ctx, id, reason, { creds, kind });
+  return kind;
+}
+export function blockTask(ctx, id, reason, { creds = {}, kind = 'person' } = {}) {
+  return blockTask_(ctx, id, reason, { creds, kind: checkBlockKind(kind) });
 }
 
 export function unblockTask(ctx, id) {

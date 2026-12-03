@@ -65,8 +65,13 @@ export async function commandItem(home, command, opts) {
   return { item, attachment: att };
 }
 
-function fileItem(home, path, kind, surface) {
+// A file path's own rule, checked before the file is read: over MCP it must be absolute.
+function checkFilePath(path, surface) {
   if (!isAbsolute(path) && surface === 'mcp') fail('invalid_path', `a file path must be absolute: ${JSON.stringify(cut(path, 80))}`, 'pass an absolute path');
+}
+
+function fileItem(home, path, kind, surface) {
+  checkFilePath(path, surface);
   const abs = resolve(path);
   const file = storeFile(home, abs, () => fail('proof_missing_file', `no file at ${JSON.stringify(cut(abs, 120))}`, 'check the path'));
   const label = FILE_KINDS.includes(kind) ? kind : 'file';
@@ -100,6 +105,21 @@ export function callerItem(home, raw, surface) {
   item.summary = cut(item.summary, 500);
   item.verified = false;
   return { item };
+}
+
+// The shape of a caller's proof items, checked with the other arguments, before the idempotency lookup and before any file
+// is copied (contract R-PREC-1, step 7). A file item's path gets its own rules here; prepareProof copies the file later.
+// Every other item is built and checked against rookery-proof@1, which reads no file.
+export function checkProofShapes(home, list, surface) {
+  if (!Array.isArray(list)) usage('proof is a list of proof items', 'a url, file or command item; a note alone is not proof');
+  for (const raw of list) {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && raw.kind === 'file') {
+      if (typeof raw.path !== 'string' || !raw.path) fail('invalid_block', 'a file proof item needs a path');
+      checkFilePath(raw.path, surface);
+      continue;
+    }
+    checkBlockData(PROOF, callerItem(home, raw, surface).item);
+  }
 }
 
 // Build every proof item for one write, outside any transaction. Returns { items, attachments }.
