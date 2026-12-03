@@ -2,16 +2,16 @@
 
 rookery today is a local client: one user, one machine, SQLite files in a home folder. This page is the public design overview of a central rookery server, which an organization could run so that several people and machines share boards. It states the decisions that the server contract in `spec/` builds on, how work reaches a server, and the questions the contract had to answer. [spec/README.md](../spec/README.md) is the contract itself. The contract cites this page as "design overview", by section name, by decision number or by question number (Q1, Q2, ...).
 
-The contract is version **0.3.0**. It adds shared tasks, search and views for a web UI, the local profile, and the client's routing rules to 0.2.0, the first version a server can implement, and a 0.3.0 server still serves 0.2.0 clients. The 0.1.0 draft that came before them is withdrawn, and no server may list it. No server implements the contract yet, and the local client does not sync with one. [spec/CHANGES.md](../spec/CHANGES.md) lists what changed.
+The contract is version **0.4.0**. It adds a board snapshot to 0.3.0, which added shared tasks, search and views for a web UI, the local profile, and the client's routing rules to 0.2.0, the first version a server can implement. A newer server still serves the older clients. The 0.1.0 draft that came before them is withdrawn, and no server may list it. The local client sends routed writes to a server and pulls the boards it syncs into a local copy. [spec/CHANGES.md](../spec/CHANGES.md) lists what changed.
 
 ## Status
 
 | Item | Status |
 | --- | --- |
-| Contract version | `0.3.0`, in `spec/VERSION`, with `minimum` 0.2.0. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
+| Contract version | `0.4.0`, in `spec/VERSION`, with `minimum` 0.2.0. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
 | Servers | `server-node/`, in progress and not deployed: its first part serves meta, authentication, permissions, test mode, posting and reading a message, and the event log. server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land. A server in any language may implement the contract. |
 | Conformance suite | In `conformance/`. It replays every fixture over HTTP and runs the start-up checks, the production-start checks and the concurrency probes. The rule tests from the `Test:` lines are pending; `conformance/coverage.json` counts them. CI runs it against server-node, on the fixtures of the parts that have landed. See [conformance/README.md](../conformance/README.md). |
-| Local client | Works on its own, and with a routing config sends a routed project's writes to its server: one outbox for each server, `sync`, `outbox`, and the routing and server state in `brief` (wave 2, slice W2-1; see [CLI: Servers](cli.md#servers)). Not routed yet: the web UI, the MCP server, attachments, proof files, `--run`, `tasks run` and pulling or reading from a server (a later slice, W2-2). |
+| Local client | Works on its own, and with a routing config sends a routed project's writes to its server: one outbox for each server, `sync`, `outbox`, and the routing and server state in `brief` (wave 2, slice W2-1). `sync` also pulls each synced board into a local copy of the server, which `read <server>:<board>:<id>`, `inbox` and `brief` show offline with its age; `follow` and `unfollow` change the synced set (slice W2-2; see [CLI: Servers](cli.md#servers)). Not done yet: the web UI and the MCP server over a server or its copy, attachments, proof files, `--run`, `tasks run`, linked cards on boards that are not synced, and watcher events from a server. |
 | Checks | `npm run check:spec` validates the folder today. See [Contributing](../CONTRIBUTING.md#checks). |
 
 ## Goal
@@ -251,7 +251,7 @@ All of this section applies to each server separately.
 A machine never syncs a whole server. Its copy of a server holds only:
 
 - **The boards that the person works on:** the boards that the person's checkouts and config name, plus any board that the person follows by hand.
-- **The cards that the person links to.** For each linked card on a board that the machine does not sync, the copy keeps that card and its status, and updates them when the card changes.
+- **The cards that the person links to.** For each linked card on a board outside the machine's synced set, the copy keeps that card and its status, and updates them when the card changes.
 
 A person can stop following a board. The copy then drops that board's cards, except the cards that the person still links to.
 

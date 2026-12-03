@@ -58,7 +58,7 @@ A few verbs differ:
 | Verb | Usage | Notes |
 | --- | --- | --- |
 | `channels` | `rookery channels` | Each channel with its message count. |
-| `read` | `rookery read <channel\|id> [--by a] [--label k=v] [--text s] [--limit n] [--before id]` | A channel gives its threads, newest first, with reply counts; a trailing `/` reads the subtree. An id gives the thread: the root, its replies and, for a task, the task. `--label` is repeatable. `--text` matches a substring, ignoring case. `--limit` defaults to 20. |
+| `read` | `rookery read <channel\|id\|server:board:id> [--by a] [--label k=v] [--text s] [--limit n] [--before id]` | A channel gives its threads, newest first, with reply counts; a trailing `/` reads the subtree. An id gives the thread: the root, its replies and, for a task, the task. `--label` is repeatable. `--text` matches a substring, ignoring case. `--limit` defaults to 20. A qualified ID, `read <server>:<board>:<id>`, reads the thread from the local copy of that server, with no network: see [Servers](#servers). |
 | `post` | `rookery post <channel> [text] [--file p\|-] [--schema name@v <json>] [--label k=v] [--attach path] [--idempotency-key k] [--board server:board]` | Prints the new id. With `--schema`, the positional is the block data as JSON, and `--file` gives the text. `--label` and `--attach` are repeatable. `--board` sends the post to a server board: see [Servers](#servers). |
 | `reply` | `rookery reply <id> [text] [...same options as post]` | Replies in the thread of `<id>`. |
 | `edit` | `rookery edit <id> [text] [--file p\|-] [--if-revision n] [--source name]` | Only the author or `user`. A source card only as its source: `--source <name>` acts as `source:<name>`. |
@@ -220,7 +220,9 @@ expired    lease, retention
 
 | Verb | Usage | Notes |
 | --- | --- | --- |
-| `sync` | `rookery sync [--now] [--server n]` | Sends every server's outbox, each server at the same time, with its own time-out. It honors the transport and meta back-off; `--now` ignores both once and checks the server's meta. With `--json`: `{ servers: [{ name, sent, replayed, refused, attention, expired, queued, error }] }`. Exits 1 when a server has an `error` or a refused op. |
+| `sync` | `rookery sync [--now] [--server n]` | Sends every server's outbox, then pulls that server's synced boards into the local copy; each server at the same time, with its own time-out. It honors the transport and meta back-off; `--now` ignores both once and checks the server's meta. With `--json`: `{ servers: [{ name, sent, replayed, refused, attention, expired, queued, error, pulled }] }`, where `pulled` is described below. Exits 1 when a server has an `error`, a refused op, or a pull that could not reach it. |
+| `follow` | `rookery follow <server>:<board>` | Adds the board to this machine's synced set; the next `sync` copies it. Writes only local files. With `--json`: `{ server, board, following: true }`. |
+| `unfollow` | `rookery unfollow <server>:<board>` | Takes the board out of the synced set and drops its copy. A board that `routing.json` routes a project to cannot leave it (`usage`). A board this machine wrote to stays out until its next write. With `--json`: `{ server, board, following: false }`. |
 | `outbox` | `rookery outbox [--server n]` | Lists the ops that wait, in every server's outbox. With `--json`: `{ ops: [{ id, server, board, op, key, ref, state, reason, contract, createdAt, dependsOn, basis }] }`. Reads only; never uses the network. |
 | `outbox retry` | `rookery outbox retry <op id> [--server n]` | Queues the op again, with its original key, at its original place. An op held because its project left the config is released: it becomes `explicit` and is sent while its server stays in the config. `--server` is needed when the same ID waits in two outboxes. |
 | `outbox drop` | `rookery outbox drop <op id> [--server n]` | Removes the op. Needs `user` or an explicit `--as` (`as_required`). |
@@ -237,10 +239,36 @@ bad_board:checkout  the git setting rookery.board is not a board name
 bad_board:project   the project board is not a board name
 ```
 
-It gains `servers` when `routing.json` or a server outbox exists: for each server `{ name, counts, ops, marks }`, where `ops` lists every op not queued and every queued op held with the reason no_project or dependency. `inbox --json` gains the same `servers`. Each mark (an upgrade or header problem, a name mismatch, a token problem, a deprecation, a rename) adds a line to the warnings, and `inbox` prints it first. `brief`, `inbox` and `outbox` never use the network.
+It gains `servers` when `routing.json` or a server outbox exists: for each server `{ name, counts, ops, marks, copy }`, where `ops` lists every op not queued and every queued op held with the reason no_project or dependency, and `copy` is described below. `inbox --json` gains the same `servers`. Each mark (an upgrade or header problem, a name mismatch, a token problem, a deprecation, a rename) adds a line to the warnings, and `inbox` prints it first. `brief`, `inbox`, `read` and `outbox` never use the network.
+
+**The local copy.** Each server has a copy of the boards this machine syncs, `<home>/servers/<name>/copy.db`. The synced set of a server is the board of each project that `routing.json` routes to it, each board this machine wrote to (an op in any state), and each board named by `follow`. `sync` builds a board's first copy from its snapshot, then pulls its events from one cursor for each board, at most 20 pages a sync, and reads again each thread that a task, link or move event touched (at most 50 a board a sync; the rest wait for the next sync). After the boards it pulls the server's inbox for the boards that pulled cleanly. When the server answers that the cursor is too old (410), or refuses it (400), `sync` reads every synced board of that server again from its snapshot; the outbox does not change. A routed write that reached its server pulls its own board once, if the board already has a copy: at most 2 pages and 5 thread reads, never a snapshot or the inbox, and it never changes the write's result or exit code. A server that is marked, or in back-off, is not pulled, and its copy stays as it was. A server that does not list the capability `board-snapshot` gets no pull request.
+
+`pulled`, on each server of `sync --json`: `{ boards: [{ board, status, reason, events, more }], inbox }`. `events` counts the events applied (a snapshot counts 0); `more` is true when the board had more than 20 pages; `reason` is null or a short code (`board-snapshot` for a missing capability). When the pull did not run, `boards` is empty and `inbox` says why. Each `status`, and `inbox`, is one of:
+
+```text
+ok                   pulled to the head (or to the page cap, with more true)
+reread               read again from the snapshot after a 410 or 400, then pulled
+pending              not pulled yet (a post-write pull never takes a first copy)
+unsynced             left the synced set; the copy stays and is not pulled
+forbidden            the server refused the board (403); its copy stays
+board_not_found      the server has no such board
+capability_missing   the server does not list board-snapshot
+marked               the server is marked (upgrade, header, name or token)
+backoff              the server is in transport back-off
+locked               another rookery process is pulling this server
+unreachable          the server did not answer; the back-off started
+too_large            an answer was over 8 MB even one record at a time
+cursor_expired       a second 410 in one sync
+usage                a second 400 in one sync, or an answer the client could not use
+snapshot_incomplete  the snapshot never ended, or repeated a page
+```
+
+`read <server>:<board>:<id> --json` returns `{ ref, where, message, replies, task?, links, syncedAt, age }` from the copy: `ref` is the qualified ID, `where` is `<server>:<board>`, `syncedAt` is the last time the board was pulled to its head, and `age` how long ago that was. A deleted message, or one the copy does not have, is `message_not_found`, with the hint to run `rookery sync` or `rookery follow <server>:<board>`. A plain ID never reads a copy.
+
+When `servers` is present, `inbox` and `brief` list the server's inbox items after the local ones, in the server's order, and the brief caps apply to the merged list. A server item has the local item's keys plus `where`, and its `id` is qualified. Its `answer` is the `resolve` command for a card or a task, `tasks needs <id> --none` (with `fix`) for a stuck task, and null for a source card or a link notice. Each server entry of `brief --json` gains `copy`: null when there is no copy, else `{ syncedAt, age, boards: [{ board, syncedAt, status, reason }] }`, where `syncedAt` is the oldest of its boards. The `brief` text shows one line for each server with a copy, `copy of <name>: synced <age>`, and adds `using the copy` while the server is marked, in back-off or has a token mark.
 
 The time-out of each request is `ROOKERY_NET_TIMEOUT_MS` (default 10,000, at most 50,000). It covers the whole exchange, connection and TLS handshake included, so a server that never answers costs at most that long. No token, server URL or git output is ever written to a file, stdout, stderr or `ROOKERY_DEBUG` output: errors name a server by its config name.
 
 ## Read-only mode
 
-With `ROOKERY_READONLY` set to anything but empty or `0`, every verb that writes fails with `read_only`: `post`, `reply`, `edit`, `delete`, `react`, `label`, `card`, `card close`, `resolve`, every `tasks` verb except `list`, `schemas create`, `sync`, `outbox retry`, `outbox drop` and `watch` (but not `watch --check`, which writes nothing). Reads work, `outbox` among them.
+With `ROOKERY_READONLY` set to anything but empty or `0`, every verb that writes fails with `read_only`: `post`, `reply`, `edit`, `delete`, `react`, `label`, `card`, `card close`, `resolve`, every `tasks` verb except `list`, `schemas create`, `sync`, `follow`, `unfollow`, `outbox retry`, `outbox drop` and `watch` (but not `watch --check`, which writes nothing). Reads work, `outbox` among them.

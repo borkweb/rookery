@@ -1,6 +1,6 @@
 # The local client
 
-`client/rookery.mjs` is the `rookery` CLI. [docs/cli.md](../docs/cli.md) lists its verbs. This page covers the client's part of wave 2, slice W2-1: it routes a project's writes to that project's server and sends them through an outbox for each server ([CLI: Servers](../docs/cli.md#servers)).
+`client/rookery.mjs` is the `rookery` CLI. [docs/cli.md](../docs/cli.md) lists its verbs. This page covers the client's part of wave 2. Slice W2-1 routes a project's writes to that project's server and sends them through an outbox for each server. Slice W2-2 pulls the boards a machine syncs into a local copy of each server, which `read <server>:<board>:<id>`, `inbox` and `brief` show offline ([CLI: Servers](../docs/cli.md#servers)).
 
 ## Modules
 
@@ -9,7 +9,9 @@
 | `lib/remotekey.mjs` | `remoteKey(url)` turns a git remote URL into its remote key (R-ROUTE-C1). `REMOTE_KEY_RE` is the key grammar. |
 | `lib/routing.mjs` | Reads `<home>/routing.json` and checks it as a whole (R-ROUTE-C3). Finds the checkout's key through git, using a fixed environment (R-ROUTE-C2, C4) and the board (R-ROUTE-C6). Reads the three token sources. |
 | `lib/outbox.mjs` | Keeps one SQLite outbox for each server, `<home>/servers/<name>/state.db`, with the ops, marks, held claims and the send lock. `sendOutbox` sends it with `POST /batch` and applies the outcome of each answer. Also holds `MIGRATIONS` and `migrateOp`. |
-| `lib/routed.mjs` | `ROUTING`, the route kind of each write verb. Builds each routed verb's ops. Implements `sync`, `outbox`, `outbox retry` and `outbox drop`, and the `routing` and `servers` parts of `brief` and `inbox`. |
+| `lib/routed.mjs` | `ROUTING`, the route kind of each write verb. Builds each routed verb's ops. Implements `sync` (send, then pull), the post-write pull, `outbox`, `outbox retry` and `outbox drop`, and the `routing` and `servers` parts of `brief` and `inbox`. |
+| `lib/copy.mjs` | The local copy of each server, `<home>/servers/<name>/copy.db`: its schema, the synced set, `follow` and `unfollow`, and the offline reads (`read <server>:<board>:<id>`, the server inbox items, `brief`'s `copy`). Reads open the file read-only and only when it exists. |
+| `lib/pull.mjs` | `pullServer`: the snapshot, events and thread reads of each synced board, and the server inbox, under the copy's own lease. It reuses `outbox.mjs`'s preflight, `request()`, answer checks and back-off. |
 
 `cli.mjs` decides the route of a write before any local store opens. With no `routing.json`, no `--board` and no qualified ID, no git runs and the write is exactly as before.
 
@@ -26,22 +28,22 @@ Each W2-1 rule, with the tests that cover it. T wrote the `test_route*`, `test_s
 | R-ROUTE-C5 | `R-ROUTE-C5 the remote key, read for each write, routes it; ROOKERY_REPO does not`; `R-ROUTE-C5 routing covers every write verb`; `R-ROUTE-C5 a routed write that W2-1 cannot send gets usage, and nothing is queued`; `R-ROUTE-C5 git environment does not route` |
 | R-ROUTE-C6 | `R-ROUTE-C6 the board is the label, then rookery.board, then the project; else the write stays local`; `R-ROUTE-C6 ROOKERY_BOARD never chooses a routed board`; `R-ROUTE-C6 linked worktree without worktreeConfig` |
 | R-ROUTE-C7 | `R-ROUTE-C7 --board <server>:<board> routes a write with no project, and is refused for a project on another server` |
-| R-ROUTE-C8 | `R-ROUTE-C8 a routed result is qualified and shows where it lives; a plain ID resolves locally only`; `R-ROUTE-C8 write result states and exits`. Writes only: reads are W2-2. A local result does not say `local` (see Spec questions). |
+| R-ROUTE-C8 | `R-ROUTE-C8 a routed result is qualified and shows where it lives; a plain ID resolves locally only`; `R-ROUTE-C8 write result states and exits`. Reads, W2-2 (T's titles to cite): C30 `R-ROUTE-C8 a plain id never reads the copy`; C50 `inbox server items by type`; C51 `inbox and brief merge order`. A local result does not say `local` (see Spec questions). |
 | R-ROUTE-C9 | `R-ROUTE-C9 one server down`; `R-ROUTE-C9 a write for one server sends nothing to another server's outbox`; `C8 immediate send is bounded (R-ROUTE-C9)`; `C8 immediate send is bounded when the TLS handshake never answers (R-ROUTE-C9)`; `R-ROUTE-C9 per-server state is private, and a file token must be too (F32)`; `R-ROUTE-C9 concurrent writers`; `R-ROUTE-C9 concurrent writers send each op in exactly one batch`; `R-ROUTE-C9 staggered writers send each op in exactly one batch`; `F13 outbox is durable before send, and a killed send replays (R-ROUTE-C9)`; `R-ROUTE-C9 R-SYNC-C2 e2e: writes queued while the server is down are sent once after it returns`; `R-ROUTE-C9 outcome 503: the send stays queued, and the transport back-off holds the next write and a plain sync`; `R-ROUTE-C9 outcome 429: Retry-After is the minimum of the transport back-off`; `R-ROUTE-C9 outcome success: a success clears the transport back-off and its step`; `R-ROUTE-C9 outcome 307: a redirect is not followed, and the op stays queued`; `R-ROUTE-C9 outcome 401: a token mark that does not block, cleared by the next success`; `R-ROUTE-C9 outcome 403 on the whole batch: sync reports an error and exits 1`; `R-ROUTE-C9 outbox retry releases a no_project hold (ruling 18)`; B: `R-ROUTE-C9 op IDs are op_ and a 12-digit sequence for each store, so string order is commit order`; `R-ROUTE-C9 an op ID that waits in two stores needs --server`; `R-ROUTE-C9 brief and outbox show a project op as held once its project leaves the config, before any send stores it`; `R-ROUTE-C9 the send lock is renewed before each batch, and a send that lost it stops (ruling 19)`; `R-ROUTE-C9 a response body over 8 MB is a transport failure, and the request is destroyed at once` |
 | R-ROUTE-C10 | `R-ROUTE-C10 a URL change checks the name again`; `R-ROUTE-C10 rename keeps the outbox`; the mismatch part of `R-ROUTE-C3 fail closed sends nothing` |
-| R-SYNC-C1 | Not covered: pull and `410 cursor_expired` are W2-2. |
+| R-SYNC-C1 | W2-2 (T's titles to cite): C23 `R-SYNC-C1 410 re-reads every synced board`; C24 `R-SYNC-C1 400 on after is a re-read, once`; C25 `a crash during a re-read`; C52 `R-SYNC-C1 end to end against server-node`. |
 | R-SYNC-C2 | `R-SYNC-C2 migrateOp returns the op, or attention when it cannot migrate it`; `R-SYNC-C2 an op that cannot be migrated waits in attention; the others are sent with their keys`; `F13 outbox is durable before send, and a killed send replays (R-ROUTE-C9)`; `R-ROUTE-C9 R-SYNC-C2 e2e: writes queued while the server is down are sent once after it returns` |
 | R-SYNC-C3 | `R-SYNC-C3 a refused write stays in the outbox with the reason, and later writes still go`; `R-SYNC-C3 outcome op 503: that op stays queued while a later independent op goes`; `R-SYNC-C3 outcome op 424: the op stays queued with dependency`; `R-SYNC-C3 a reply to a refused post is held until a retry of the post is sent`; B: `R-SYNC-C3 a failed send keeps the dependency and capability holds, and their reasons` |
 | R-SYNC-C4 | `R-SYNC-C4 a queued claim older than its lease expires and is never sent`; `R-SYNC-C4 a complete behind an expired claim is held until a retry of the claim is sent`; `R-SYNC-C4 a claim older than idempotencyRetentionMs expires, and a retry sends it once`; `R-SYNC-C4 a holder op after a sent claim carries the claim's epoch and token` |
 | R-SYNC-C5 | `R-SYNC-C5 a reply to a moved message is retargeted once, with its key; a second message_moved refuses it` |
 | R-SYNC-C6 | `R-SYNC-C6 a proposed ID taken on the server holds the post and every op that names it` |
-| R-SYNC-C7 | Not covered: a replayed result is applied to no copy, because W2-1 keeps no copies. Copies are W2-2. |
+| R-SYNC-C7 | W2-2 (T's title to cite): C22 `R-SYNC-C7 a replayed claim result does not touch the copy`. |
 | R-VER-C1 | `R-VER-C1 a version refusal keeps every write for that server in its outbox, in order` |
 | R-VER-C2 | `R-VER-C2 the refusal marks the server with its range and side` |
 | R-VER-C3 | `R-VER-C3 brief and inbox show the mark with its range, side and hint`; `R-VER-C3 brief --json servers and routing keys` |
 | R-VER-C4 | `R-VER-C4 back-off schedule`; `C18 brief, outbox and inbox stay offline, with checks due (R-VER-C4)`; `R-VER-C4 a due check of a marked server that is down makes one meta request, then the back-off holds`; `R-VER-C4 a due check runs inside a transport back-off`; B: `R-VER-C4 the meta back-off is 1, 2, 4 ... 60 minutes; the transport back-off is 30 s doubling to 10 min` |
 | R-VER-C5 | `R-VER-C5 an accepted range clears the mark and replays the outbox in order with the original keys` (the server-range branch); B: `R-VER-C5 a contract range accepts the client, or says which side must update`. The "client was updated" branch is not covered (see Spec questions). |
-| R-VER-C6 | Not covered: reads from a local copy of a server are W2-2. In W2-1, `brief` and `inbox` show the mark but no copy or copy age. |
+| R-VER-C6 | W2-2 (T's titles to cite): C26 `R-VER-C4 no pull while marked`; C27 `R-VER-C6 read and brief use the copy while marked`. |
 | R-VER-C7 | `R-VER-C7 Deprecation and Sunset: the write works, and brief warns with the date` |
 | R-VER-C8 | `R-VER-C8 an op whose capability the server does not list stays queued and is not sent`. The `--shared` half is not covered (see Spec questions). |
 | R-VER-C9 | `R-VER-C9 a response without Rookery-Contract-Supported is a transport error, not a refusal` |
@@ -75,5 +77,27 @@ Each place where W2-1 departs from the contract, the brief, or the files it was 
 | `sync` exit | `sync` exits 1 when a server reports an `error` or a refused op. Otherwise it exits 0. | The brief doesn't freeze this exit. |
 | R-VER-C5 | Only the server-range branch is tested. The "client was updated" branch needs a client whose contract version changes while the test runs. | Brief "Module seams". |
 | R-VER-C8 | The `--shared` half isn't covered. There is no `--shared` flag, because shared tasks are wave 4. | Brief "Sending" step 6. |
-| R-VER-C6, R-SYNC-C1, R-SYNC-C7 | Not done in W2-1. | They need pulls and local copies, which are W2-2. |
 | Files outside B's list | `docs/configuration.md` gains `ROOKERY_NET_TIMEOUT_MS`, `ROOKERY_JITTER`, `routing.json` and the server stores. `client/test_outbox_unit.mjs` is B's own unit test file, outside B's list and outside T's paths. `client/test_inbox.mjs` counts `sync`, `outbox retry` and `outbox drop` as writes that write no message. | `client/test_package.mjs` requires every variable the code reads in `docs/configuration.md`. The write-verb classifier in `test_inbox.mjs` failed on the new verbs. |
+
+### W2-2
+
+Each place where W2-2 departs from its brief (revision 2) or the spec review's rulings, or decides what they leave open.
+
+| Topic | What W2-2 does | Why |
+| --- | --- | --- |
+| R-ROUTE-C8: server items and `copy` (G16, G38) | `inbox` and `brief` items from a server have `where`, and a link notice has `type: link`. `brief --json` and `inbox --json` `servers[]` have `copy`. All three appear only when routing exists. `INTEGRATION_VERSION` stays 1.0.0. | Revision 2 ruling 6: additions shown only when routing exists, as in W2-1. |
+| The client's contract version | Ops are written and sent at `CONTRACT` from `lib/profile.mjs` (0.4.0), not at `spec/VERSION`. `version --json` still reports `spec/VERSION`. `RANGE` is { minimum 0.3.0, current 0.4.0 }. | The client's version is its own code; ruling 3 (G30) keeps the web UI's minimum. |
+| G10: a server reset | A server reset whose new head is past the client's old cursor cannot be seen: the pull gets 200 and goes on. A change of URL is seen, through the URL hash in `copy.db`. | R-EVT-5 gives 400 only for a position past the head. |
+| Inbox and `--repo` | Server items are not filtered by `--repo` or by `brief`'s repo slug. | A source or repo filter on server items is out of scope (brief ruling 4). |
+| `pulled.inbox` with nothing to pull | A server with no synced board and no copy gets no request at all, and its `pulled` is `{ boards: [], inbox: "ok" }`. When no board pulled cleanly, no `/inbox` request goes, the old items stay, and `inbox` is `pending`. | G15 and G23 leave both values open. |
+| A pull answer of 5xx or no answer | Any request of a pull (snapshot, events, thread read, `/inbox`) that gets no answer, 429 or 5xx starts the transport back-off and stops that server's pull: `inbox` is `unreachable`, and `sync` exits 1. The boards not reached keep their copy. | G3 and G14: the W2-1 back-off path. G23: an unreachable pull fails the sync. |
+| 401 on a pull | Sets the 401 `token` mark (not blocking) and stops that server's pull with the status `marked`. | G22; G23 has no `token` status. |
+| A post-write pull's 503 | It never changes the write's result or exit, but it does start the back-off, so the next write queues until it ends. | G3: a transport failure during a pull starts the back-off. |
+| A post-write 410 or 400 | Sets needs_snapshot on every synced board of the server, and the next `sync` re-reads them. The post-write pull itself takes no snapshot. | G9 and G18 together. |
+| `capability_missing` with no copy | A server without `board-snapshot` gets no `copy.db` from `sync`; each board is reported, nothing is stored. | G24: a copy only for what was pulled. |
+| The meta age (G3) | 24 hours on the rookery clock (`ROOKERY_NOW` included), with `fetchedAt` in kv `meta`. A meta stored by W2-1 has no `fetchedAt` and is fetched again once. | The back-off uses the same clock. |
+| `brief` copy line | One line for each server that has a copy, right after the first line, above the warnings, so the 58-line cap never drops it. A server with no copy has no line. | C49; W2-1's brief text stays as it was without a copy. |
+| `read` of a reply's qualified ID | Returns the reply as `message`, with no replies, task or links. | A thread read of a reply does the same on the server. |
+| `unfollow` of a board that is not followed | Exits 0 and drops any copy of the board. It records an exclusion when this machine wrote to the board. | G20 makes `follow` of a followed board a no-op; the same holds the other way. |
+| `ROOKERY_TEST_FAIL_AT=apply` | The pull throws inside each events page's transaction; `sync` exits 1 with an `internal` error, and the page is not committed. | C20's seam. |
+| Files outside B's list | None: W2-2 touches `client/lib/`, `client/README.md` and `docs/` only. W2-1 test lines that the brief's rulings turn red (the web UI range in `test_ui.mjs`, the migration table in `test_sync_outbox.mjs`, the write-verb lists in `test_inbox.mjs` and `test_route_config.mjs`, beyond G2's list) went to the lead for T. | Lane boundaries (C59). |
