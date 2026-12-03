@@ -149,10 +149,16 @@ async function preflight(call, name, o) {
   await runOp(call.app, { ...op, actor: false, write: false, idempotent: false, args: undefined, run: () => null }, input(call, o), { person: call.person });
 }
 
-const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+// Standard base64 with padding: a length that is a multiple of 4, the alphabet, then at most two '='. A flat class and
+// no groups, so the check never backtracks and cannot overflow the regex stack on a long string (a grouped pattern did,
+// from about 4.4 million characters).
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+const isBase64 = (s) => s.length % 4 === 0 && BASE64_RE.test(s);
+// The bytes that base64 text of this form decodes to, from its length and padding only.
+const decodedSize = (s) => Math.floor(s.length / 4) * 3 - (s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0);
 
-// R-MCP-8: inline file content. Every item is checked first (base64, then at most maxInlineFileBytes once decoded:
-// proof_too_large), then each is uploaded through the upload op and named by its fileId. Returns the items with
+// R-MCP-8: inline file content. Every item is checked first (its size from its length: at most maxInlineFileBytes
+// once decoded, else proof_too_large, before any pattern runs; then its base64 form), then each is uploaded through the upload op and named by its fileId. Returns the items with
 // fileId in place of contentBase64. A list longer than its op takes (count) is passed on as it is, so that the op
 // refuses it with its own error. More inline items than a message takes attachments is usage. Either way no file is
 // stored, and the uploads of one call are at most MAX_ATTACHMENTS (see the README, "Resource bounds (B5)").
@@ -164,10 +170,11 @@ async function inlineFiles(call, items, what, count) {
   const plan = items.map((it, i) => {
     if (!isObject(it) || it.contentBase64 === undefined) return null;
     const b64 = it.contentBase64;
-    if (typeof b64 !== 'string' || !BASE64_RE.test(b64)) usage(`${what} ${i}: contentBase64 is not base64`, 'send the bytes as standard base64 with padding');
-    if (given(it.fileId)) usage(`${what} ${i}: send fileId or contentBase64, not both`);
-    const size = (b64.length / 4) * 3 - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
+    if (typeof b64 !== 'string') usage(`${what} ${i}: contentBase64 must be a string`, 'send the bytes as standard base64 with padding');
+    const size = decodedSize(b64);
     if (size > most) fail('proof_too_large', `${what} ${i}: the inline content is ${size} bytes; the limit is ${most} (maxInlineFileBytes)`, 'upload a larger file with PUT /files/{sha256} and pass its fileId');
+    if (!isBase64(b64)) usage(`${what} ${i}: contentBase64 is not base64`, 'send the bytes as standard base64 with padding');
+    if (given(it.fileId)) usage(`${what} ${i}: send fileId or contentBase64, not both`);
     return i;
   });
   const out = [...items];

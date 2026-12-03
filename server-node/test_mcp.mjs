@@ -361,3 +361,36 @@ describe('the clauses of the MCP rule-test review', () => {
     assert.equal((await tool('dave', dave, 'rookery_resolve', args)).json.replayed, true);
   });
 });
+
+describe('inline content of any size within the body (B5 review IMPORTANT-2)', () => {
+  const FOUR_MIB = 4 * 1024 * 1024;
+  const item = (n) => ({ contentBase64: Buffer.alloc(n, 7).toString('base64'), name: 'big.bin' });
+  const stored = (srv, n) => srv.app.store.get('SELECT 1 FROM files WHERE sha256 = ?', createHash('sha256').update(Buffer.alloc(n, 7)).digest('hex')) !== undefined;
+
+  test(`R-MCP-8: with maxInlineFileBytes at 25 MiB, an inline item of ${FOUR_MIB} bytes is stored`, async () => {
+    const big = await testServer({ limits: { maxInlineFileBytes: 25 * 1024 * 1024 } });
+    try {
+      const m = mcpClient(big);
+      const sid = await m.init('alice');
+      const r = await m.tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'big/x', text: 'big', attachments: [item(FOUR_MIB)] });
+      assert.equal(r.isError, false, r.text);
+      assert.equal(stored(big, FOUR_MIB), true);
+    } finally {
+      await big.close();
+    }
+  });
+
+  test(`R-MCP-8: with the default maxInlineFileBytes, an inline item of ${FOUR_MIB} bytes is proof_too_large, and so is a malformed one that long`, async () => {
+    const sid = await init('alice');
+    const r = await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'big/x', text: 'big', attachments: [item(FOUR_MIB)] });
+    assert.match(r.text, new RegExp(`^proof_too_large: attachment 0: the inline content is ${FOUR_MIB} bytes; the limit is 1048576`));
+    assert.match(r.text, /\nhint: upload a larger file with PUT \/files/);
+    assert.equal(stored(s, FOUR_MIB), false);
+    const bad = await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'big/x', text: 'big', attachments: [{ contentBase64: `${'A'.repeat(5592404)}!` }] });
+    assert.match(bad.text, /^proof_too_large: /);
+    for (const [b64, ok] of [['', true], ['QQ==', true], ['QUI=', true], ['QUJD', true], ['QUJ', false], ['Q===', false], ['QU=I', false], ['QUJD\n', false], ['QUJ!', false]]) {
+      const t = await tool('alice', sid, 'rookery_post', { board: 'alpha', channel: 'b64/x', text: 't', attachments: [{ contentBase64: b64 }] });
+      assert.equal(/contentBase64 is not base64/.test(t.text), !ok, JSON.stringify(b64));
+    }
+  });
+});

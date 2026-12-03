@@ -524,8 +524,11 @@ The times below are from one run on an Apple laptop with Node 24.
   runs the inbox, one page of the task list (`maxPageSize`, with a warning past it) and the card read. At most 10
   inline files in one call, the attachments a message takes (a card's file proofs become its attachments); 11 get
   `400 usage` before any upload. A list longer than its op takes (20 proof items, 10 attachments) goes to the op
-  unchanged, which refuses it, so nothing is uploaded. Every inline item is checked (base64, at most
-  `maxInlineFileBytes` decoded, else `proof_too_large`) before the first upload, and the uploads run after the
+  unchanged, which refuses it, so nothing is uploaded. Every inline item is checked before the first upload: first
+  its decoded size, from its length alone (over `maxInlineFileBytes` is `proof_too_large`, before any pattern runs),
+  then its base64 form, with a length check and one flat character class that cannot backtrack. A grouped pattern
+  overflowed the regex stack from about 4.4 million characters, so a larger item got `internal`; now a configured
+  `maxInlineFileBytes` up to its 25 MiB bound works (`test_mcp.mjs` stores a 4 MiB item). The uploads run after the
   board and permission steps. 10 files of 1 MiB take about 170 ms, with a turn of the event loop between uploads, and
   a `GET /meta` beside the call answers in about 33 ms.
 - **Waits.** `rookery_events` with `wait` counts against the person's 64 open long-polls (`MAX_WAITS_PER_PERSON`),
