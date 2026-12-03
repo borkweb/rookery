@@ -85,7 +85,8 @@ class Cli(unittest.TestCase):
                 expected.append(f"SKIP (capability shared-tasks off) fixture {fx['id']}")
                 continue
             for st in fx["steps"]:
-                if "shared-tasks" in ((st["response"].get("body") or {}).get("capabilities") or []):
+                body = st["response"].get("body")
+                if isinstance(body, dict) and "shared-tasks" in (body.get("capabilities") or []):
                     expected.append(f"SKIP (capability shared-tasks off) fixture {fx['id']} /capabilities compared "
                                     f"with the recording in step {st['name']!r}: {caps}")
         self.assertEqual(sorted(skips), sorted(expected))
