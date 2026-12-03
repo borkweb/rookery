@@ -760,9 +760,18 @@
   },
   {
    "rule": "R-NEEDS-5",
+   "part": "needs, unblock and reopen",
    "category": "http",
    "status": "pending",
    "area": "tasks"
+  },
+  {
+   "rule": "R-NEEDS-5",
+   "part": "fixture shared-blind",
+   "category": "http",
+   "status": "pending",
+   "area": "shared-tasks",
+   "capability": "shared-tasks"
   },
   {
    "rule": "R-NEEDS-6",
@@ -1524,9 +1533,18 @@
   },
   {
    "rule": "R-TEST-9",
+   "part": "the two probes, and before the race groups of single tasks",
    "category": "http",
    "status": "tested",
    "area": "core"
+  },
+  {
+   "rule": "R-TEST-9",
+   "part": "the probes before the R-SHARE-11 and R-SHARE-12 race groups",
+   "category": "http",
+   "status": "tested",
+   "area": "shared-tasks",
+   "capability": "shared-tasks"
   },
   {
    "rule": "R-TEST-10",

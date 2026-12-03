@@ -42,7 +42,7 @@ class Coverage(unittest.TestCase):
         self.assertGreater(counts["pending"], 0)
         print("\n    " + coverage.describe(counts))
 
-    def test_only_the_a1_checks_are_tested(self):
+    def test_only_the_startup_production_and_probe_checks_are_tested(self):
         tested = sorted({e["rule"] for e in coverage.entries() if e.get("status") == "tested"})
         self.assertEqual(tested, ["R-TEST-1", "R-TEST-10", "R-TEST-2", "R-TEST-9"])
 
@@ -79,7 +79,8 @@ class Coverage(unittest.TestCase):
         self.edit_coverage(edit)
         problems, _ = self.run_check()
         self.assertEqual(problems, ["R-CLAIM-2: marked tested, but no test name contains R-CLAIM-2",
-                                    "R-TEST-9: marked pending, but 2 tests name R-TEST-9; mark it tested"])
+                                    "R-TEST-9 (the two probes, and before the race groups of single tasks): marked "
+                                    "pending, but 2 tests name R-TEST-9; mark it tested"])
 
     def test_the_categories_are_checked(self):
         def edit(es):
@@ -92,3 +93,21 @@ class Coverage(unittest.TestCase):
             "R-CLAIM-2: not-http only for a line that says so or a rule of README item 4",
             "R-ID-6: covered by R-NOPE-1, which has no http entry",
             "R-MSG-3: client only for a -C rule or a line that says Client test or Client rule"])
+
+    def test_a_test_line_that_names_shared_tasks_needs_a_shared_part(self):
+        def merge(entries):
+            keep = [e for e in entries if e["rule"] != "R-NEEDS-5"]
+            keep.append({"rule": "R-NEEDS-5", "category": "http", "status": "pending", "area": "tasks"})
+            entries[:] = keep
+        self.edit_coverage(merge)
+        problems, _ = self.run_check()
+        self.assertEqual(problems, ["R-NEEDS-5: Test line 1 names shared tasks (`shared-blind`), but no http entry has "
+                                    "capability shared-tasks; split off that part"])
+
+    def test_every_shared_clause_of_the_switch_is_marked(self):
+        with open(coverage.COVERAGE) as f:
+            entries = json.load(f)["entries"]
+        for rule in ("R-NEEDS-5", "R-SEARCH-3", "R-TEST-9"):
+            caps = [e.get("capability") for e in entries if e["rule"] == rule]
+            self.assertIn("shared-tasks", caps, rule)
+            self.assertIn(None, caps, rule)

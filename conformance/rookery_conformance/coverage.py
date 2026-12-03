@@ -21,6 +21,9 @@ RULE = re.compile(r"^\*\*(R-[A-Z]+-C?\d+)\*\*", re.M)
 README_ITEM_4 = {"R-TEST-7", "R-TEST-10", "R-VER-14", "R-IDEM-9", "R-CLAIM-4"}
 CATEGORIES = ("http", "covered-by", "not-http", "review", "client")
 CAPABILITIES = {"shared-tasks"}
+# A Test line outside R-SHARE that names a shared-task fixture or rule has a shared part: one of its http entries must
+# carry the capability, so that --without-capability skips that part and the counts show it.
+SHARED_MENTION = re.compile(r"\bR-SHARE-\d+|`shared-[a-z-]+`")
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COVERAGE = os.path.join(HERE, "coverage.json")
 
@@ -69,6 +72,11 @@ def check(behavior_path, coverage_path=COVERAGE, test_names=(), fixture_ids=()):
         parts = [e.get("part") for e in es]
         if len(es) > 1 and (None in parts or len(set(parts)) != len(parts)):
             problems.append(f"{r}: a Test line with {len(es)} entries needs a distinct part in each")
+        http = [e for e in es if e.get("category") == "http"]
+        if (not r.startswith("R-SHARE-") and http and SHARED_MENTION.search(texts[(r, n)])
+                and not any(e.get("capability") == "shared-tasks" for e in http)):
+            problems.append(f"{r}: Test line {n} names shared tasks ({SHARED_MENTION.search(texts[(r, n)]).group(0)}), "
+                            f"but no http entry has capability shared-tasks; split off that part")
     known_keys = {"rule", "test", "part", "category", "status", "reason", "capability", "area"}
     for e in entries:
         r, n = e.get("rule"), e.get("test", 1)
