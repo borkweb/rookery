@@ -93,7 +93,8 @@ def idem_3(r):
             r.true(mid(answers[0]) != mid(answers[1]), f"{what}: one message for two scopes")
     r.reset()
     p = r.post(channel="i3", key="k", expect=None)
-    t = r.task(channel="q/i3", key="k", expect=None)
+    # Outside q/ and r/: claim-ready takes the oldest ready task of its subtree (R-CLAIM-7).
+    t = r.task(channel="i3/k", key="k", expect=None)
     if r.expect(p, 201, what="a post with k") and r.expect(t, 201, what="a task create with k"):
         r.true(mid(p) != mid(t), "a post and a task create with one key made one message")
     q = mid(r.task(channel="q/x", text="in q"))

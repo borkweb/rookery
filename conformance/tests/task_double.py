@@ -76,6 +76,11 @@ BUGS = {
     "assign_person_only": "a task for an actor may be claimed by any actor of that person (R-CLAIM-5)",
     "record_by_person": "a held-claim record serves every actor of the person (R-CLAIM-6)",
     "claim_ready_ignores_for": "claim-ready picks a task assigned to someone else (R-CLAIM-7)",
+    "idem_kind_by_route": "the key scope's kind is the route with its IDs masked, so claims of two tasks, or "
+                          "claim-ready in two channels, share one scope (R-IDEM-3)",
+    "card_extra_key": "the message in a card's result carries a 15th key (R-MSG-1)",
+    "reserved_condition_refused": "a label condition that names a reserved key gets 400 reserved_label (R-LABEL-5)",
+    "claim_ready_newest": "claim-ready takes the newest matching ready task, not the oldest (R-CLAIM-7)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
@@ -328,8 +333,7 @@ class TaskDouble:
         key = h.get("idempotency-key")
         if key is None:
             return self.write_op(m, actor, b, rest, body, h)
-        kind = (m, "/".join(x if not x.startswith(("msg_", "lnk_")) else "*" for x in rest))
-        scope = (actor, b, kind, key)
+        scope = (actor, b, self.key_kind(m, rest, body), key)
         self.sweep(b)
         if scope in self.keys:
             return self.replay(self.keys[scope])
@@ -352,6 +356,23 @@ class TaskDouble:
                 out["token"] = None
         out["replayed"] = True
         return 200, out
+
+    def key_kind(self, m, rest, body):
+        """The kind of a key's scope (R-IDEM-3): message, task, or the operation and its target."""
+        if "idem_kind_by_route" in self.bugs:
+            return (m, "/".join(x if not x.startswith(("msg_", "lnk_")) else "*" for x in rest))
+        if m == "POST" and (rest in (["messages"], ["cards"]) or (len(rest) == 3 and rest[2] == "replies")):
+            return ("message",)
+        if m == "POST" and rest == ["tasks"]:
+            return ("task",)
+        if rest == ["tasks", "claim-ready"]:
+            return ("claim-ready", body.get("channel"))
+        if rest == ["cards", "close"]:
+            return ("card close", body.get("source"), body.get("sourceRef"))
+        if rest == ["schemas"]:
+            return ("schema create", body.get("schema"))
+        # Every other write's route holds its operation and its target's ID.
+        return (m, *rest)
 
     def write_op(self, m, actor, b, rest, body, h):
         if m == "POST" and rest == ["messages"]:
@@ -492,8 +513,12 @@ class TaskDouble:
         sets, unsets = body.get("set") or {}, body.get("unset") or []
         self.check_labels(sets)
         self.check_labels({k: "" for k in unsets})
+        if "reserved_condition_refused" in self.bugs:
+            self.check_labels(body.get("if"))
         if rec["source"] and actor != rec["m"]["by"]:
             raise Err(403, "message_not_owned")
+        if any(rec["m"]["labels"].get(k) != v for k, v in (body.get("if") or {}).items()):
+            raise Err(409, "label_conflict")
         cursor = self.set_labels(rec, actor, sets, unsets)
         if "rev_on_label" in self.bugs:
             rec["m"]["revision"] += 1
@@ -839,7 +864,7 @@ class TaskDouble:
     def claim_ready(self, actor, b, body):
         self.need_perm(actor, b, "claim")
         self.sweep(b)
-        for i in self.order:
+        for i in reversed(self.order) if "claim_ready_newest" in self.bugs else self.order:
             rec = self.msgs[i]
             if rec["board"] != b or not rec["task"] or rec["deleted"] or rec["task"]["state"] != "ready":
                 continue
@@ -1213,7 +1238,10 @@ class TaskDouble:
         cursor = self.emit(b, "message.posted", actor, {}, rec)
         for tb, tid in targets:
             cursor = self.new_link(actor, rec, tb, tid)
-        return 201, self.write_result(rec, cursor)
+        out = self.write_result(rec, cursor)
+        if "card_extra_key" in self.bugs:
+            out["message"]["extra"] = 1
+        return 201, out
 
     def source_update(self, actor, rec, data, text, block):
         if rec["deleted"]:

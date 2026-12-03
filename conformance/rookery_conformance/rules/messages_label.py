@@ -1,7 +1,7 @@
 """Messages rule tests: labels (R-LABEL)."""
 import urllib.parse
 
-from .kit import mid, rule
+from .kit import URL_PROOF, mid, rule
 
 AREA = "messages"
 
@@ -55,8 +55,9 @@ def label_4(r):
 @rule("R-LABEL-5 a label condition may name a reserved key", area=AREA)
 def label_5(r):
     r.reset()
-    card = r.need(r.post_json("/boards/alpha/cards", {"status": "done", "asked": "a", "did": "d"}), 201,
-                  what="a done card")
+    # A done card needs a channel or a repo (R-CARD-3) and a proof item (R-PROOF-1).
+    card = r.need(r.post_json("/boards/alpha/cards", {"status": "done", "asked": "a", "did": "d", "channel": "l5",
+                                                     "proof": URL_PROOF}), 201, what="a done card")
     r.expect(label(r, mid(card), {"set": {"x": "y"}, "if": {"rookery.status": "done"}}), 200,
              what="label x=y if rookery.status=done on the done card")
 

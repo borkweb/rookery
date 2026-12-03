@@ -84,7 +84,7 @@ def msg_1(r):
         r.post_json(f"/boards/alpha/messages/{p}/replies", {"text": "a reply"}), 201,
         what="reply").body.get("message")))
     r.part("card", lambda: keys_ok(r, "card", r.need(
-        r.post_json("/boards/alpha/cards", {"status": "done", "asked": "a", "did": "d"}), 201,
+        r.post_json("/boards/alpha/cards", {"status": "in-progress", "asked": "a", "did": "d", "channel": "m1"}), 201,
         what="card").body.get("message")))
     r.part("task create", lambda: keys_ok(r, "task create", r.task(channel="q/m1").body.get("message")))
     thread = r.thread("alpha", p)

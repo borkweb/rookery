@@ -140,6 +140,14 @@ def claim_7(r):
     r.expect(r.call("POST", ready, who="bob", body={"channel": "q/"}), 409, "nothing_ready",
              "bob claims ready in q/ again")
 
+    def oldest():
+        first = mid(r.task(channel="o/c7", text="older"))
+        r.task(channel="o/c7", text="newer")
+        a = r.call("POST", ready, who="bob", body={"channel": "o/"})
+        if r.expect(a, 200, what="bob claims ready in o/"):
+            r.eq(a.at("message", "id"), first, "the task bob got, of two ready in o/")
+    r.part("the oldest of two", oldest)
+
     ts = {mid(r.task(channel="r/c7", text=f"r{n}")) for n in range(3)}
     who = claimers(8)
     got = r.at_once(8, lambda k: r.call("POST", ready, who=who[k][0], agent=who[k][1], body={"channel": "r/"}))

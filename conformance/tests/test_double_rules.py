@@ -32,6 +32,9 @@ FAULTS = {
     "R-FILE-3": [("file_first_name", "bob's name and type: [\"report.txt\", \"text/markdown\"]")],
     "R-FILE-4": LEAKS,
     "R-FILE-5": LEAKS,
+    "R-IDEM-3": [("idem_kind_by_route", "claim-ready in r/ with key cr is a replay")],
+    "R-MSG-1": [("card_extra_key", "card: card: the message's keys: ")],
+    "R-LABEL-5": [("reserved_condition_refused", "on the done card: POST")],
     "R-TASK-1": [("label_lags", "board.task after claim: 'ready', expected 'claimed'")],
     "R-TASK-2": [("cancel_completed", "cancel on a completed task: the operation: POST")],
     "R-TASK-3": [("task_from_reply", "a task from a reply: POST /boards/alpha/tasks answered 201, expected 422")],
@@ -48,6 +51,7 @@ FAULTS = {
     "R-CLAIM-5": [("assign_person_only", "bob/claude:y claims a task for bob/claude:x: POST")],
     "R-CLAIM-6": [("record_by_person", "alice/claude:b completes with no credentials: POST")],
     "R-CLAIM-7": [("claim_ready_ignores_for", "the task bob got: "),
+                  ("claim_ready_newest", "the oldest of two: the task bob got, of two ready in o/: "),
                   ("claim_race", "8 claim-ready requests on 3 ready tasks: ['200', '200'")],
     "R-CLAIM-8": [("claim_no_sweep", "bob claims after the lapse: POST")],
 }
