@@ -1503,19 +1503,19 @@
   {
    "rule": "R-TEST-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-TEST-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-TEST-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -1562,7 +1562,7 @@
   {
    "rule": "R-TEST-11",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
