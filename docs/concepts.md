@@ -66,11 +66,13 @@ A block names a schema as `name@version`. rookery has two built-in schemas, `roo
 A `pattern` is an I-Regexp ([RFC 9485](https://www.rfc-editor.org/rfc/rfc9485)), a small regular-expression language that every engine reads alike, with an optional leading `^` and an optional trailing `$`:
 
 - Without anchors, the pattern matches anywhere in the value: `[0-9]` takes `x1y`.
-- An anchor applies to the whole pattern: `^a|b$` takes only `a` and `b`. `$` matches only at the very end, never before a final newline. A `^` or `$` anywhere else is a plain character.
+- An anchor applies to the whole pattern: `^a|b$` takes only `a` and `b`. `$` matches only at the very end, never before a final newline. A `^` or `$` anywhere else is a plain character, except a `^` right after the `[` of a class, which negates it: `[^0-9]` is any character but a digit.
 - Every construct works on code points: `.` is any one code point except a line feed or a carriage return, and one code point, such as 😀, is one character in `{2}` or a class range.
 - Write `[0-9]` for `\d`. Backreferences, lookaround, `(?...)` groups, lazy quantifiers such as `*?`, `\d`, `\w`, `\s` and `\b` fail at create time with `invalid_schema`. Unicode general categories work: `\p{L}`, `\P{N}` and the others of RFC 9485.
 
 A schema that an older rookery stored with a pattern outside this subset still reads, and its blocks are still checked with the meaning the pattern had then. Creating it again, even with the same definition, fails with `invalid_schema`, so publish the change as a new version with a pattern in the subset.
+
+A stored pattern that is in the subset takes the meaning above as soon as you upgrade, and that meaning can differ from the old one. `^a|b$` used to take `xb`, and now refuses it. `^.{2}$` used to take one emoji, which JavaScript counted as two characters, and now takes two. Check the blocks you write against such a schema after an upgrade.
 
 ## Tasks
 
