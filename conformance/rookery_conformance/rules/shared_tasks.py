@@ -347,12 +347,19 @@ def share_8(r):
         f = done(r, x, "finish", {"outcome": "failed", "reason": "\U0001F600" * 1000})
         r.eq((f.at("task", "state"), f.at("task", "reason")), ("failed", "\U0001F600" * 1000),
              f"finish failed under {completion}, with a reason of 1,000 code points")
-    # Finish readies waiters on another board.
+    # Finish readies waiters on another board, after the lapses there are recorded (R-LEASE-2).
     need = new(r, channel="q/s8", completion="owner")
     w = mid(r.task(board="beta", channel="q/s8", needs=[qid("alpha", need)]))
     done(r, need, "complete", {**proof, **cred(join(r, need, "bob"))}, who="bob")
+    lapsing = mid(r.task(board="beta", channel="q/s8"))
+    r.claim("beta", lapsing, who="carol", leaseMs=1000)
+    r.advance(2000)
+    start = r.head()
     done(r, need, "finish", {"outcome": "completed"})
     r.eq(state(r, w, board="beta"), "ready", "the waiter on beta after the finish")
+    r.eq([(e.get("type"), (e.get("message") or {}).get("id")) for e in r.all_events(boards="beta", after=start)],
+         [("task.expired", lapsing), ("task.ready", lapsing), ("task.ready", w)],
+         "beta's events: the lapse there is recorded before the waiter's task.ready")
 
 
 @shared_rule("R-SHARE-9 completion, failure, cancel, finish and delete stop every active participation, oldest first, "
@@ -442,6 +449,10 @@ def share_10(r):
         pre["alllast"] = new(r, channel="q/s10", completion="all")
         pre["xb"], pre["xd"] = join(r, pre["alllast"], "bob"), join(r, pre["alllast"], "dave")
         done(r, pre["alllast"], "complete", {**proof, **cred(pre["xb"])}, who="bob")
+        pre["allthree"] = new(r, channel="q/s10", completion="all")
+        pre["tb"], pre["td"] = join(r, pre["allthree"], "bob"), join(r, pre["allthree"], "dave")
+        join(r, pre["allthree"], "carol")
+        done(r, pre["allthree"], "complete", {**proof, **cred(pre["tb"])}, who="bob")
         pre["allfail"] = new(r, channel="q/s10", completion="all")
         pre["yb"] = join(r, pre["allfail"], "bob")
         pre["failed"] = new(r, channel="q/s10", completion="owner")
@@ -477,6 +488,8 @@ def share_10(r):
          on("anyt", "complete", proof, "ab", "bob")),
         ("the first result under all", "all", ["message.posted", "task.result", "labels.changed"],
          on("all", "complete", proof, "lb", "bob")),
+        ("a leave under all after a result, still claimed", "allthree", ["task.left"],
+         on("allthree", "release", creds="td", who="dave")),
         ("the last result under all", "alllast", ["message.posted", "task.result", "task.completed"],
          on("alllast", "complete", proof, "xd", "dave")),
         ("the only result under all, failed", "allfail", ["task.result", "task.failed"],
