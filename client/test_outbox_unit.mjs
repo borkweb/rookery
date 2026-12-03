@@ -23,7 +23,7 @@ function queue(h, server, texts, opts = {}) {
   try { return texts.map((t) => enqueue(s, post(t), opts)); } finally { s.close(); }
 }
 
-test('op IDs are op_ and a 12-digit sequence for each store, so string order is commit order', () => {
+test('R-ROUTE-C9 op IDs are op_ and a 12-digit sequence for each store, so string order is commit order', () => {
   const h = home();
   const ids = queue(h, 'a', ['one', 'two', 'three']).map((o) => o.id);
   assert.deepStrictEqual(ids, ['op_000000000001', 'op_000000000002', 'op_000000000003']);
@@ -31,7 +31,7 @@ test('op IDs are op_ and a 12-digit sequence for each store, so string order is 
   assert.strictEqual(queue(h, 'b', ['other'])[0].id, 'op_000000000001', "a second store has its own sequence");
 });
 
-test('an op ID that waits in two stores needs --server', () => {
+test('R-ROUTE-C9 an op ID that waits in two stores needs --server', () => {
   const h = home();
   queue(h, 'a', ['one']);
   queue(h, 'b', ['one']);
@@ -40,7 +40,7 @@ test('an op ID that waits in two stores needs --server', () => {
   assert.strictEqual(findOp(h, 'op_000000000009'), null);
 });
 
-test('brief and outbox show a project op as held once its project leaves the config, before any send stores it', () => {
+test('R-ROUTE-C9 brief and outbox show a project op as held once its project leaves the config, before any send stores it', () => {
   const h = home();
   queue(h, 'a', ['project op'], { remoteKey: KEY });
   queue(h, 'a', ['explicit op'], { basis: 'explicit' });
@@ -57,12 +57,12 @@ test('brief and outbox show a project op as held once its project leaves the con
   try { assert.strictEqual(s.get("SELECT reason FROM ops WHERE id = 'op_000000000001'").reason, null, 'the view wrote nothing'); } finally { s.close(); }
 });
 
-test('the meta back-off is 1, 2, 4 ... 60 minutes; the transport back-off is 30 s doubling to 10 min', () => {
+test('R-VER-C4 the meta back-off is 1, 2, 4 ... 60 minutes; the transport back-off is 30 s doubling to 10 min', () => {
   assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 7, 8, 20].map((n) => metaDelayMs(n) / 60_000), [1, 2, 4, 8, 16, 32, 60, 60, 60]);
   assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 30].map((n) => transportDelayMs(n) / 1000), [30, 60, 120, 240, 480, 600, 600]);
 });
 
-test('a contract range accepts the client, or says which side must update', () => {
+test('R-VER-C5 a contract range accepts the client, or says which side must update', () => {
   assert.strictEqual(rangeAccepts({ minimum: '0.2.0', current: '0.3.0' }, '0.3.0'), 'ok');
   assert.strictEqual(rangeAccepts({ minimum: '0.4.0', current: '0.5.0' }, '0.3.0'), 'client');
   assert.strictEqual(rangeAccepts({ minimum: '0.1.0', current: '0.2.0' }, '0.3.0'), 'ok', 'a later minor of the same major (R-VER-6)');

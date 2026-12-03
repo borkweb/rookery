@@ -27,7 +27,7 @@ Each W2-1 rule, with the tests that cover it. T wrote the `test_route*`, `test_s
 | R-ROUTE-C6 | `R-ROUTE-C6 the board is the label, then rookery.board, then the project; else the write stays local`; `R-ROUTE-C6 linked worktree without worktreeConfig` |
 | R-ROUTE-C7 | `R-ROUTE-C7 --board <server>:<board> routes a write with no project, and is refused for a project on another server` |
 | R-ROUTE-C8 | `R-ROUTE-C8 a routed result is qualified and shows where it lives; a plain ID resolves locally only`; `R-ROUTE-C8 write result states and exits`. Writes only: reads are W2-2. A local result does not say `local` (see Spec questions). |
-| R-ROUTE-C9 | `R-ROUTE-C9 one server down`; `R-ROUTE-C9 immediate send is bounded`; `R-ROUTE-C9 concurrent writers`; `R-ROUTE-C9 R-SYNC-C2 e2e: writes queued while the server is down are sent once after it returns`; B: `op IDs are op_ and a 12-digit sequence for each store, so string order is commit order` |
+| R-ROUTE-C9 | `R-ROUTE-C9 one server down`; `R-ROUTE-C9 immediate send is bounded`; `R-ROUTE-C9 concurrent writers`; `R-ROUTE-C9 R-SYNC-C2 e2e: writes queued while the server is down are sent once after it returns`; B: `R-ROUTE-C9 op IDs are op_ and a 12-digit sequence for each store, so string order is commit order`; `R-ROUTE-C9 an op ID that waits in two stores needs --server`; `R-ROUTE-C9 brief and outbox show a project op as held once its project leaves the config, before any send stores it` |
 | R-ROUTE-C10 | `R-ROUTE-C10 rename keeps the outbox`; the mismatch part of `R-ROUTE-C3 fail closed sends nothing` |
 | R-SYNC-C1 | Not covered: pull and `410 cursor_expired` are W2-2. |
 | R-SYNC-C2 | `R-SYNC-C2 outbox is durable before send`; `R-SYNC-C2 migrateOp returns the op, or attention when it cannot migrate it`; `R-SYNC-C2 an op that cannot be migrated waits in attention; the others are sent with their keys` |
@@ -39,8 +39,8 @@ Each W2-1 rule, with the tests that cover it. T wrote the `test_route*`, `test_s
 | R-VER-C1 | `R-VER-C1 a version refusal keeps every write for that server in its outbox, in order` |
 | R-VER-C2 | `R-VER-C2 the refusal marks the server with its range and side` |
 | R-VER-C3 | `R-VER-C3 brief and inbox show the mark with its range, side and hint`; `R-VER-C3 brief --json servers and routing keys` |
-| R-VER-C4 | `R-VER-C4 back-off schedule`; `R-VER-C4 brief and outbox stay offline`; B: `the meta back-off is 1, 2, 4 ... 60 minutes; the transport back-off is 30 s doubling to 10 min` |
-| R-VER-C5 | `R-VER-C5 an accepted range clears the mark and replays the outbox in order with the original keys` (the server-range branch); B: `a contract range accepts the client, or says which side must update`. The "client was updated" branch is not covered (see Spec questions). |
+| R-VER-C4 | `R-VER-C4 back-off schedule`; `R-VER-C4 brief and outbox stay offline`; B: `R-VER-C4 the meta back-off is 1, 2, 4 ... 60 minutes; the transport back-off is 30 s doubling to 10 min` |
+| R-VER-C5 | `R-VER-C5 an accepted range clears the mark and replays the outbox in order with the original keys` (the server-range branch); B: `R-VER-C5 a contract range accepts the client, or says which side must update`. The "client was updated" branch is not covered (see Spec questions). |
 | R-VER-C6 | Not covered: reads from a local copy of a server are W2-2. In W2-1, `brief` and `inbox` show the mark but no copy or copy age. |
 | R-VER-C7 | `R-VER-C7 Deprecation and Sunset: the write works, and brief warns with the date` |
 | R-VER-C8 | `R-VER-C8 an op whose capability the server does not list stays queued and is not sent`. The `--shared` half is not covered (see Spec questions). |
