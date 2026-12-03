@@ -308,8 +308,8 @@ describe('the envelope and the tools', () => {
   test('R-SHARE-16, R-MCP-10: rookery_tasks creates a shared task, joins and finishes it as the sync routes do; a missing argument names itself', async () => {
     const sid = await init('alice');
     const bob = await init('bob');
-    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'join' })).text, /^usage: rookery_tasks op=join needs: id/);
-    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'finish', board: 'alpha', id: 'msg_x0000000' })).text, /^usage: rookery_tasks op=finish needs: outcome/);
+    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'join' })).text, /^usage: rookery_tasks op=join needs: id\n/);
+    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'finish', board: 'alpha', id: 'msg_x0000000' })).text, /^usage: rookery_tasks op=finish needs: outcome\n/);
     assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'finish', board: 'alpha', id: 'msg_x0000000', outcome: 'failed' })).text, /^usage: rookery_tasks op=finish needs: reason/);
     const c = (await tool('alice', sid, 'rookery_tasks', { op: 'create', board: 'alpha', channel: 'mcp/share', text: 't', participation: 'shared', max: 2, completion: 'owner', blind: true })).json;
     assert.deepEqual([c.task.participation, c.task.max, c.task.completion, c.task.blind], ['shared', 2, 'owner', true]);

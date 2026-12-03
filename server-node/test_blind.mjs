@@ -49,6 +49,9 @@ describe('a blind result is hidden from a third person on every read surface (R-
     assert.deepEqual(l.body.link.target.task.results, hid, 'a full link target');
     const snap = (await as('dave', 'GET', '/boards/alpha/snapshot')).body;
     assert.deepEqual(snap.tasks.find((x) => x.ref.endsWith(sc.task)).task.results, hid, 'snapshot task record');
+    const whole = (await as('alice', 'POST', '/boards/alpha/messages', { channel: 'blind/links', text: 'mine' })).body.message.id;
+    const al = await as('alice', 'POST', `/boards/alpha/messages/${whole}/links`, { to: sc.task });
+    assert.equal(al.body.link.target.task.results[0].outcome, 'completed', 'the owner\'s full link target shows the result');
     for (const p of ['alice', 'bob']) {
       const r = (await as(p, 'GET', `/boards/alpha/messages/${sc.task}`)).body.task.results;
       assert.deepEqual(r.map((x) => [x.by, x.outcome, x.result, x.hidden]), [['bob', 'completed', sc.reply, undefined]], p);
@@ -174,6 +177,19 @@ describe('ruling 1 and a blind all task (R-SHARE-15, R-SHARE-7)', () => {
     assert.equal(c.body.task.results[0].hidden, true, 'bob\'s own result body hides dave\'s result from bob');
     assert.deepEqual(reason(await as('bob', 'GET', `/boards/alpha/messages/${c.body.result}`)), [404, 'message_not_found']);
     assert.equal((await as('dave', 'GET', `/boards/alpha/messages/${c.body.result}`)).body.message.by, 'bob');
+  });
+
+  test('R-SHARE-15: the owner is a person: a task created by alice/claude shows the result to alice and to alice/other, not to dave', async () => {
+    await s.reset();
+    const id = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'blind/agent', text: 't', participation: 'shared', blind: true, completion: 'owner' }, { agent: 'claude' })).body.message.id;
+    await as('bob', 'POST', `/boards/alpha/tasks/${id}/join`, {});
+    const c = await as('bob', 'POST', `/boards/alpha/tasks/${id}/complete`, { proof: [{ kind: 'url', url: 'https://ci.example.test/1' }] });
+    for (const [p, agent] of [['alice', undefined], ['alice', 'other']]) {
+      const r = await as(p, 'GET', `/boards/alpha/messages/${id}`, undefined, { agent });
+      assert.equal(r.body.task.results[0].outcome, 'completed', `${p}/${agent}`);
+      assert.equal((await as(p, 'GET', `/boards/alpha/messages/${c.body.result}`, undefined, { agent })).status, 200);
+    }
+    assert.equal((await as('dave', 'GET', `/boards/alpha/messages/${id}`)).body.task.results[0].hidden, true);
   });
 
   test('R-SHARE-15, R-SHARE-7: a blind all task whose results all fail reads failed with "every result failed" for every reader, and task.failed carries it', async () => {

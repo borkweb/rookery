@@ -310,6 +310,21 @@ describe('finish and the stops (R-SHARE-8, R-SHARE-9)', () => {
     assert.equal(Number(s.app.store.get('SELECT COUNT(*) AS n FROM held_claims WHERE task = ?', id).n), 0);
   });
 
+  test('R-SHARE-8, R-LEASE-2: a finish records the lapses of its waiters\' boards first', async () => {
+    const id = await mk({ completion: 'owner' });
+    await op('bob', id, 'join');
+    await complete('bob', id);
+    const w = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 'w', text: 'waits', needs: [`alpha:${id}`] })).body.message.id;
+    const held = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 'w', text: 'held' })).body.message.id;
+    assert.equal((await op('carol', held, 'claim', { leaseMs: 60000 }, { board: 'beta' })).status, 200);
+    await advance(61000);
+    const h = await head();
+    assert.equal((await op('alice', id, 'finish', { outcome: 'completed' })).status, 200);
+    assert.deepEqual((await pull(h, 'alpha,beta')).map((e) => [e.type, e.message?.id ?? null]), [
+      ['task.expired', held], ['task.ready', held], ['task.completed', id], ['task.ready', w],
+    ]);
+  });
+
   test('R-SHARE-9: cancel stops every active participation after task.canceled', async () => {
     const id = await mk();
     await op('bob', id, 'join');
@@ -517,6 +532,14 @@ describe('idempotency and held-claim records (R-SHARE-14)', () => {
     assert.deepEqual([replay.status, replay.body.replayed], [200, true], 'a replayed complete after the record ended');
     assert.equal((await op('dave', id, 'join', {}, { key: 'jd' })).body.token, null);
     assert.equal(Number(s.app.store.get('SELECT COUNT(*) AS n FROM idem WHERE object_id = ? AND raw_token IS NOT NULL', id).n), 0);
+  });
+
+  test('R-SHARE-14, R-IDEM-3: join has its own key scope: a claim\'s key does not replay a join', async () => {
+    const id = await mk();
+    const c = await op('bob', id, 'claim', {}, { key: 'same' });
+    assert.equal(c.status, 200);
+    assert.equal((await op('bob', id, 'claim', {}, { key: 'same' })).body.replayed, true);
+    assert.deepEqual(reason(await op('bob', id, 'join', {}, { key: 'same' })), [409, 'task_claimed']);
   });
 
   test('R-SHARE-14: a break or a lapse keeps the record; the token goes', async () => {
