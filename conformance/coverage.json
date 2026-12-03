@@ -1204,25 +1204,25 @@
   {
    "rule": "R-EVT-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -1232,43 +1232,43 @@
   {
    "rule": "R-EVT-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-10",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-11",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-12",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-EVT-13",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
