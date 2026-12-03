@@ -56,9 +56,11 @@ function refuseShared(args) {
   else if (op === 'finish') {
     need(args, op, ['id', 'outcome']);
     if (args.outcome !== 'completed' && args.outcome !== 'failed') usage('outcome takes completed or failed');
-    if (args.outcome === 'failed') need(args, op, ['reason']);
-    checkText(args.reason);
-    if (typeof args.reason === 'string' && charCount(args.reason) > 1000) usage('a finish reason is at most 1000 characters');
+    if (args.outcome === 'failed') {
+      need(args, op, ['reason']);
+      checkText(args.reason);
+      if (typeof args.reason === 'string' && charCount(args.reason) > 1000) usage('a finish reason is at most 1000 characters');
+    }
   } else if (op === 'create') {
     if (args.participation === undefined || args.participation === null || args.participation === 'single') return;
     if (args.participation !== 'shared') usage('participation takes single or shared');

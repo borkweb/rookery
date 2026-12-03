@@ -89,11 +89,13 @@ export function finishBody(c) {
   const { o } = c;
   if (o.outcome === undefined) usage('tasks finish needs --outcome completed or failed');
   if (o.outcome !== 'completed' && o.outcome !== 'failed') usage('--outcome takes completed or failed');
+  // Ruling 13: the server ignores a reason on completed, so the client neither reads nor checks nor sends one.
+  if (o.outcome !== 'failed') return { outcome: o.outcome };
   const given = o.reason !== undefined || o['reason-file'] !== undefined;
   const reason = given ? checkText(textOf(o, o.reason, 'reason-file')) : undefined;
-  if (o.outcome === 'failed' && !reason) usage('--outcome failed needs --reason');
-  if (reason !== undefined && charCount(reason) > MAX_FINISH_REASON) usage(`a finish reason is at most ${MAX_FINISH_REASON} characters`);
-  return drop({ outcome: o.outcome, reason });
+  if (!reason) usage('--outcome failed needs --reason');
+  if (charCount(reason) > MAX_FINISH_REASON) usage(`a finish reason is at most ${MAX_FINISH_REASON} characters`);
+  return { outcome: o.outcome, reason };
 }
 
 // The verbs that only a server board takes (wave 4 user ruling): the name to show, or null for a write that is local.
