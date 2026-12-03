@@ -105,6 +105,8 @@ BUGS = {
     "claim_ready_ignores_for": "claim-ready picks a task assigned to someone else (R-CLAIM-7)",
     "idem_kind_by_route": "the key scope's kind is the route with its IDs masked, so claims of two tasks, or "
                           "claim-ready in two channels, share one scope (R-IDEM-3)",
+    "source_update_ignores_links": "a source card's update ignores its links, so a new link replays the card "
+                                   "(R-SOURCE-2, SQ-2)",
     "card_cursor_first_event": "a card with links answers the cursor of its message.posted, not of its last link.added "
                                "(R-EVT-9)",
     "card_extra_key": "the message in a card's result carries a 15th key (R-MSG-1)",
@@ -1917,7 +1919,7 @@ class TaskDouble(McpMixin):
             if existing is not None:
                 if "source_moves_channel" in self.bugs:
                     existing["m"]["channel"] = channel
-                return 200, self.source_update(actor, existing, data, text, block)
+                return 200, self.source_update(actor, existing, data, text, block, targets)
             labels.update({"rookery.source": source[0], "rookery.source-ref": source[1]})
         rec = self.add_message(b, actor, channel, text, labels=labels, blocks=[block])
         rec["source"] = source if source[0] is not None else None
@@ -1932,7 +1934,7 @@ class TaskDouble(McpMixin):
             out["message"]["extra"] = 1
         return 201, out
 
-    def source_update(self, actor, rec, data, text, block):
+    def source_update(self, actor, rec, data, text, block, targets=()):
         if rec["deleted"]:
             raise Err(409, "message_deleted")
         if actor != rec["m"]["by"]:
@@ -1941,17 +1943,29 @@ class TaskDouble(McpMixin):
         inbox = "open" if "ask" in data else None
         same = rec["m"]["blocks"] == [block] and rec["m"]["text"] == text and \
             labels.get("rookery.status") == data["status"] and labels.get("rookery.inbox") == inbox
-        if same and "source_same_edits" not in self.bugs:
+        # SQ-2: a card's links are content. A target this person has not linked yet makes the update a change.
+        new = []
+        for tb, tid in [] if "source_update_ignores_links" in self.bugs else targets:
+            if tid not in [x for _, x in new] and not any(
+                    lk["from"] == rec["id"] and lk["to"] == tid and person_of(lk["by"]) == person_of(actor)
+                    for lk in self.links.values()):
+                new.append((tb, tid))
+        if same and not new and "source_same_edits" not in self.bugs:
             return self.write_result(rec, self.head(), replayed=True)
-        rec["m"]["blocks"] = [block]
-        rec["m"]["text"] = text
-        labels["rookery.status"] = data["status"]
-        if inbox is None:
-            labels.pop("rookery.inbox", None)
-        else:
-            labels["rookery.inbox"] = inbox
-        rec["m"]["revision"] += 1
-        return self.write_result(rec, self.emit(rec["board"], "message.edited", actor, {}, rec))
+        if not same or "source_same_edits" in self.bugs:
+            rec["m"]["blocks"] = [block]
+            rec["m"]["text"] = text
+            labels["rookery.status"] = data["status"]
+            if inbox is None:
+                labels.pop("rookery.inbox", None)
+            else:
+                labels["rookery.inbox"] = inbox
+            rec["m"]["revision"] += 1
+            self.emit(rec["board"], "message.edited", actor, {}, rec)
+        for tb, tid in new:
+            self.new_link(actor, rec, tb, tid)
+        # R-EVT-9: the cursor of the last event the update emitted.
+        return self.write_result(rec, self.head())
 
     def card_close(self, actor, b, body):
         self.need_perm(actor, b, "write")

@@ -100,6 +100,7 @@ its rule, a server can break the rest of the rule and still pass. These are foll
 | R-INBOX-6 | A resolve with neither `answer` nor `dismiss` gets `400 usage`. The line checks only a dismiss. The suite tests the clause on the link notice route in a part past the line: `{}` gets `400 usage` for a notice and for an unknown link, before `link_not_found`, as `errors.md` orders it. That part needs the link routes (`POST .../links`), so a server that does not serve them fails R-INBOX-6 there with "route not served". |
 | R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |
 | R-SCHEMA-7 | The pattern grammar refuses flags, `\w`, `\s` and `\b`. The line tries none of them. |
+| R-SOURCE-2 | A source card's links count as content (spec question SQ-2, as ruled; R-CARD-7 does not say). The suite tests it in a part past the line: the same card with a new link is no replay, emits `link.added` and answers its cursor; with the same links again it replays and emits nothing. |
 
 The cross-board tests also check parts of their rules that the lines leave out, each as its own part or check, so a
 failure there names the clause:

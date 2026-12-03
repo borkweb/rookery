@@ -82,6 +82,24 @@ def source_2(r):
              (mid(first), 2, "blocked", "open", "s"), "the ID, revision, rookery.status, rookery.inbox and channel")
     r.eq([e.get("type") for e in r.all_events(after=head)], ["message.edited"], "the events after the change")
 
+    def links():
+        # SQ-2: a card's links are content. The same card with a new link is a change: it is no replay, it adds the
+        # link, and its cursor is the link.added. With the same links again it is a replay and emits nothing.
+        to = f"beta:{mid(r.post(board='beta', channel='s2l'))}"
+        r.need(source_card(r, "T-L"), 201, what="the card T-L")
+        head = r.head()
+        a = source_card(r, "T-L", links=[to])
+        if r.expect(a, 200, what="the card T-L again with a new link"):
+            r.eq(bool(a.body.get("replayed")), False, "replayed with a new link")
+            r.eq([e.get("type") for e in r.all_events(after=head)], ["link.added"], "the events after the new link")
+            r.eq(a.at("cursor"), r.head(), "the cursor with a new link against the head after it")
+        head = r.head()
+        again = source_card(r, "T-L", links=[to])
+        if r.expect(again, 200, what="the card T-L with the same link again"):
+            r.eq(again.body.get("replayed"), True, "replayed with the same link")
+        r.eq(r.head(), head, "the head after the same card and link")
+    r.part("links on an update", links)
+
 
 @rule("R-SOURCE-3 a source card is written only by the actor <person>/source:<source>", area=AREA)
 def source_3(r):
