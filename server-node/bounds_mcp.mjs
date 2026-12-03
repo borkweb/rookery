@@ -72,11 +72,22 @@ before(async () => {
          INSERT INTO mcp_prefixes (person, prefix, opened_at) SELECT 'dave', printf('%08x', i), ? FROM c`,
         MAX_OPENED_PER_WINDOW - 1, T0,
       );
+      // erin is at the cap, for the plan of a refused open.
+      st.run(
+        `WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ?)
+         INSERT INTO mcp_prefixes (person, prefix, opened_at) SELECT 'erin', printf('%08x', i), ? FROM c`,
+        MAX_OPENED_PER_WINDOW, T0,
+      );
     });
     // The statements of an open and of the brief's card read use their indexes, and scan no table.
     const sessionPlans = plansOf(st, () => s.app.sessions.open('carol', 'plan', T0));
     for (const p of sessionPlans) assert.doesNotMatch(p, /SCAN mcp_prefixes(?! USING)/, p);
     assert.ok(sessionPlans.some((p) => /USING (COVERING )?INDEX sqlite_autoindex_mcp_prefixes_1|USING (COVERING )?INDEX mcp_prefixes_opened|PRIMARY KEY/.test(p)), sessionPlans.join('\n'));
+    // A refused open past the window cap also reads its oldest row for Retry-After, through mcp_prefixes_opened.
+    const refusedPlans = plansOf(st, () => assert.throws(() => s.app.sessions.open('erin', 'plan', T0), (e) => e.reason === 'rate_limited'));
+    assert.equal(refusedPlans.length, 3, refusedPlans.join('\n'));
+    for (const p of refusedPlans) assert.doesNotMatch(p, /SCAN mcp_prefixes(?! USING)/, p);
+    assert.match(refusedPlans[2], /SEARCH mcp_prefixes USING COVERING INDEX mcp_prefixes_opened/, refusedPlans[2]);
     const { callTool } = await import('./lib/tools.mjs');
     st.trace = [];
     await callTool({ app: s.app, person: 'alice', session: { agent: 'mcp:plan:00000000' } }, 'rookery_brief', { board: 'alpha', repo: 'big' });
