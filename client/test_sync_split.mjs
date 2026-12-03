@@ -138,3 +138,19 @@ test('W4 a write that splits goes on until every op of the oversized batch has a
     assert.deepEqual(outboxOps(b, {}, r).map((o) => o.state), ['attention']);
   } finally { await f.close(); }
 });
+
+test('W4 after a reply that fits, the next batch goes back to full size before it halves again', async () => {
+  const { b, f, r } = await paddedBox();
+  try {
+    await queuePosts(b, f, r, ['a', 'b', 'c', 'huge', 'd', 'e', 'f', 'g']);
+    f.clear();
+    assert.equal((await syncAsync(b, ['--now'], {}, r)).code, 0);
+    // Four posts of 6 MiB are over 20 MiB and three are not; each reply that fits sends the rest whole again.
+    assert.deepEqual(textsOf(f), [
+      ['a', 'b', 'c', 'huge', 'd', 'e', 'f', 'g'], ['a', 'b', 'c', 'huge'], ['a', 'b'],
+      ['c', 'huge', 'd', 'e', 'f', 'g'], ['c', 'huge', 'd'], ['c', 'huge'], ['c'],
+      ['huge', 'd', 'e', 'f', 'g'], ['huge', 'd', 'e'], ['huge', 'd'], ['huge'], ['d'], ['e', 'f', 'g'],
+    ]);
+    assert.deepEqual(outboxOps(b, {}, r).map((o) => [o.state, o.reason]), [['attention', 'too_large']]);
+  } finally { await f.close(); }
+});
