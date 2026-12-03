@@ -23,6 +23,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: node --version
       - run: npm test
+      - run: npm run test:server
       # One leg rebuilds the web UI from its lockfile, runs its tests, and fails when the committed bundle or the notices
       # differ from what the sources build, new files included.
       - name: build the web UI and check the committed bundle
@@ -68,7 +69,7 @@ jobs:
         with:
           node-version: '22'
       - uses: astral-sh/setup-uv@v5
-      - run: npm run test:server
+      # The node job runs npm run test:server on every leg. This job runs the races and the conformance suite.
       # C7: the race file passes 5 runs in a row, on top of the repeat counts inside it.
       - name: the race file, 5 runs in a row
         run: for i in 1 2 3 4 5; do node --test server-node/test_races.mjs || exit 1; done
