@@ -23,7 +23,8 @@ STARTUP_NAMES = [
     "R-TEST-1 GET /meta on the production start reports testMode: false",
 ]
 PROBE_NAMES = [
-    "R-TEST-9 write probe: 16 holds of 2000 ms at once, the last answer within 3 s",
+    "R-TEST-9 write probe: 16 holds of 2000 ms at once, each held its 2000 ms, all held at one time, the last answer "
+    "within 3 s",
     "R-TEST-9 long-poll probe: 15 long-polls and a post, each poll woken within 1 s",
 ]
 

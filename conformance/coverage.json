@@ -1542,7 +1542,7 @@
    "rule": "R-TEST-9",
    "part": "the probes before the R-SHARE-11 and R-SHARE-12 race groups",
    "category": "http",
-   "status": "tested",
+   "status": "pending",
    "area": "shared-tasks",
    "capability": "shared-tasks"
   },

@@ -80,6 +80,8 @@ class Coverage(unittest.TestCase):
         problems, _ = self.run_check()
         self.assertEqual(problems, ["R-CLAIM-2: marked tested, but no test name contains R-CLAIM-2",
                                     "R-TEST-9 (the two probes, and before the race groups of single tasks): marked "
+                                    "pending, but 2 tests name R-TEST-9; mark it tested",
+                                    "R-TEST-9 (the probes before the R-SHARE-11 and R-SHARE-12 race groups): marked "
                                     "pending, but 2 tests name R-TEST-9; mark it tested"])
 
     def test_the_categories_are_checked(self):
@@ -111,3 +113,9 @@ class Coverage(unittest.TestCase):
             caps = [e.get("capability") for e in entries if e["rule"] == rule]
             self.assertIn("shared-tasks", caps, rule)
             self.assertIn(None, caps, rule)
+
+    def test_one_part_of_a_split_rule_may_stay_pending(self):
+        parts = {e.get("part"): e["status"] for e in coverage.entries() if e["rule"] == "R-TEST-9"}
+        self.assertEqual(parts, {"the two probes, and before the race groups of single tasks": "tested",
+                                 "the probes before the R-SHARE-11 and R-SHARE-12 race groups": "pending"})
+        self.assertEqual(self.run_check()[0], [])

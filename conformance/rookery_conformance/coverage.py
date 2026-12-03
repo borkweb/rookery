@@ -3,7 +3,8 @@
 An entry names a rule and the Test line in it (`test`, counted from 1 in the rule's block; 1 when absent). A Test line
 that mixes kinds has one entry for each part, each with its own `part`. The categories:
 
-- `http`: an HTTP test. `status` is `pending` until a test whose name contains the rule ID exists, then `tested`.
+- `http`: an HTTP test. `status` is `pending` until a test whose name contains the rule ID exists, then `tested`. When a
+  rule's line is split into parts, a part may stay `pending` while another part of the rule is `tested`.
 - `covered-by:<targets>`: another test covers it. Targets are rule IDs, each with an `http` entry, or `fixture:<id>`,
   separated by commas.
 - `not-http`: only for a line that says "Not a server test" or "Not black-box testable", or a rule of
@@ -99,7 +100,9 @@ def check(behavior_path, coverage_path=COVERAGE, test_names=(), fixture_ids=()):
                 problems.append(f"{where}: an http entry needs status pending or tested, not {status!r}")
             elif status == "tested" and not tested:
                 problems.append(f"{where}: marked tested, but no test name contains {r}")
-            elif status == "pending" and tested:
+            elif status == "pending" and tested and not any(
+                    o.get("rule") == r and o.get("category") == "http" and o.get("status") == "tested" for o in entries):
+                # A rule whose parts are split may keep a part pending while another part is tested.
                 problems.append(f"{where}: marked pending, but {len(tested)} tests name {r}; mark it tested")
         elif kind == "covered-by":
             targets = [t.strip() for t in cat.split(":", 1)[1].split(",")] if ":" in cat else []

@@ -8,6 +8,7 @@ import unittest
 from double import ReplayDouble
 from live_double import CAPABILITIES, LiveDouble, meta
 from support import SEED, SPEC, cli, fixtures
+from rookery_conformance.registry import PROBE_NAMES
 from rookery_conformance.replay import is_race, is_shared
 
 BASELINE = [c for c in CAPABILITIES if c != "shared-tasks"]
@@ -185,7 +186,7 @@ class Cli(unittest.TestCase):
         for fid in races:
             at = out.index(f"PASS fixture {fid}")
             self.assertEqual(out[at - 2:at], [
-                f"PASS R-TEST-9 write probe: 16 holds of 2000 ms at once, the last answer within 3 s, before fixture {fid}",
+                f"PASS {PROBE_NAMES[0]}, before fixture {fid}",
                 f"PASS R-TEST-9 long-poll probe: 15 long-polls and a post, each poll woken within 1 s, before fixture {fid}"])
         self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 4)
         print("\n    " + "\n    ".join(line for line in out if "R-TEST-9" in line))
@@ -198,8 +199,8 @@ class Cli(unittest.TestCase):
             s.close()
         self.assertEqual(code, 1, "\n".join(out))
         fails = [line for line in out if line.startswith("FAIL")]
-        self.assertEqual(fails, [f"FAIL R-TEST-9 write probe: 16 holds of 2000 ms at once, the last answer within 3 s, "
-                                 f"before fixture {fid}" for fid in ("claim-and-lose", "same-key-claims")])
+        self.assertEqual(fails, [f"FAIL {PROBE_NAMES[0]}, before fixture {fid}"
+                                 for fid in ("claim-and-lose", "same-key-claims")])
         self.assertEqual(sum(line.startswith("PASS fixture ") for line in out), 37)
         self.assertTrue(out[-4].startswith("SUMMARY "), out[-4])
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
@@ -239,3 +240,19 @@ class Cli(unittest.TestCase):
         at = out.index(f"FAIL {rule.name}")
         self.assertEqual(out[at + 1], "    the check could not finish: TypeError: 'str' object has no attribute 'get'")
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
+
+    def test_a_check_that_returns_no_list_fails(self):
+        from unittest import mock
+        from rookery_conformance.registry import SuiteTest
+
+        rule = SuiteTest("R-MSG-3 (demo) a rule test that forgets to return its problems", "rule", "test",
+                         lambda ctx: None)
+        s = Servers(only=["meta"])
+        try:
+            with mock.patch("rookery_conformance.cli.RULE_TESTS", [rule]):
+                code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta"])
+        finally:
+            s.close()
+        self.assertEqual(code, 1, "\n".join(out))
+        at = out.index(f"FAIL {rule.name}")
+        self.assertEqual(out[at + 1], "    the check returned None, not a list of problems")

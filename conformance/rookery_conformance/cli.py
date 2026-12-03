@@ -76,6 +76,9 @@ def run_check(out, name, fn):
         problems = fn()
     except Exception as e:  # noqa: BLE001  one check's failure must not stop the run
         problems = [f"the check could not finish: {type(e).__name__}: {e}"]
+    if not isinstance(problems, list):
+        # A check returns its problems as a list; one that forgets to return them must not pass.
+        problems = [f"the check returned {problems!r}, not a list of problems"]
     out.line("FAIL" if problems else "PASS", name)
     out.issues(problems)
 
