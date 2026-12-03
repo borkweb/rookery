@@ -494,11 +494,13 @@ function handleBatch({ store, name, env, now, res, batch, full, out, outcomes, s
   });
   if (isRefusal(body)) {
     const range = body.contract ?? {};
-    const side = rangeAccepts(range, ours);
+    // Ruling 16: the client's last meta result decides, including a meta check run earlier in this same send.
+    const lastMeta = kvGet(store, 'meta')?.contract;
+    const metaAccepts = !!lastMeta && rangeAccepts(lastMeta, ours) === 'ok';
     store.tx(() => {
-      if (body.clientVersion === null && side === 'ok') {
-        // R-VER-C10: the client sent Rookery-Contract, the server saw none, and its range accepts the client: something
-        // between strips the header. Keep the mark; check again on the back-off.
+      if (body.clientVersion === null && metaAccepts) {
+        // R-VER-C10: the client sent Rookery-Contract, the server saw none, and its last meta range accepts the client:
+        // something between strips the header. Keep the mark; check again on the back-off.
         const step = (getMark(store, 'header_stripped')?.step ?? 0) + 1;
         setMark(store, 'header_stripped', { nextCheckAt: iso(now + jitter(env, metaDelayMs(step))), step });
       } else {
