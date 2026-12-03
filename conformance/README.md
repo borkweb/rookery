@@ -99,9 +99,40 @@ its rule, a server can break the rest of the rule and still pass. These are foll
 | R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |
 | R-SCHEMA-7 | The pattern grammar refuses flags, `\w`, `\s` and `\b`. The line tries none of them. |
 
+The cross-board tests also check parts of their rules that the lines leave out, each as its own part or check, so a
+failure there names the clause:
+
+| Rule | What the test checks past its line, from the rule's text |
+| --- | --- |
+| R-LINK-1 | A link from a reply gets `400 usage`. |
+| R-LINK-2 | The status of a card (its `rookery.status`), a plain message and a deleted message, beside the line's task. |
+| R-LINK-3 | The `kind` of a task, a card and a message, and their `message` and `task` against the thread view. |
+| R-LINK-4 | D-42: carol's stub of a labelled task with a reply equals her stubs of two plain tasks, up to the ID. |
+| R-LINK-5 | The answer follows the order of `ids`, and an unknown ID gets `404 message_not_found`. |
+| R-LINK-6 | The events of the thread's replies, and the keys of each stub event against a reader's event. |
+| R-LINK-7 | Resolving an unknown link gets `404 link_not_found`. |
+| R-LINK-8 | A remover who may not remove the link gets `404 link_not_found` first, once it is gone. |
+| R-VIEW-1 | A deleted card is not counted. D-42: carol's `403` for a board that holds tasks equals her `403`s for boards that hold nothing, board names masked. |
+| R-VIEW-2 | Pages with `limit` and `after`, the same events as `GET /events?ids=`, `404` for a message that is no task, and `truncated` for a task made from a root whose `message.posted` was pruned. |
+| R-VIEW-3 | Pages with a link made between them, `400` for a token never issued, `403` without `read`, and D-42 among stubs. |
+| R-SEARCH-1 | `strasse` does not find `Straße` (no full folding), a precomposed `é` does not find a decomposed one, a label value and an earlier revision are not searched, a reply is, and `wide=true` still finds an exact match. |
+| R-SEARCH-2 | `channel` narrows to a channel or a subtree, `limit=0` gets `400`, a bad `channel` comes before a bad `page`, and D-42 for `boards`. |
+| R-SEARCH-3 | D-42 for hits, with one hit a page, and a search over a lapsed claim writes nothing (R-MSG-13). |
+| R-BATCH-1 | The ops' `message.posted` events come in the order of the ops. |
+| R-BATCH-4 | The batch's own `Rookery-Agent` is ignored. |
+| R-BATCH-5 | An op's error and a replayed op are compared too, beside the line's post. |
+| R-BATCH-6 | An op that failed runs again, so it succeeds once its condition holds. |
+| R-BATCH-8 | A permission error fails only its op; an old version and no token refuse the whole batch. |
+| R-MOVE-1 | Links move with the root, earlier events stay on the old board, and a blocked task keeps its state. |
+| R-MOVE-2 | A move to the same board gets `400 usage`. |
+| R-MOVE-4 | A reply, an edit and a task operation on the old path, beside the line's read. |
+| R-MOVE-5 | Links and `GET /refs` name the new board, and completing a moved need readies its waiter. |
+
 ## Known limits
 
 - R-FILE-4 and R-FILE-5 compare carol's answer for a file she may not read with her answers for files nobody uploaded: two about one unknown hash and one about a second (DEFAULT D-42). The answers may differ only in the hash, in values derived from it (such as an ETag) and in per-request noise, matched token by token. A key or header that a correct server sends on some answers and not on others, such as a sampled trace header, is in none of the unknown answers when it happens to come only with carol's, so the test then fails at random.
+- The cross-board tests use the same comparison for D-42: stubs, backlinks and search hits against those of other
+  items, and `403`s for boards against those for other boards, each masked by its own ID or board name.
 - In the same comparison, a string that varies between the unknown answers, as per-request noise or as a value derived from the hash, is matched against the tokens that all three share at its start and its end, with anything between. A leak inside that varying middle span passes.
 - R-TASK-2 lets unblock and reopen go to `waiting` (and R-NEEDS-5 has the matching clause), but a single task cannot get there over HTTP: a claim needs `ready`, so every need of a task that is later blocked or failed is already `completed`, and `needs` is refused on a blocked or failed task. No test checks those cells. They may matter for shared tasks in wave 4.
 
