@@ -139,6 +139,13 @@ test('meta is the local profile: server local, no test mode, no shared tasks, th
     assert.equal(r.status, 404, path);
     assert.equal(r.json.reason, 'route_not_found', path);
   }
+  // Wave 4 C12: the local profile serves no shared tasks, so join and finish are routes it does not have.
+  for (const op of ['join', 'finish']) {
+    const path = `/boards/general/tasks/msg_0000000000aa/${op}`;
+    const r = await uiRequest(ui, { method: 'POST', path, body: op === 'finish' ? { outcome: 'completed' } : {} });
+    assert.equal(r.status, 404, path);
+    assert.equal(r.json.reason, 'route_not_found', path);
+  }
 });
 
 test('me maps the actor: no Rookery-Agent is user, a profile p is user/p (R-UI-C4)', async () => {
