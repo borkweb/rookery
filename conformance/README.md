@@ -90,11 +90,12 @@ A server conforms to a contract version when a run with both starts, no switch a
 
 ## Test lines narrower than their rules
 
-Each rule test does what its `Test:` line says, no more. Where the line checks less than its rule, a server can break the
-rest of the rule and still pass. These are follow-ups for the contract's Test lines:
+Each rule test does what its `Test:` line says, and no more unless this table says so. Where the line checks less than
+its rule, a server can break the rest of the rule and still pass. These are follow-ups for the contract's Test lines:
 
 | Rule | What the rule says that the Test line does not check |
 | --- | --- |
+| R-CLAIM-7 | Claim-ready takes the oldest matching ready task. The line never has two ready tasks that the actor may claim, so it cannot see the order. The suite tests the rule here: a part past the line makes two ready tasks in `o/` and expects claim-ready to take the older. |
 | R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |
 | R-SCHEMA-7 | The pattern grammar refuses flags, `\w`, `\s` and `\b`. The line tries none of them. |
 
