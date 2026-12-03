@@ -1,25 +1,15 @@
-# The rule tests that ci/conformance.sh runs against server-node: every core, messages and tasks rule test that passes
-# in full on the parts that have landed (B1 to B3). Each part adds the rule IDs it makes pass. A run without
+# The rule tests that ci/conformance.sh runs against server-node: every core, messages, tasks and cross-board rule test
+# that passes in full on the parts that have landed (B1 to B4). Each part adds the rule IDs it makes pass. A run without
 # --fixtures-only always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9,
 # R-TEST-10) as well.
 #
 # Core rule tests left out, and what each waits for:
-#   R-IDEM-2                      B4: move (POST /messages/{id}/move)
-#   R-ID-5                        B4: links and GET /refs
 #   R-MSG-14                      B5: MCP (POST /mcp)
-#   R-PERM-3                      B4: links, counts, task history, backlinks, search, move
-#   R-PERM-5                      B4: links
 #
 # Messages rule tests left out:
-#   R-REV-3                       B4: move (POST /messages/{id}/move)
 #   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
 #
 # Tasks rule tests left out:
-#   R-INBOX-1                     B4: links (its link item part)
-#   R-INBOX-6                     B4: links (its link notice part)
-#   R-INBOX-10                    B4: links (link notices)
-#   R-NEEDS-6                     B4: GET /refs
-#   R-CARD-7                      B4: links (a card's links)
 #   R-CLAIM-4                     B5: MCP (rookery_brief)
 #   R-SOURCE-3                    B5: MCP (rookery_card)
 #   R-SOURCE-6                    B5: MCP (rookery_resolve)
@@ -47,8 +37,10 @@ R-ID-1
 R-ID-2
 R-ID-3
 R-ID-4
+R-ID-5
 
 R-IDEM-1
+R-IDEM-2
 R-IDEM-3
 R-IDEM-4
 R-IDEM-5
@@ -59,6 +51,8 @@ R-IDEM-9
 
 R-PERM-1
 R-PERM-2
+R-PERM-3
+R-PERM-5
 
 R-PREC-1
 R-PREC-2
@@ -123,6 +117,7 @@ R-OWN-3
 
 R-REV-1
 R-REV-2
+R-REV-3
 R-REV-4
 
 R-SCHEMA-1
@@ -137,6 +132,7 @@ R-CARD-2
 R-CARD-3
 R-CARD-4
 R-CARD-6
+R-CARD-7
 
 R-CLAIM-1
 R-CLAIM-2
@@ -146,13 +142,16 @@ R-CLAIM-6
 R-CLAIM-7
 R-CLAIM-8
 
+R-INBOX-1
 R-INBOX-2
 R-INBOX-3
 R-INBOX-4
 R-INBOX-5
+R-INBOX-6
 R-INBOX-7
 R-INBOX-8
 R-INBOX-9
+R-INBOX-10
 
 R-LEASE-1
 R-LEASE-2
@@ -168,6 +167,7 @@ R-NEEDS-2
 R-NEEDS-3
 R-NEEDS-4
 R-NEEDS-5
+R-NEEDS-6
 
 R-PROOF-1
 R-PROOF-2
@@ -194,3 +194,38 @@ R-TASK-5
 R-TASK-6
 R-TASK-7
 R-TASK-8
+
+# Cross-board (B4).
+R-LINK-1
+R-LINK-2
+R-LINK-3
+R-LINK-4
+R-LINK-5
+R-LINK-6
+R-LINK-7
+R-LINK-8
+
+R-MOVE-1
+R-MOVE-2
+R-MOVE-3
+R-MOVE-4
+R-MOVE-5
+R-MOVE-6
+
+R-BATCH-1
+R-BATCH-2
+R-BATCH-3
+R-BATCH-4
+R-BATCH-5
+R-BATCH-6
+R-BATCH-7
+R-BATCH-8
+R-BATCH-9
+
+R-SEARCH-1
+R-SEARCH-2
+R-SEARCH-3
+
+R-VIEW-1
+R-VIEW-2
+R-VIEW-3

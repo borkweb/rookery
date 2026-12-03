@@ -7,6 +7,7 @@
 // Every op is its own atomic step, and a failed op undoes nothing before it (R-BATCH-2). The batch is one request: its
 // ops share the request's match budget (R-SCHEMA-7). Version, authentication and the route of /batch are checked
 // once, by the HTTP layer, so their errors refuse the whole batch (R-BATCH-8).
+import { setImmediate as turn } from 'node:timers/promises';
 import { ApiError, fail, usage } from '../errors.mjs';
 import { linkRow } from '../links.mjs';
 import { cursorOf } from '../model.mjs';
@@ -80,6 +81,8 @@ async function batch(ctx, a) {
   const gone = new Map(); // index -> 'failed' or 'was skipped'
   let first = null;
   for (const [i, o] of a.ops.entries()) {
+    // A turn of the event loop before each op, so other requests are served between the ops of a long batch.
+    if (i > 0) await turn();
     // R-BATCH-9: a dependency that failed or was skipped wins over stopOnError (DEFAULT D-66).
     const dep = (o.dependsOn ?? []).find((d) => gone.has(d));
     if (dep !== undefined) {

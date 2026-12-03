@@ -78,8 +78,8 @@ jobs:
       # C7: the race file passes 5 runs in a row, on top of the repeat counts inside it.
       - name: the race file, 5 runs in a row
         run: for i in 1 2 3 4 5; do node --test server-node/test_races.mjs || exit 1; done
-      # The bounds of the task routes, timed at full size, alone: it seeds 100,000 tasks and is not in the
-      # test:server glob (server-node/README.md, "Resource bounds").
+      # The bounds of the task and cross-board routes, timed at full size, one file at a time: they seed 100,000
+      # tasks and are not in the test:server glob (server-node/README.md, "Resource bounds").
       - name: the timed resource bounds
         run: npm run test:bounds
       # The acceptance gate: the conformance suite against both starts.

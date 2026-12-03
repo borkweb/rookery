@@ -50,7 +50,7 @@ with the start-up checks and the probes. Each part adds its own; `rules.txt` nam
 waits for. Set `CONFORMANCE_DIR` to run the suite from another checkout.
 
 The Node tests are smoke and unit tests: `npm run test:server`. The timed resource bounds are not in that glob: `npm
-run test:bounds` runs `bounds_tasks.mjs` alone (see "Resource bounds"). The acceptance gate is the conformance suite.
+run test:bounds` runs `bounds_tasks.mjs` and then `bounds_cross.mjs`, one at a time (see "Resource bounds"). The acceptance gate is the conformance suite.
 `test_fixtures_smoke.mjs` replays the B1 fixtures with a small Node replayer that checks no JSON Schema; it is not
 acceptance evidence.
 
@@ -450,6 +450,44 @@ How each is kept bounded:
   1 to 12 ms over 10,000. Nothing in the contract bounds a board's tasks. `test_work.mjs` pins the plan, so a change
   that scans the whole table, or reads the rows into JavaScript, fails; it does not make the read shorter.
 
+## Resource bounds (B4)
+
+The cross-board routes follow the same two forms. `test_cross_work.mjs` (in `npm run test:server`) counts the work of
+a link add, a link read, a notice resolve, `GET /refs`, a move, counts, history, backlinks and search at N and 10 N,
+with unrelated links, tasks, claimed tasks, cards, posts and events grown between the two: each statement must use
+its named index and scan no table, and read the same rows into JavaScript at 10 N as at N (search: only its hits).
+`bounds_cross.mjs` (`npm run test:bounds`, after `bounds_tasks.mjs`; about 5 s) times each case over HTTP against a
+server in its own process: the median of 3 runs at full size against the median of 5 at a tenth, at most 15 times; a
+batch of `maxBatchOps` ops must let a `GET /meta` beside it answer in under half its time; every request must end
+within 5 s.
+
+| Input | Bound | Over the bound | Measured at the bound |
+| --- | --- | --- | --- |
+| Ops of a batch | `maxBatchOps` (100 by default) (R-BATCH-7) | `400 usage`, nothing applied | 100 posts: 466 to 485 ms, `GET /meta` beside it 1 to 5 ms; with every `dependsOn` (4,950 indexes), the same |
+| `dependsOn` of one op | distinct indexes of earlier ops, so at most the op's own index (R-BATCH-9) | `400 usage`, nothing applied | in the row above |
+| Matching work of a batch | one match budget for the whole batch (ruling 7) | the op that passes it: `422 invalid_block` | |
+| Labels set by a batch op | the label cap of a message, on each op that sets labels (post, reply, label, card, task create) | that op: `400 invalid_label` | |
+| Links from one message, and links to one message | 1,000 each (`MAX_LINKS`) (see "Spec questions") | `400 usage` | a claim whose target has 1,000 links opens 1,000 notices in 8 to 16 ms, against 5 to 9 ms for 100 |
+| IDs of one `GET /refs` | 500 (`MAX_REFS`) | `400 usage` | |
+| Links of one card | 100 (`MAX_CARD_LINKS`) | `400 usage` | |
+| Replies a move carries | none: a move takes the whole thread (R-MOVE-1), in set updates by `re` | | 10,000 replies: 17 to 28 ms, against about 7 ms for 1,000 |
+| `q` of a search | 200 characters (R-SEARCH-1) | `400 usage` | |
+| Messages a search walks | none: every message of the store, newest first, until `limit` + 1 hits (see below) | | a `q` of 200 characters that matches nothing over 100,000 messages: 9 to 13 ms, against 2 to 6 ms over 10,000; a page of 500 hits: about 5 ms |
+| A page of search, backlinks or history | `limit` at most `maxPageSize` (a larger one is served as `maxPageSize`; 0 is `400 usage`) | clamped | a history page of 100 in a thread of 10,000 events, first or after 500: 1 to 4 ms |
+| Counts | three aggregate reads through `tasks_board_state`, `tasks_claims` and `message_labels_kv` | | 100,000 tasks: 4 to 6 ms |
+
+- **Search.** A substring has no index. The read walks the store's messages newest first by `seq` inside SQLite
+  (`NOT INDEXED`: the board index would read every message of the boards and sort the hits) and stops at `limit` +
+  1 hits, so only hits come into JavaScript. When hits are few, its work is linear in the messages of the store, all
+  boards included (see "Spec questions").
+- **A move.** One update for the root and one for its replies (`messages_re`), plus its task and source card key,
+  and two events; links need no update (a link's board is its source's board), and no row comes into JavaScript for
+  each reply.
+- **Link notices.** A status change opens a notice for each link to the message and its root, through `links_to`.
+  `MAX_LINKS` bounds them.
+- **A batch.** Each op is one request's work, through the same runner, with a turn of the event loop before each op,
+  so a batch's work is linear in its op count, and other requests are served between its ops.
+
 ## Spec questions
 
 server-node takes these choices where the contract is silent or contradicts itself. Each is parked for a contract
@@ -463,7 +501,7 @@ change.
 | `^` followed by a quantifier, such as `^*a`. RFC 9485 has no anchors; R-SCHEMA-7 adds them, and engines differ on a quantified anchor. | `invalid_schema`: a quantifier needs something to repeat. |
 | The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"); a class is one instruction, and its search is charged to the match budget. The contract names no limit, so another server may accept a pattern that server-node refuses. |
 | The matching work of one request. The contract names no limit on the length of a string that a pattern is matched against, nor on the blocks of a message. | A request whose pattern matches would take more than 20,000,000 steps ((code points + 1) times pattern cost, summed over every block of the request) gets `422 invalid_block`, with a message that names the budget (see "Schema patterns"). Another server may accept such a request. |
-| The unit of the match budget. | One budget for each request: every block of a message shares it, and the intent for B4 and B5 is that every op of a batch or MCP call does too; the client makes one for each write. A pattern costs its instructions plus the search of its classes and the reads of its categories, for each code point. So 200 blocks, each within the budget alone, are refused together, and a batch op past the budget gets `422 invalid_block` as its result. |
+| The unit of the match budget. | One budget for each request: every block of a message shares it, and every op of a batch does too (ruling 7; `test_batch.mjs`); the intent for B5 is that every op of an MCP call does too; the client makes one for each write. A pattern costs its instructions plus the search of its classes and the reads of its categories, for each code point. So 200 blocks, each within the budget alone, are refused together, and a batch op past the budget gets `422 invalid_block` as its result. |
 | R-FILE-3 says an upload never shows whether another person uploaded the file. The store keeps one copy of each file, by its SHA-256. | One copy for each SHA-256: an upload of bytes the server already holds skips the write, so it answers faster (about 25 ms against 70 ms for 20 MiB). The answer itself is the uploader's own record either way. Per-uploader copies would close the timing difference at the cost of storage. |
 | R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
 | How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |
@@ -480,7 +518,15 @@ change.
 | How many labels a message may have. The contract names no per-message label limit: R-LABEL-1 limits each key and value, not their number or their sum, and R-EVT-12 stores the message, its labels included, with each event. | At most 64 caller labels for each message, where `board.*` and `rookery.*` labels do not count, and at most 16 KiB of label keys and values (UTF-8), where all labels count. A write that sets caller labels and would take the message past a limit, or further past one, gets `400 invalid_label`, with a message that names the limit, and the client refuses the same writes. Another server may accept a message that server-node refuses. Events keep their full copy of the message (R-EVT-12): events that referred to shared labels would show a later change to them. At the cap, a fan-out of 1,000 waiters or 500 lapses takes about 160 ms; before it, with about 1 MB of labels on each task, about 7 s (see "Resource bounds"). |
 | `GET /inbox` has no page and no sign of a cut. | Every open item, oldest first: server-node leaves nothing out. 30,001 items answer in about 150 ms (see "Resource bounds"). |
 | R-LEASE-2 records every lapse of a board "first", and "the expiry is its own atomic step". | server-node reads "its own atomic step" as: each expiry is atomic, and apart from the write's own step. Each expiry's state change, `task.expired` and `task.ready` commit together, in a transaction of up to 500 expiries, with a turn of the event loop between transactions, so 10,000 lapses do not stop the server for half a second. Every lapse on the board is recorded before the write's idempotency lookup and its own events, and stays recorded when the write fails. Each transaction reads the lapsed claims again inside itself, so a lapse is recorded exactly once, even when another write runs between two transactions and records lapses too. |
-| A card's `links` (R-CARD-7) need links, which B4 serves. | A card with a non-empty `links` gets `400 usage` until B4. |
+| How many links a message may have. R-LINK has no limit, and a status change opens a notice for every link to the message (R-LINK-7). | At most 1,000 links from one message and 1,000 to one message; the next gets `400 usage`, with a message that names the limit. |
+| How many IDs one `GET /refs` may name. | At most 500; more gets `400 usage`. |
+| How many links one card may make (R-CARD-7). | At most 100; more gets `400 usage`, and nothing is written. |
+| The messages one search reads. R-SEARCH-1 asks for a substring match on the folded text, which no index serves. | The search walks every message of the store, newest first, until it has `limit` + 1 hits: linear in the store when hits are few (about 10 ms over 100,000 messages). Accepted with this measurement; a full-text index would change what a substring matches. |
+| A search, backlinks or history `limit` over `maxPageSize`. The conformance suite's double refuses it with `400 usage`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
+| A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). The conformance double overwrites only `target.status`, and shows the lapsed `task`. |
+| Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
+| A batch op whose single endpoint this server does not serve (`task.join`, `task.finish` without `shared-tasks`). | A route error: `404 route_not_found` for the whole batch, nothing applied (R-BATCH-8). |
+| A batch whose own `Rookery-Agent` header is set. | Ignored: each op's `agent` sets its actor (R-BATCH-4). |
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
 | R-SOURCE-2 lists what a source card update replaces (the block, the text, the status and the inbox) and says nothing of attachments. R-MSG-7 makes attachments immutable apart from that update. | An update sets the attachments as a new card with the same content would: the request's attachments, then each file of its proof (R-PROOF-9), with their file references. So the card attaches the file its block names, and a reader of the board reads that file through it. Test: `test_cards.mjs`, "an update with file proof attaches the file, as a new card does, and the board reads it". |
 | R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
@@ -496,7 +542,8 @@ change.
 | `lib/store.mjs` | The SQLite store, its migrations and its transactions. |
 | `lib/model.mjs` | IDs, cursors, the message object, events and stubs. |
 | `lib/schemas.mjs` | The JSON Schema subset, block data checks and the built-in schemas. Patterns go through `client/lib/iregexp.mjs`. |
-| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`. |
+| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`, and the cross-board routes of B4 (`cross` lists them): `links` (links, notices, `GET /refs`), `move`, `views` (counts, history, backlinks, search) and `batch`. |
+| `lib/links.mjs`, `lib/pages.mjs` | The link model (references, targets, stubs, notices' targets) and signed page tokens. |
 | `lib/tasks.mjs`, `lib/proof.mjs` | The task model (state, claims, leases and their expiry, needs) and proof items. |
 | `lib/labels.mjs` | Message labels as rows: a message's labels in their order, one label, and the SQL of a label condition. |
 | `lib/config.mjs`, `lib/version.mjs`, `lib/ijson.mjs`, `lib/clock.mjs`, `lib/notify.mjs`, `lib/errors.mjs` | Config checks, the version range, I-JSON parsing, the test clock, long-poll wake-ups, error codes. |

@@ -23,3 +23,11 @@ claim-replay-after-end
 same-key-claims
 create-claim-replay
 person-matches-actors
+# B4
+link-stub
+batch-partial-failure
+batch-depends-on
+search-text
+board-counts
+task-history
+backlinks-stub
