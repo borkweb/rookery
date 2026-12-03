@@ -44,22 +44,23 @@ class Coverage(unittest.TestCase):
         print("\n    " + coverage.describe(counts))
 
     def test_every_landed_entry_is_tested_and_no_other(self):
-        # core, messages and tasks have landed whole. A shared-tasks part of a tasks rule has its own area and stays
-        # pending: shared tasks are not served yet.
+        # core, messages and tasks have landed whole, and cross-board family by family. A shared-tasks part of a
+        # rule has its own area and stays pending: shared tasks are not served yet.
         http = [e for e in coverage.entries() if e.get("category") == "http"]
 
         def landed(e):
-            return e["area"] in ("core", "messages", "tasks")
+            return e["area"] in ("core", "messages", "tasks") or (e["area"] == "cross-board" and
+                                                                  e["rule"].startswith(("R-LINK-",)))
 
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (166, 62))
+                         (174, 54))
 
     def test_a_deleted_entry_fails(self):
-        self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-LINK-2")))
+        self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-SHARE-1")))
         problems, _ = self.run_check()
-        self.assertEqual(problems, ["R-LINK-2: Test line 1 has no entry in coverage.json"])
+        self.assertEqual(problems, ["R-SHARE-1: Test line 1 has no entry in coverage.json"])
 
     def test_a_new_test_line_fails(self):
         with open(self.beh, "a") as f:
@@ -84,11 +85,11 @@ class Coverage(unittest.TestCase):
 
     def test_tested_without_a_test_and_pending_with_one_fail(self):
         def edit(es):
-            next(e for e in es if e["rule"] == "R-LINK-2")["status"] = "tested"
+            next(e for e in es if e["rule"] == "R-SHARE-1")["status"] = "tested"
             next(e for e in es if e["rule"] == "R-TEST-9")["status"] = "pending"
         self.edit_coverage(edit)
         problems, _ = self.run_check()
-        self.assertEqual(problems, ["R-LINK-2: marked tested, but no test name contains R-LINK-2",
+        self.assertEqual(problems, ["R-SHARE-1: marked tested, but no test name contains R-SHARE-1",
                                     "R-TEST-9 (the two probes, and before the race groups of single tasks): marked "
                                     "pending, but 2 tests name R-TEST-9; mark it tested",
                                     "R-TEST-9 (the probes before the R-SHARE-11 and R-SHARE-12 race groups): marked "
@@ -96,15 +97,15 @@ class Coverage(unittest.TestCase):
 
     def test_the_categories_are_checked(self):
         def edit(es):
-            next(e for e in es if e["rule"] == "R-LINK-2").update(category="not-http", reason="x")
+            next(e for e in es if e["rule"] == "R-SHARE-1").update(category="not-http", reason="x")
             next(e for e in es if e["rule"] == "R-ID-6")["category"] = "covered-by:R-NOPE-1"
             next(e for e in es if e["rule"] == "R-MSG-3").update(category="client")
         self.edit_coverage(edit)
         problems, _ = self.run_check()
         self.assertEqual(sorted(problems), [
             "R-ID-6: covered by R-NOPE-1, which has no http entry",
-            "R-LINK-2: not-http only for a line that says so or a rule of README item 4",
-            "R-MSG-3: client only for a -C rule or a line that says Client test or Client rule"])
+            "R-MSG-3: client only for a -C rule or a line that says Client test or Client rule",
+            "R-SHARE-1: not-http only for a line that says so or a rule of README item 4"])
 
     def test_a_test_line_that_names_shared_tasks_needs_a_shared_part(self):
         def merge(entries):

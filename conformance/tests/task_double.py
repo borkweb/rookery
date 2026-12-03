@@ -4,7 +4,7 @@ the rule tests.
 It stands in for `Client` under `kit.Run` and the replayer: `send(method, path, headers, body, timeout)` returns a
 `Response`. It serves posts, replies, edits, deletes, reactions, labels, channels and user schemas; files; tasks and
 their operations, claims, leases on the test clock and lapses; needs; proof; cards and source cards; the inbox and
-resolve; links and `/refs`; events (with a long-poll wait), the head and `/meta`. Every answer passes through the kit's
+resolve; links, their removal and `/refs`; events (with a long-poll wait), the head and `/meta`. Every answer passes through the kit's
 schema and record checks, as a server's does.
 
 It is built from behavior.md and the schemas, and checked against the recorded task fixtures (test_task_double.py
@@ -144,6 +144,23 @@ BUGS = {
     "no_held_records": "the server keeps no held-claim records, so a holder operation must present the claim's "
                        "credentials (R-CLAIM-6 fails; the R-TASK-2 table does not)",
     "token_in_task_item": "a blocked task's inbox item names the token of the claim that blocked it (R-CLAIM-4)",
+    "link_shared_pair": "a second person who links the same pair gets the first person's link as a replay (R-LINK-1)",
+    "link_from_reply": "a reply may be the source of a link (R-LINK-1)",
+    "link_status_stored": "a link's target status is the stored task state, with no lazy expiry (R-LINK-2)",
+    "link_card_message": "a link to a card has the status message, not the card's rookery.status (R-LINK-2)",
+    "full_without_task": "a full target of a task leaves out the task (R-LINK-3)",
+    "stub_kind": "a stub target also carries its kind (R-LINK-4)",
+    "stub_author": "a stub target's ref names the target's author in place of the server (R-LINK-4)",
+    "refs_unknown_skipped": "GET /refs leaves out an unknown ID instead of answering 404 (R-LINK-5)",
+    "refs_sorted": "GET /refs answers in the order of the IDs' text, not the order asked (R-LINK-5)",
+    "stub_event_payload": "a stub event keeps its payload (R-LINK-6)",
+    "stub_event_board_only": "GET /events?ids= leaves out the events of a thread's replies (R-LINK-6)",
+    "notice_on_lapse": "an inbox read opens a link notice for a lapse that no write has recorded (R-LINK-7)",
+    "notice_keeps_first": "a replaced link notice keeps the first notice's previousStatus (R-LINK-7)",
+    "link_remove_author": "the source message's author may remove another person's link (R-LINK-8)",
+    "link_remove_any_actor": "any actor of the link creator's person may remove the link (R-LINK-8)",
+    "link_remove_owner_first": "a link removal checks the remover before the link, so an unknown link gets 403 "
+                               "(R-LINK-8)",
 }
 
 
@@ -384,6 +401,10 @@ class TaskDouble:
             return 200, {"channels": [{"channel": c, "count": counts[c]} for c in names]}
         if len(rest) == 2 and rest[0] == "messages":
             return 200, self.thread_view(self.find(b, rest[1], live=False), actor)
+        if len(rest) == 3 and rest[0] == "messages" and rest[2] == "links":
+            rec = self.find(b, rest[1], live=False)
+            return 200, {"links": [self.view_link(lk, actor) for lk in self.links.values() if lk["from"] == rec["id"]],
+                         "cursor": self.head()}
         if len(rest) == 3 and rest[0] == "tasks" and rest[2] == "history":
             rec = self.task_rec(b, rest[1])
             after = int((q.get("after") or "c0")[1:] or 0)
@@ -478,6 +499,8 @@ class TaskDouble:
                 return 200, self.resolve(actor, b, mid, body)
             if m == "POST" and rest[2:] == ["links"]:
                 return self.link_add(actor, b, mid, body)
+            if m == "DELETE" and len(rest) == 4 and rest[2] == "links":
+                return 200, self.link_remove(actor, b, mid, rest[3])
         raise Err(404, "route_not_found")
 
     # --- messages ---
@@ -729,7 +752,8 @@ class TaskDouble:
     def stub_event(self, e):
         out = {k: v for k, v in self.public(e).items() if k != "message"}
         rec = self.msgs[e["_root"]]
-        out["payload"] = {}
+        if "stub_event_payload" not in self.bugs:
+            out["payload"] = {}
         out["stub"] = {"ref": self.qid(rec["board"], rec["id"]), "board": rec["board"], "id": rec["id"],
                        "status": e["message"]["labels"].get("board.task", "message"), "stub": True}
         return out
@@ -758,7 +782,7 @@ class TaskDouble:
                 continue
             if e["board"] in boards:
                 found.append(self.public(e))
-            elif e.get("_mid") in ids or e.get("_root") in ids:
+            elif e.get("_mid") in ids or (e.get("_root") in ids and "stub_event_board_only" not in self.bugs):
                 found.append(self.public(e) if self.can_read(person, e["board"]) else self.stub_event(e))
         page = found[:limit]
         more = len(found) > limit
@@ -1459,6 +1483,8 @@ class TaskDouble:
         return person_of(rec["task"]["owner"])
 
     def inbox(self, person, q):
+        if "notice_on_lapse" in self.bugs:
+            self.notice_check(recorded=False)
         boards = [x for x in (q.get("boards") or "").split(",") if x] or list(self.boards)
         items = []
         for i in self.order:
@@ -1546,17 +1572,21 @@ class TaskDouble:
         if rec["deleted"]:
             return "deleted"
         if rec["task"]:
-            return rec["task"]["state"] if recorded else self.state_of(rec)
+            return rec["task"]["state"] if recorded or "link_status_stored" in self.bugs else self.state_of(rec)
+        if "link_card_message" in self.bugs:
+            return "message"
         return rec["m"]["labels"].get("rookery.status") or "message"
 
     def target(self, rec, person):
         out = {"ref": self.qid(rec["board"], rec["id"]), "board": rec["board"], "id": rec["id"],
                "status": self.status_of(rec)}
-        if person is not None and not self.can_read(person, rec["board"]):
-            return dict(out, stub=True)
         kind = "task" if rec["task"] else "card" if rec["m"]["labels"].get("rookery.card") else "message"
+        if person is not None and not self.can_read(person, rec["board"]):
+            if "stub_author" in self.bugs:
+                out["ref"] = f"{person_of(rec['m']['by'])}:{rec['board']}:{rec['id']}"
+            return dict(out, stub=True, **({"kind": kind} if "stub_kind" in self.bugs else {}))
         out.update(stub=False, kind=kind, message=self.view_message(rec))
-        if rec["task"]:
+        if rec["task"] and "full_without_task" not in self.bugs:
             out["task"] = self.view_task(rec)
         return out
 
@@ -1578,22 +1608,45 @@ class TaskDouble:
         tb, tid = self.parse_ref(body["to"], b)
         self.sweep(b, actor)
         rec = self.find(b, mid)
-        if rec["m"]["re"]:
+        if rec["m"]["re"] and "link_from_reply" not in self.bugs:
             raise Err(400, "usage")
         self.find(tb, tid, live=False)
         for lk in self.links.values():
-            if lk["from"] == mid and lk["to"] == tid and person_of(lk["by"]) == person_of(actor):
+            if lk["from"] == mid and lk["to"] == tid and (person_of(lk["by"]) == person_of(actor) or
+                                                          "link_shared_pair" in self.bugs):
                 return 200, {"link": self.view_link(lk, actor), "cursor": self.head(), "replayed": True}
         lid = self.new_link(actor, rec, tb, tid)
         return 201, {"link": self.view_link(self.links[lid], actor), "cursor": self.head()}
 
-    def notice_check(self):
+    def notice_check(self, recorded=True):
         """Open or replace a link notice when a recorded event changed a target's status (R-LINK-7)."""
         for lid, lk in self.links.items():
-            now = self.status_of(self.msgs[lk["to"]], recorded=True)
+            now = self.status_of(self.msgs[lk["to"]], recorded=recorded)
             if now != lk["seen"]:
-                self.notices[lid] = {"previous": lk["seen"], "seq": self.next_seq(), "at": stamp(self.now())}
+                first = self.notices.get(lid, {}).get("previous") if "notice_keeps_first" in self.bugs else None
+                self.notices[lid] = {"previous": first or lk["seen"], "seq": self.next_seq(), "at": stamp(self.now())}
                 lk["seen"] = now
+
+    def link_remove(self, actor, b, mid, lid):
+        """R-LINK-8: the link's creator, the creator's person acting directly, or a manager of the source board."""
+        self.need_perm(actor, b, "write")
+        rec = self.find(b, mid, live=False)
+        lk = self.links.get(lid)
+        mine = actor == (lk or {}).get("by") or actor == person_of((lk or {}).get("by") or "")
+        if "link_remove_any_actor" in self.bugs and lk is not None:
+            mine = mine or person_of(actor) == person_of(lk["by"])
+        if "link_remove_author" in self.bugs:
+            mine = mine or person_of(actor) == person_of(rec["m"]["by"])
+        if "link_remove_owner_first" in self.bugs and not mine and "manage" not in self.perms(person_of(actor), b):
+            raise Err(403, "message_not_owned")
+        if lk is None or lk["from"] != rec["id"]:
+            raise Err(404, "link_not_found")
+        if not mine and "manage" not in self.perms(person_of(actor), b):
+            raise Err(403, "message_not_owned")
+        view = self.view_link(lk, actor)
+        del self.links[lid]
+        self.notices.pop(lid, None)
+        return {"link": view, "cursor": self.emit(b, "link.removed", actor, {"link": view}, rec)}
 
     def link_resolve(self, actor, b, lid, body):
         self.need_perm(actor, b, "read")
@@ -1614,6 +1667,10 @@ class TaskDouble:
             b, mid = self.parse_ref(ref, None)
             rec = self.msgs.get(mid)
             if rec is None or (b and rec["board"] != b):
+                if "refs_unknown_skipped" in self.bugs:
+                    continue
                 raise Err(404, "message_not_found")
             out.append(self.target(rec, None if "refs_full_unreadable" in self.bugs else person_of(actor)))
+        if "refs_sorted" in self.bugs:
+            out.sort(key=lambda x: x["ref"])
         return {"refs": out, "cursor": self.head()}

@@ -1112,49 +1112,49 @@
   {
    "rule": "R-LINK-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-LINK-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-LINK-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-LINK-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-LINK-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-LINK-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-LINK-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-LINK-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
