@@ -40,3 +40,27 @@ test('rookery ui answers unavailable with 503 and Retry-After (R-IDEM-6)', () =>
   assert.equal(r.headers['Retry-After'], '1');
   assert.equal(r.body.reason, 'unavailable');
 });
+
+test('after a request with the scope fails, the requests that waited on it still run one at a time: one runs, the next replays it (R-IDEM-5, R-IDEM-6)', async () => {
+  const r = createReplays();
+  let reject;
+  const first = r.once('s', () => new Promise((_, no) => { reject = no; }), { keep, replay });
+  let calls = 0;
+  let running = 0;
+  let most = 0;
+  const slow = async () => {
+    calls++;
+    most = Math.max(most, ++running);
+    await new Promise((done) => setTimeout(done, 20));
+    running--;
+    return { n: calls };
+  };
+  const b = r.once('s', slow, { keep, replay });
+  const c = r.once('s', slow, { keep, replay });
+  reject(new Error('the first request failed'));
+  await assert.rejects(first);
+  const [rb, rc] = await Promise.all([b, c]);
+  assert.equal(calls, 1, 'the write ran once');
+  assert.equal(most, 1, 'never two at once');
+  assert.deepEqual(rc, { ...rb, replayed: true });
+});

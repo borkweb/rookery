@@ -27,8 +27,14 @@ export function createReplays({ replayMs = REPLAY_MS, maxReplays = MAX_REPLAYS, 
     prune(Date.now());
   }
 
-  // Wait while another request runs with the scope, at most waitMs in all; then fail with unavailable, which records nothing.
-  async function waitTurn(scope) {
+  // Run apply once for a scope. A later request with the scope waits for the one that runs (at most waitMs), then replays
+  // its success, or runs again when it failed (R-IDEM-5): a failure records nothing. keep(out) is what the record stores,
+  // replay(record) what a repeat returns; record.out may be changed in place, so a replay can drop what the record must not
+  // keep (R-IDEM-9).
+  async function once(scope, apply, { keep = (out) => out, replay }) {
+    // Wait while another request runs with the scope, at most waitMs in all; then fail with unavailable, which records
+    // nothing. The loop stays here, not in a helper: its last pending.has() and the pending.set() below must run with no
+    // await between them, or two waiters that wake together could both run apply after a failure.
     const deadline = Date.now() + waitMs;
     while (pending.has(scope)) {
       let timer;
@@ -37,15 +43,6 @@ export function createReplays({ replayMs = REPLAY_MS, maxReplays = MAX_REPLAYS, 
       clearTimeout(timer);
       if (timedOut && pending.has(scope)) fail('unavailable', `a request with this idempotency key still runs after ${waitMs} ms`, 'retry in a moment with the same key');
     }
-  }
-
-  // Run apply once for a scope. A later request with the scope waits for the one that runs (at most waitMs), then replays
-  // its success, or runs again when it failed (R-IDEM-5): a failure records nothing. keep(out) is what the record stores,
-  // replay(record) what a repeat returns; record.out may be changed in place, so a replay can drop what the record must not
-  // keep (R-IDEM-9).
-  async function once(scope, apply, { keep = (out) => out, replay }) {
-    // Only a waiter awaits: a call with a free scope must claim it in the same tick, before a second call can look.
-    if (pending.has(scope)) await waitTurn(scope);
     const prior = lookup(scope);
     if (prior) return replay(prior);
     let done;
