@@ -39,9 +39,10 @@ export function parseRouting(text) {
   const servers = new Map();
   const rawServers = raw.servers ?? {};
   if (!isObject(rawServers)) return bad('servers is not an object of name to server');
-  for (const [name, s] of Object.entries(rawServers)) {
+  // C-5: an entry that is not valid is named by its position, never by its value; a config value can hold a credential.
+  for (const [n, [name, s]] of Object.entries(rawServers).entries()) {
     if (name === 'local') return bad('a server is named local, which names the local store');
-    if (!SERVER_NAME_RE.test(name)) return bad(`the server name ${JSON.stringify(name.slice(0, 80))} breaks ^[a-z0-9][a-z0-9._-]{0,63}$`);
+    if (!SERVER_NAME_RE.test(name)) return bad(`the name of server ${n + 1} breaks ^[a-z0-9][a-z0-9._-]{0,63}$`);
     if (!isObject(s)) return bad(`the server ${name} is not an object`);
     const e = checkUrl(name, s.url);
     if (e) return bad(e);
@@ -57,11 +58,12 @@ export function parseRouting(text) {
     if (p.board !== undefined && p.board !== null && (typeof p.board !== 'string' || !BOARD_RE.test(p.board))) return bad(`project ${i + 1} has a board that breaks ^[a-z0-9][a-z0-9._-]{0,63}$`);
     if (!Array.isArray(p.remotes)) return bad(`project ${i + 1} has no remotes list`);
     const project = { index: i, server: p.server, board: p.board ?? null, remotes: [] };
-    for (const k of p.remotes) {
-      if (typeof k !== 'string' || !REMOTE_KEY_RE.test(k)) return bad(`project ${i + 1} lists ${JSON.stringify(String(k).slice(0, 120))}, which is not a remote key`);
+    for (const [j, k] of p.remotes.entries()) {
+      if (typeof k !== 'string' || !REMOTE_KEY_RE.test(k)) return bad(`project ${i + 1}, remote ${j + 1} is not a remote key`);
       const other = byKey.get(k);
-      // R-ROUTE-C3: one remote key in two project entries could send one project to two servers.
-      if (other && other !== project) return bad(`the remote key ${k} is listed under two projects`);
+      // R-ROUTE-C3: one remote key in two project entries could send one project to two servers. A valid key has no
+      // user name or password in its host; one with an @ in its path is still named by position only.
+      if (other && other !== project) return bad(`project ${i + 1}, remote ${j + 1} repeats ${k.includes('@') ? 'a remote key' : `the remote key ${k}`} of project ${other.index + 1}, so it is listed under two projects`);
       byKey.set(k, project);
       project.remotes.push(k);
     }
@@ -73,7 +75,7 @@ export function parseRouting(text) {
   for (const [i, p] of rawPins.entries()) {
     if (!isObject(p)) return bad(`pin ${i + 1} is not an object`);
     if (typeof p.path !== 'string' || !isAbsolute(p.path) || p.path.startsWith('~')) return bad(`pin ${i + 1} has a path that is not absolute`);
-    if (typeof p.remote !== 'string' || !REMOTE_KEY_RE.test(p.remote)) return bad(`pin ${i + 1} names ${JSON.stringify(String(p.remote).slice(0, 120))}, which is not a remote key`);
+    if (typeof p.remote !== 'string' || !REMOTE_KEY_RE.test(p.remote)) return bad(`the remote of pin ${i + 1} is not a remote key`);
     pins.push({ path: p.path, remote: p.remote });
   }
   return { valid: true, servers, projects, pins, byKey };
@@ -169,16 +171,16 @@ export function routeCheckout(env, cwd, config, { label } = {}) {
   const check = (reason, detail) => ({ ...out, reason, detail, failed: true });
   let board;
   if (label !== undefined) {
-    if (!goodBoard(label)) return check('bad_board:label', `the board label ${JSON.stringify(String(label).slice(0, 80))} is not a board name`);
+    if (!goodBoard(label)) return check('bad_board:label', 'the board label is not a board name');
     board = label;
   } else {
     const setting = boardSetting(env, top);
     if (setting !== null) {
-      if (!goodBoard(setting)) return check('bad_board:checkout', `the git setting rookery.board ${JSON.stringify(setting.slice(0, 80))} is not a board name`);
+      if (!goodBoard(setting)) return check('bad_board:checkout', 'the git setting rookery.board is not a board name');
       board = setting;
     } else if (project.board !== null) {
       // R-ROUTE-C3 already makes a config with a bad project board invalid; this stays as a guard.
-      if (!goodBoard(project.board)) return check('bad_board:project', `the project board ${JSON.stringify(String(project.board).slice(0, 80))} is not a board name`);
+      if (!goodBoard(project.board)) return check('bad_board:project', 'the project board is not a board name');
       board = project.board;
     }
   }
