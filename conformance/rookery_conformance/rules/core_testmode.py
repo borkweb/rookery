@@ -1,5 +1,5 @@
 """Core rule tests: test mode (R-TEST)."""
-from .core_ids import MCP_HEADERS, MCP_INIT, MCP_UNCHECKED
+from .core_ids import MCP_HEADERS, MCP_INIT
 from .kit import instant, rule
 
 T = "2030-01-01T00:00:00.000Z"
@@ -42,6 +42,6 @@ def test_11(r):
     r.expect(r.get("/boards", who="control"), 401, "unauthenticated", "GET /boards with the control token")
     r.expect(r.call("POST", "/boards/alpha/messages", who="control", body={"channel": "t11", "text": "x"}), 401,
              "unauthenticated", "POST /boards/alpha/messages with the control token")
-    a = r.call("POST", "/mcp", who="control", version=None, body=MCP_INIT, headers=MCP_HEADERS, **MCP_UNCHECKED)
+    a = r.call("POST", "/mcp", who="control", version=None, body=MCP_INIT, headers=MCP_HEADERS)
     r.expect(a, 401, "unauthenticated", "MCP initialize with the control token")
     r.expect(r.get("/meta", who="control"), 200, what="GET /meta with the control token")

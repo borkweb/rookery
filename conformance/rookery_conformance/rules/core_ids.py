@@ -7,10 +7,6 @@ from .kit import mid, rule
 
 MESSAGE_ID = re.compile(r"^msg_[0-9a-z]{8,64}$")
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
-# Spec issue, parked for a contract fix: mcp.yaml gives POST /mcp the body oneOf [initialize, toolCall, request], and
-# `request` (mcp.schema.json $defs/request) matches every JSON-RPC request, so no initialize or tools/call body can pass
-# that oneOf. Until the contract changes, the suite does not check MCP request bodies against it.
-MCP_UNCHECKED = {"check_request": False}
 MCP_INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                        "clientInfo": {"name": "suite", "version": "1"}}}
@@ -154,7 +150,7 @@ def msg_14(r):
 
 
 def mcp_parse_errors(r):
-    a = r.need(r.call("POST", "/mcp", body=MCP_INIT, version=None, headers=MCP_HEADERS, **MCP_UNCHECKED), 200,
+    a = r.need(r.call("POST", "/mcp", body=MCP_INIT, version=None, headers=MCP_HEADERS), 200,
                what="MCP initialize")
     session = a.header("Mcp-Session-Id")
     if not session:
@@ -162,7 +158,7 @@ def mcp_parse_errors(r):
         return
     h = {**MCP_HEADERS, "Mcp-Session-Id": session}
     r.need(r.call("POST", "/mcp", body={"jsonrpc": "2.0", "method": "notifications/initialized"}, version=None,
-                  headers=h, **MCP_UNCHECKED), 202, what="MCP notifications/initialized")
+                  headers=h), 202, what="MCP notifications/initialized")
     for what, raw in (("a ping with a lone surrogate in an unknown member",
                        '{"jsonrpc":"2.0","id":4,"method":"ping","x":"\\ud800"}'),
                       ("a tools/call whose arguments hold a lone surrogate",
