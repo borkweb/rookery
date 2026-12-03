@@ -222,10 +222,11 @@ test('W2-2 N2 R-ROUTE-C9 the post-write pull has one deadline: cut, it is pendin
     await cli(b, ['sync'], {}, r);
     f.pageSize.events = 1;
     const e = Array.from({ length: 4 }, (_, i) => f.post(WEB, { text: `e${i}` }).id);
-    // Each events page takes 0.7 s, so the second page runs past the pull's 1 s deadline.
-    f.answer = (x) => (isPath(x, /^\/events$/) ? { ...f.serve(x), delayMs: 700 } : null);
+    // The first events page answers at once and the second after 4 s, past the pull's 1.5 s deadline.
+    let pages = 0;
+    f.answer = (x) => (isPath(x, /^\/events$/) ? { ...f.serve(x), delayMs: pages++ === 0 ? 0 : 4000 } : null);
     f.clear();
-    const w = await cli(b, ['post', 'n2', 'a slow pull'], { ROOKERY_NET_TIMEOUT_MS: '1000' }, r);
+    const w = await cli(b, ['post', 'n2', 'a slow pull'], { ROOKERY_NET_TIMEOUT_MS: '1500' }, r);
     assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);
     assert.strictEqual(f.pulls(WEB).length, 2, 'the pull asked for a second page');
     assert.deepStrictEqual([copyIds(b).includes(e[0]), copyIds(b).includes(e[1])], [true, false], 'the deadline cut the second page: only the first is applied');
