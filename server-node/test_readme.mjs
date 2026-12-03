@@ -34,7 +34,7 @@ test('S-8: each row names a part, and each row of a landed part names test files
 test('S-8: every rule ID that a test name cites is a row of a landed part, or a row that names the test file', () => {
   const landed = new Set(rows.filter((r) => LANDED.has(r.part)).map((r) => r.id));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  for (const f of ['test_handshake.mjs', 'test_testmode.mjs', 'test_messages.mjs', 'test_idempotency.mjs', 'test_events.mjs', 'test_races.mjs', 'test_schemas.mjs', 'test_files.mjs', 'test_writes.mjs', 'test_tasks.mjs', 'test_cards.mjs', 'bounds_tasks.mjs', 'test_work.mjs', 'test_links.mjs', 'test_move.mjs', 'test_views.mjs', 'test_batch.mjs', 'test_cross_work.mjs', 'bounds_cross.mjs', 'test_mcp.mjs', 'bounds_mcp.mjs', 'test_snapshot.mjs', 'test_shared.mjs', 'test_blind.mjs']) {
+  for (const f of ['test_handshake.mjs', 'test_testmode.mjs', 'test_messages.mjs', 'test_idempotency.mjs', 'test_events.mjs', 'test_races.mjs', 'test_schemas.mjs', 'test_files.mjs', 'test_writes.mjs', 'test_tasks.mjs', 'test_cards.mjs', 'bounds_tasks.mjs', 'test_work.mjs', 'test_links.mjs', 'test_move.mjs', 'test_views.mjs', 'test_batch.mjs', 'test_cross_work.mjs', 'bounds_cross.mjs', 'test_mcp.mjs', 'bounds_mcp.mjs', 'test_snapshot.mjs', 'test_shared.mjs', 'test_blind.mjs', 'test_work_shared.mjs']) {
     const names = [...readFileSync(join(HERE, f), 'utf8').matchAll(/test\('([^']*)'/g)].map((m) => m[1]);
     for (const id of names.flatMap((n) => n.match(/R-[A-Z]+-[0-9]+/g) ?? [])) {
       // A later part's rule that a landed part shows in part names the test file in its row.

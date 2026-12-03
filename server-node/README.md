@@ -617,6 +617,12 @@ Three bodies have no byte bound, and the contract names none; see "Spec question
 - A `/batch` of 100 joins or completes on such tasks answers about 60 MB, over the 20 MiB that the reference client
   reads of a batch reply. About 30 such ops fit in 20 MiB.
 
+`test_work_shared.mjs` (in `npm run test:server`) counts the work of the requests that shared tasks change, at N and
+10 N shared tasks: claim-ready with ready shared tasks before the one single task (through `tasks_ready_single`), the
+lazy `state=` filter, the counts (through `participations_lapse`), the sweep that records one lapsed participation,
+and the channel page and channel list that count out hidden replies (through `messages_re` and
+`hidden_replies_board`). Each reads the same rows at both sizes and scans no table.
+
 ## Spec questions
 
 server-node takes these choices where the contract is silent or contradicts itself. Each is parked for a contract
@@ -825,9 +831,9 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-NEEDS-6 | B3 | test_tasks.mjs |
 | R-SHARE-1 | W4 | test_handshake.mjs, test_fixtures_smoke.mjs; fixture `meta` |
 | R-SHARE-2 | W4 | test_shared.mjs, test_tasks.mjs, test_handshake.mjs |
-| R-SHARE-3 | W4 | test_shared.mjs; fixture `shared-join-and-full` |
+| R-SHARE-3 | W4 | test_shared.mjs, test_work_shared.mjs; fixture `shared-join-and-full` |
 | R-SHARE-4 | W4 | test_shared.mjs, test_races.mjs; fixture `shared-join-and-full` |
-| R-SHARE-5 | W4 | test_shared.mjs; fixture `shared-join-and-full` |
+| R-SHARE-5 | W4 | test_shared.mjs, test_work_shared.mjs; fixture `shared-join-and-full` |
 | R-SHARE-6 | W4 | test_shared.mjs |
 | R-SHARE-7 | W4 | test_shared.mjs; fixture `shared-completion-all` |
 | R-SHARE-8 | W4 | test_shared.mjs; fixture `shared-finish` |

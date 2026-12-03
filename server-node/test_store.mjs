@@ -168,6 +168,36 @@ describe('the store', () => {
     }
   }));
 
+  test('S27, R-SHARE-2: a store before W4 (version 8) gains the shared-task tables, and keeps its tasks, their claims and the held-claim records; each old task reads as a single task', () => withDir(async (dir) => {
+    const path = join(dir, 'pre-w4.db');
+    const db = new DatabaseSync(path);
+    db.function('rookery_fold', (t) => t);
+    MIGRATIONS.slice(0, 8).forEach((m) => db.exec(m));
+    db.prepare("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)").run(TEST_MARKER);
+    db.exec('PRAGMA user_version = 8');
+    const msg = db.prepare("INSERT INTO messages (id, board, channel, text, text_fold, by, created_at) VALUES (?, 'alpha', 'q', 't', 't', 'alice', 0)");
+    msg.run('msg_00000000000a');
+    msg.run('msg_00000000000b');
+    db.prepare(`INSERT INTO tasks (id, board, state, owner, owner_person, lease_ms, epoch, claim_by, claim_until, claim_lease_ms, token_hash)
+      VALUES ('msg_00000000000a', 'alpha', 'claimed', 'alice', 'alice', 1800000, 3, 'bob', 9999999999999, 1800000, 'h'), ('msg_00000000000b', 'alpha', 'ready', 'alice', 'alice', 1800000, 0, NULL, NULL, NULL, NULL)`).run();
+    db.prepare("INSERT INTO held_claims (actor, task, epoch, token_hash) VALUES ('bob', 'msg_00000000000a', 3, 'h')").run();
+    db.close();
+    const store = new Store(path, { testMode: true });
+    try {
+      assert.equal(Number(store.get('PRAGMA user_version').user_version), STORE_VERSION);
+      assert.deepEqual(store.all('SELECT id, state, epoch, claim_by, participation, max_part, completion, blind, round FROM tasks ORDER BY id').map((r) => ({ ...r })), [
+        { id: 'msg_00000000000a', state: 'claimed', epoch: 3, claim_by: 'bob', participation: 'single', max_part: null, completion: null, blind: 0, round: 0 },
+        { id: 'msg_00000000000b', state: 'ready', epoch: 0, claim_by: null, participation: 'single', max_part: null, completion: null, blind: 0, round: 0 },
+      ]);
+      assert.deepEqual({ ...store.get('SELECT actor, epoch FROM held_claims WHERE task = ?', 'msg_00000000000a') }, { actor: 'bob', epoch: 3 });
+      for (const table of ['participations', 'results', 'hidden_replies']) assert.equal(Number(store.get(`SELECT COUNT(*) AS n FROM ${table}`).n), 0, table);
+      assert.ok(store.all('PRAGMA table_info(idem)').some((c) => c.name === 'epoch'));
+      assert.ok(store.get("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'tasks_ready_single'"));
+    } finally {
+      store.close();
+    }
+  }));
+
   test('a store at version 4 without the label tables (written by an earlier B3 build) is refused at start, and the message names the cause', () => withDir(async (dir) => {
     const path = join(dir, 'early-b3.db');
     new Store(path, { testMode: true }).close();
