@@ -261,6 +261,38 @@ describe('the envelope and the tools', () => {
     }
   });
 
+  test('R-MCP-4 (B5 review NIT-5): enum, const, default and examples are data and are copied unchanged; a $ref cycle throws and names it; a target used twice is no cycle', () => {
+    const { dir, cleanup } = scratchDir();
+    try {
+      const data = { title: 'kept', $id: 'kept', $ref: 'kept.schema.json', nested: [{ title: 'kept', 'x-rookery-changed': '1' }] };
+      writeFileSync(join(dir, 'defs.schema.json'), JSON.stringify({ $defs: { one: { title: 'One', type: 'string' } } }));
+      const top = {
+        type: 'object',
+        properties: {
+          a: { enum: [data, 'b'], const: data, default: data, examples: [data] },
+          b: { $ref: 'defs.schema.json#/$defs/one' },
+          c: { $ref: 'defs.schema.json#/$defs/one' },
+          d: { type: 'array', items: { $ref: 'defs.schema.json#/$defs/one' } },
+        },
+      };
+      writeFileSync(join(dir, 'tool.schema.json'), JSON.stringify(top));
+      const out = inlineSchema(join(dir, 'tool.schema.json'), top);
+      assert.deepEqual(out.properties.a, { enum: [data, 'b'], const: data, default: data, examples: [data] });
+      assert.deepEqual([out.properties.b, out.properties.c, out.properties.d.items], [{ type: 'string' }, { type: 'string' }, { type: 'string' }]);
+      const cyclic = { $defs: { node: { type: 'object', properties: { next: { $ref: '#/$defs/node' } } } }, properties: { root: { $ref: '#/$defs/node' } } };
+      writeFileSync(join(dir, 'cycle.schema.json'), JSON.stringify(cyclic));
+      assert.throws(() => inlineSchema(join(dir, 'cycle.schema.json'), cyclic), (e) => {
+        assert.match(e.message, /^\$ref cycle: \S*cycle\.schema\.json#\/\$defs\/node -> \S*cycle\.schema\.json#\/\$defs\/node$/);
+        return true;
+      });
+      writeFileSync(join(dir, 'ping.schema.json'), JSON.stringify({ $defs: { p: { $ref: 'pong.schema.json#/$defs/q' } } }));
+      writeFileSync(join(dir, 'pong.schema.json'), JSON.stringify({ $defs: { q: { $ref: 'ping.schema.json#/$defs/p' } } }));
+      assert.throws(() => inlineSchema(join(dir, 'tool.schema.json'), { $ref: 'ping.schema.json#/$defs/p' }), /^Error: \$ref cycle: \S*ping\.schema\.json#\/\$defs\/p -> \S*pong\.schema\.json#\/\$defs\/q -> \S*ping\.schema\.json#\/\$defs\/p$/);
+    } finally {
+      cleanup();
+    }
+  });
+
   test('R-MCP-5, R-MCP-10: an error is an isError result with a hint line; a success is the sync JSON; a tasks op without its arguments names them', async () => {
     const sid = await init('alice');
     const missing = await tool('alice', sid, 'rookery_read', { board: 'alpha', id: 'msg_missing00' });

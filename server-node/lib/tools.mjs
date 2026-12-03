@@ -37,6 +37,8 @@ export const TOOL_NAMES = ['rookery_brief', 'rookery_inbox', 'rookery_resolve', 
 const SCHEMA_DIR = normalize(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'spec', 'schemas'));
 const DROPPED = new Set(['$schema', '$id', 'title', 'x-rookery-changed']);
 const NAME_MAPS = new Set(['properties', 'patternProperties', '$defs']);
+// Keywords whose values are data, not schemas: copied as they are, so a title key inside them stays.
+const DATA_VALUES = new Set(['enum', 'const', 'default', 'examples']);
 
 const files = new Map();
 function loadSchema(path) {
@@ -47,24 +49,29 @@ function loadSchema(path) {
 // The schema at node, read from the file at path, served self-contained (ruling 8): each $ref is replaced by its
 // target, resolved against the file that holds the $ref, and $schema, $id, title and x-rookery-changed go wherever they
 // are keywords, inlined targets included. A key of properties, patternProperties or $defs is a name, and stays. The
-// target's keys come first, and the keys beside the $ref replace them, so a referrer's description wins.
-export function inlineSchema(path, node) {
-  if (Array.isArray(node)) return node.map((x) => inlineSchema(path, x));
+// target's keys come first, and the keys beside the $ref replace them, so a referrer's description wins. The values of
+// enum, const, default and examples are data and are copied unchanged. A $ref that leads back to a target it is
+// already inside cannot be inlined: that throws, naming the cycle (refs holds the targets being inlined).
+export function inlineSchema(path, node, refs = []) {
+  if (Array.isArray(node)) return node.map((x) => inlineSchema(path, x, refs));
   if (node === null || typeof node !== 'object') return node;
   const out = {};
   if (typeof node.$ref === 'string') {
     const [file, pointer = ''] = node.$ref.split('#');
     const targetPath = file ? normalize(join(dirname(path), file)) : path;
+    const key = `${targetPath}#${pointer}`;
+    if (refs.includes(key)) throw new Error(`$ref cycle: ${[...refs.slice(refs.indexOf(key)), key].join(' -> ')}`);
     let target = loadSchema(targetPath);
-    for (const step of pointer.split('/').filter(Boolean)) target = target[step.replace(/~1/g, '/').replace(/~0/g, '~')];
+    for (const step of pointer.split('/').filter(Boolean)) target = target?.[step.replace(/~1/g, '/').replace(/~0/g, '~')];
     if (target === undefined) throw new Error(`unresolved $ref ${node.$ref} in ${path}`);
-    Object.assign(out, inlineSchema(targetPath, target));
+    Object.assign(out, inlineSchema(targetPath, target, [...refs, key]));
   }
   for (const [k, v] of Object.entries(node)) {
     if (k === '$ref' || DROPPED.has(k)) continue;
-    out[k] = NAME_MAPS.has(k) && v !== null && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).map(([n, s]) => [n, inlineSchema(path, s)]))
-      : inlineSchema(path, v);
+    if (DATA_VALUES.has(k)) out[k] = structuredClone(v);
+    else if (NAME_MAPS.has(k) && v !== null && typeof v === 'object' && !Array.isArray(v)) {
+      out[k] = Object.fromEntries(Object.entries(v).map(([n, s]) => [n, inlineSchema(path, s, refs)]));
+    } else out[k] = inlineSchema(path, v, refs);
   }
   return out;
 }
