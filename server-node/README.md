@@ -237,8 +237,18 @@ would cost more than 2,000 instructions (`MAX_PROGRAM`) gets `400 invalid_schema
 A counted repeat copies what it repeats, so `[a-z]{2000}` is at the limit; a class counts one for each item, categories
 included; a repeated body counts at least one, even when it is empty; and a count above 2,000 is refused as it is read.
 A refused pattern is never cached.
+
+Linear time alone does not bound a match, because a block's strings have no length limit below the 16 MiB body. So
+each block has a match budget (`MATCH_BUDGET`, in the same module, so the client refuses the same blocks): every
+pattern match costs (code points of the string + 1) times the cost of the pattern, charged before it runs, and summed
+over the block. A block that needs more than 20,000,000 steps gets `422 invalid_block` with a message that names the
+budget, and no further pattern runs. Measured on Node 22 on an Apple M4 Max, a step costs 4 to 6 ns, so the worst
+block at the budget takes about 120 ms (`\p{L}{0,999}b` and `[^b]{0,999}c` on 10,004 code points; `a{0,999}b` takes
+100 ms). A 2,000,000-code-point value under `a{0,999}b` is refused in a few milliseconds, before any match runs.
+
 The tests are in `client/test_schemas.mjs` (a differential test against the ECMA mapping of RFC 9485 on 366 seeded
-pairs, a time test, a size test) and in `test_schemas.mjs` (every case of the Test line over HTTP).
+pairs, a time test, size and length tests, the budget) and in `test_schemas.mjs` (every case of the Test line over
+HTTP, the size and length limits, and the budget, with `GET /meta` answered during a refused post).
 
 ## Files (R-FILE-1 to R-FILE-6)
 
@@ -265,6 +275,8 @@ change.
 | Nesting in a pattern. | A pattern that nests groups deeper than 100 levels gets `invalid_schema` (the client module's cap). |
 | `^` followed by a quantifier, such as `^*a`. RFC 9485 has no anchors; R-SCHEMA-7 adds them, and engines differ on a quantified anchor. | `invalid_schema`: a quantifier needs something to repeat. |
 | The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"); a class counts one for each of its items. The contract names no limit, so another server may accept a pattern that server-node refuses. |
+| The matching work of one block. The contract names no limit on the length of a string that a pattern is matched against. | A block whose pattern matches would take more than 20,000,000 steps ((code points + 1) times pattern size, summed over the block) gets `422 invalid_block`, with a message that names the budget (see "Schema patterns"). Another server may accept such a block. |
+| The matching work of one message. A message may hold any number of blocks, and the budget is for each block. | No limit of its own: a post of 200 blocks, each just inside the budget, holds the event loop for about 15 s. A limit on blocks for each message, or one budget for each request, would close this; both are contract choices. |
 | R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
 | How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |
 | `GET /boards/{b}/schemas/{ref}` for a schema the board lacks. | `422 schema_not_found`. |

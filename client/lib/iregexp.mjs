@@ -335,19 +335,22 @@ function program(tree, n) {
   gen(tree);
   emit(MATCH);
   if (pc !== n + 1) throw new Error(`iregexp: the program has ${pc} instructions, not ${n + 1}`);
-  return { op, x, y, lit, sets, length: pc };
+  // The buffers of run(), made once for the program and reused by every match. mark holds the step that last added each
+  // instruction, so gen goes on from match to match and never repeats a value still in mark.
+  return { op, x, y, lit, sets, length: pc, cur: new Int32Array(pc), next: new Int32Array(pc), mark: new Uint32Array(pc), stack: new Int32Array(2 * pc + 2), gen: 0 };
 }
 
 // Runs a program over the value's code points with every live thread at once, so a match costs at most
 // (code points) x (instructions). start: the match begins at the first code point; end: it ends after the last.
 function run(prog, start, end, value) {
-  const { op, x, y, lit, sets, length } = prog;
-  let cur = new Int32Array(length);
-  let next = new Int32Array(length);
-  const mark = new Uint32Array(length);
-  const stack = new Int32Array(2 * length + 2);
-  let gen = 1;
+  const { op, x, y, lit, sets, mark, stack } = prog;
+  let { cur, next, gen } = prog;
   let matched = false;
+  // A new step: a value of gen that no instruction holds in mark. At the end of the range, mark starts again from zero.
+  const step = () => {
+    if (++gen === 0xFFFFFFFF) { mark.fill(0); gen = 1; }
+  };
+  const done = (r) => { prog.gen = gen; return r; };
   // Adds the thread at `at`, and every thread it reaches without consuming, to list; returns the new count.
   function add(list, count, at) {
     let sp = 0;
@@ -365,15 +368,16 @@ function run(prog, start, end, value) {
     }
     return count;
   }
+  step();
   let nc = add(cur, 0, 0);
   let i = 0;
   const len = value.length;
   for (;;) {
-    if (matched && (!end || i >= len)) return true;
-    if (i >= len) return false;
+    if (matched && (!end || i >= len)) return done(true);
+    if (i >= len) return done(false);
     const code = value.codePointAt(i);
     i += code > 0xFFFF ? 2 : 1;
-    gen++;
+    step();
     matched = false;
     let nn = 0;
     for (let k = 0; k < nc; k++) {
@@ -384,7 +388,7 @@ function run(prog, start, end, value) {
     if (!start) nn = add(next, nn, 0);
     [cur, next] = [next, cur];
     nc = nn;
-    if (nc === 0) return false;
+    if (nc === 0) return done(false);
   }
 }
 
@@ -437,6 +441,41 @@ export function checkPattern(pattern, path = '$') {
   if (r.large) fail('invalid_schema', `${path}.pattern is too large: ${r.why}`, 'use smaller repeat counts or classes, or fewer of them');
   if (!r.matcher) fail('invalid_schema', `${path}.pattern is not an I-Regexp: ${r.why}`, HINT);
   return cached(key, () => r.matcher);
+}
+
+// The most matching work that one block's data may ask for, in steps: the sum, over every string matched against a
+// pattern, of (its code points + 1) x (the cost of the pattern). A step is one instruction for one code point (about 5 ns
+// on the reference machine; see the README of server-node), so the budget bounds the matching of one block whatever the
+// length of its strings. Each match is charged before it runs, so client and server refuse the same blocks.
+export const MATCH_BUDGET = 20000000;
+export const BUDGET_MESSAGE = `matching its patterns needs more than the match budget of ${MATCH_BUDGET.toLocaleString('en-US')} steps (code points times pattern size, summed over the block)`;
+export const matchBudget = () => ({ left: MATCH_BUDGET });
+
+// Charges one match of value to budget. Returns false, and spends the budget, when the match does not fit, and from then
+// on for every later match. A matcher with no cost (a stored pattern outside the subset, a RegExp) is not charged. The
+// lower bound of the code points (half the UTF-16 length) refuses a long string before it is counted.
+export function chargeMatch(budget, matcher, value) {
+  const c = matcher.cost;
+  if (c === undefined) return true;
+  if (budget.left < 0 || (Math.ceil(value.length / 2) + 1) * c > budget.left) {
+    budget.left = -1;
+    return false;
+  }
+  let n = 0;
+  for (let i = 0; i < value.length; i++) {
+    const u = value.charCodeAt(i);
+    if (u >= 0xD800 && u <= 0xDBFF && i + 1 < value.length) {
+      const v = value.charCodeAt(i + 1);
+      if (v >= 0xDC00 && v <= 0xDFFF) i++;
+    }
+    n++;
+  }
+  if ((n + 1) * c > budget.left) {
+    budget.left = -1;
+    return false;
+  }
+  budget.left -= (n + 1) * c;
+  return true;
 }
 
 // The matcher of a stored pattern, { test(value) }. A schema stored before the size limit keeps a linear matcher up to

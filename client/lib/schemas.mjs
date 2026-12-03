@@ -1,6 +1,6 @@
 // schemas.mjs — the JSON Schema subset, the two built-in schemas and the schema registry.
 import { fail } from './errors.mjs';
-import { checkPattern, patternMatcher } from './iregexp.mjs';
+import { BUDGET_MESSAGE, chargeMatch, checkPattern, matchBudget, patternMatcher } from './iregexp.mjs';
 import { emit, iso, write } from './model.mjs';
 import { charCount, jparse, parseSchemaRef } from './util.mjs';
 
@@ -31,8 +31,14 @@ export function checkDefinition(def, path = '$') {
   }
 }
 
-// Returns a list of error strings, empty when the data is valid.
-export function validate(def, data, path = '$') {
+// Returns a list of error strings, empty when the data is valid. Every pattern match is charged to one match budget for the
+// whole call; past it, the data is refused with a message that names the budget, and no further pattern runs.
+export function validate(def, data, path = '$', budget = undefined) {
+  if (budget === undefined) {
+    const b = matchBudget();
+    const errs = validate(def, data, path, b);
+    return b.left < 0 ? [`${path}: ${BUDGET_MESSAGE}`, ...errs] : errs;
+  }
   const errs = [];
   if (def.type !== undefined) {
     const list = Array.isArray(def.type) ? def.type : [def.type];
@@ -44,7 +50,10 @@ export function validate(def, data, path = '$') {
     // Lengths count code points (contract D-69); data.length (UTF-16 units) is only a fast path, never the answer.
     if (def.minLength !== undefined && data.length < def.minLength * 2 && charCount(data) < def.minLength) errs.push(`${path}: shorter than ${def.minLength}`);
     if (def.maxLength !== undefined && data.length > def.maxLength && charCount(data) > def.maxLength) errs.push(`${path}: longer than ${def.maxLength}`);
-    if (def.pattern !== undefined && !patternMatcher(def.pattern).test(data)) errs.push(`${path}: does not match ${def.pattern}`);
+    if (def.pattern !== undefined) {
+      const m = patternMatcher(def.pattern);
+      if (chargeMatch(budget, m, data) && !m.test(data)) errs.push(`${path}: does not match ${def.pattern}`);
+    }
   }
   if (typeof data === 'number') {
     if (def.minimum !== undefined && data < def.minimum) errs.push(`${path}: below ${def.minimum}`);
@@ -53,11 +62,11 @@ export function validate(def, data, path = '$') {
   if (Array.isArray(data)) {
     if (def.minItems !== undefined && data.length < def.minItems) errs.push(`${path}: fewer than ${def.minItems} items`);
     if (def.maxItems !== undefined && data.length > def.maxItems) errs.push(`${path}: more than ${def.maxItems} items`);
-    if (def.items) data.forEach((x, i) => errs.push(...validate(def.items, x, `${path}[${i}]`)));
+    if (def.items) data.forEach((x, i) => errs.push(...validate(def.items, x, `${path}[${i}]`, budget)));
   }
   if (data && typeof data === 'object' && !Array.isArray(data)) {
     for (const r of def.required ?? []) if (!(r in data)) errs.push(`${path}: missing ${r}`);
-    for (const [p, sub] of Object.entries(def.properties ?? {})) if (p in data) errs.push(...validate(sub, data[p], `${path}.${p}`));
+    for (const [p, sub] of Object.entries(def.properties ?? {})) if (p in data) errs.push(...validate(sub, data[p], `${path}.${p}`, budget));
     if (def.additionalProperties === false) for (const k of Object.keys(data)) if (!(k in (def.properties ?? {}))) errs.push(`${path}: unexpected ${k}`);
   }
   return errs;

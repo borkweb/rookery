@@ -264,6 +264,29 @@ test('a refused pattern is not kept: refusing 300 distinct large patterns leaves
   assert.ok(grewMB < 10, `the heap grew by ${grewMB.toFixed(1)} MB`);
 });
 
+test('the match budget: one block may match up to 20,000,000 steps, (code points + 1) x pattern size; past it, invalid_block at once', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  createSchema(h.ctx, 'near@1', { type: 'string', pattern: 'a{0,999}b' });
+  createSchema(h.ctx, 'near-all@1', { type: 'array', items: { type: 'string', pattern: 'a{0,999}b' } });
+  const post = (schema, data) => { try { createMessage(h.ctx, { channel: 'c/x', userBlocks: [{ schema, data }] }); return { code: 'ok' }; } catch (e) { return { code: e.code, message: e.message }; } };
+  const fits = Math.floor(iregexp.MATCH_BUDGET / 1999) - 1; // a{0,999}b costs 1,999
+  assert.equal(post('near@1', `${'a'.repeat(fits - 1)}b`).code, 'ok', `${fits} code points fit`);
+  assert.equal(post('near@1', `${'\u{1F600}'.repeat(fits - 1)}b`).code, 'ok', 'an astral code point counts once');
+  const over = post('near@1', `${'a'.repeat(fits)}b`);
+  assert.equal(over.code, 'invalid_block', 'one more code point');
+  assert.match(over.message, /the match budget of 20,000,000 steps/);
+  for (const [schema, data] of [['near@1', 'a'.repeat(2000000)], ['near-all@1', Array(1000000).fill('a')]]) {
+    const t = performance.now();
+    const r = post(schema, data);
+    const ms = performance.now() - t;
+    assert.equal(r.code, 'invalid_block', schema);
+    assert.match(r.message, /the match budget of 20,000,000 steps/);
+    assert.ok(ms < 1000, `${schema} took ${ms.toFixed(0)} ms`);
+  }
+  h.close();
+});
+
 // A small seeded generator (mulberry32), so the corpus is the same on every run.
 function rng(seed) {
   let a = seed >>> 0;

@@ -2,9 +2,10 @@
 // default text of a post with only a block (R-MSG-5). C11: every case of R-SCHEMA-7's Test line, and U+2028, over HTTP.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { MAX_PATTERN, MAX_PROGRAM } from '../client/lib/iregexp.mjs';
+import { join } from 'node:path';
+import { MATCH_BUDGET, MAX_PATTERN, MAX_PROGRAM } from '../client/lib/iregexp.mjs';
 import { BUILTIN } from '../client/lib/schemas.mjs';
-import { testServer } from './testkit.mjs';
+import { client, CONTROL, RESET, scratchDir, sleep, spawnServer, testModeConfig, testServer } from './testkit.mjs';
 
 let s;
 before(async () => { s = await testServer(); });
@@ -209,5 +210,57 @@ describe('R-SCHEMA-7 over HTTP', () => {
     const t = Date.now();
     assert.equal(await statusOf('evil@1', `${'a'.repeat(10000)}c`), 422);
     assert.ok(Date.now() - t < 2000, `${Date.now() - t} ms`);
+  });
+
+  test(`the match budget: a block may match up to ${MATCH_BUDGET} steps, (code points + 1) x pattern size, and no more`, async () => {
+    assert.equal((await create('near@1', { type: 'string', pattern: 'a{0,999}b' })).status, 201);
+    assert.equal((await create('near-all@1', { type: 'array', items: { type: 'string', pattern: 'a{0,999}b' } })).status, 201);
+    const fits = Math.floor(MATCH_BUDGET / 1999) - 1; // a{0,999}b costs 1,999
+    assert.equal(await statusOf('near@1', `${'a'.repeat(fits - 1)}b`), 201, `${fits} code points fit`);
+    assert.equal(await statusOf('near@1', `${'\u{1F600}'.repeat(fits - 1)}b`), 201, 'an astral code point (two UTF-16 units) counts once, so this fits too');
+    const over = await postBlock('near@1', `${'a'.repeat(fits)}b`);
+    assert.deepEqual([over.status, over.body.reason], [422, 'invalid_block'], 'one more code point');
+    assert.match(over.body.message, /the match budget of 20,000,000 steps/);
+    const t = Date.now();
+    const many = await postBlock('near-all@1', Array(1000000).fill('a'));
+    assert.deepEqual([many.status, many.body.reason], [422, 'invalid_block'], 'a million short strings share one budget');
+    assert.match(many.body.message, /the match budget of 20,000,000 steps/);
+    assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+  });
+});
+
+// A server in its own process, so a request that holds its event loop shows in the answer time of another request.
+describe('the match budget in a server process', () => {
+  let srv;
+  let dir;
+  before(async () => {
+    dir = scratchDir();
+    srv = await spawnServer(testModeConfig(dir.dir), join(dir.dir, 'budget.json'));
+    srv.req = client(srv.url);
+    assert.equal((await srv.req('POST', '/test/reset', { token: CONTROL, body: RESET })).status, 200);
+  });
+  after(async () => {
+    const gone = new Promise((r) => { if (srv.child.exitCode !== null) r(); else srv.child.once('exit', r); });
+    srv.child.kill('SIGTERM');
+    const timer = setTimeout(() => srv.child.kill('SIGKILL'), 3000); // a server that holds its event loop ignores SIGTERM
+    await gone;
+    clearTimeout(timer);
+    dir.cleanup();
+  });
+
+  test('a 2,000,000-code-point value under a{0,999}b answers 422 in under 1 s, and GET /meta answers meanwhile', async () => {
+    const created = await srv.req('POST', '/boards/alpha/schemas', { person: 'alice', body: { schema: 'slow@1', definition: { type: 'string', pattern: 'a{0,999}b' } } });
+    assert.equal(created.status, 201);
+    const t = Date.now();
+    const post = srv.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'x', blocks: [{ schema: 'slow@1', data: 'a'.repeat(2000000) }] } }).then((r) => ({ ...r, ms: Date.now() - t }));
+    await sleep(50);
+    const m = Date.now();
+    const meta = await srv.req('GET', '/meta', { version: null, signal: AbortSignal.timeout(5000) }).then((r) => ({ status: r.status, ms: Date.now() - m }), (e) => ({ status: e.name, ms: Date.now() - m }));
+    const r = await post;
+    assert.deepEqual([r.status, r.body.reason], [422, 'invalid_block']);
+    assert.match(r.body.message, /the match budget of 20,000,000 steps/);
+    assert.ok(r.ms < 1000, `the post took ${r.ms} ms`);
+    assert.equal(meta.status, 200);
+    assert.ok(meta.ms < 1000, `GET /meta took ${meta.ms} ms`);
   });
 });
