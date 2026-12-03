@@ -208,6 +208,13 @@ export const MIGRATIONS = [
   `
   INSERT INTO store_meta (key, value) VALUES ('page_key', lower(hex(randomblob(32))));
   `,
+  // 7 (B5): the session prefixes that the MCP endpoint issued to each person, so that no two sessions of one person
+  // opened within max(maxCheckoutLeaseMs, idempotencyRetentionMs) share a default actor, across restarts too
+  // (R-MCP-3). The sessions themselves live in memory (lib/sessions.mjs).
+  `
+  CREATE TABLE mcp_prefixes (person TEXT NOT NULL, prefix TEXT NOT NULL, opened_at INTEGER NOT NULL, PRIMARY KEY (person, prefix));
+  CREATE INDEX mcp_prefixes_opened ON mcp_prefixes (person, opened_at);
+  `,
 ];
 
 // The user_version of a store with every migration applied.
