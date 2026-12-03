@@ -1,5 +1,5 @@
 # The rule tests that ci/conformance.sh runs against server-node: every core, messages, tasks, cross-board and mcp
-# rule test that passes in full on the parts that have landed (B1 to B6). Each part adds the rule IDs it makes pass. A
+# rule test that passes in full on the parts that have landed (B1 to B6, W4). Each part adds the rule IDs it makes pass. A
 # run without --fixtures-only always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2,
 # R-TEST-9, R-TEST-10) as well.
 #
@@ -249,3 +249,23 @@ R-SNAP-4
 R-SNAP-5
 R-SNAP-6
 R-SNAP-7
+
+# Shared tasks (W4). The shared tests of R-NEEDS-5, R-SNAP-4 and R-SEARCH-3 are filed under those IDs (a test's first
+# word), which the lines above already select; the probes before the R-SHARE-11 and R-SHARE-12 race group (R-TEST-9)
+# run in every run.
+R-SHARE-1
+R-SHARE-2
+R-SHARE-3
+R-SHARE-4
+R-SHARE-5
+R-SHARE-6
+R-SHARE-7
+R-SHARE-8
+R-SHARE-9
+R-SHARE-10
+R-SHARE-11
+R-SHARE-12
+R-SHARE-13
+R-SHARE-14
+R-SHARE-15
+R-SHARE-16
