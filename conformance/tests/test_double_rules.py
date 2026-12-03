@@ -127,7 +127,7 @@ FAULTS = {
     "R-BATCH-3": [("batch_ignores_stop", "the results: [[0, 201, null], [1, 409, \"revision_conflict\"], "
                                          "[2, 201, null]]"),
                   ("batch_skip_no_index", "the skipped op's error does not name op 1: ")],
-    "R-BATCH-4": [("batch_key_optional", "a batch whose op 1 has no idempotencyKey: POST"),
+    "R-BATCH-4": [("batch_key_optional", "a batch whose op 2 has no idempotencyKey: POST"),
                   ("batch_header_agent", "the by of each op's message, sent as alice/claude:zz: ")],
     "R-BATCH-5": [("batch_status_200", "the post: the batch's status and result against the single endpoint's"),
                   ("batch_undo_on_error", "the post again: the batch's status and result against the single")],

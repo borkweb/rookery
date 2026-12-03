@@ -97,11 +97,11 @@ def batch_3(r):
       "ignored", area=AREA)
 def batch_4(r):
     r.reset()
-    m = pid("b4")
+    m, n = pid("b4"), pid("b4")
     keyless = {k: v for k, v in post_op("x", pid("b4")).items() if k != "idempotencyKey"}
-    r.expect(send(r, [post_op("b4:1", m), keyless], expect=None, check_request=False), 400, "usage",
-             "a batch whose op 1 has no idempotencyKey")
-    r.eq(exists(r, m), False, "op 0 after the refused batch")
+    r.expect(send(r, [post_op("b4:0", m), post_op("b4:1", n), keyless], expect=None, check_request=False), 400,
+             "usage", "a batch whose op 2 has no idempotencyKey")
+    r.eq([exists(r, m), exists(r, n)], [False, False], "ops 0 and 1 after the refused batch")
     a = send(r, [post_op("b4:2", pid("b4"), agent="claude:a"), post_op("b4:3", pid("b4"), agent="codex:b"),
                  post_op("b4:4", pid("b4"))], agent="claude:zz")
     r.eq([((x.get("result") or {}).get("message") or {}).get("by") for x in a.at("results") or []],
