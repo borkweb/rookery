@@ -6,8 +6,10 @@ schema, and an error's reason against rules/errors.md) and runs the checks of `c
 first checked against the operation's request schema, so a test that sends a body the contract does not define stops as
 a suite bug; a test that sends a bad body on purpose says so with `check_request=False`.
 """
+import hashlib
 import secrets
 import threading
+import urllib.parse
 import time
 
 from ..http import HttpError, json_body
@@ -248,6 +250,28 @@ class Run:
             self.need(a, expect, what=f"claim {mid}")
         return a
 
+    def schema(self, ref, definition, board="alpha", who="alice", expect=201):
+        """POST /boards/{board}/schemas."""
+        a = self.call("POST", f"/boards/{board}/schemas", who=who, body={"schema": ref, "definition": definition})
+        if expect is not None:
+            self.need(a, expect, what=f"schema {ref} on {board}")
+        return a
+
+    def upload(self, data, who="alice", name="report.txt", type="text/plain", sha=None, expect=201):
+        """PUT /files/{sha256} with the bytes, under their own hash unless `sha` names another."""
+        a = self.call("PUT", f"/files/{sha or sha256(data)}", who=who, raw=data,
+                      headers={"Content-Type": type, "Rookery-File-Name": name})
+        if expect is not None:
+            self.need(a, expect, what=f"upload {name} as {who}")
+        return a
+
+    def threads(self, board="alpha", who="alice", expect=200, **query):
+        """GET /boards/{board}/threads with the query parameters given."""
+        a = self.get(f"/boards/{board}/threads?{urllib.parse.urlencode(query)}", who=who)
+        if expect is not None:
+            self.need(a, expect, what=f"read {query}")
+        return a
+
     def head(self, who="alice"):
         return self.need(self.get("/events/head", who=who), 200, what="head").at("cursor")
 
@@ -297,6 +321,10 @@ def instant(ts):
         return ts
     whole = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
     return int(whole.timestamp()), int((m.group(2) or "0").ljust(3, "0")[:3])
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def mid(a):

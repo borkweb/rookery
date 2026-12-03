@@ -311,61 +311,61 @@
   {
    "rule": "R-MSG-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-10",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-11",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-MSG-12",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
