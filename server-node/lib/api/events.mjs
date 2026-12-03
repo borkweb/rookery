@@ -6,7 +6,7 @@
 import { labelSql } from '../labels.mjs';
 import { fail, usage } from '../errors.mjs';
 import { BOARD_RE } from '../config.mjs';
-import { boardRow, CURSOR_RE, cursorOf, eventOf, MESSAGE_ID_RE, permissionsOf, posOf } from '../model.mjs';
+import { boardRow, CURSOR_RE, cursorOf, eventOf, MESSAGE_ID_RE, notHiddenSql, permissionsOf, posOf } from '../model.mjs';
 import { CHANNEL_FILTER_RE, labelFilters } from './messages.mjs';
 import { nextLapse, recordLapses } from '../tasks.mjs';
 
@@ -58,10 +58,14 @@ function filterSql(ctx, a) {
   }
   if (a.re) { where.push('e.root_id = ?'); params.push(a.re); }
   // R-LABEL-6: each key equals its value on the message itself (as stored right after the event) or on its root now.
-  // Label keys match ^[a-z0-9][a-z0-9_.-]{0,63}$, and the JSON path is a parameter.
+  // Label keys match ^[a-z0-9][a-z0-9_.-]{0,63}$, and the JSON path is a parameter. R-SHARE-15: the stored message's
+  // labels are matched only when the reader can see it, so a filter cannot probe a hidden reply's labels (its events
+  // reach the reader as stubs). The root is never hidden, so its labels match as before. The other narrowing filters
+  // match only what the reader already sees of a hidden reply: types (its stubs keep their type), channel and re (the
+  // root's, which an ids pull of the root shows with the stubs).
   for (const [k, v] of a.labels) {
-    where.push(`e.message IS NOT NULL AND (json_extract(e.message, ?) = ? OR ${labelSql('m.seq')})`);
-    params.push(`$.labels."${k}"`, v, k, v);
+    where.push(`e.message IS NOT NULL AND ((json_extract(e.message, ?) = ? AND ${notHiddenSql('e.message_id')}) OR ${labelSql('m.seq')})`);
+    params.push(`$.labels."${k}"`, v, ctx.person ?? '', ctx.person ?? '', k, v);
   }
   return { sql: `SELECT e.* FROM events e LEFT JOIN messages m ON m.id = e.root_id WHERE e.pos > ? AND e.pos <= ? AND ${where.join(' AND ')} ORDER BY e.pos LIMIT ?`, params };
 }

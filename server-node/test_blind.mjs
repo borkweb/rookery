@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { mcpClient, testServer } from './testkit.mjs';
+import { CONTROL, mcpClient, testServer } from './testkit.mjs';
 
 let s;
 before(async () => { s = await testServer(); });
@@ -16,6 +16,13 @@ const reason = (r) => [r.status, r.body?.reason ?? null];
 const head = async () => (await as('alice', 'GET', '/events/head')).body.cursor;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const HIDDEN = (by, epoch, at) => ({ by, epoch, at, hidden: true });
+const advance = (ms) => s.req('POST', '/test/clock/advance', { token: CONTROL, body: { ms } });
+// The task routes and the history of the reply on `board`: each names it as its {id} (R-SHARE-15 (3)).
+const taskCalls = (board, r) => [
+  ['POST', `/boards/${board}/tasks/${r}/claim`, {}], ['POST', `/boards/${board}/tasks/${r}/join`, {}],
+  ['POST', `/boards/${board}/tasks/${r}/renew`, { epoch: 1, token: 'x' }], ['POST', `/boards/${board}/tasks/${r}/finish`, { outcome: 'failed', reason: 'r' }],
+  ['POST', `/boards/${board}/tasks/${r}/cancel`, { reason: 'r' }], ['GET', `/boards/${board}/tasks/${r}/history`],
+];
 
 // The scene of the rule's Test line. Returns the IDs, the file, bob's result and the cursor before the result.
 async function scene() {
@@ -60,6 +67,20 @@ describe('a blind result is hidden from a third person on every read surface (R-
     assert.equal(JSON.stringify(id).includes(sc.reply), false, 'the reply ID is not in dave\'s results');
   });
 
+  test('R-SHARE-15 (2): dave\'s lastReplyAt is the last reply he can see, not the later hidden result', async () => {
+    const task = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'blind/last', text: 'blind task', participation: 'shared', blind: true, completion: 'owner' })).body.message.id;
+    const seen = (await as('alice', 'POST', `/boards/alpha/messages/${task}/replies`, { text: 'a visible note' })).body.message.createdAt;
+    await advance(5000);
+    await as('bob', 'POST', `/boards/alpha/tasks/${task}/join`, {});
+    const done = await as('bob', 'POST', `/boards/alpha/tasks/${task}/complete`, { result: 'later', proof: [{ kind: 'url', url: 'https://example.invalid/r' }] });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    const page = async (p) => (await as(p, 'GET', '/boards/alpha/threads?channel=blind/last')).body.threads[0];
+    const [d, a] = [await page('dave'), await page('alice')];
+    assert.deepEqual([d.replyCount, d.lastReplyAt], [1, seen]);
+    assert.equal(a.replyCount, 2);
+    assert.notEqual(a.lastReplyAt, seen, 'the owner sees the later result');
+  });
+
   test('R-SHARE-15 (2): dave\'s thread read and rookery_read omit the reply; the channel page and the channel list count it out', async () => {
     assert.deepEqual((await as('dave', 'GET', `/boards/alpha/messages/${sc.task}`)).body.replies, []);
     const { init, tool } = mcpClient({ req: (...a) => s.req(...a) });
@@ -84,7 +105,7 @@ describe('a blind result is hidden from a third person on every read surface (R-
       ['GET', `/boards/alpha/messages/${r}/links`], ['GET', `/boards/alpha/messages/${r}/backlinks`],
       ['GET', `/boards/alpha/messages/alpha:${r}`],
     ];
-    for (const [m, p, b] of calls) assert.deepEqual(reason(await as('dave', m, p, b)), [404, 'message_not_found'], `${m} ${p}`);
+    for (const [m, p, b] of [...calls, ...taskCalls('alpha', r)]) assert.deepEqual(reason(await as('dave', m, p, b)), [404, 'message_not_found'], `${m} ${p}`);
     const mine = (await as('dave', 'POST', '/boards/alpha/messages', { channel: 'blind/links', text: 'to the reply' })).body.message.id;
     assert.deepEqual(reason(await as('dave', 'POST', `/boards/alpha/messages/${mine}/links`, { to: r })), [404, 'message_not_found']);
     for (const [name, body] of [['message.react', { emoji: '+1' }], ['message.edit', { text: 'z' }], ['message.reply', { text: 'z' }]]) {
@@ -116,6 +137,16 @@ describe('a blind result is hidden from a third person on every read surface (R-
     const posted = hist.find((e) => e.stub?.id === sc.reply);
     assert.deepEqual([posted.type, posted.payload], ['message.posted', {}]);
     assert.equal(JSON.stringify(hist).includes('needle'), false);
+  });
+
+  test('R-SHARE-15 (4): a label filter does not match a hidden reply\'s labels for dave: the same events for every value, on boards= and ids=', async () => {
+    assert.equal((await as('bob', 'POST', `/boards/alpha/messages/${sc.reply}/labels`, { set: { verdict: 'pass' } })).status, 200);
+    const pulls = async (p, k, v) => Promise.all([`boards=alpha&after=${sc.from}`, `ids=alpha:${sc.task}&after=${sc.from}`]
+      .map(async (q) => (await as(p, 'GET', `/events?${q}&label=${k}=${v}`)).body.events.map((e) => [e.cursor, e.type])));
+    assert.deepEqual(await pulls('dave', 'verdict', 'pass'), await pulls('dave', 'verdict', 'fail'));
+    assert.deepEqual(await pulls('dave', 'verdict', 'pass'), [[], []]);
+    const bob = await pulls('bob', 'verdict', 'pass');
+    assert.ok(bob.every((evs) => evs.some(([, type]) => type === 'labels.changed')), 'bob\'s own pull matches');
   });
 
   test('R-SHARE-15 (5): GET /refs of the reply and a link target that names it give the stub for dave, in the snapshot\'s slim target too', async () => {
@@ -164,6 +195,30 @@ describe('a blind result is hidden from a third person on every read surface (R-
     assert.deepEqual((await as('dave', 'GET', `/boards/beta/messages/${sc.task}`)).body.replies, []);
     assert.equal((await as('alice', 'GET', `/boards/beta/messages/${sc.reply}`)).status, 200);
     assert.deepEqual(reason(await as('dave', 'GET', `/boards/alpha/messages/${sc.reply}`)), [404, 'message_not_found'], 'not 409 message_moved: that would show it exists');
+    // R-SHARE-15 (3) after the move: the task routes and the history on the old board, and the history on the new one
+    // (dave may only read beta, so its write routes stop at 403 forbidden first).
+    for (const [m, p, b] of [...taskCalls('alpha', sc.reply), ...taskCalls('beta', sc.reply).filter(([method]) => method === 'GET')]) {
+      assert.deepEqual(reason(await as('dave', m, p, b)), [404, 'message_not_found'], `${m} ${p} after the move`);
+    }
+  });
+});
+
+describe('a hidden reply\'s rookery.origin (R-SHARE-15 (4), R-PROOF-11)', () => {
+  test('R-SHARE-15 (4): a label filter on rookery.origin gives dave the same events for every machine, on boards= and ids=', async () => {
+    await s.reset({ proofPolicy: { origins: ['server', 'client'] } });
+    const id = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'blind/o', text: 't', participation: 'shared', blind: true, completion: 'owner' })).body.message.id;
+    await as('bob', 'POST', `/boards/alpha/tasks/${id}/join`, {});
+    const from = await head();
+    const proof = [{ kind: 'command', command: 'make test', exitCode: 0, verified: true }];
+    const done = await as('bob', 'POST', `/boards/alpha/tasks/${id}/complete`, { proof }, { headers: { 'Rookery-Machine': 'bobs-laptop' } });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    const own = (await as('bob', 'GET', `/boards/alpha/messages/${id}`)).body.replies[0];
+    assert.equal(own.labels['rookery.origin'], 'bobs-laptop', 'the label the filter would probe');
+    const pulls = async (p, v) => Promise.all([`boards=alpha&after=${from}`, `ids=alpha:${id}&after=${from}`]
+      .map(async (q) => (await as(p, 'GET', `/events?${q}&label=rookery.origin=${v}`)).body.events.map((e) => [e.cursor, e.type])));
+    assert.deepEqual(await pulls('dave', 'bobs-laptop'), await pulls('dave', 'other-machine'));
+    assert.deepEqual(await pulls('dave', 'bobs-laptop'), [[], []]);
+    assert.ok((await pulls('bob', 'bobs-laptop')).every((evs) => evs.length > 0), 'bob\'s own pull matches');
   });
 });
 
