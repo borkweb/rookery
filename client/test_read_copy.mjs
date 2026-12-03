@@ -106,11 +106,12 @@ test('W2-2 C49 R-VER-C6 brief --json servers copy', async () => {
       projects.push({ remotes: [`git.example.test/org/s${i}`], server: `s${i}`, board: WEB });
     }
     writeRouting(b, { servers, projects });
-    await cli(b, ['sync'], {}, r);
-    const many = await cli(b, ['brief'], {}, r);
+    await cli(b, ['sync'], at(T0), r);
+    // One clock for both briefs, so the copy's age is the same in each.
+    const many = await cli(b, ['brief'], at(T0 + MIN), r);
     assert.ok(many.result.warnings.length >= 60, `60 warnings: ${many.result.warnings.length}`);
     const age = serverOf(many)?.copy?.age;
-    const lines = (await text(b, ['brief'], {}, r)).trimEnd().split('\n');
+    const lines = (await text(b, ['brief'], at(T0 + MIN), r)).trimEnd().split('\n');
     assert.ok(lines.length <= 58, `${lines.length} lines`);
     assert.ok(lines.some((l) => l.includes('example') && l.includes(age)), `the copy line of example, with its age ${age}:\n${lines.join('\n')}`);
   } finally { await f.close(); }
