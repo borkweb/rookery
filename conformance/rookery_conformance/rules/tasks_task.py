@@ -55,18 +55,21 @@ def task_1(r):
 
 @rule("R-TASK-2 every operation from every state follows the operations table (77 cells)", area=AREA)
 def task_2(r):
-    """Each cell builds its own task. The holder cells of a claimed task present the holder's credentials through its
-    held-claim record (R-CLAIM-6); the other holder cells present an earlier claim's (epoch 1, a wrong token)."""
+    """Each cell builds its own task. The holder cells of a claimed task present the claim's credentials; the other
+    holder cells present an earlier claim's (epoch 1, a wrong token)."""
     r.reset()
     for name in RESULTS:
         for before in STATES:
             def cell(name=name, before=before):
-                t = build(r, before)
                 body = dict(BODIES[name])
-                if name in HOLDER:
+                if name in HOLDER and before == "claimed":
+                    t = mid(r.task(channel="q/p6"))
+                    body.update(hold(r.claim("alpha", t)))
+                else:
+                    t = build(r, before)
+                if name in HOLDER and before != "claimed":
                     body = {k: v for k, v in body.items() if k not in ("epoch", "token")}
-                    if before != "claimed":
-                        body.update(WRONG)
+                    body.update(WRONG)
                 a = op(r, "alpha", t, name, body, who="bob" if name == "claim" else "alice")
                 if before in RESULTS[name]:
                     if r.expect(a, 200, what="the operation"):
@@ -188,6 +191,8 @@ def task_8(r):
         ("cancel", ["task.canceled"], task_op("ready", "cancel", {"reason": "x"})),
         ("assign", ["task.assigned"], task_op("ready", "assign", {"for": "bob"})),
         ("needs that readies", ["task.needs", "task.ready"], task_op("waiting", "needs", {"needs": []})),
+        ("needs that leaves waiting", ["task.needs"],
+         lambda: r.need(op(r, "alpha", pre["ready"], "needs", {"needs": [pre["open"]]}), 200, what="needs")),
         ("break", ["task.broken", "task.ready"], task_op("held", "break", {"reason": "x"}, who="dave")),
     ]
     for what, expected, fn in cases:

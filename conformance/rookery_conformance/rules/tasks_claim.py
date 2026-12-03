@@ -94,6 +94,17 @@ def claim_4(r):
     for what, path in reads:
         a = r.need(r.get(path), 200, what=what)
         r.true(token.encode() not in a.resp.body, f"{what} contains the token")
+
+    def blocked():
+        # A claimed task makes no inbox item, so the inbox read above shows nothing of it. A task blocked for a person
+        # does: its item must not carry the token of the claim that blocked it.
+        b = mid(r.task(channel="q/c4"))
+        c = r.claim("alpha", b)
+        r.need(op(r, "alpha", b, "block", {"reason": "need a decision", "kind": "person", **hold(c)}), 200,
+               what="block with kind person")
+        a = r.need(r.get("/inbox?boards=alpha"), 200, what="the inbox with the blocked task")
+        r.true(c.at("token").encode() not in a.resp.body, "the inbox with the blocked task contains its token")
+    r.part("a task blocked for a person", blocked)
     r.part("MCP rookery_brief", lambda: r.true(token.encode() not in mcp_brief(r), "the brief contains the token"))
 
 

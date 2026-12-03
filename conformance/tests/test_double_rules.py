@@ -42,12 +42,16 @@ FAULTS = {
     "R-TASK-5": [("empty_reason", "fail with reason \"\": POST")],
     "R-TASK-6": [("proof_no_block", "the result reply's blocks: [], expected [[\"rookery-proof\", 1]]")],
     "R-TASK-7": [("list_stored_state", "the ready tasks after the lease lapsed: [")],
-    "R-TASK-8": [("release_no_ready", "release: the event types after the operation: [\"task.released\"]")],
+    "R-TASK-8": [("release_no_ready", "release: the event types after the operation: [\"task.released\"]"),
+                 ("needs_ready_while_waiting", "needs that leaves waiting: the event types after the operation: "
+                                               "[\"task.needs\", \"task.ready\"]")],
     "R-PREC-2": [("owner_before_state", "answered 403 task_not_owned, expected 409 task_finished")],
     "R-CLAIM-1": [("token_short", "the token '")],
     "R-CLAIM-2": [("claim_race", "round 1: 16 answered 200 and 0 409 task_claimed")],
     "R-CLAIM-3": [("holder_actor", "bob renews with alice's epoch and token: POST")],
-    "R-CLAIM-4": [("token_in_read", "the thread contains the token")],
+    "R-CLAIM-4": [("token_in_read", "the thread contains the token"),
+                  ("token_in_task_item", "a task blocked for a person: the inbox with the blocked task contains its "
+                                         "token")],
     "R-CLAIM-5": [("assign_person_only", "bob/claude:y claims a task for bob/claude:x: POST")],
     "R-CLAIM-6": [("record_by_person", "alice/claude:b completes with no credentials: POST")],
     "R-CLAIM-7": [("claim_ready_ignores_for", "the task bob got: "),
@@ -61,7 +65,8 @@ FAULTS = {
     "R-LEASE-4": [("checkout_stored", "the task's leaseMs during the checkout: 259200000, expected 120000"),
                   ("checkout_clamped_24h", "until, now + 172800000: ")],
     "R-LEASE-5": [("poll_no_sweep", "the long-poll's events: [], expected [\"task.expired\"]"),
-                  ("poll_sweeps_unreadable", "carol, who cannot read alpha: carol's pull recorded the lapse")],
+                  ("poll_sweeps_unreadable", "carol, who cannot read alpha: carol's pull recorded the lapse"),
+                  ("poll_sweeps_unreadable", "carol, with the lapse already there: carol's pull recorded a lapse")],
     "R-LEASE-6": [("checkout_clamped_24h", "a checkout of 2 days: leaseMs and claim.checkout: [86400000, true]")],
     "R-LEASE-7": [("break_no_manage", "bob breaks: POST")],
     "R-LEASE-8": [("wait_on_test_clock", "the long-poll took 0.0 s of real time")],
@@ -121,6 +126,7 @@ DOUBLE_GAPS = {
 # rule ID -> faults that the contract allows, so the test must still pass (D-42: the hash, values derived from it,
 # and per-request noise)
 ALLOWED = {
+    "R-TASK-2": ["no_held_records"],
     "R-FILE-4": ["reqid", "pathhdr", "etag", "nanoid"],
     "R-FILE-5": ["reqid", "pathhdr", "etag", "nanoid"],
 }

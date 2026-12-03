@@ -176,11 +176,22 @@ def lease_5(r):
         t4 = mid(r.task(channel="q/l5"))
         r.claim("alpha", t4, leaseMs=1000)
         # From the head, so she waits while the lease lapses: the task's earlier events would end the wait at once.
-        r.events(f"ids=test:alpha:{t4}&after={r.head()}&wait=3000", who="carol", timeout=15)
+        _, took = timed(lambda: r.events(f"ids=test:alpha:{t4}&after={r.head()}&wait=3000", who="carol", timeout=15))
+        r.true(took >= 0.9, f"carol's pull took {took:.1f} s, so it ended before the lease lapsed")
         r.true(not any(e.get("type") == "task.expired" for e in task_events(r, t4)),
                "carol's pull recorded the lapse of a task on a board she cannot read")
         r.eq(r.task_view("alpha", t4).get("state"), "ready", "the task's state after its lease lapsed")
     r.part("carol, who cannot read alpha", not_readable)
+
+    def already_lapsed():
+        r.call("PUT", "/test/clock", who="control", body={"now": None})
+        t5 = mid(r.task(channel="q/l5"))
+        r.claim("alpha", t5, leaseMs=60000)
+        r.advance(61000)
+        r.events(f"ids=test:alpha:{t5}&after={r.head()}&wait=500", who="carol", timeout=15)
+        r.true(not any(e.get("type") == "task.expired" for e in task_events(r, t5)),
+               "carol's pull recorded a lapse that was already there when it started")
+    r.part("carol, with the lapse already there", already_lapsed)
 
 
 @rule("R-LEASE-6 a checkout takes a lease up to maxCheckoutLeaseMs and shows claim.checkout", area=AREA)

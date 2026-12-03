@@ -140,6 +140,10 @@ BUGS = {
     "resolve_source_ok": "resolve answers a source card like any card (R-SOURCE-6)",
     "inbox_source_null": "every inbox item carries source: null (R-SOURCE-7)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
+    "needs_ready_while_waiting": "needs that leaves a task waiting still emits task.ready (R-TASK-8)",
+    "no_held_records": "the server keeps no held-claim records, so a holder operation must present the claim's "
+                       "credentials (R-CLAIM-6 fails; the R-TASK-2 table does not)",
+    "token_in_task_item": "a blocked task's inbox item names the token of the claim that blocked it (R-CLAIM-4)",
 }
 
 
@@ -970,6 +974,8 @@ class TaskDouble:
             self.lock.acquire()
 
     def end_claim(self, rec):
+        if rec["task"]["claim"]:
+            rec["task"]["last_token"] = rec["task"]["claim"]["token"]
         rec["task"]["claim"] = None
         for k in [k for k in self.held if k[0] == rec["id"]]:
             del self.held[k]
@@ -977,7 +983,7 @@ class TaskDouble:
     def holder_check(self, actor, rec, body):
         t = rec["task"]
         epoch, token = body.get("epoch"), body.get("token")
-        record = self.held.get((rec["id"], actor))
+        record = None if "no_held_records" in self.bugs else self.held.get((rec["id"], actor))
         if record is None and "record_by_person" in self.bugs:
             record = next((v for (i, a), v in self.held.items() if i == rec["id"] and person_of(a) == person_of(actor)),
                           None)
@@ -1155,7 +1161,10 @@ class TaskDouble:
         if "needs_no_ready_event" in self.bugs:
             self.set_state(rec, "ready" if self.needs_done(rec["task"]["needs"]) else "waiting")
             return self.write_result(rec, self.head(), task=True)
-        return self.write_result(rec, self.ready_or_waiting(rec, actor), task=True)
+        cursor = self.ready_or_waiting(rec, actor)
+        if "needs_ready_while_waiting" in self.bugs and rec["task"]["state"] == "waiting":
+            cursor = self.emit(rec["board"], "task.ready", actor, {}, rec)
+        return self.write_result(rec, cursor, task=True)
 
     # --- proof and files ---
 
@@ -1464,6 +1473,8 @@ class TaskDouble:
             ask = self.ask_of(rec) if kind == "card" else {}
             question = {"card": ask.get("question", ""), "task": rec["task"]["reason"] if rec["task"] else "",
                         "stuck": "a need failed or was canceled"}[kind]
+            if kind == "task" and "token_in_task_item" in self.bugs:
+                question += f" (claim {rec['task'].get('last_token')})"
             item = {"id": self.qid(rec["board"], i), "type": kind, "board": rec["board"],
                     "channel": rec["m"]["channel"], "by": rec["m"]["by"], "for": person,
                     "createdAt": rec["m"]["createdAt"], "question": question, "options": ask.get("options", []),
