@@ -188,6 +188,8 @@ BUGS = {
     "stub_event_board_only": "GET /events?ids= leaves out the events of a thread's replies (R-LINK-6)",
     "notice_on_lapse": "an inbox read opens a link notice for a lapse that no write has recorded (R-LINK-7)",
     "notice_keeps_first": "a replaced link notice keeps the first notice's previousStatus (R-LINK-7)",
+    "link_event_full_target": "link.added and link.removed carry the target as the actor may read it, so every "
+                              "reader of the source board sees a full target (R-PERM-5)",
     "batch_link_remove_leaks": "a batch link.remove finds the link's source on any board, so a hidden link answers "
                                "about its source message and a moved one with 409 message_moved (R-BATCH-5, D-42)",
     "link_remove_author": "the source message's author may remove another person's link (R-LINK-8)",
@@ -2129,9 +2131,11 @@ class TaskDouble(McpMixin):
             return "message"
         return rec["m"]["labels"].get("rookery.status") or "message"
 
-    def target(self, rec, person):
+    def target(self, rec, person, stub=False):
         out = {"ref": self.qid(rec["board"], rec["id"]), "board": rec["board"], "id": rec["id"],
                "status": self.status_of(rec)}
+        if stub:
+            return dict(out, stub=True)
         kind = "task" if rec["task"] else "card" if rec["m"]["labels"].get("rookery.card") else "message"
         if person is not None and not self.can_read(person, rec["board"]):
             if "stub_author" in self.bugs:
@@ -2149,18 +2153,23 @@ class TaskDouble(McpMixin):
         ids = [n.rsplit(":", 1)[1] for n in needs]
         return [self.qid(self.msgs[i]["board"], i) for i in ids]
 
-    def view_link(self, lk, person):
+    def view_link(self, lk, person, stub=False):
         to_board = lk["to_board"] if "move_links_old_board" in self.bugs else self.msgs[lk["to"]]["board"]
         return {"id": lk["id"], "ref": self.qid(lk["board"], lk["id"]), "from": self.qid(lk["board"], lk["from"]),
                 "to": self.qid(to_board, lk["to"]), "by": lk["by"], "createdAt": lk["createdAt"],
-                "target": self.target(self.msgs[lk["to"]], person_of(person))}
+                "target": self.target(self.msgs[lk["to"]], person_of(person), stub=stub)}
+
+    def event_link(self, lk, actor):
+        """A link event's payload: every reader of the source board reads it, so the target is the stub, whatever the
+        actor may read (R-PERM-5)."""
+        return self.view_link(lk, actor, stub="link_event_full_target" not in self.bugs)
 
     def new_link(self, actor, rec, tb, tid):
         lid = f"lnk_{len(self.links) + 1:020d}"
         self.links[lid] = {"id": lid, "board": rec["board"], "from": rec["id"], "to": tid, "to_board": tb,
                            "by": actor, "createdAt": stamp(self.now()), "seq": self.next_seq(),
                            "seen": self.status_of(self.msgs[tid], recorded=True)}
-        self.emit(rec["board"], "link.added", actor, {"link": self.view_link(self.links[lid], actor)}, rec)
+        self.emit(rec["board"], "link.added", actor, {"link": self.event_link(self.links[lid], actor)}, rec)
         return lid
 
     def link_add(self, actor, b, mid, body):
@@ -2203,10 +2212,10 @@ class TaskDouble(McpMixin):
             raise Err(404, "link_not_found")
         if not mine and "manage" not in self.perms(person_of(actor), b):
             raise Err(403, "message_not_owned")
-        view = self.view_link(lk, actor)
+        view, payload = self.view_link(lk, actor), self.event_link(lk, actor)
         del self.links[lid]
         self.notices.pop(lid, None)
-        return {"link": view, "cursor": self.emit(b, "link.removed", actor, {"link": view}, rec)}
+        return {"link": view, "cursor": self.emit(b, "link.removed", actor, {"link": payload}, rec)}
 
     def link_resolve(self, actor, b, lid, body):
         """R-INBOX-10, checked in the order of errors.md: as_required and the arguments, then link_not_found, then

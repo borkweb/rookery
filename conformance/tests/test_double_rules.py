@@ -122,6 +122,8 @@ FAULTS = {
                                  "/ref: \"bob:alpha:<sha256>\""),
                  ("links_thread_header", "carol's stub of bob's task against her stubs of other ready tasks, IDs "
                                          "masked: header /x-thread-size: \"1\", expected \"0\"")],
+    "R-PERM-5": [("link_event_full_target", "link events on beta: the targets of carol's link events on beta, status "
+                                            "aside: [[\"link.added\", {")],
     "R-LINK-5": [("refs_unknown_skipped", "GET /refs with an unknown ID: GET"),
                  ("refs_sorted", "carol's refs of B and A, in that order: "),
                  ("refs_full_unreadable", "carol's refs of A and B: ")],

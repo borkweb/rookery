@@ -184,7 +184,8 @@ def perm_5(r):
     r.reset(boards=[board("alpha", {"alice": EVERY, "bob": EVERY}), board("beta", {"*": ["read", "write"]})])
     target = mid(r.post(board="alpha", channel="p5"))
     source = mid(r.post(board="beta", channel="p5"))
-    r.need(r.post_json(f"/boards/beta/messages/{source}/links", {"to": f"alpha:{target}"}), 201, what="link add")
+    lid = r.need(r.post_json(f"/boards/beta/messages/{source}/links", {"to": f"alpha:{target}"}), 201,
+                 what="link add").at("link", "id")
     r.expect(r.get("/events?boards=alpha", who="carol"), 403, "forbidden", "carol pulls boards=alpha")
     a = r.need(r.get(f"/events?ids=test:alpha:{target}", who="carol"), 200, what="carol pulls ids=<alpha message>")
     events = a.at("events")
@@ -192,4 +193,14 @@ def perm_5(r):
     for e in events:
         r.true("message" not in e and e.get("stub") is not None,
                f"carol's pull by ID: a {e.get('type')} event that is not a stub (keys {sorted(e)})")
+
+    def link_events():
+        # Every reader of beta reads its link events, so their target is the stub, though alice may read alpha.
+        r.need(r.call("DELETE", f"/boards/beta/messages/{source}/links/{lid}"), 200, what="link remove")
+        got = [(e.get("type"), ((e.get("payload") or {}).get("link") or {}).get("target"))
+               for e in r.all_events("beta", who="carol") if e.get("type", "").startswith("link.")]
+        stub = {"ref": f"test:alpha:{target}", "board": "alpha", "id": target, "stub": True}
+        r.eq([(kind, {k: v for k, v in (t or {}).items() if k != "status"}) for kind, t in got],
+             [("link.added", stub), ("link.removed", stub)], "the targets of carol's link events on beta, status aside")
+    r.part("link events on beta", link_events)
 
