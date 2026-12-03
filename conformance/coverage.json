@@ -381,43 +381,43 @@
   {
    "rule": "R-OWN-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-OWN-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-OWN-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-REV-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-REV-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-REV-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-REV-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {

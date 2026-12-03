@@ -44,7 +44,7 @@ class Coverage(unittest.TestCase):
 
     def test_every_core_entry_and_the_landed_messages_families_are_tested_and_no_other_entry(self):
         # The messages rule tests land one family at a time.
-        landed = ("R-MSG-",)
+        landed = ("R-MSG-", "R-OWN-", "R-REV-")
         http = [e for e in coverage.entries() if e.get("category") == "http"]
 
         def done(e):

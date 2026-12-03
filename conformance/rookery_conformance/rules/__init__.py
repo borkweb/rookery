@@ -10,6 +10,7 @@ against the OpenAPI documents and the checks of `checks.py`. When a test lands, 
 from . import (  # noqa: F401  (each module registers its tests)
     core_auth, core_events, core_idem, core_ids, core_perm,
     core_prec, core_testmode, core_time, core_version, messages_msg,
+    messages_own,
 )
 from .kit import TESTS
 
