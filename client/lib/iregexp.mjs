@@ -173,7 +173,10 @@ function cached(key, make) {
 }
 
 // Create-time check: fails with invalid_schema when the pattern is outside the subset.
+// The cache is keyed on strings only: a template key would read ["a"] or 8 as "a" or "8", so a non-string is refused here,
+// before any lookup.
 export function checkPattern(pattern, path = '$') {
+  if (typeof pattern !== 'string') fail('invalid_schema', `${path}.pattern is not an I-Regexp: a pattern is a string, not ${Array.isArray(pattern) ? 'a list' : typeof pattern}`, HINT);
   const r = cached(`i\0${pattern}`, () => compile(pattern));
   if (!r.rx) fail('invalid_schema', `${path}.pattern is not an I-Regexp: ${r.why}`, HINT);
   return r.rx;
@@ -181,6 +184,8 @@ export function checkPattern(pattern, path = '$') {
 
 // The matcher of a stored pattern. A schema stored before the subset whose pattern is outside it keeps the meaning it had
 // then, an ECMA-262 pattern without the u flag, so its writes go on as before; a new schema cannot have such a pattern.
+// A stored non-string (the old check let new RegExp() coerce it) is compiled as before and never cached.
 export function patternMatcher(pattern) {
+  if (typeof pattern !== 'string') return new RegExp(pattern);
   return cached(`m\0${pattern}`, () => compile(pattern).rx ?? new RegExp(pattern));
 }

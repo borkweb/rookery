@@ -32,6 +32,17 @@ test('a pattern outside the I-Regexp subset fails with invalid_schema at create:
   h.close();
 });
 
+test('a pattern that is not a string fails with invalid_schema, even after the same text as a string passed (R-SCHEMA-7)', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  const two = (x, y) => codeOf(() => createSchema(h.ctx, 'mixed@1', { type: 'object', properties: { x: { type: 'string', pattern: x }, y: { type: 'string', pattern: y } } }));
+  assert.equal(two('a', ['a']), 'invalid_schema', '"a" then ["a"]');
+  assert.equal(two('8', 8), 'invalid_schema', '"8" then 8');
+  assert.equal(two('true', true), 'invalid_schema', '"true" then true');
+  assert.equal(getSchema(h.store, 'mixed', 1), null);
+  h.close();
+});
+
 test('the vectors of R-SCHEMA-7: anchors apply to the whole pattern, $ only at the very end, unanchored is a search, . is one code point', async () => {
   const b = newRook();
   const h = await inproc(b);
