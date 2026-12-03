@@ -2,8 +2,10 @@
 // that B1 can show. Each test names the rules it checks.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { connect } from 'node:net';
 import { CAPABILITIES } from './lib/api/meta.mjs';
-import { testServer } from './testkit.mjs';
+import { HEADERS_TIMEOUT_MS, MAX_CONNECTIONS, REQUEST_TIMEOUT_MS } from './server.mjs';
+import { sleep, testServer, TOKENS } from './testkit.mjs';
 
 const RANGE = 'min=0.2.0, current=0.3.0';
 let s;
@@ -137,5 +139,35 @@ describe('shared tasks are refused, not served (S-1 point 4)', () => {
   test('R-SHARE-1 (expected failure): a task create with participation shared gets no 2xx', async () => {
     const r = await s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel: 'q', text: 't', participation: 'shared' } });
     assert.ok(r.status >= 400, `status ${r.status}`);
+  });
+});
+
+describe('transport', () => {
+  test('R-PREC-1 (B1R-9): a client that hangs up in the middle of a body is a silent end, not an internal error', async () => {
+    const logged = [];
+    const write = process.stderr.write;
+    process.stderr.write = (chunk, ...rest) => { logged.push(String(chunk)); return write.call(process.stderr, chunk, ...rest); };
+    try {
+      const { port, hostname } = new URL(s.url);
+      const sock = connect(Number(port), hostname);
+      await new Promise((r) => sock.once('connect', r));
+      sock.write(`POST /boards/alpha/messages HTTP/1.1\r\nHost: x\r\nRookery-Contract: 0.3.0\r\nAuthorization: Bearer ${TOKENS.alice}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"ch`);
+      await sleep(100);
+      sock.destroy();
+      await sleep(200);
+    } finally {
+      process.stderr.write = write;
+    }
+    assert.deepEqual(logged.filter((l) => l.startsWith('server-node:')), []);
+    assert.equal((await s.req('GET', '/boards', { person: 'alice' })).status, 200);
+  });
+
+  test('R-TEST-9 (B1R-10): headers within 10 s, the request within 60 s, at most 512 connections, and never fewer than 16', () => {
+    assert.equal(s.server.headersTimeout, HEADERS_TIMEOUT_MS);
+    assert.equal(s.server.requestTimeout, REQUEST_TIMEOUT_MS);
+    assert.equal(s.server.maxConnections, MAX_CONNECTIONS);
+    assert.deepEqual([HEADERS_TIMEOUT_MS, REQUEST_TIMEOUT_MS, MAX_CONNECTIONS], [10000, 60000, 512]);
+    // The request timer stops once the request has arrived, so it must not be shorter than the longest long-poll wait.
+    assert.ok(REQUEST_TIMEOUT_MS >= 60000 && MAX_CONNECTIONS >= 16);
   });
 });

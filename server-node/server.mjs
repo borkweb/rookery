@@ -36,6 +36,10 @@ function syncConfig(store, config) {
   });
 }
 
+export const HEADERS_TIMEOUT_MS = 10000;
+export const REQUEST_TIMEOUT_MS = 60000;
+export const MAX_CONNECTIONS = 512;
+
 // Opens the store and builds the app. Throws StartError for every refusal of R-TEST-10.
 export function createApp(config) {
   if (config.testMode && (!config.controlToken || config.controlToken.chars < MIN_CONTROL_TOKEN_CHARS)) {
@@ -57,9 +61,12 @@ export function createApp(config) {
 // Starts the HTTP server. Resolves to { url, server, app, close }.
 export async function startServer(config, { log = () => {} } = {}) {
   const app = createApp(config);
-  const server = createServer({ keepAliveTimeout: 65000 }, createHandler(app, ROUTES));
-  // Long-polls hold their connections; nothing here caps how many requests run at once (R-TEST-9).
+  // B1R-10: a request must send its headers within 10 s and its whole body within 60 s. These timers stop once the
+  // request has arrived, so a long-poll that waits up to maxWaitMs (at most 60 s) for its answer is not cut off.
+  const server = createServer({ keepAliveTimeout: 65000, headersTimeout: HEADERS_TIMEOUT_MS, requestTimeout: REQUEST_TIMEOUT_MS }, createHandler(app, ROUTES));
   server.maxRequestsPerSocket = 0;
+  // At most MAX_CONNECTIONS open connections. R-TEST-9 needs at least 16 requests at once, and every long-poll holds one.
+  server.maxConnections = MAX_CONNECTIONS;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(config.port, config.host, resolve);

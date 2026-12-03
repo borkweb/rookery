@@ -34,9 +34,12 @@ function readBody(req, limit) {
       if (over) reject(new ApiError('request_too_large', `the body is over ${limit} bytes`, 'send a smaller body'));
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    // A client that hangs up mid-body ends the request silently; it is not a server error (B1R-9).
+    req.on('error', (e) => reject(e?.code === 'ECONNRESET' || e?.message === 'aborted' ? new ClientGone() : e));
   });
 }
+
+class ClientGone extends Error {}
 
 export function createHandler(app, routes) {
   const { state } = app;
@@ -121,6 +124,7 @@ export function createHandler(app, routes) {
       }, identity);
       send(res, version, out.status, out.body, out.headers);
     } catch (e) {
+      if (e instanceof ClientGone) return void res.destroy();
       if (!req.readableEnded) req.resume();
       sendError(res, version, e, req);
     }
