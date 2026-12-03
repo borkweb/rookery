@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { deadUrl, errorBody, HANG, refusal, startFake } from './fakeserver.mjs';
 import { api, briefJson, mkRepo, newRook, outboxOps, resetBody, rkAsync, routedRepo, serverOf, sleep, startServerNode, syncAsync, tokenEnv, writeAsync, writeRouting } from './testkit.mjs';
+import { netTimeoutMs } from './lib/outbox.mjs';
 
 const KEY = 'git.example.test/org/web';
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
@@ -79,6 +80,32 @@ test('C8 immediate send is bounded when the TLS handshake never answers (R-ROUTE
     for (const sock of sockets) sock.destroy();
     await new Promise((res) => hole.close(res));
   }
+});
+
+test('C8 ROOKERY_NET_TIMEOUT_MS is capped at 50 s, below the send lock lease (ruling 19)', () => {
+  assert.deepStrictEqual(['600000', '50001', '50000', '500'].map((v) => netTimeoutMs({ ROOKERY_NET_TIMEOUT_MS: v })), [50_000, 50_000, 50_000, 500]);
+});
+
+test('C-NIT-0 R-ROUTE-C9 a write that finds the send lock held stores locked on its own op', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  try {
+    const r = routedRepo(b, { url: f.url });
+    const first = await writeAsync(b, ['post', 'locked', 'stores meta'], {}, r);
+    assert.strictEqual(first.result?.state, 'sent', first.err);
+    // Another live process holds the send lock: this test's own PID, with a lease far in the future.
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const db = new DatabaseSync(join(b.rk, 'servers', 'example', 'state.db'));
+    try {
+      db.exec('PRAGMA busy_timeout=5000');
+      db.prepare('INSERT INTO lock (id, holder, pid, until) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET holder = excluded.holder, pid = excluded.pid, until = excluded.until').run('other', process.pid, Date.now() + 10 * 60_000);
+    } finally { db.close(); }
+    f.clear();
+    const w = await writeAsync(b, ['post', 'locked', 'waits'], {}, r);
+    assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'locked'], `${w.out} ${w.err}`);
+    assert.deepStrictEqual(f.nonMeta(), [], 'nothing is sent while another process holds the lock');
+    assert.deepStrictEqual(outboxOps(b, {}, r).map((o) => [o.id, o.state, o.reason]), [[w.result.op, 'queued', 'locked']], 'outbox shows why the op waits');
+  } finally { await f.close(); }
 });
 
 // Every file under `dir`, with its path.
