@@ -36,3 +36,9 @@ mcp-initialize-and-call
 mcp-idempotency-key
 mcp-session-lifetime
 mcp-i-json
+# W4
+shared-join-and-full
+shared-completion-all
+shared-lapse
+shared-finish
+shared-blind
