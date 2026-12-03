@@ -17,6 +17,7 @@
     "test": "node --test 'client/test_*.mjs'",
     "ui:build": "npm --prefix ui run build",
     "ui:test": "npm --prefix ui test",
-    "check:spec": "uv run --with jsonschema --with openapi-spec-validator --with pyyaml --with markdown-it-py python tools/check-spec.py"
+    "check:spec": "uv run --with jsonschema --with openapi-spec-validator --with pyyaml --with markdown-it-py python tools/check-spec.py",
+    "conformance": "uv run --with jsonschema python -B conformance/run.py"
   }
 }

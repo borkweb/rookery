@@ -1,0 +1,229 @@
+"""The command line: `npm run conformance -- --base-url <url> [options]`.
+
+Exit status: 0 when nothing failed, 1 when a test failed, 2 when the suite refused to run (a start-up check, a fixture it
+cannot read, or a usage error).
+"""
+import argparse
+import json
+import os
+import sys
+
+from . import coverage
+from .checks import ResponseChecker
+from .http import Client, HttpError, JsonError
+from .production import fence_checks, meta_checks
+from .probes import long_poll_probe, write_probe
+from .registry import PROBE_NAMES, STARTUP_NAMES, names
+from .replay import CONTROL_LITERAL, PROBE_LITERAL, SHARED, FixtureError, Replayer, is_shared, vet
+from .rules import RULE_TESTS
+from .spec import Spec
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKIP_SHARED = "SKIP (capability shared-tasks off)"
+NOT_A_CLAIM = "NOT A CONFORMANCE CLAIM"
+
+
+class Refused(Exception):
+    pass
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="npm run conformance --",
+                                description="Run the rookery conformance suite against a server over HTTP.")
+    p.add_argument("--base-url", help="the server started in test mode with a clean store")
+    p.add_argument("--production-url", help="the second start of the server, without test mode (item 3, R-TEST-2)")
+    p.add_argument("--control-token", default=CONTROL_LITERAL,
+                   help="the test control token of the test configuration (default: the fixtures' literal)")
+    p.add_argument("--probe-token", default=PROBE_LITERAL,
+                   help="the probe person's token on the production start (default: the fixtures' literal)")
+    p.add_argument("--without-capability", action="append", default=[], choices=[SHARED], metavar="NAME",
+                   help="skip the tests of a capability the server does not list; the run is then not a claim")
+    p.add_argument("--fixtures-only", action="store_true", help="replay the fixtures and skip the other tests")
+    p.add_argument("--fixture", action="append", default=[], metavar="ID", help="replay only this fixture (repeatable)")
+    p.add_argument("--timeout", type=float, default=30.0, help="seconds to wait for one answer (default 30)")
+    p.add_argument("--check-coverage", action="store_true", help="check coverage.json against behavior.md and exit")
+    p.add_argument("--behavior", help="the behavior.md for --check-coverage (default: spec/rules/behavior.md)")
+    p.add_argument("--coverage", default=coverage.COVERAGE, help=argparse.SUPPRESS)
+    p.add_argument("--self-test", action="store_true", help="run the suite's own tests (no server needed) and exit")
+    p.add_argument("--seed", type=int, help="with --self-test: the replay double's seed")
+    return p
+
+
+class Out:
+    def __init__(self, stream):
+        self.stream = stream
+        self.counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
+
+    def line(self, status, label, detail=None):
+        word = status.split(" ")[0]
+        self.counts[word] += 1
+        self.stream.write(f"{status} {label}" + (f": {detail}" if detail else "") + "\n")
+        self.stream.flush()
+
+    def issues(self, issues):
+        for i in issues:
+            self.stream.write(f"    {i}\n")
+
+    def say(self, text):
+        self.stream.write(text + "\n")
+        self.stream.flush()
+
+
+def check_coverage(args, spec, out):
+    problems, counts = coverage.check(args.behavior or spec.behavior_path(), args.coverage, names(),
+                                      [os.path.basename(p)[:-5] for p in spec.fixture_paths()])
+    for p in problems:
+        out.say(f"FAIL coverage: {p}")
+    out.say(coverage.describe(counts))
+    return problems, counts
+
+
+def load_fixtures(spec, args):
+    fixtures, problems = [], []
+    for p in spec.fixture_paths():
+        with open(p) as f:
+            fx = json.load(f)
+        problems += vet(spec, fx, os.path.basename(p))
+        fixtures.append(fx)
+    if args.fixture:
+        unknown = set(args.fixture) - {fx["id"] for fx in fixtures}
+        if unknown:
+            problems.append(f"no fixture {sorted(unknown)}")
+        fixtures = [fx for fx in fixtures if fx["id"] in args.fixture]
+    return fixtures, problems
+
+
+def startup(args, out, clients):
+    """S-20: refuse to run, before any test, on a short control token or a start whose meta says the wrong testMode."""
+    if len(args.control_token) < 32:
+        raise Refused(f"R-TEST-10: the control token has {len(args.control_token)} characters; it needs at least 32")
+    out.line("PASS", STARTUP_NAMES[0])
+    for start, want, name in (("test", True, STARTUP_NAMES[1]), ("production", False, STARTUP_NAMES[2])):
+        client = clients.get(start)
+        if client is None:
+            continue
+        try:
+            r = client.send("GET", "/meta")
+            meta = r.json()
+        except (HttpError, JsonError) as e:
+            raise Refused(f"GET /meta on the {start} start ({client.base_url}): {e}") from None
+        mode = meta.get("testMode") if isinstance(meta, dict) else None
+        if r.status != 200 or mode is not want:
+            raise Refused(f"R-TEST-1: GET /meta on the {start} start ({client.base_url}) answered {r.status} with "
+                          f"testMode {mode!r}; the suite runs only when it is {want}")
+        out.line("PASS", name)
+
+
+def run(args, out):
+    spec = Spec()
+    clients = {"test": Client(args.base_url, args.timeout),
+               "production": Client(args.production_url, args.timeout) if args.production_url else None}
+    without = set(args.without_capability)
+    fixtures, problems = load_fixtures(spec, args)
+    if problems:
+        raise Refused("the fixtures cannot be replayed as written:\n    " + "\n    ".join(problems))
+    cov_problems, counts = coverage.check(spec.behavior_path(), args.coverage, names(),
+                                          [os.path.basename(p)[:-5] for p in spec.fixture_paths()])
+    startup(args, out, clients)
+
+    checker = ResponseChecker(spec)
+    replayer = Replayer(spec, checker, clients, args.control_token, args.probe_token, without)
+    for fx in fixtures:
+        label = f"fixture {fx['id']}"
+        if SHARED in without and is_shared(fx):
+            out.line(SKIP_SHARED, label)
+            continue
+        try:
+            status, issues, notes = replayer.run(fx)
+        except FixtureError as e:
+            raise Refused(f"{label}: {e}") from None
+        for kind, what, detail in notes:
+            out.line(SKIP_SHARED, f"{label} {what}", detail)
+        out.line(status, label)
+        out.issues(issues)
+
+    if not args.fixtures_only:
+        prod = clients["production"]
+        check_meta = meta_checks(spec)
+        for start, mode in (("test", True), ("production", False)):
+            name = (f"item 1: GET /meta on the {start} start claims the contract version, a server name and testMode")
+            client = clients[start]
+            if client is None:
+                out.line("FAIL", name, "needs --production-url")
+                continue
+            problems = check_meta(client, mode)
+            out.line("FAIL" if problems else "PASS", name)
+            out.issues(problems)
+        for name, fn in fence_checks(args.control_token, args.probe_token):
+            if prod is None:
+                out.line("FAIL", name, "needs --production-url")
+                continue
+            problems = fn(prod)
+            out.line("FAIL" if problems else "PASS", name)
+            out.issues(problems)
+        for name, fn in ((PROBE_NAMES[0], write_probe), (PROBE_NAMES[1], long_poll_probe)):
+            problems = fn(clients["test"], args.control_token)
+            out.line("FAIL" if problems else "PASS", name)
+            out.issues(problems)
+        for t in RULE_TESTS:
+            if t.capability in without:
+                out.line(SKIP_SHARED, t.name)
+                continue
+            problems = t.fn({"spec": spec, "clients": clients, "args": args, "check": checker.check})
+            out.line("FAIL" if problems else "PASS", t.name)
+            out.issues(problems)
+
+    for p in cov_problems:
+        out.line("FAIL", "coverage", p)
+    c = out.counts
+    out.say(f"SUMMARY {c['PASS']} passed, {c['FAIL']} failed, {c['SKIP']} skipped")
+    out.say(coverage.describe(counts))
+    reasons = []
+    if without:
+        reasons.append(f"capability {', '.join(sorted(without))} off")
+    if args.fixtures_only:
+        reasons.append("--fixtures-only")
+    if args.fixture:
+        reasons.append("--fixture selects a subset")
+    if clients["production"] is None:
+        reasons.append("no --production-url")
+    if counts["pending"]:
+        reasons.append(f"{counts['pending']} coverage entries are pending")
+    if c["FAIL"]:
+        reasons.append(f"{c['FAIL']} failed")
+    if reasons:
+        out.say("not a claim: " + "; ".join(reasons))
+        out.say(NOT_A_CLAIM)
+    else:
+        out.say(f"CONFORMS to rookery contract {spec.version}")
+    return 1 if c["FAIL"] else 0
+
+
+def self_test(args):
+    import unittest
+
+    if args.seed is not None:
+        os.environ["CONFORMANCE_SEED"] = str(args.seed)
+    suite = unittest.defaultTestLoader.discover(os.path.join(HERE, "tests"))
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
+def main(argv=None, stream=None):
+    out = Out(stream or sys.stdout)
+    args = parser().parse_args(argv)
+    if args.self_test:
+        return self_test(args)
+    if args.check_coverage:
+        problems, _ = check_coverage(args, Spec(), out)
+        out.say("RESULT " + ("FAIL" if problems else "PASS"))
+        return 1 if problems else 0
+    if not args.base_url:
+        out.say("usage: --base-url is required (see --help)")
+        return 2
+    try:
+        return run(args, out)
+    except Refused as e:
+        out.say(f"REFUSED {e}")
+        out.say(NOT_A_CLAIM)
+        return 2
