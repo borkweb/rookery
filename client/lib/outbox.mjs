@@ -436,8 +436,16 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
   }
   const maxOps = Number.isInteger(limits.maxBatchOps) && limits.maxBatchOps > 0 ? limits.maxBatchOps : 100;
 
-  for (let round = 0; round < 50; round++) {
-    const max = probe ? 1 : maxOps;
+  // Wave 4: a reply over BATCH_MAX_BYTES sends the same ops again in halves, with their keys (the server replays what it
+  // applied), down to one op; one op whose reply is still too large waits in attention as too_large. `cap` returns to
+  // the full size after a reply that fits. `split` holds the ops of an oversized batch that still wait, so a write's
+  // send goes on until they are decided.
+  let cap = maxOps;
+  const split = new Set();
+  // An op that a later reply answered, or that buildBatch held, has its outcome for this send and stops the wait.
+  const splitLeft = () => [...split].some((id) => !outcomes.has(id) && opRow(store, id)?.state === 'queued');
+  for (let round = 0; round < 50 + 4 * maxOps; round++) {
+    const max = probe ? 1 : cap;
     const batch = buildBatch(store, { caps, limits, maxOps: max, outcomes });
     if (!batch.length) return;
     if (!renewLock(store, holder)) {
@@ -451,8 +459,20 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
       headers: { 'Content-Type': 'application/json', 'Rookery-Contract': ours, Authorization: `Bearer ${tok.token}` },
       body: JSON.stringify({ ops: batch.map((b) => b.wire) }),
     });
+    if (res.transport === 'too_large') {
+      for (const x of batch) { split.add(x.row.id); outcomes.delete(x.row.id); }
+      if (batch.length > 1) { cap = Math.ceil(batch.length / 2); continue; }
+      const r = batch[0].row;
+      const detail = `${name}'s reply to this op is over ${BATCH_MAX_BYTES / 1024 / 1024} MiB`;
+      store.tx(() => store.run("UPDATE ops SET state = 'attention', reason = 'too_large', detail = ? WHERE id = ?", detail, r.id));
+      outcomes.set(r.id, { state: 'attention', reason: 'too_large', detail });
+      out.attention++;
+      continue;
+    }
     const more = handleBatch({ store, name, env, now, res, batch, full: batch.length >= max, out, outcomes, stop, startBackoff, probe, tokenSource: tok.source });
-    if (!more || mode === 'write') return;
+    if (res.status === 200) cap = maxOps;
+    const left = !res.transport && res.status === 200 && splitLeft();
+    if ((!more || mode === 'write') && !left) return;
     probe = false;
   }
 }

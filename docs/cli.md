@@ -220,6 +220,8 @@ A routed result, with `--json`:
 { "ref": "example:team-web:msg_…", "where": "example:team-web", "state": "queued", "op": "op_000000000002", "reason": "unreachable", "detail": "example did not answer" }
 ```
 
+A `/batch` reply may be up to 20 MiB. When one is larger, the client sends the same ops again, with their keys, in two halves, and halves again down to one op; the server returns its stored result for an op it already applied. An op whose reply alone is still over 20 MiB waits in attention with the reason too_large, and the ops after it go on. The next batch after a reply that fits is full size again.
+
 A write that makes two ops (`tasks create --claim`) adds `ops`, the list of its op IDs; `op` is the first. Without `--json` the line is `<ref> → <where> (<state>[: <reason>])`. `sent`, `queued` and `attention` exit 0, `refused` exits 1, `usage` exits 2. Op IDs are `op_` and a 12-digit sequence for each server, so their order is the order of the writes.
 
 The reasons:
@@ -227,7 +229,7 @@ The reasons:
 ```text
 queued     unreachable, backoff, locked, token, upgrade_required, header_stripped, name_mismatch,
            capability_missing:<name>, no_project, dependency
-attention  message_exists, migration
+attention  message_exists, migration, too_large
 refused    the server's reason
 expired    lease, retention
 ```
