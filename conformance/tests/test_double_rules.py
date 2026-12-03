@@ -65,6 +65,14 @@ FAULTS = {
     "R-LEASE-6": [("checkout_clamped_24h", "a checkout of 2 days: leaseMs and claim.checkout: [86400000, true]")],
     "R-LEASE-7": [("break_no_manage", "bob breaks: POST")],
     "R-LEASE-8": [("wait_on_test_clock", "the long-poll took 0.0 s of real time")],
+    "R-NEEDS-1": [("needs_dupes", "the needs in the answer: [")],
+    "R-NEEDS-2": [("needs_no_cycle", "A needs B on beta, which needs A: POST")],
+    "R-NEEDS-3": [("ready_same_board", "W's events on beta after A's task.completed: [], expected")],
+    "R-NEEDS-4": [("ended_need_done", "A fails: W's state after A's fail: 'ready', expected 'waiting'")],
+    "R-NEEDS-5": [("needs_no_ready_event", "the events of needs []: [\"task.needs\"]"),
+                  ("reopen_keeps_reason", "the reason after reopen: 'broke', expected null")],
+    "R-NEEDS-6": [("needs_need_read", "carol sets a need on an alpha task: POST"),
+                  ("refs_full_unreadable", "the need's ref is a stub: false, expected true")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.

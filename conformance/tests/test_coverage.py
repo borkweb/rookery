@@ -16,7 +16,8 @@ FIXTURES = [os.path.basename(p)[:-5] for p in SPEC.fixture_paths()]
 TASKS_LANDED = {"R-TASK-1", "R-TASK-2", "R-TASK-3", "R-TASK-4", "R-TASK-5", "R-TASK-6", "R-TASK-7", "R-TASK-8",
                 "R-PREC-2", "R-CLAIM-1", "R-CLAIM-2", "R-CLAIM-3", "R-CLAIM-4", "R-CLAIM-5", "R-CLAIM-6",
                 "R-CLAIM-7", "R-CLAIM-8", "R-LEASE-1", "R-LEASE-2", "R-LEASE-3", "R-LEASE-4", "R-LEASE-5",
-                "R-LEASE-6", "R-LEASE-7", "R-LEASE-8"}
+                "R-LEASE-6", "R-LEASE-7", "R-LEASE-8", "R-NEEDS-1", "R-NEEDS-2", "R-NEEDS-3", "R-NEEDS-4",
+                "R-NEEDS-5", "R-NEEDS-6"}
 
 class Coverage(unittest.TestCase):
     def setUp(self):
@@ -51,13 +52,13 @@ class Coverage(unittest.TestCase):
         # core and messages have landed whole; tasks lands family by family.
         http = [e for e in coverage.entries() if e.get("category") == "http"]
 
-        def landed(e):
-            return e["area"] in ("core", "messages") or e["rule"] in TASKS_LANDED
+        def landed(e):  # a shared-tasks part stays pending: shared tasks are not served yet
+            return e["area"] in ("core", "messages") or (e["rule"] in TASKS_LANDED and e["area"] == "tasks")
 
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (127, 101))
+                         (133, 95))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-LINK-2")))
@@ -112,7 +113,7 @@ class Coverage(unittest.TestCase):
     def test_a_test_line_that_names_shared_tasks_needs_a_shared_part(self):
         def merge(entries):
             keep = [e for e in entries if e["rule"] != "R-NEEDS-5"]
-            keep.append({"rule": "R-NEEDS-5", "category": "http", "status": "pending", "area": "tasks"})
+            keep.append({"rule": "R-NEEDS-5", "category": "http", "status": "tested", "area": "tasks"})
             entries[:] = keep
         self.edit_coverage(merge)
         problems, _ = self.run_check()

@@ -93,6 +93,14 @@ BUGS = {
     "poll_sweeps_unreadable": "a long-poll records lapses on the boards of its ids messages, readable or not "
                               "(R-LEASE-5)",
     "wait_on_test_clock": "a long-poll's wait runs on the frozen test clock, so it returns at once (R-LEASE-8)",
+    "needs_dupes": "needs keep a repeated need (R-NEEDS-1)",
+    "needs_no_cycle": "needs never check for a cycle (R-NEEDS-2)",
+    "ready_same_board": "completing a need readies only the waiters on its own board (R-NEEDS-3)",
+    "ended_need_done": "a failed or canceled need counts as done, so its waiter becomes ready (R-NEEDS-4)",
+    "needs_no_ready_event": "needs that ready a task emit no task.ready (R-NEEDS-5)",
+    "reopen_keeps_reason": "reopen leaves the task's reason as it was (R-NEEDS-5)",
+    "needs_need_read": "a need on a board the person cannot read gets 422 invalid_needs (R-NEEDS-6)",
+    "refs_full_unreadable": "GET /refs gives the full target of a message the person cannot read (R-NEEDS-6)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
@@ -127,6 +135,7 @@ def cut(text, n):
 class TaskDouble:
     def __init__(self, bugs=(), replay_stored=False):
         self.bugs = set(bugs) | ({"replay_stored"} if replay_stored else set())
+        self.check_person = None  # with needs_need_read, the person whose needs op is checked
         unknown = self.bugs - set(BUGS)
         if unknown:
             raise ValueError(f"unknown bugs {sorted(unknown)}")
@@ -774,10 +783,14 @@ class TaskDouble:
             rec = self.msgs.get(nid)
             if rec is None or rec["board"] != nb or not rec["task"] or nid == self_id:
                 raise Err(422, "invalid_needs")
+            if "needs_need_read" in self.bugs and self.check_person is not None \
+                    and not self.can_read(self.check_person, nb):
+                raise Err(422, "invalid_needs")
             q = self.qid(nb, nid)
-            if q not in out:
+            if q not in out or "needs_dupes" in self.bugs:
                 out.append(q)
-        if self_id is not None:  # a cycle: a need that waits on this task, through any board
+        # A cycle: a need that waits on this task, through any board.
+        if self_id is not None and "needs_no_cycle" not in self.bugs:
             seen, todo = set(), [x.rsplit(":", 1)[1] for x in out]
             while todo:
                 x = todo.pop()
@@ -789,7 +802,8 @@ class TaskDouble:
         return out
 
     def needs_done(self, needs):
-        return all(self.msgs[n.rsplit(":", 1)[1]]["task"]["state"] == "completed" for n in needs)
+        done = ("completed", "failed", "canceled") if "ended_need_done" in self.bugs else ("completed",)
+        return all(self.msgs[n.rsplit(":", 1)[1]]["task"]["state"] in done for n in needs)
 
     def set_state(self, rec, state, **fields):
         rec["task"]["state"] = state
@@ -1038,18 +1052,27 @@ class TaskDouble:
         self.emit(rec["board"], "message.posted", actor, {}, reply)
         self.end_claim(rec)
         self.set_state(rec, "completed", result=reply["id"])
-        cursor = self.emit(rec["board"], "task.completed", actor, {"result": reply["id"]}, rec)
+        cursor = self.ready_waiters(rec, actor, self.emit(rec["board"], "task.completed", actor,
+                                                          {"result": reply["id"]}, rec))
+        return self.write_result(rec, cursor, result=reply["id"], task=True)
+
+    def ready_waiters(self, rec, actor, cursor):
+        """Ready every waiting task whose needs are now all done, on any board (R-NEEDS-3). Returns the head."""
         for i in list(self.order):
             w = self.msgs[i]
+            if "ready_same_board" in self.bugs and w["board"] != rec["board"]:
+                continue
             if w["task"] and w["task"]["state"] == "waiting" and self.needs_done(w["task"]["needs"]):
                 self.set_state(w, "ready")
                 cursor = self.emit(w["board"], "task.ready", actor, {}, w)
-        return self.write_result(rec, cursor, result=reply["id"], task=True)
+        return cursor
 
     def op_fail(self, actor, rec, c, body, h):
         self.end_claim(rec)
         self.set_state(rec, "failed", reason=body["reason"])
         cursor = self.emit(rec["board"], "task.failed", actor, {"reason": body["reason"]}, rec)
+        if "ended_need_done" in self.bugs:
+            cursor = self.ready_waiters(rec, actor, cursor)
         return self.write_result(rec, cursor, task=True)
 
     def op_block(self, actor, rec, c, body, h):
@@ -1065,13 +1088,16 @@ class TaskDouble:
 
     def op_reopen(self, actor, rec, body):
         self.emit(rec["board"], "task.reopened", actor, {}, rec)
-        return self.write_result(rec, self.ready_or_waiting(rec, actor, reason=None, blockKind=None), task=True)
+        cleared = {} if "reopen_keeps_reason" in self.bugs else {"reason": None, "blockKind": None}
+        return self.write_result(rec, self.ready_or_waiting(rec, actor, **cleared), task=True)
 
     def op_cancel(self, actor, rec, body):
         self.end_claim(rec)
         self.set_state(rec, "canceled", reason=body["reason"])
-        return self.write_result(rec, self.emit(rec["board"], "task.canceled", actor, {"reason": body["reason"]},
-                                                rec), task=True)
+        cursor = self.emit(rec["board"], "task.canceled", actor, {"reason": body["reason"]}, rec)
+        if "ended_need_done" in self.bugs:
+            cursor = self.ready_waiters(rec, actor, cursor)
+        return self.write_result(rec, cursor, task=True)
 
     def op_assign(self, actor, rec, body):
         rec["task"]["for"] = body["for"]
@@ -1079,8 +1105,15 @@ class TaskDouble:
         return self.write_result(rec, cursor, task=True)
 
     def op_needs(self, actor, rec, body):
-        rec["task"]["needs"] = self.check_needs(rec["board"], body["needs"], self_id=rec["id"])
+        self.check_person = person_of(actor)
+        try:
+            rec["task"]["needs"] = self.check_needs(rec["board"], body["needs"], self_id=rec["id"])
+        finally:
+            self.check_person = None
         self.emit(rec["board"], "task.needs", actor, {"needs": rec["task"]["needs"]}, rec)
+        if "needs_no_ready_event" in self.bugs:
+            self.set_state(rec, "ready" if self.needs_done(rec["task"]["needs"]) else "waiting")
+            return self.write_result(rec, self.head(), task=True)
         return self.write_result(rec, self.ready_or_waiting(rec, actor), task=True)
 
     # --- proof and files ---
@@ -1427,7 +1460,7 @@ class TaskDouble:
     def target(self, rec, person):
         out = {"ref": self.qid(rec["board"], rec["id"]), "board": rec["board"], "id": rec["id"],
                "status": self.status_of(rec)}
-        if not self.can_read(person, rec["board"]):
+        if person is not None and not self.can_read(person, rec["board"]):
             return dict(out, stub=True)
         kind = "task" if rec["task"] else "card" if rec["m"]["labels"].get("rookery.card") else "message"
         out.update(stub=False, kind=kind, message=self.view_message(rec))
@@ -1489,5 +1522,5 @@ class TaskDouble:
             rec = self.msgs.get(mid)
             if rec is None or (b and rec["board"] != b):
                 raise Err(404, "message_not_found")
-            out.append(self.target(rec, person_of(actor)))
+            out.append(self.target(rec, None if "refs_full_unreadable" in self.bugs else person_of(actor)))
         return {"refs": out, "cursor": self.head()}
