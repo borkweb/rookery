@@ -122,15 +122,15 @@ export const VERBS = {
 
   card: {
     summary: 'Write a handoff card. With --source and --source-ref, create or update the one card an outside tool keeps for that key.',
-    args: '[<channel>] --status s --asked t --did t [--question t --option label=description ...] [--source name --source-ref ref] [--board server:board] [proof flags]', pos: [0, 1], write: true, source: true,
-    ...merge({ vals: ['status', 'asked', 'asked-file', 'did', 'did-file', 'question', 'options', 'recommendation', 'kind', 'next', 'next-file', 'repo', 'branch', 'run-id', 'task', 'idempotency-key', 'block-file', 'source', 'source-ref', 'board'], multi: ['option'] }, PROOF_FLAGS),
+    args: '[<channel>] --status s --asked t --did t [--question t --option label=description ...] [--source name --source-ref ref] [--label k=v] [--board server:board] [proof flags]', pos: [0, 1], write: true, source: true,
+    ...merge({ vals: ['status', 'asked', 'asked-file', 'did', 'did-file', 'question', 'options', 'recommendation', 'kind', 'next', 'next-file', 'repo', 'branch', 'run-id', 'task', 'idempotency-key', 'block-file', 'source', 'source-ref', 'board'], multi: ['option', 'label'] }, PROOF_FLAGS),
     run: async (c) => {
       const isSource = c.o.source !== undefined || c.o['source-ref'] !== undefined;
       if (isSource && (c.o.source === undefined || c.o['source-ref'] === undefined)) usage('--source and --source-ref go together');
       const base = cardOpts(c);
       const proof = await prepareProof(c.ctx, { ...proofInput(c.o), home: c.ctx.store.home });
       const slug = slugOf(c);
-      const o = { ...base, channel: c.pos[0], repo: slug, proofItems: proof.items, attachments: proof.attachments, idem: c.o['idempotency-key'] };
+      const o = { ...base, channel: c.pos[0], repo: slug, labels: kv(c.o.label), proofItems: proof.items, attachments: proof.attachments, idem: c.o['idempotency-key'] };
       return isSource ? writeSourceCard(c.ctx, { ...o, source: c.o.source, sourceRef: c.o['source-ref'] }) : writeCard(c.ctx, o);
     },
     human: (r) => r.message.id,
@@ -325,7 +325,7 @@ export const VERBS = {
     summary: "Send every server's outbox now, each server at the same time.", args: '[--now] [--server n]', pos: [0, 0], write: true, noStore: true,
     vals: ['server'], bools: ['now'],
     run: (c) => runSync(c),
-    exitOf: syncExit,
+    exitOf: (r) => syncExit(r), // a call, not a reference: routed.mjs imports this module, so either may load first
     human: (r) => syncText(r),
   },
   outbox: {

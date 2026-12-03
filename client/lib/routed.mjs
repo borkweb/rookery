@@ -8,21 +8,23 @@ import { fail, usage } from './errors.mjs';
 import { resolveArgs } from './inbox.mjs';
 import { MESSAGE_ID_RE } from './messages.mjs';
 import { claimOpOf, dropOp, enqueue, findOp, heldClaim, listOps, openServerStore, proposerOf, reconcileStores, retryOp, sendOutbox, serversView } from './outbox.mjs';
-import { loadRouting, readLast, recordLast, routeCheckout, SERVER_NAME_RE } from './routing.mjs';
+import { loadRouting, routeCheckout, SERVER_NAME_RE } from './routing.mjs';
 import { clock, rookeryHome } from './store.mjs';
 import { checkChannel, checkIdemKey, checkLabels, checkText, cut, jparse, newId, parseSchemaRef } from './util.mjs';
 import { cardOpts, int, kv, lease, readText, textOf } from './verbs.mjs';
 
-// How each write verb routes. create: by its checkout (R-ROUTE-C5, C6) or --board <server>:<board> (R-ROUTE-C7). target: by
-// its target, when that is a qualified ID. create|target: by its form. local: never routed in W2-1. unsupported: usage for a
-// routed write. outbox: the verbs that work on the outbox itself.
+// How each write verb routes (ruling 10). create: by its checkout (R-ROUTE-C5, C6) or --board <server>:<board> (R-ROUTE-C7).
+// target: by its target, when that is a qualified ID. local: never routed in W2-1. unsupported: usage for a routed write.
+// outbox: the verbs that work on the outbox itself. Two verbs have both forms, and BUILD picks by the arguments: tasks
+// create is a create whose --needs are targets on the same server, and tasks claim takes a qualified task (target) or
+// --ready <channel> (create).
 export const ROUTING = Object.freeze({
   post: 'create',
   card: 'create',
   'card close': 'create',
   'schemas create': 'create',
-  'tasks create': 'create|target',
-  'tasks claim': 'create|target',
+  'tasks create': 'create',
+  'tasks claim': 'target',
   reply: 'target',
   edit: 'target',
   delete: 'target',
@@ -62,7 +64,7 @@ function parseExplicit(value, config) {
 }
 
 // The route of a create. Returns null (local), or { server, board, basis, remoteKey }. A failed check stays local with one
-// stderr line and a record for brief (fail closed).
+// stderr line that names it (fail closed).
 function routeCreate(c, config, { label }) {
   const explicit = c.o.board;
   if (!config) {
@@ -80,15 +82,12 @@ function routeCreate(c, config, { label }) {
     const project = r.key ? config.byKey.get(r.key) : null;
     // R-ROUTE-C7: a project's work goes to its own server only.
     if (project && project.server !== x.server) usage(`this checkout's project goes to ${project.server}, so --board cannot name ${x.server}`, `use --board ${project.server}:<board>, or leave out --board`);
-    recordLast(c.env, r.top, null);
     return { server: x.server, board: x.board, basis: 'explicit', remoteKey: null };
   }
-  if (r.reason) {
-    process.stderr.write(`rookery: routing stays local: ${r.detail}\n`);
-    recordLast(c.env, r.top, r.reason, r.detail);
+  if (r.failed) {
+    process.stderr.write(`rookery: routing stays local (${r.reason}): ${r.detail}\n`);
     return null;
   }
-  recordLast(c.env, r.top, null);
   if (!r.server) return null;
   return { server: r.server, board: r.board, basis: 'project', remoteKey: r.key };
 }
@@ -198,7 +197,8 @@ const BUILD = {
     return { route, ops: [{ op: 'message.resolve', target: route.target, body, key: clientKey(), names: [route.target] }] };
   },
   card(c, config) {
-    const route = routeCreate(c, config, {});
+    const labels = checkLabels(kv(c.o.label));
+    const route = routeCreate(c, config, { label: kv(c.o.label).board });
     if (!route) return null;
     const { o } = c;
     const isSource = o.source !== undefined || o['source-ref'] !== undefined;
@@ -216,6 +216,7 @@ const BUILD = {
       question: data.ask?.question, options: data.ask?.options, recommendation: data.ask?.recommendation, kind: data.ask ? data.ask.kind : undefined,
       next: data.next, proof: proof.length ? proof : undefined, repo: slug ?? undefined, repoPath: data.repoPath, branch: data.branch, run: data.run, task: data.task,
       source: isSource ? o.source : undefined, sourceRef: isSource ? o['source-ref'] : undefined,
+      labels: Object.keys(labels).length ? labels : undefined,
     });
     // A source write always gets a client-made key (brief "Keys").
     return { route, ops: [{ op: 'card.write', body, key: isSource ? clientKey() : idemOf(c), proposes: id }], id };
@@ -433,7 +434,7 @@ export const syncText = (r) => (r.servers.length ? r.servers.map((s) => `${s.nam
 
 export function runOutbox(c) {
   if (c.o.server !== undefined && !SERVER_NAME_RE.test(String(c.o.server))) usage('--server takes a server name');
-  return { ops: listOps(rookeryHome(c.env), c.o.server) };
+  return { ops: listOps(rookeryHome(c.env), c.o.server, loadRouting(c.env)) };
 }
 export const outboxText = (r) => (r.ops.length ? r.ops.map((o) => `${o.id} ${o.server}:${o.board} ${o.op} ${o.state}${o.reason ? `: ${o.reason}` : ''}${o.ref ? ` ${o.ref}` : ''}`).join('\n') : 'the outbox is empty');
 
@@ -466,12 +467,11 @@ export function routingBrief(env, cwd, warnings) {
       out.routing = { valid: false, error: config.error, key: null, server: null, board: null, reason: 'invalid_config' };
       warnings.push(`the routing config is not valid, so every write stays local: ${config.error}`);
     } else {
+      // routing describes the checkout, not the last write: a bad board label shows only in that write's stderr line.
       const r = routeCheckout(env, cwd, config, {});
       const project = r.key ? config.byKey.get(r.key) : null;
-      const last = r.reason ? null : readLast(env, r.top);
-      const reason = r.reason ?? last?.reason ?? null;
-      out.routing = { valid: true, error: null, key: r.key, server: project?.server ?? null, board: r.board, reason };
-      if (reason) warnings.push(`writes from this checkout stay local: ${r.reason ? r.detail : last.detail}`);
+      out.routing = { valid: true, error: null, key: r.key, server: project?.server ?? null, board: r.board, reason: r.reason };
+      if (r.failed) warnings.push(`writes from this checkout stay local: ${r.detail}`);
     }
   }
   const servers = serversView(home, config);

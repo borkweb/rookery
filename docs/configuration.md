@@ -52,7 +52,6 @@ The full event is on the child's stdin as JSON. See [Watchers](watchers.md#exec)
 | `<home>/watchers.json` | Optional. The watcher config. See [Watchers](watchers.md). |
 | `<home>/routing.json` | Optional. The routing config: servers, projects and pins. Without it every write stays local. See [Servers](cli.md#servers). |
 | `<home>/servers/<name>/state.db` | One SQLite file for each configured server: its outbox, send lock, marks and held claims, and the SHA-256 of its URL. Never a URL or a token. |
-| `<home>/routing-last.json` | The last create that stayed local by a failed routing check: its checkout path and the check. `brief` shows it. |
 | `<home>/ui-<port>.html` | While `rookery ui` runs and opened the browser: the launch file that holds the URL with its access token. Removed at stop. See [The web UI](cli.md#the-web-ui). |
 
 The store's schema version is 1. A store written by a newer rookery fails with `store_too_new`.

@@ -4,7 +4,7 @@
 // name, a remote by its key.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { rookeryHome } from './store.mjs';
 import { REMOTE_KEY_RE, remoteKey } from './remotekey.mjs';
@@ -12,7 +12,6 @@ import { BOARD_RE } from './util.mjs';
 
 export const SERVER_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const routingFile = (env) => join(rookeryHome(env), 'routing.json');
-const LAST_FILE = 'routing-last.json';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const sha256 = (s) => createHash('sha256').update(String(s)).digest('hex');
@@ -157,47 +156,34 @@ export function checkoutKey(env, cwd, config) {
 const goodBoard = (v) => typeof v === 'string' && BOARD_RE.test(v);
 
 // Where a create from the checkout at cwd goes (R-ROUTE-C5, R-ROUTE-C6). label: the write's `board` label, or undefined.
-// Returns { top, key, server, board, reason, detail }. server is null when the write stays local; reason names a failed
-// check (no_board, bad_board_label, bad_board_setting), or is null when the checkout is simply not routed.
+// Returns { top, key, server, board, reason, detail }. server is null when the write stays local. reason is one of the
+// frozen routing.reason codes (no_key, no_project, no_board, bad_board:label, bad_board:checkout, bad_board:project), or
+// null when the checkout routes. Only the no_board and bad_board codes are failed checks (fail closed); no_key and
+// no_project are a checkout that is simply not routed.
 export function routeCheckout(env, cwd, config, { label } = {}) {
   const { top, key } = checkoutKey(env, cwd, config);
-  const out = { top, key, server: null, board: null, reason: null, detail: null };
-  const project = key ? config.byKey.get(key) : null;
-  if (!project) return out;
-  out.server = project.server;
+  const out = { top, key, server: null, board: null, reason: null, detail: null, failed: false };
+  if (!key) return { ...out, reason: 'no_key', detail: 'this checkout has no remote key' };
+  const project = config.byKey.get(key);
+  if (!project) return { ...out, reason: 'no_project', detail: `no project lists ${key}` };
+  const check = (reason, detail) => ({ ...out, reason, detail, failed: true });
   let board;
   if (label !== undefined) {
-    if (!goodBoard(label)) return { ...out, server: null, reason: 'bad_board_label', detail: `the board label ${JSON.stringify(String(label).slice(0, 80))} is not a board name` };
+    if (!goodBoard(label)) return check('bad_board:label', `the board label ${JSON.stringify(String(label).slice(0, 80))} is not a board name`);
     board = label;
   } else {
     const setting = boardSetting(env, top);
     if (setting !== null) {
-      if (!goodBoard(setting)) return { ...out, server: null, reason: 'bad_board_setting', detail: `the git setting rookery.board ${JSON.stringify(setting.slice(0, 80))} is not a board name` };
+      if (!goodBoard(setting)) return check('bad_board:checkout', `the git setting rookery.board ${JSON.stringify(setting.slice(0, 80))} is not a board name`);
       board = setting;
-    } else board = project.board;
+    } else if (project.board !== null) {
+      // R-ROUTE-C3 already makes a config with a bad project board invalid; this stays as a guard.
+      if (!goodBoard(project.board)) return check('bad_board:project', `the project board ${JSON.stringify(String(project.board).slice(0, 80))} is not a board name`);
+      board = project.board;
+    }
   }
-  if (!board) return { ...out, server: null, reason: 'no_board', detail: `no board is set for ${key}: set rookery.board in the checkout, or a board in the project` };
-  return { ...out, board };
-}
-
-// ---- the last fail-closed reason, for brief ------------------------------------------------------------------
-
-// brief cannot recompute a failed label check, so a create that fails closed records its checkout and reason, and a later
-// create from that checkout without a failure clears it. Holds a path and a reason, never a URL.
-export function recordLast(env, top, reason, detail) {
-  if (!top) return;
-  const file = join(rookeryHome(env), LAST_FILE);
-  let prev = null;
-  try { prev = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none */ }
-  if (!reason && (!prev || prev.top !== top)) return;
-  try { writeFileSync(file, JSON.stringify(reason ? { top, reason, detail } : {}), { mode: 0o600 }); } catch { /* best effort */ }
-}
-
-export function readLast(env, top) {
-  try {
-    const j = JSON.parse(readFileSync(join(rookeryHome(env), LAST_FILE), 'utf8'));
-    return j && j.top === top && j.reason ? j : null;
-  } catch { return null; }
+  if (!board) return check('no_board', `no board is set for ${key}: set rookery.board in the checkout, or a board in the project`);
+  return { ...out, server: project.server, board };
 }
 
 // ---- tokens --------------------------------------------------------------------------------------------------

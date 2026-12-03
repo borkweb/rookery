@@ -150,8 +150,8 @@ export function enqueue(store, op, { contract = versions().contract, remoteKey =
       JSON.stringify(op.body ?? {}), contract, now, now, ref, b, b === 'project' ? remoteKey : null, JSON.stringify(dependsOn), JSON.stringify(names), proposes, leaseMs,
     );
     const seq = Number(res.lastInsertRowid);
-    // Op IDs grow in commit order (C11): the sequence, zero-padded, then a random tail so IDs differ between servers.
-    const id = `op_${String(seq).padStart(10, '0')}${randomBytes(3).toString('hex')}`;
+    // Op IDs grow in commit order (C11).
+    const id = `op_${String(seq).padStart(12, '0')}`; // ruling 6: one sequence for each server store
     store.run('UPDATE ops SET id = ? WHERE seq = ?', id, seq);
     return opJson(store.board, opRow(store, id));
   });
@@ -340,6 +340,16 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
   if (kvGet(store, 'url_hash') !== urlHash(entry.url)) store.tx(() => kvSet(store, 'url_hash', urlHash(entry.url)));
   if (!store.get("SELECT 1 AS x FROM ops WHERE state = 'queued' AND COALESCE(reason, '') != 'no_project' LIMIT 1")) return;
 
+  // The token is read first, on every send: a source that cannot be read is a blocking mark, and nothing goes out, not
+  // even GET /meta (brief "Sending" step 3, C14).
+  const tok = readToken(env, entry.token);
+  if (tok.error) {
+    store.tx(() => setMark(store, 'token', { source: tok.source, blocking: true }));
+    stop('token', `the token of ${name} cannot be read from its ${tok.source} source`);
+    return;
+  }
+  if (getMark(store, 'token')?.blocking) store.tx(() => clearMark(store, 'token'));
+
   const timeoutMs = netTimeoutMs(env);
   const backoff = kvGet(store, 'backoff');
   if (mode !== 'now' && backoff && backoff.until > now) {
@@ -407,13 +417,6 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
     stop('capability_missing:batch', `${name} does not list the batch capability`);
     return;
   }
-  const tok = readToken(env, entry.token);
-  if (tok.error) {
-    store.tx(() => setMark(store, 'token', { source: tok.source, blocking: true }));
-    stop('token', `the token of ${name} cannot be read from its ${tok.source} source`);
-    return;
-  }
-  if (getMark(store, 'token')?.blocking) store.tx(() => clearMark(store, 'token'));
   const maxOps = Number.isInteger(limits.maxBatchOps) && limits.maxBatchOps > 0 ? limits.maxBatchOps : 100;
 
   for (let round = 0; round < 50; round++) {
@@ -639,6 +642,14 @@ export function markText(name, m) {
   }
 }
 
+// The hold of brief "Sending" step 13, read without a send: a queued op whose server left a valid config, or a project op
+// whose key no longer routes to its server, shows as held with no_project before the next send stores it. Reads only.
+function viewRow(config, name, r) {
+  if (r.state !== 'queued' || r.reason === 'no_project' || !config?.valid) return r;
+  const held = !config.servers.has(name) || (r.basis === 'project' && config.byKey.get(r.remote_key)?.server !== name);
+  return held ? { ...r, reason: 'no_project', detail: null } : r;
+}
+
 // The servers part of brief and inbox: every server in a valid config and every store under the home. Reads only.
 export function serversView(home, config) {
   const names = new Set(listServerStores(home));
@@ -650,7 +661,9 @@ export function serversView(home, config) {
       const s = openServerStore(home, name);
       try {
         for (const r of s.all('SELECT state, COUNT(*) AS n FROM ops GROUP BY state')) if (r.state in view.counts) view.counts[r.state] = Number(r.n);
-        view.ops = s.all("SELECT * FROM ops WHERE state IN ('refused', 'attention', 'expired') OR (state = 'queued' AND reason IN ('no_project', 'dependency')) ORDER BY seq").map((r) => opJson(name, r));
+        // Ruling 3: every op not queued, and every queued op held with no_project or dependency.
+        view.ops = s.all("SELECT * FROM ops WHERE state != 'sent' ORDER BY seq").map((r) => viewRow(config, name, r))
+          .filter((r) => r.state !== 'queued' || r.reason === 'no_project' || r.reason === 'dependency').map((r) => opJson(name, r));
         view.marks = getMarks(s);
       } finally { s.close(); }
     }
@@ -662,24 +675,27 @@ export function serversView(home, config) {
 }
 
 // Every op of every store (or of one), for `outbox`.
-export function listOps(home, only) {
+export function listOps(home, only, config = null) {
   const out = [];
   for (const name of listServerStores(home)) {
     if (only && name !== only) continue;
     const s = openServerStore(home, name);
-    try { for (const r of s.all("SELECT * FROM ops WHERE state != 'sent' ORDER BY seq")) out.push(opJson(name, r)); } finally { s.close(); }
+    try { for (const r of s.all("SELECT * FROM ops WHERE state != 'sent' ORDER BY seq")) out.push(opJson(name, viewRow(config, name, r))); } finally { s.close(); }
   }
   return out;
 }
 
 // Find an op by ID in any store (or in one). Returns { name } or null.
+// Op IDs are one sequence for each server store (ruling 6), so one ID can wait in two stores: then --server must pick.
 export function findOp(home, id, only) {
+  const found = [];
   for (const name of listServerStores(home)) {
     if (only && name !== only) continue;
     const s = openServerStore(home, name);
-    try { if (s.get("SELECT 1 AS x FROM ops WHERE id = ? AND state != 'sent'", id)) return { name }; } finally { s.close(); }
+    try { if (s.get("SELECT 1 AS x FROM ops WHERE id = ? AND state != 'sent'", id)) found.push(name); } finally { s.close(); }
   }
-  return null;
+  if (found.length > 1) usage(`the op ${id} waits in the outboxes of ${found.join(', ')}`, `pass --server ${found[0]}`);
+  return found.length ? { name: found[0] } : null;
 }
 
 // outbox retry: queue the op again, with its key, at its position. An expired claim gets a new age. A dependency that
