@@ -7,6 +7,7 @@ import { rkAsync, tokenEnv } from './testkit.mjs';
 import { ALICE } from './testkit.mjs';
 import { box, boardOf, cli, copyIds, copyRows, qid, WEB } from './test_pull_kit.mjs';
 import { claimRows, serveShared, sharedView } from './test_shared_kit.mjs';
+import { taskView } from './fakeserver.mjs';
 
 const PLANTED = 'feedfacefeedfacefeedfacefeedface';
 
@@ -108,5 +109,25 @@ test('W4 C14 task.stopped of another epoch keeps the claims row', async () => {
     f.emit(WEB, 'task.stopped', { id: root.id, payload: { by: 'dave', epoch: j.result.epoch + 5 } });
     assert.equal((await cli(b, ['sync'], {}, r)).code, 0);
     assert.deepEqual(claimRows(b, root.id).map((x) => x.epoch), [j.result.epoch], 'another participation stopped: the row stays');
+  } finally { await f.close(); }
+});
+
+test('W4 C13 the copy and read of a claimed task never hold its claim token', async () => {
+  const { b, f, r } = await box();
+  try {
+    const planted = 'deadbeefdeadbeefdeadbeefdeadbeef';
+    const root = f.post(WEB, { text: 'a claimed single task', channel: 'q' });
+    const until = new Date(Date.now() + 1_800_000).toISOString();
+    f.setTask(WEB, root.id, taskView('claimed', { claim: { by: 'dave', epoch: 3, until, token: planted } }));
+    const s = await cli(b, ['sync'], {}, r);
+    assert.equal(s.code, 0, s.err);
+    assert.ok(taskOfCopy(b, root.id), 'the task is in the copy');
+    assert.ok(!JSON.stringify(taskOfCopy(b, root.id)).includes(planted), 'the copy keeps no claim token');
+    const rd = await cli(b, ['read', qid(root.id)], {}, r);
+    assert.equal(rd.code, 0, rd.err);
+    assert.deepEqual(rd.result?.task?.claim, { by: 'dave', epoch: 3, until }, 'the claim without its token');
+    for (const [what, o] of [['read --json', rd], ['read', await human(b, ['read', qid(root.id)], r)], ['sync --json', s]]) {
+      assert.ok(!`${o.out}${o.err}`.includes(planted), `${what} prints the claim token`);
+    }
   } finally { await f.close(); }
 });

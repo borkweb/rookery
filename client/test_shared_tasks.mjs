@@ -346,7 +346,7 @@ test('W4 C11 the local MCP server refuses a shared task before any store opens',
   assert.ok(!existsSync(b.rk), 'no store home');
 });
 
-test('W4 C1 a refused shared create on a routed checkout still sends nothing, and a qualified create routes', async () => {
+test('W4 C1 a qualified tasks create --shared --blind routes to its server with participation and blind', async () => {
   const { b, f, r } = await sharedBox();
   try {
     const w = await writeAsync(b, ['tasks', 'create', 'example:team-web:msg_0000000000dd', '--shared', '--blind'], {}, r);
