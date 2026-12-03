@@ -5,7 +5,7 @@
 // (G36), a pull success that ends the back-off, the 24-hour meta refresh (G3), and follow's state.db (G24).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorBody, HANG, taskView } from './fakeserver.mjs';
 import { MIN, T0, WEB, at, box, boardOf, cli, copyIds, copyPath, copyRows, isPath, msg, overCap, pulledOf, qid, serverItem } from './test_pull_kit.mjs';
@@ -115,6 +115,57 @@ test('W2-2 I5 R-SYNC-C1 a copy.db from a newer rookery does not hide the send', 
     assert.strictEqual(s.code, 1, 'an unreadable copy exits 1, as unreachable does');
     assert.strictEqual(s.err.split('\n').filter((l) => l.includes('store_too_new')).length, 1, `one stderr line names the code: ${s.err}`);
   } finally { await f.close(); }
+});
+
+// R2-N3: the stderr line of a pull whose copy failed names the SQLite cause.
+const skipLines = (s, why) => s.err.split('\n').filter((l) => l === `rookery: the local copy of example could not be used (${why}); its pull was skipped`);
+
+test('W2-2 R2-N3 R-SYNC-C1 a copy.db with corrupt pages: the pull is skipped as store_corrupt', async () => {
+  const { b, f, r } = await box();
+  try {
+    f.post(WEB, { text: 'one' });
+    await cli(b, ['sync'], at(T0), r);
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const db = new DatabaseSync(copyPath(b));
+    try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { db.close(); }
+    // Page 1 (the header and the schema) stays, so the copy opens; every other page is garbage (SQLITE_CORRUPT, 11).
+    const file = copyPath(b);
+    const head = readFileSync(file).subarray(0, 100);
+    const size = head.readUInt16BE(16) === 1 ? 65536 : head.readUInt16BE(16);
+    const n = statSync(file).size;
+    assert.ok(n > size, 'the copy has pages past the first');
+    const fd = openSync(file, 'r+');
+    try { for (let o = size; o < n; o += size) writeSync(fd, Buffer.alloc(size, 0x5a), 0, size, o); } finally { closeSync(fd); }
+    const s = await cli(b, ['sync'], at(T0 + MIN), r);
+    assert.deepStrictEqual(pulledOf(s), { boards: [], inbox: 'unreadable' }, `${s.out} ${s.err}`);
+    assert.strictEqual(s.code, 1);
+    assert.strictEqual(skipLines(s, 'store_corrupt').length, 1, `one stderr line names store_corrupt: ${s.err}`);
+  } finally { await f.close(); }
+});
+
+test('W2-2 R2-N3 R-SYNC-C1 a copy.db write lock taken during the pull: the busy BEGIN is store_busy', async () => {
+  const { b, f, r } = await box();
+  let holder = null;
+  try {
+    f.post(WEB, { text: 'one' });
+    await cli(b, ['sync'], at(T0), r);
+    f.post(WEB, { text: 'two' });
+    // Another process takes the copy's write lock after the pull took its lease and before it applies the page: the
+    // pull's next transaction cannot BEGIN.
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    f.answer = (e) => {
+      if (!holder && e.method === 'GET' && isPath(e, /^\/events$/)) { holder = new DatabaseSync(copyPath(b)); holder.exec('BEGIN IMMEDIATE'); }
+      return null;
+    };
+    const s = await cli(b, ['sync'], at(T0 + MIN), r);
+    assert.ok(holder, 'the pull asked for events');
+    assert.deepStrictEqual(pulledOf(s), { boards: [], inbox: 'unreadable' }, `${s.out} ${s.err}`);
+    assert.strictEqual(s.code, 1);
+    assert.strictEqual(skipLines(s, 'store_busy').length, 1, `one stderr line names store_busy: ${s.err}`);
+  } finally {
+    try { holder?.exec('ROLLBACK'); } finally { holder?.close(); }
+    await f.close();
+  }
 });
 
 test('W2-2 N1 R-SYNC-C1 thread reads: 404 drops the thread, a reply it no longer lists goes, 403 is forbidden', async () => {
