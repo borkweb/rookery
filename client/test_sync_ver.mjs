@@ -4,8 +4,8 @@
 // from this process.
 import assert from 'node:assert';
 import test from 'node:test';
-import { errorBody, refusal, startFake } from './fakeserver.mjs';
-import { briefJson, mkRepo, newRook, outboxOps, rk, routedRepo, serverOf, syncAsync, tokenEnv, writeAsync } from './testkit.mjs';
+import { errorBody, HANG, refusal, startFake } from './fakeserver.mjs';
+import { briefJson, mkRepo, newRook, outboxOps, rk, routedRepo, serverOf, syncAsync, tokenEnv, writeAsync, writeRouting } from './testkit.mjs';
 
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 const MIN = 60_000;
@@ -117,6 +117,45 @@ test('R-VER-C4 back-off schedule', async () => {
     }
     assert.deepStrictEqual(deltas, [1, 2, 4, 8, 16, 32, 60, 60, 60, 60, 60], 'minutes between checks');
     assert.ok(f.log.every(isMeta), `only GET /meta after the refusal: ${JSON.stringify(f.log.map((e) => `${e.method} ${e.path}`))}`);
+  } finally { await f.close(); }
+});
+
+test('R-VER-C4 a due check of a marked server that is down makes one meta request, then the back-off holds', async () => {
+  const { b, f, r } = await box();
+  try {
+    refuse(f);
+    const w = await writeAsync(b, ['post', 'n1', 'refused'], at(T0), r);
+    assert.strictEqual(w.result?.reason, 'upgrade_required', w.err);
+    f.metaAnswer = () => HANG;
+    f.clear();
+    const down = (ms) => ({ ...at(ms), ROOKERY_NET_TIMEOUT_MS: '500' });
+    const first = await writeAsync(b, ['post', 'n1', 'check due'], down(T0 + 2 * MIN), r);
+    assert.deepStrictEqual([first.code, first.result?.state], [0, 'queued'], first.err);
+    assert.strictEqual(f.log.length, 1, 'the due check sends one GET /meta');
+    assert.ok(f.log.every(isMeta));
+    const second = await writeAsync(b, ['post', 'n1', 'inside the back-off'], down(T0 + 2 * MIN + 1000), r);
+    assert.strictEqual(second.result?.state, 'queued', second.err);
+    await syncAsync(b, [], down(T0 + 2 * MIN + 2000), r);
+    assert.strictEqual(f.log.length, 1, 'a write and a plain sync inside the transport back-off make no request');
+  } finally { await f.close(); }
+});
+
+test('R-VER-C4 a due check runs inside a transport back-off', async () => {
+  const { b, f, r } = await box();
+  try {
+    refuse(f);
+    await writeAsync(b, ['post', 'f08', 'refused'], at(T0), r); // upgrade_required, next check at T0 + 1 min
+    // Two failed name checks, after a change of the URL's form, start a transport back-off that lasts past T0 + 1 min.
+    f.metaAnswer = () => HANG;
+    const down = (ms) => ({ ...at(ms), ROOKERY_NET_TIMEOUT_MS: '500' });
+    writeRouting(b, { servers: { example: { url: f.url.replace(/\/$/, ''), token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
+    await writeAsync(b, ['post', 'f08', 'name check 1'], down(T0 + 10_000), r); // back-off until T0 + 40 s
+    await writeAsync(b, ['post', 'f08', 'name check 2'], down(T0 + 41_000), r); // back-off until T0 + 101 s
+    f.metaAnswer = null;
+    f.clear();
+    await writeAsync(b, ['post', 'f08', 'mark due'], down(T0 + 61_000), r);
+    assert.strictEqual(f.log.filter(isMeta).length, 1, 'the due R-VER-C4 check runs, though the transport back-off lasts until T0 + 101 s');
+    assert.deepStrictEqual(f.batches(), [], 'and nothing else goes');
   } finally { await f.close(); }
 });
 

@@ -7,7 +7,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { applied, errorBody, startFake } from './fakeserver.mjs';
-import { briefJson, newRook, outboxOps, rkAsync, routedRepo, serverOf, syncAsync, tokenEnv, writeAsync, writeRouting } from './testkit.mjs';
+import { briefJson, newRook, outboxOps, rkAsync, routedRepo, serverOf, sleep, syncAsync, tokenEnv, writeAsync, writeRouting } from './testkit.mjs';
 
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 const MIN = 60_000;
@@ -278,5 +278,25 @@ test('R-ROUTE-C9 outbox retry releases a no_project hold (ruling 18)', async () 
     await syncAsync(b, ['--now'], {}, r);
     assert.deepStrictEqual(sentOps(f, 'message.post').map((o) => o.body?.text), ['orphaned'], 'and the next sync sends it');
     assert.deepStrictEqual(outboxOps(b, {}, r), []);
+  } finally { await f.close(); }
+});
+
+test('R-ROUTE-C9 staggered writers send each op in exactly one batch', async () => {
+  const { b, f, r } = await box();
+  try {
+    const first = await writeAsync(b, ['post', 'c11', 'stores meta'], {}, r);
+    assert.strictEqual(first.result?.state, 'sent', first.err);
+    f.clear();
+    f.delay = 1000;
+    const one = writeAsync(b, ['post', 'c11', 'one'], {}, r);
+    await sleep(400);
+    const two = writeAsync(b, ['post', 'c11', 'two'], {}, r); // while the batch of "one" is in flight
+    const ws = await Promise.all([one, two]);
+    for (const w of ws) assert.ok(w.code === 0 && ['sent', 'queued'].includes(w.result?.state), `${w.out} ${w.err}`);
+    f.delay = 0;
+    await syncAsync(b, ['--now'], {}, r);
+    assert.deepStrictEqual(outboxOps(b, {}, r), [], 'both were sent');
+    const sent = f.batches().flat().map((o) => o.body?.text);
+    assert.deepStrictEqual([...sent].sort(), ['one', 'two'], `each op in exactly one batch: ${JSON.stringify(f.batches().map((x) => x.map((o) => o.body?.text)))}`);
   } finally { await f.close(); }
 });

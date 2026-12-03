@@ -17,6 +17,25 @@ const keys = (o) => Object.keys(o ?? {}).sort();
 const config = (url) => ({ servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
 const unavailable = () => ({ status: 503, body: errorBody('unavailable') });
 
+test('F32 the user name and password of a server URL never go out (R-ROUTE-C3)', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  try {
+    const url = f.url.replace('http://', 'http://url-user:url-pass-sentinel@');
+    writeRouting(b, { servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+    const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
+    const w = await writeAsync(b, ['post', 'f12', 'with user information'], {}, r);
+    assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);
+    assert.ok(f.log.length >= 2, 'meta and the batch');
+    const basic = Buffer.from('url-user:url-pass-sentinel').toString('base64');
+    for (const e of f.log) {
+      const h = JSON.stringify(e.headers);
+      assert.ok(!/basic/i.test(e.headers.authorization ?? ''), `${e.method} ${e.path} has no Basic auth: ${e.headers.authorization}`);
+      for (const x of ['url-user', 'url-pass-sentinel', basic]) assert.ok(!h.includes(x), `${e.method} ${e.path} carries ${x}`);
+    }
+  } finally { await f.close(); }
+});
+
 test('C8 immediate send is bounded (R-ROUTE-C9)', async () => {
   const b = newRook();
   const f = await startFake({ name: 'example' });
