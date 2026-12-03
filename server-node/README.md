@@ -168,9 +168,30 @@ The store and the config hold bearer tokens and the control token only as SHA-25
 `controlToken.sha256`). The claim token of a task is stored only as a hash too (`tasks.token_hash`,
 `held_claims.token_hash`), and the raw claim token lives only in the claim's idempotency record (`idem.raw_token`)
 while the claim lasts. The stored response of that record keeps `token: null`; a replay puts the raw token back while
-the claim lasts. Release, complete, fail, block, cancel, break and an expiry drop it (R-IDEM-9), and the store runs
-with `secure_delete = ON`, so the dropped bytes are overwritten rather than left in a page's free space. Test:
-`test_tasks.mjs`, "after the claim ends, the store file holds no raw claim token".
+the claim lasts. Release, complete, fail, block, cancel, break, a delete of the task root and an expiry drop it
+(R-IDEM-9).
+
+The store runs in WAL mode, so the database has two files on disk: `<store>` and `<store>-wal`. Every write goes to
+the `-wal` file first, and SQLite copies it into the database file later. While a claim lasts, its raw token is on disk
+in the `-wal` file, the database file or both, because R-IDEM-9's replay must return it. A dropped token needs two more
+steps to leave the disk:
+
+- The store runs with `secure_delete = ON`, so the bytes that a write frees in the database file are overwritten
+  rather than left in a page's free space.
+- `secure_delete` does not touch the `-wal` file, which keeps the old frames that hold the token. So each transaction
+  that drops a raw token is followed by `PRAGMA wal_checkpoint(TRUNCATE)`: it copies the `-wal` file into the database
+  file and truncates the `-wal` file to zero bytes (`Store.checkpoint` in `lib/store.mjs`). A purge and a test reset
+  do the same. It costs about 5 ms for each claim end that drops a token, measured on an Apple M4 Max (a release with
+  an Idempotency-Key: median 10.5 ms, against 5.0 ms without a key), and 10 to 16 ms when the `-wal` file has grown
+  to its 4 MB autocheckpoint size. A claim made without an Idempotency-Key has no raw token in the store, and its end
+  runs no checkpoint.
+
+A crash while a claim lasts leaves its raw token on disk in the `-wal` file or the database file, until a later
+transaction drops it. A crash after the claim ended leaves no raw token: the checkpoint ran before the write answered.
+The filesystem may keep the old blocks of a truncated or overwritten file; this server does not reach below the
+filesystem. Tests: `test_tasks.mjs`, "after each way a claim ends, neither the store file nor its -wal file holds the
+raw claim token", and "after a SIGKILL that follows a claim end, the store files hold no raw claim token". Each reads
+the store files after the server's own actions only, with no checkpoint forced by the test.
 
 Because the store can hold that raw token, its files get the protection of a bearer token at rest: the server creates
 the database with mode 0600, readable only by the server's user, and sets that mode again at each start. The umask of

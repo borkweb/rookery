@@ -106,7 +106,7 @@ const CLEAR_CLAIM = { claim_by: null, claim_until: null, claim_lease_ms: null, c
 
 // The claim ended: R-IDEM-9 drops the raw token from every idempotency record of the task's claims.
 function dropRawTokens(ctx, t) {
-  ctx.store.run('UPDATE idem SET raw_token = NULL WHERE object_id = ? AND raw_token IS NOT NULL', t.id);
+  if (ctx.store.run('UPDATE idem SET raw_token = NULL WHERE object_id = ? AND raw_token IS NOT NULL', t.id).changes) ctx.store.dropsToken();
 }
 
 // Release, complete, fail, block and cancel end the claim and every held-claim record of the task (R-CLAIM-6).

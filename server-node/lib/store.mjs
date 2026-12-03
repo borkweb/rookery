@@ -305,6 +305,7 @@ export class Store {
       throw isBusy(e) ? busyError() : e;
     }
     this.inTx = true;
+    this.scrub = false;
     let out;
     try {
       out = fn();
@@ -316,7 +317,23 @@ export class Store {
     } finally {
       this.inTx = false;
     }
+    if (this.scrub) this.checkpoint();
     return out;
+  }
+
+  // A transaction that dropped a raw claim token marks the store (R-IDEM-9). The token's earlier frames are still in
+  // the -wal file, which secure_delete does not overwrite, so the write is followed by a checkpoint that copies the
+  // WAL into the database file and truncates the WAL to zero bytes. The connection holds the store's only lock, so no
+  // reader can keep the checkpoint from finishing.
+  dropsToken() {
+    this.scrub = true;
+  }
+
+  checkpoint() {
+    this.scrub = false;
+    if (this.path === ':memory:') return;
+    const r = this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    if (Number(r.busy) !== 0) throw new Error(`the checkpoint after a dropped claim token did not finish: ${JSON.stringify(r)}`);
   }
 
   // Whether a board still has rows: messages, events, idempotency records or schemas.
@@ -338,6 +355,8 @@ export class Store {
       this.run('DELETE FROM held_claims WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
       this.run('DELETE FROM task_needs WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
       for (const t of ['tasks', 'source_cards']) this.run(`DELETE FROM ${t} WHERE board = ?`, name);
+      // The board's idempotency records go, with any raw claim token in them.
+      this.dropsToken();
       for (const t of ['messages', 'events', 'idem', 'schemas', 'grants']) counts[t] = Number(this.run(`DELETE FROM ${t} WHERE board = ?`, name).changes);
       counts.boards = Number(this.run('DELETE FROM boards WHERE name = ?', name).changes);
       return counts;
@@ -348,6 +367,7 @@ export class Store {
   clearAll() {
     const tables = this.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'store_meta'").map((r) => r.name);
     for (const t of tables) this.db.exec(`DELETE FROM "${t}"`);
+    this.dropsToken();
   }
 }
 

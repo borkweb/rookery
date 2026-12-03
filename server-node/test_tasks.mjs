@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { CONTROL, testServer } from './testkit.mjs';
+import { client, CONTROL, RESET, scratchDir, spawnServer, testModeConfig, testServer } from './testkit.mjs';
 
 let s;
 before(async () => { s = await testServer(); });
@@ -649,17 +650,55 @@ describe('a task root in a stub (R-LINK-2, R-LINK-6)', () => {
   });
 });
 
+// The store files (the database, its -wal and -shm files) in dir that hold this raw token.
+const filesHolding = (dir, token) => readdirSync(dir).filter((n) => n.startsWith('test.db')).filter((f) => readFileSync(`${dir}/${f}`).includes(Buffer.from(token)));
+
 describe('raw claim tokens at rest (C4, R-IDEM-9)', () => {
-  test('after the claim ends, the store file holds no raw claim token', async () => {
+  test('after each way a claim ends, neither the store file nor its -wal file holds the raw claim token', async () => {
     await reset();
-    const id = await idOf({});
-    const c = await op(id, 'claim', {}, { person: 'bob', key: 'c-raw' });
-    await op(id, 'release', { epoch: c.body.epoch, token: c.body.token }, { person: 'bob' });
-    const replay = await op(id, 'claim', {}, { person: 'bob', key: 'c-raw' });
-    assert.deepEqual([replay.body.replayed, replay.body.token], [true, null]);
-    s.app.store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    for (const f of readdirSync(s.dir).filter((n) => n.startsWith('test.db'))) {
-      assert.equal(readFileSync(`${s.dir}/${f}`).includes(Buffer.from(c.body.token)), false, f);
+    const ends = {
+      release: (id, c) => op(id, 'release', { epoch: c.epoch, token: c.token }, { person: 'bob' }),
+      complete: (id, c) => op(id, 'complete', { epoch: c.epoch, token: c.token, proof: URL_PROOF }, { person: 'bob' }),
+      fail: (id, c) => op(id, 'fail', { epoch: c.epoch, token: c.token, reason: 'x' }, { person: 'bob' }),
+      block: (id, c) => op(id, 'block', { epoch: c.epoch, token: c.token, reason: 'x' }, { person: 'bob' }),
+      cancel: (id) => op(id, 'cancel', { reason: 'x' }),
+      break: (id) => op(id, 'break', { reason: 'x' }, { person: 'dave' }),
+      delete: (id) => s.req('DELETE', `/boards/alpha/messages/${id}`, { person: 'alice' }),
+      expiry: async () => {
+        await advance(1800001);
+        return s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'p', text: 'records the lapse' } });
+      },
+    };
+    for (const [how, end] of Object.entries(ends)) {
+      const id = await idOf({});
+      const c = (await op(id, 'claim', {}, { person: 'bob', key: `c-${how}` })).body;
+      assert.notDeepEqual(filesHolding(s.dir, c.token), [], `${how}: while the claim lasts, its token is on disk, for the replay of R-IDEM-9`);
+      const r = await end(id, c);
+      assert.ok(r.status < 300, `${how}: ${JSON.stringify(r.body)}`);
+      const replay = await op(id, 'claim', {}, { person: 'bob', key: `c-${how}` });
+      assert.deepEqual([replay.body.replayed, replay.body.token], [true, null], how);
+      assert.deepEqual(filesHolding(s.dir, c.token), [], `${how}: the files that hold the token after the claim ended`);
+    }
+  });
+
+  test('after a SIGKILL that follows a claim end, the store files hold no raw claim token', async () => {
+    const d = scratchDir();
+    let srv = await spawnServer(testModeConfig(d.dir), join(d.dir, 'kill.json'));
+    try {
+      const req = client(srv.url);
+      assert.equal((await req('POST', '/test/reset', { token: CONTROL, body: RESET })).status, 200);
+      const id = (await req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel: 'q/t', text: 't' } })).body.message.id;
+      const c = (await req('POST', `/boards/alpha/tasks/${id}/claim`, { person: 'bob', key: 'k-kill', body: {} })).body;
+      assert.notDeepEqual(filesHolding(d.dir, c.token), []);
+      assert.equal((await req('POST', `/boards/alpha/tasks/${id}/release`, { person: 'bob', body: { epoch: c.epoch, token: c.token } })).status, 200);
+      const gone = new Promise((r) => srv.child.once('exit', r));
+      srv.child.kill('SIGKILL');
+      await gone;
+      srv = null;
+      assert.deepEqual(filesHolding(d.dir, c.token), []);
+    } finally {
+      if (srv) await srv.stop();
+      d.cleanup();
     }
   });
 });
