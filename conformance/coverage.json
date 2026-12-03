@@ -158,13 +158,13 @@
   {
    "rule": "R-TIME-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-TIME-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -177,19 +177,19 @@
    "rule": "R-TIME-3",
    "part": "every cursor in every response is a string",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-TIME-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-TIME-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {

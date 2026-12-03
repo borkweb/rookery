@@ -44,7 +44,7 @@ class Coverage(unittest.TestCase):
 
     def test_the_startup_checks_and_the_landed_core_families_are_tested(self):
         # The core rule tests land one family at a time; no entry of another area is tested yet.
-        landed = ("R-VER-",)
+        landed = ("R-VER-", "R-TIME-")
         es = coverage.entries()
         tested = {e["rule"] for e in es if e.get("status") == "tested"}
         want = {"R-TEST-1", "R-TEST-10", "R-TEST-2", "R-TEST-9"} | {
