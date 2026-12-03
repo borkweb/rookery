@@ -1,5 +1,6 @@
 // schemas.mjs — the JSON Schema subset, the two built-in schemas and the schema registry.
 import { fail } from './errors.mjs';
+import { checkPattern, patternMatcher } from './iregexp.mjs';
 import { emit, iso, write } from './model.mjs';
 import { charCount, jparse, parseSchemaRef } from './util.mjs';
 
@@ -25,9 +26,8 @@ export function checkDefinition(def, path = '$') {
     else if (k === 'required') { if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) fail('invalid_schema', `${path}.required must be a list of names`); }
     else if (k === 'additionalProperties') { if (typeof v !== 'boolean') fail('invalid_schema', `${path}.additionalProperties must be true or false`); }
     else if (k === 'enum') { if (!Array.isArray(v)) fail('invalid_schema', `${path}.enum must be a list`); }
-    else if (k === 'pattern') {
-      try { new RegExp(v); } catch { fail('invalid_schema', `${path}.pattern is not a valid regular expression`); }
-    } else if (k !== 'const' && !(typeof v === 'number' && Number.isFinite(v))) fail('invalid_schema', `${path}.${k} must be a number`);
+    else if (k === 'pattern') checkPattern(v, path); // an I-Regexp (contract R-SCHEMA-7)
+    else if (k !== 'const' && !(typeof v === 'number' && Number.isFinite(v))) fail('invalid_schema', `${path}.${k} must be a number`);
   }
 }
 
@@ -44,7 +44,7 @@ export function validate(def, data, path = '$') {
     // Lengths count code points (contract D-69); data.length (UTF-16 units) is only a fast path, never the answer.
     if (def.minLength !== undefined && data.length < def.minLength * 2 && charCount(data) < def.minLength) errs.push(`${path}: shorter than ${def.minLength}`);
     if (def.maxLength !== undefined && data.length > def.maxLength && charCount(data) > def.maxLength) errs.push(`${path}: longer than ${def.maxLength}`);
-    if (def.pattern !== undefined && !new RegExp(def.pattern).test(data)) errs.push(`${path}: does not match ${def.pattern}`);
+    if (def.pattern !== undefined && !patternMatcher(def.pattern).test(data)) errs.push(`${path}: does not match ${def.pattern}`);
   }
   if (typeof data === 'number') {
     if (def.minimum !== undefined && data < def.minimum) errs.push(`${path}: below ${def.minimum}`);
