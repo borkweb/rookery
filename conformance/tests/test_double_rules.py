@@ -41,6 +41,20 @@ FAULTS = {
     "R-TASK-7": [("list_stored_state", "the ready tasks after the lease lapsed: [")],
     "R-TASK-8": [("release_no_ready", "release: the event types after the operation: [\"task.released\"]")],
     "R-PREC-2": [("owner_before_state", "answered 403 task_not_owned, expected 409 task_finished")],
+    "R-CLAIM-1": [("token_short", "the token '")],
+    "R-CLAIM-2": [("claim_race", "round 1: 16 answered 200 and 0 409 task_claimed")],
+    "R-CLAIM-3": [("holder_actor", "bob renews with alice's epoch and token: POST")],
+    "R-CLAIM-4": [("token_in_read", "the thread contains the token")],
+    "R-CLAIM-5": [("assign_person_only", "bob/claude:y claims a task for bob/claude:x: POST")],
+    "R-CLAIM-6": [("record_by_person", "alice/claude:b completes with no credentials: POST")],
+    "R-CLAIM-7": [("claim_ready_ignores_for", "the task bob got: "),
+                  ("claim_race", "8 claim-ready requests on 3 ready tasks: ['200', '200'")],
+    "R-CLAIM-8": [("claim_no_sweep", "bob claims after the lapse: POST")],
+}
+# rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
+# parts are proven neither ways on the double, only against a server.
+DOUBLE_GAPS = {
+    "R-CLAIM-4": "MCP rookery_brief: route not served: MCP initialize: POST /mcp answered 404",
 }
 # rule ID -> faults that the contract allows, so the test must still pass (D-42: the hash, values derived from it,
 # and per-request noise)
@@ -73,7 +87,12 @@ class RulesOnTheDouble(unittest.TestCase):
         for rule_id, faults in FAULTS.items():
             test = rule_test(rule_id)
             with self.subTest(rule_id):
-                self.assertEqual(run_on(test, TaskDouble()), [], "against the double")
+                clean = run_on(test, TaskDouble())
+                gap = DOUBLE_GAPS.get(rule_id)
+                if gap:
+                    self.assertTrue(clean and all(p.startswith(gap) for p in clean), clean)
+                else:
+                    self.assertEqual(clean, [], "against the double")
             for fault, line in faults:
                 with self.subTest(rule_id, fault=fault):
                     problems = run_on(test, TaskDouble(bugs={fault}))

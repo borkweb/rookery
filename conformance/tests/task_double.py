@@ -69,6 +69,14 @@ BUGS = {
     "list_stored_state": "GET /tasks filters by the stored state, so a lapsed claim still counts as claimed (R-TASK-7)",
     "release_no_ready": "release emits task.released but no task.ready (R-TASK-8)",
     "owner_before_state": "an owner operation checks the owner before the state (R-PREC-2)",
+    "token_short": "a claim's token has 16 hex characters (R-CLAIM-1)",
+    "claim_race": "a claim checks the state, lets other requests run, then writes (R-CLAIM-2, R-CLAIM-7)",
+    "holder_actor": "a holder operation also requires the holder's actor (R-CLAIM-3)",
+    "token_in_read": "the task view's claim shows the token (R-CLAIM-4)",
+    "assign_person_only": "a task for an actor may be claimed by any actor of that person (R-CLAIM-5)",
+    "record_by_person": "a held-claim record serves every actor of the person (R-CLAIM-6)",
+    "claim_ready_ignores_for": "claim-ready picks a task assigned to someone else (R-CLAIM-7)",
+    "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
 
@@ -542,6 +550,8 @@ class TaskDouble:
         if rec["task"]:
             state = self.state_of(rec)
             msg["labels"]["board.task"] = "ready" if state == "claimed" and "label_lags" in self.bugs else state
+            if state == "claimed" and "token_in_read" in self.bugs:
+                msg["labels"]["board.token"] = rec["task"]["claim"]["token"]
         return msg
 
     def view_task(self, rec):
@@ -550,6 +560,7 @@ class TaskDouble:
         if t["claim"] and not self.lapsed(rec):
             c = t["claim"]
             claim = {"by": c["by"], "epoch": c["epoch"], "until": stamp(c["until"])}
+
             if c["checkout"]:
                 claim["checkout"] = True
         return {"state": self.state_of(rec), "owner": t["owner"], "for": t["for"], "needs": list(t["needs"]),
@@ -787,6 +798,8 @@ class TaskDouble:
 
     def may_claim(self, actor, t):
         f = t["for"]
+        if f is not None and "/" in f and "assign_person_only" in self.bugs:
+            return person_of(actor) == person_of(f)
         return f is None or (actor == f if "/" in f else person_of(actor) == f)
 
     def claim_guard(self, actor, rec):
@@ -808,7 +821,7 @@ class TaskDouble:
         else:
             lease = self.clamp(t["leaseMs"], False)
         t["epoch"] += 1
-        token = secrets.token_hex(16)
+        token = secrets.token_hex(8 if "token_short" in self.bugs else 16)
         until = self.now() + lease
         t["claim"] = {"by": actor, "epoch": t["epoch"], "until": until, "checkout": checkout, "leaseMs": lease,
                       "token": token}
@@ -836,9 +849,19 @@ class TaskDouble:
                 continue
             if body.get("from") and body["from"] not in (rec["task"]["owner"], person_of(rec["task"]["owner"])):
                 continue
-            if self.may_claim(actor, rec["task"]):
+            if self.may_claim(actor, rec["task"]) or "claim_ready_ignores_for" in self.bugs:
+                self.race_window()
+                if rec["task"]["state"] != "ready" and "claim_race" not in self.bugs:
+                    continue
                 return self.do_claim(actor, rec, body)
         raise Err(409, "nothing_ready")
+
+    def race_window(self):
+        """With claim_race, let other requests run between the check and the write."""
+        if "claim_race" in self.bugs:
+            self.lock.release()
+            time.sleep(0.05)
+            self.lock.acquire()
 
     def end_claim(self, rec):
         rec["task"]["claim"] = None
@@ -849,6 +872,9 @@ class TaskDouble:
         t = rec["task"]
         epoch, token = body.get("epoch"), body.get("token")
         record = self.held.get((rec["id"], actor))
+        if record is None and "record_by_person" in self.bugs:
+            record = next((v for (i, a), v in self.held.items() if i == rec["id"] and person_of(a) == person_of(actor)),
+                          None)
         if epoch is None and token is None and record is None:
             raise Err(409, "claim_not_held")
         if record is not None:
@@ -856,6 +882,8 @@ class TaskDouble:
             token = record[1] if token is None else token
         c = t["claim"]
         if t["state"] != "claimed" or not c or c["epoch"] != epoch or c["token"] != token:
+            raise Err(409, "claim_lost")
+        if "holder_actor" in self.bugs and actor != c["by"]:
             raise Err(409, "claim_lost")
         return c
 
@@ -882,11 +910,13 @@ class TaskDouble:
             raise Err(400, "usage")
         if op == "block" and body.get("kind", "person") not in ("person", "external"):
             raise Err(400, "usage")
-        self.sweep(b)
+        if not (op == "claim" and "claim_no_sweep" in self.bugs):
+            self.sweep(b)
         rec = self.task_rec(b, mid)
         t = rec["task"]
         if op == "claim":
             self.claim_guard(actor, rec)
+            self.race_window()
             return self.do_claim(actor, rec, body)
         if op == "cancel" and t["state"] == "completed" and "cancel_completed" in self.bugs:
             return self.op_cancel(actor, rec, body)

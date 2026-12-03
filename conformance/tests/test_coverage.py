@@ -14,7 +14,8 @@ FIXTURES = [os.path.basename(p)[:-5] for p in SPEC.fixture_paths()]
 
 
 TASKS_LANDED = {"R-TASK-1", "R-TASK-2", "R-TASK-3", "R-TASK-4", "R-TASK-5", "R-TASK-6", "R-TASK-7", "R-TASK-8",
-                "R-PREC-2"}
+                "R-PREC-2", "R-CLAIM-1", "R-CLAIM-2", "R-CLAIM-3", "R-CLAIM-4", "R-CLAIM-5", "R-CLAIM-6",
+                "R-CLAIM-7", "R-CLAIM-8"}
 
 class Coverage(unittest.TestCase):
     def setUp(self):
@@ -55,12 +56,12 @@ class Coverage(unittest.TestCase):
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (111, 117))
+                         (119, 109))
 
     def test_a_deleted_entry_fails(self):
-        self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-CLAIM-2")))
+        self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-LINK-2")))
         problems, _ = self.run_check()
-        self.assertEqual(problems, ["R-CLAIM-2: Test line 1 has no entry in coverage.json"])
+        self.assertEqual(problems, ["R-LINK-2: Test line 1 has no entry in coverage.json"])
 
     def test_a_new_test_line_fails(self):
         with open(self.beh, "a") as f:
@@ -85,11 +86,11 @@ class Coverage(unittest.TestCase):
 
     def test_tested_without_a_test_and_pending_with_one_fail(self):
         def edit(es):
-            next(e for e in es if e["rule"] == "R-CLAIM-2")["status"] = "tested"
+            next(e for e in es if e["rule"] == "R-LINK-2")["status"] = "tested"
             next(e for e in es if e["rule"] == "R-TEST-9")["status"] = "pending"
         self.edit_coverage(edit)
         problems, _ = self.run_check()
-        self.assertEqual(problems, ["R-CLAIM-2: marked tested, but no test name contains R-CLAIM-2",
+        self.assertEqual(problems, ["R-LINK-2: marked tested, but no test name contains R-LINK-2",
                                     "R-TEST-9 (the two probes, and before the race groups of single tasks): marked "
                                     "pending, but 2 tests name R-TEST-9; mark it tested",
                                     "R-TEST-9 (the probes before the R-SHARE-11 and R-SHARE-12 race groups): marked "
@@ -97,14 +98,14 @@ class Coverage(unittest.TestCase):
 
     def test_the_categories_are_checked(self):
         def edit(es):
-            next(e for e in es if e["rule"] == "R-CLAIM-2").update(category="not-http", reason="x")
+            next(e for e in es if e["rule"] == "R-LINK-2").update(category="not-http", reason="x")
             next(e for e in es if e["rule"] == "R-ID-6")["category"] = "covered-by:R-NOPE-1"
             next(e for e in es if e["rule"] == "R-MSG-3").update(category="client")
         self.edit_coverage(edit)
         problems, _ = self.run_check()
         self.assertEqual(sorted(problems), [
-            "R-CLAIM-2: not-http only for a line that says so or a rule of README item 4",
             "R-ID-6: covered by R-NOPE-1, which has no http entry",
+            "R-LINK-2: not-http only for a line that says so or a rule of README item 4",
             "R-MSG-3: client only for a -C rule or a line that says Client test or Client rule"])
 
     def test_a_test_line_that_names_shared_tasks_needs_a_shared_part(self):

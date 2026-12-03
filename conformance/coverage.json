@@ -641,49 +641,49 @@
   {
    "rule": "R-CLAIM-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CLAIM-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CLAIM-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CLAIM-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CLAIM-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CLAIM-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CLAIM-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-CLAIM-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
