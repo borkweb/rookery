@@ -1,7 +1,7 @@
-# The rule tests that ci/conformance.sh runs against server-node: every core and messages rule test that passes in full
-# on the parts that have landed (B1 to B3). Each part adds the rule IDs it makes pass. A run without --fixtures-only
-# always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9, R-TEST-10) as well.
-# The tasks rule area is not on main yet; its IDs come when it lands.
+# The rule tests that ci/conformance.sh runs against server-node: every core, messages and tasks rule test that passes
+# in full on the parts that have landed (B1 to B3). Each part adds the rule IDs it makes pass. A run without
+# --fixtures-only always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9,
+# R-TEST-10) as well.
 #
 # Core rule tests left out, and what each waits for:
 #   R-IDEM-2                      B4: move (POST /messages/{id}/move)
@@ -9,17 +9,20 @@
 #   R-MSG-14                      B5: MCP (POST /mcp)
 #   R-PERM-3                      B4: links, counts, task history, backlinks, search, move
 #   R-PERM-5                      B4: links
-#   R-IDEM-3                      parked: suite bug. The test makes a ready task in q/i3 with key k, then expects
-#                                 claim-ready in q/ to take a later task in q/x; R-CLAIM-7 takes the oldest, q/i3
-#   R-MSG-1                       parked: suite bug. Its card part posts {status: done, asked, did} and expects 201;
-#                                 with no channel and no repo R-CARD-3 gives 400 no_repo, and a done card with no proof
-#                                 is 422 proof_required (R-PROOF-1)
 #
 # Messages rule tests left out:
-#   R-LABEL-5                     parked: suite bug, as in R-MSG-1. It posts the card {status: done, asked, did},
-#                                 which R-CARD-3 refuses with 400 no_repo and R-PROOF-1 with 422 proof_required
 #   R-REV-3                       B4: move (POST /messages/{id}/move)
 #   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
+#
+# Tasks rule tests left out:
+#   R-INBOX-1                     B4: links (its link item part)
+#   R-INBOX-6                     B4: links (its link notice part)
+#   R-INBOX-10                    B4: links (link notices)
+#   R-NEEDS-6                     B4: GET /refs
+#   R-CARD-7                      B4: links (a card's links)
+#   R-CLAIM-4                     B5: MCP (rookery_brief)
+#   R-SOURCE-3                    B5: MCP (rookery_card)
+#   R-SOURCE-6                    B5: MCP (rookery_resolve)
 
 R-AUTH-1
 R-AUTH-2
@@ -46,6 +49,7 @@ R-ID-3
 R-ID-4
 
 R-IDEM-1
+R-IDEM-3
 R-IDEM-4
 R-IDEM-5
 R-IDEM-6
@@ -57,6 +61,7 @@ R-PERM-1
 R-PERM-2
 
 R-PREC-1
+R-PREC-2
 R-PREC-4
 R-PREC-5
 R-PREC-6
@@ -97,8 +102,10 @@ R-LABEL-1
 R-LABEL-2
 R-LABEL-3
 R-LABEL-4
+R-LABEL-5
 R-LABEL-6
 
+R-MSG-1
 R-MSG-3
 R-MSG-4
 R-MSG-5
@@ -124,3 +131,66 @@ R-SCHEMA-3
 R-SCHEMA-5
 R-SCHEMA-6
 R-SCHEMA-7
+
+R-CARD-1
+R-CARD-2
+R-CARD-3
+R-CARD-4
+R-CARD-6
+
+R-CLAIM-1
+R-CLAIM-2
+R-CLAIM-3
+R-CLAIM-5
+R-CLAIM-6
+R-CLAIM-7
+R-CLAIM-8
+
+R-INBOX-2
+R-INBOX-3
+R-INBOX-4
+R-INBOX-5
+R-INBOX-7
+R-INBOX-8
+R-INBOX-9
+
+R-LEASE-1
+R-LEASE-2
+R-LEASE-3
+R-LEASE-4
+R-LEASE-5
+R-LEASE-6
+R-LEASE-7
+R-LEASE-8
+
+R-NEEDS-1
+R-NEEDS-2
+R-NEEDS-3
+R-NEEDS-4
+R-NEEDS-5
+
+R-PROOF-1
+R-PROOF-2
+R-PROOF-3
+R-PROOF-4
+R-PROOF-5
+R-PROOF-6
+R-PROOF-7
+R-PROOF-8
+R-PROOF-9
+R-PROOF-11
+
+R-SOURCE-1
+R-SOURCE-2
+R-SOURCE-4
+R-SOURCE-5
+R-SOURCE-7
+
+R-TASK-1
+R-TASK-2
+R-TASK-3
+R-TASK-4
+R-TASK-5
+R-TASK-6
+R-TASK-7
+R-TASK-8
