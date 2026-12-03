@@ -21,8 +21,9 @@ import { BOARD_RE, checkChannel, checkIdemKey, checkLabelKey, checkLabels, check
 import { versions } from './version.mjs';
 
 export const SERVER_NAME = 'local';
-export const CONTRACT = '0.3.0';
-export const RANGE = { minimum: CONTRACT, current: CONTRACT };
+export const CONTRACT = '0.4.0';
+// R-VER-14: the minimum stays 0.3.0, so an open web UI page at 0.3.0 keeps working (0.4.0 only adds).
+export const RANGE = { minimum: '0.3.0', current: CONTRACT };
 export const MAX_PAGE = 500;
 export const MAX_WAIT_MS = 30_000;
 const POLL_MS = 250;

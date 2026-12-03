@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { usage } from './errors.mjs';
 import { ensureDir, clock, openPrivateStore, rookeryHome } from './store.mjs';
 import { SERVER_NAME_RE, loadRouting, readToken, sha256 } from './routing.mjs';
-import { versions } from './version.mjs';
+import { CONTRACT } from './profile.mjs';
 import { BOARD_RE, IDEM_RE, jparse } from './util.mjs';
 
 const SCHEMA = `
@@ -39,9 +39,12 @@ export const HINTS = { client: 'update the rookery client', server: "the server'
 
 // ---- migrations (R-SYNC-C2) --------------------------------------------------------------------------------------
 
-// { "<from>": { to: "<to>", migrate(op) } }: a step from one contract version to the next. 0.3.0 only added to 0.2.0, so an
-// op written for 0.2.0 is already a 0.3.0 op.
-export const MIGRATIONS = Object.freeze({ '0.2.0': Object.freeze({ to: '0.3.0', migrate: (op) => op }) });
+// { "<from>": { to: "<to>", migrate(op) } }: a step from one contract version to the next. 0.3.0 only added to 0.2.0, and
+// 0.4.0 to 0.3.0, so an op written for the older version is already an op of the newer one.
+export const MIGRATIONS = Object.freeze({
+  '0.2.0': Object.freeze({ to: '0.3.0', migrate: (op) => op }),
+  '0.3.0': Object.freeze({ to: '0.4.0', migrate: (op) => op }),
+});
 
 // Chain the steps from `from` to `to`. Returns { op } or { attention: 'migration' }: no step from a version, a loop, a step
 // that throws, or one that returns no op. The idempotency key is the op's own, whatever the step returns.
@@ -138,7 +141,7 @@ const opRow = (store, id) => store.get('SELECT * FROM ops WHERE id = ?', id);
 // contract (the version it is written for), remoteKey (for basis `project`), basis (`project`, `explicit` or `target`),
 // dependsOn (op IDs), ref, names (message IDs the op acts on), proposes (its proposed message ID), leaseMs, env (the clock).
 // Returns the op in the `outbox --json` shape.
-export function enqueue(store, op, { contract = versions().contract, remoteKey = null, basis, dependsOn = [], ref = null, names = [], proposes = null, leaseMs = null, env = process.env } = {}) {
+export function enqueue(store, op, { contract = CONTRACT, remoteKey = null, basis, dependsOn = [], ref = null, names = [], proposes = null, leaseMs = null, env = process.env } = {}) {
   if (!op || !OP_NAMES.has(op.op)) usage(`unknown op ${JSON.stringify(String(op?.op).slice(0, 40))}`);
   if (typeof op.board !== 'string' || !BOARD_RE.test(op.board)) usage('an op needs a board name');
   if (typeof op.idempotencyKey !== 'string' || !IDEM_RE.test(op.idempotencyKey)) usage('an op needs an idempotency key');
@@ -349,7 +352,7 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
 
 async function sendLocked({ store, name, entry, config, env, migrations, mode, out, outcomes, holder }) {
   const now = clock(env)();
-  const ours = versions().contract;
+  const ours = CONTRACT;
   const meta = kvGet(store, 'meta');
 
   // Housekeeping, before each send: ageing (R-SYNC-C4), migration (R-SYNC-C2) and the no_project hold.
