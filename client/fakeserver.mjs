@@ -25,7 +25,7 @@
 //   f.addBoard('web')                         a board that exists and that the token can read
 //   f.post('web', { text, id, channel, re, by, labels }) -> message   a root, or a reply when `re` names its root
 //   f.edit('web', id, { text, labels })       message.edited
-//   f.del('web', id)                          message.deleted (the snapshot leaves the message out from then on)
+//   f.del('web', id)                          a soft delete (R-MSG-8) and message.deleted; snapshots leave it out
 //   f.move(id, 'web', 'ops')                  moves the thread; message.moved on both boards, payload { from, to }
 //   f.setTask('web', id, view, type, payload) sets the task view and emits `type` (default task.created)
 //   f.addLink('web', id, link)                adds a link from the root and emits link.added
@@ -216,8 +216,9 @@ function addModel(f, name) {
   };
   f.del = (b, id) => {
     const r = need(b).msgs.get(id);
+    // R-MSG-8: a delete is soft.
     r.deleted = true;
-    r.m.revision += 1;
+    Object.assign(r.m, { text: '', blocks: [], attachments: [], revision: r.m.revision + 1, labels: { ...r.m.labels, 'rookery.deleted': 'true', 'rookery.inbox': 'done' } });
     return emit(b, 'message.deleted', { id });
   };
   f.setTask = (b, id, view, type = 'task.created', payload = {}) => {
