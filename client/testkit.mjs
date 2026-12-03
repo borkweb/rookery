@@ -98,6 +98,7 @@ export function rkAsync(b, args, extra = {}, opts = {}) {
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code, sig) => resolve(wrap({ code, out, err, sig })));
+    p.stdin.end(opts.input ?? '');
     opts.onStart?.(p);
   });
 }
@@ -243,7 +244,27 @@ export function write(b, args, extra = {}, cwd, input) {
   return { ...r, result: json };
 }
 
-// `outbox --json` ops, and `brief --json`, read in `cwd`.
+// The same, without blocking this process: a test whose server runs in this process (fakeserver.mjs) must use this one,
+// because spawnSync would stop that server from answering.
+export async function writeAsync(b, args, extra = {}, cwd, input) {
+  const i = args.indexOf('--');
+  const argv = i < 0 ? [...args, '--json'] : [...args.slice(0, i), '--json', ...args.slice(i)];
+  const r = await rkAsync(b, argv, tokenEnv(undefined, extra), { cwd, input });
+  let json = null;
+  try { json = JSON.parse(r.out); } catch { /* none */ }
+  return { ...r, result: json };
+}
+
+// `rookery sync [args] --json` without blocking this process: its exit code and its parsed result.
+export async function syncAsync(b, args = [], extra = {}, cwd) {
+  const r = await rkAsync(b, ['sync', ...args, '--json'], tokenEnv(undefined, extra), { cwd });
+  let json = null;
+  try { json = JSON.parse(r.out); } catch { /* none */ }
+  return { ...r, result: json };
+}
+
+// `outbox --json` ops, and `brief --json`, read in `cwd`. Neither uses the network (C18), so both may block.
+
 export function outboxOps(b, extra = {}, cwd) {
   const r = rk(b, ['outbox', '--json'], tokenEnv(undefined, extra), { cwd });
   if (r.code !== 0) throw new Error(`outbox --json exited ${r.code}: ${r.err}`);

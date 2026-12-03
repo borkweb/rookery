@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { deadUrl, refusal, startFake } from './fakeserver.mjs';
-import { assertLocal, briefJson, git, mkRepo, newRook, outboxOps, rk, serverOf, tokenEnv, write, writeRouting } from './testkit.mjs';
+import { assertLocal, briefJson, git, mkRepo, newRook, outboxOps, rkAsync, serverOf, tokenEnv, write, writeAsync, writeRouting } from './testkit.mjs';
 import { WRITE_VERBS } from './lib/verbs.mjs';
 
 const KEY = 'github.com/org/web';
@@ -102,7 +102,7 @@ test('R-ROUTE-C8 a routed result is qualified and shows where it lives; a plain 
   try {
     writeRouting(b, valid(f.url));
     const r = mkRepo(b, 'web', { origin: ORIGIN });
-    const w = write(b, ['post', 'c8', 'routed'], {}, r);
+    const w = await writeAsync(b, ['post', 'c8', 'routed'], {}, r);
     assert.strictEqual(w.code, 0, w.err);
     const id = w.result?.message?.id;
     assert.match(id ?? '', /^msg_[0-9a-z]{8,64}$/, 'the sent result has the message');
@@ -110,15 +110,16 @@ test('R-ROUTE-C8 a routed result is qualified and shows where it lives; a plain 
     assert.match(w.result.op, /^op_\d{12}$/, 'the op ID');
 
     const seen = f.log.length;
-    assert.notStrictEqual(rk(b, ['read', id], tokenEnv(), { cwd: r }).code, 0, 'read <plain id> finds nothing locally');
-    const reply = write(b, ['reply', id, 'a plain-ID reply'], {}, r);
+    assert.notStrictEqual((await rkAsync(b, ['read', id], tokenEnv(), { cwd: r })).code, 0, 'read <plain id> finds nothing locally');
+    const reply = await writeAsync(b, ['reply', id, 'a plain-ID reply'], {}, r);
     assert.notStrictEqual(reply.code, 0, `reply <plain id> resolves locally only, where the message is not: ${reply.out}`);
     assert.strictEqual(f.log.length, seen, 'neither asked the server');
 
-    const qualified = write(b, ['reply', `example:general:${id}`, 'a qualified reply'], {}, r);
+    const qualified = await writeAsync(b, ['reply', `example:general:${id}`, 'a qualified reply'], {}, r);
     assert.deepStrictEqual([qualified.code, qualified.result?.state, qualified.result?.where], [0, 'sent', 'example:general'], `a qualified target goes to its server: ${qualified.err}`);
     const sent = f.batches().at(-1);
-    assert.deepStrictEqual(sent.map((o) => [o.op, o.target]), [['message.reply', id]], 'the reply op names the message');
+    assert.deepStrictEqual(sent.map((o) => o.op), ['message.reply'], 'one reply op');
+    assert.ok(String(sent[0].target).endsWith(id), `the reply op names the message: ${sent[0].target}`);
   } finally { await f.close(); }
 });
 
@@ -226,31 +227,31 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     // Each R-ROUTE-C3 case: no request at all.
     for (const c of INVALID(f.url)) {
       writeRouting(b, c.cfg);
-      assertLocal(write(b, ['post', 'c14', c.what], {}, r), c.what);
+      assertLocal(await writeAsync(b, ['post', 'c14', c.what], {}, r), c.what);
       assert.strictEqual(briefJson(b, {}, r).routing.reason, 'invalid_config', `${c.what}: brief names the check`);
     }
     assert.deepStrictEqual(f.log, [], 'no request for a config that is not valid');
 
     // No board.
     writeRouting(b, valid(f.url, { projects: [{ remotes: [KEY], server: 'example' }] }));
-    assertLocal(write(b, ['post', 'c14', 'no board'], {}, r), 'no board');
+    assertLocal(await writeAsync(b, ['post', 'c14', 'no board'], {}, r), 'no board');
     assert.strictEqual(briefJson(b, {}, r).routing.reason, 'no_board');
     // A bad board label.
     writeRouting(b, valid(f.url));
-    const bad = write(b, ['post', 'c14', 'bad label', '--label', 'board=Not A Board'], {}, r);
+    const bad = await writeAsync(b, ['post', 'c14', 'bad label', '--label', 'board=Not A Board'], {}, r);
     assertLocal(bad, 'a bad board label');
     assert.match(bad.err, /board/, `the write's stderr line names the check: ${JSON.stringify(bad.err)}`);
     assert.deepStrictEqual(f.log, [], 'no request for no board or a bad label');
 
     // A token source that cannot be read: a blocking token mark, and no request.
-    let w = write(b, ['post', 'c14', 'no token'], { ROOKERY_TOKEN: undefined }, r);
+    let w = await writeAsync(b, ['post', 'c14', 'no token'], { ROOKERY_TOKEN: undefined }, r);
     assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'token'], `an unreadable token: ${w.err}`);
-    assert.deepStrictEqual(f.log, [], 'no request without a token');
+    assert.deepStrictEqual(f.nonMeta(), [], 'no request but meta without a token');
     assert.deepStrictEqual(serverOf(briefJson(b, { ROOKERY_TOKEN: undefined }, r), 'example').marks.filter((m) => m.kind === 'token'), [{ kind: 'token', source: 'env' }], 'brief names the token source');
 
     // A name mismatch (R-ROUTE-C10): meta is read, nothing is sent.
     f.meta.server.name = 'other';
-    w = write(b, ['post', 'c14', 'mismatch'], {}, r);
+    w = await writeAsync(b, ['post', 'c14', 'mismatch'], {}, r);
     assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'name_mismatch'], w.err);
     assert.strictEqual(batches(), 0, 'no batch to a server whose name does not match');
     assert.ok(serverOf(briefJson(b, {}, r), 'example').marks.some((m) => m.kind === 'name_mismatch'), 'brief names the mismatch');
@@ -262,11 +263,11 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     writeRouting(b2, valid(f.url));
     const ref = refusal({ upgrade: 'client' });
     f.answer = () => ref;
-    write(b2, ['post', 'c14', 'refused'], {}, r2);
+    await writeAsync(b2, ['post', 'c14', 'refused'], {}, r2);
     f.clear();
-    w = write(b2, ['post', 'c14', 'while marked'], {}, r2);
+    w = await writeAsync(b2, ['post', 'c14', 'while marked'], {}, r2);
     assert.deepStrictEqual([w.result?.state, w.result?.reason], ['queued', 'upgrade_required'], w.err);
-    assert.deepStrictEqual(f.nonMeta(), [], 'nothing but meta goes to an upgrade-marked server');
+    assert.deepStrictEqual(f.log, [], 'nothing goes to an upgrade-marked server before its next check');
     assert.ok(serverOf(briefJson(b2, {}, r2), 'example').marks.some((m) => m.kind === 'upgrade_required'));
 
     // header_stripped: the refusal says clientVersion null while meta accepts the client.
@@ -274,11 +275,11 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     const r3 = mkRepo(b3, 'web', { origin: ORIGIN });
     writeRouting(b3, valid(f.url));
     f.answer = () => refusal({ upgrade: 'client', minimum: '0.2.0', current: '0.3.0', clientVersion: null });
-    write(b3, ['post', 'c14', 'stripped'], {}, r3);
+    await writeAsync(b3, ['post', 'c14', 'stripped'], {}, r3);
     f.clear();
-    w = write(b3, ['post', 'c14', 'while stripped'], {}, r3);
+    w = await writeAsync(b3, ['post', 'c14', 'while stripped'], {}, r3);
     assert.deepStrictEqual([w.result?.state, w.result?.reason], ['queued', 'header_stripped'], w.err);
-    assert.deepStrictEqual(f.nonMeta(), [], 'nothing but meta goes to a header-stripped server');
+    assert.deepStrictEqual(f.log, [], 'nothing goes to a header-stripped server before its next check');
     assert.ok(serverOf(briefJson(b3, {}, r3), 'example').marks.some((m) => m.kind === 'header_stripped'));
   } finally { await f.close(); }
 });

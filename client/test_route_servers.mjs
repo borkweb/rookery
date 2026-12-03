@@ -4,7 +4,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { HANG, startFake } from './fakeserver.mjs';
-import { api, assertLocal, board, briefJson, mkRepo, newRook, outboxOps, resetBody, rk, serverOf, startServerNode, tokenEnv, write, writeRouting } from './testkit.mjs';
+import { api, assertLocal, board, briefJson, mkRepo, newRook, outboxOps, resetBody, rk, serverOf, startServerNode, syncAsync, tokenEnv, write, writeAsync, writeRouting } from './testkit.mjs';
 
 const SHORT = { ROOKERY_NET_TIMEOUT_MS: '500' };
 
@@ -23,22 +23,22 @@ test('R-ROUTE-C9 one server down', async () => {
     const ra = mkRepo(b, 'a', { origin: 'https://git.example.test/org/a.git' });
     const rb = mkRepo(b, 'b', { origin: 'https://git.example.test/org/b.git' });
 
-    let w = write(b, ['post', 'c9', 'for b'], SHORT, rb);
+    let w = await writeAsync(b, ['post', 'c9', 'for b'], SHORT, rb);
     assert.deepStrictEqual([w.code, w.result?.state], [0, 'sent'], `the write for b is sent at once: ${w.err}`);
     assert.deepStrictEqual(a.log, [], "b's write sends nothing to a");
 
-    w = write(b, ['post', 'c9', 'for a'], SHORT, ra);
+    w = await writeAsync(b, ['post', 'c9', 'for a'], SHORT, ra);
     assert.deepStrictEqual([w.code, w.result?.state], [0, 'queued'], `the write for a waits: ${w.err}`);
     const queued = w.result.op;
     other.clear();
-    rk(b, ['sync', '--json'], tokenEnv(undefined, SHORT), { cwd: ra });
+    await syncAsync(b, [], SHORT, ra);
     assert.deepStrictEqual(outboxOps(b, {}, ra).filter((o) => o.server === 'a').map((o) => [o.id, o.state]), [[queued, 'queued']], "a's op stays queued after one sync");
     assert.deepStrictEqual(other.batches(), [], 'the sync sends nothing new to b');
 
     // a returns: the queued write is sent.
     a.answer = null;
     a.metaAnswer = null;
-    const s = rk(b, ['sync', '--now', '--json'], tokenEnv(undefined, SHORT), { cwd: ra });
+    const s = await syncAsync(b, ['--now'], SHORT, ra);
     assert.strictEqual(s.code, 0, s.err);
     assert.deepStrictEqual(a.batches().flat().map((o) => o.body.text), ['for a'], 'a gets its write when it returns');
     assert.deepStrictEqual(outboxOps(b, {}, ra), [], 'both outboxes are empty');
@@ -46,16 +46,16 @@ test('R-ROUTE-C9 one server down', async () => {
     // a goes down again with a write queued, and its project is removed from the config.
     a.answer = () => HANG;
     a.metaAnswer = () => HANG;
-    w = write(b, ['post', 'c9', 'for a, then removed'], SHORT, ra);
+    w = await writeAsync(b, ['post', 'c9', 'for a, then removed'], SHORT, ra);
     assert.strictEqual(w.result?.state, 'queued', w.err);
     writeRouting(b, config(false));
     const held = serverOf(briefJson(b, {}, ra), 'a');
     assert.deepStrictEqual(held?.ops.map((o) => [o.id, o.state, o.reason]), [[w.result.op, 'queued', 'no_project']], 'brief shows the queued write, held');
-    assertLocal(write(b, ['post', 'c9', 'after the removal'], SHORT, ra), 'the next write from that checkout');
+    assertLocal(await writeAsync(b, ['post', 'c9', 'after the removal'], SHORT, ra), 'the next write from that checkout');
     a.answer = null;
     a.metaAnswer = null;
     const sentBefore = a.batches().length;
-    rk(b, ['sync', '--now', '--json'], tokenEnv(undefined, SHORT), { cwd: ra });
+    await syncAsync(b, ['--now'], SHORT, ra);
     assert.strictEqual(a.batches().length, sentBefore, 'a held write is never sent on its own');
     assert.deepStrictEqual(outboxOps(b, {}, ra).map((o) => [o.server, o.reason]), [['a', 'no_project']], 'it stays in the outbox');
   } finally { await a.close(); await other.close(); }
@@ -92,9 +92,9 @@ test('R-ROUTE-C10 rename keeps the outbox', async () => {
   try {
     writeRouting(b2, { servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
     const r = mkRepo(b2, 'web', { origin: 'https://git.example.test/org/web.git' });
-    const w = write(b2, ['post', 'c10', 'to a server named local'], {}, r);
+    const w = await writeAsync(b2, ['post', 'c10', 'to a server named local'], {}, r);
     assert.deepStrictEqual([w.result?.state, w.result?.reason], ['queued', 'name_mismatch'], w.err);
-    rk(b2, ['sync', '--now', '--json'], tokenEnv(), { cwd: r });
+    await syncAsync(b2, ['--now'], {}, r);
     assert.deepStrictEqual(f.batches(), [], 'nothing is sent to a server that reports local');
   } finally { await f.close(); }
 });

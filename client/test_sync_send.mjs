@@ -1,0 +1,277 @@
+// test_sync_send.mjs — the criterion tests for sending and its output: C8 (the immediate send is bounded), C10 (no secret
+// leaks), C11 (concurrent writers), C12 (the brief --json keys), C15 (the outbox is durable before the send), C16 (sync is
+// a write), C17 (write result states and exits) and C18 (brief, outbox and inbox stay offline). Every test that uses the
+// fake server runs the CLI with rkAsync, because the fake server answers from this process.
+import assert from 'node:assert';
+import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { deadUrl, errorBody, HANG, refusal, startFake } from './fakeserver.mjs';
+import { api, briefJson, mkRepo, newRook, outboxOps, resetBody, rkAsync, routedRepo, serverOf, sleep, startServerNode, syncAsync, tokenEnv, writeAsync, writeRouting } from './testkit.mjs';
+
+const KEY = 'git.example.test/org/web';
+const T0 = Date.parse('2030-01-01T00:00:00.000Z');
+const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+const keys = (o) => Object.keys(o ?? {}).sort();
+const config = (url) => ({ servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+const unavailable = () => ({ status: 503, body: errorBody('unavailable') });
+
+test('R-ROUTE-C9 immediate send is bounded', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  try {
+    const r = routedRepo(b, { url: f.url });
+    f.answer = () => HANG;
+    f.metaAnswer = () => HANG;
+    const SHORT = { ROOKERY_NET_TIMEOUT_MS: '500' };
+    const started = Date.now();
+    const w = await writeAsync(b, ['post', 'c8', 'black hole'], SHORT, r);
+    const took = Date.now() - started;
+    assert.deepStrictEqual([w.code, w.result?.state], [0, 'queued'], `${w.out} ${w.err}`);
+    assert.ok(f.log.length <= 3, `at most 3 requests: ${f.log.length}`);
+    assert.ok(took < 3 * 500 + 3000, `the write took ${took} ms`);
+    f.clear();
+    const again = await writeAsync(b, ['post', 'c8', 'inside the back-off'], SHORT, r);
+    assert.deepStrictEqual([again.code, again.result?.state], [0, 'queued'], again.err);
+    assert.deepStrictEqual(f.log, [], 'a write inside the transport back-off makes no request');
+  } finally { await f.close(); }
+});
+
+// Every file under `dir`, with its path.
+function filesUnder(dir) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...filesUnder(p));
+    else out.push(p);
+  }
+  return out;
+}
+
+test('R-ROUTE-C1 secrets never leak', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  const g = await startFake({ name: 'filed' });
+  try {
+    const ENV_TOKEN = 'sentinel-env-token-7f3a9c';
+    const FILE_TOKEN = 'sentinel-file-token-1b2c4d';
+    const tokenFile = join(b.root, 'filed-token');
+    writeFileSync(tokenFile, `${FILE_TOKEN}\n`);
+    chmodSync(tokenFile, 0o600);
+    writeRouting(b, {
+      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, filed: { url: g.url, token: `file:${tokenFile}` } },
+      projects: [{ remotes: ['git.example.test/o/r'], server: 'example', board: 'team-web' }, { remotes: ['git.example.test/o/s'], server: 'filed', board: 'team-web' }],
+    });
+    const r = mkRepo(b, 'r', { origin: 'https://user:secret@git.example.test/o/r.git' });
+    const s = mkRepo(b, 's', { origin: 'https://user:secret@git.example.test/o/s.git' });
+    const E = { ROOKERY_TOKEN: ENV_TOKEN };
+    const DEBUG = { ...E, ROOKERY_DEBUG: '1' };
+    const runs = [];
+    const run = async (args, extra, cwd) => { const x = await rkAsync(b, args, tokenEnv(ENV_TOKEN, extra), { cwd }); runs.push(x); return x; };
+
+    await run(['post', 'c10', 'sent', '--json'], E, r);
+    await run(['post', 'c10', 'sent', '--json'], E, s);
+    f.answer = () => ({ status: 500, body: errorBody('internal') });
+    g.answer = () => ({ status: 401, body: errorBody('unauthorized') });
+    await run(['post', 'c10', 'a forced error', '--json'], DEBUG, r);
+    await run(['post', 'c10', 'a forced error'], DEBUG, s);
+    await run(['sync', '--now', '--json'], DEBUG, r);
+    await run(['sync', '--now'], DEBUG, s);
+    for (const args of [['brief'], ['brief', '--json'], ['outbox'], ['outbox', '--json'], ['inbox'], ['inbox', '--json']]) await run(args, DEBUG, r);
+    await run(['post', 'c10', 'no token', '--json'], { ROOKERY_TOKEN: undefined, ROOKERY_DEBUG: '1' }, r);
+
+    assert.ok(f.log.some((e) => e.headers.authorization === `Bearer ${ENV_TOKEN}`), 'the env: token was used');
+    assert.ok(g.log.some((e) => e.headers.authorization === `Bearer ${FILE_TOKEN}`), 'the file: token was used');
+    assert.strictEqual(briefJson(b, E, r).routing.key, 'git.example.test/o/r', 'the key has no user information');
+    const secrets = [ENV_TOKEN, FILE_TOKEN, 'secret'];
+    for (const [i, x] of runs.entries()) {
+      for (const sec of [...secrets, f.url, g.url, `127.0.0.1:${f.port}`, `127.0.0.1:${g.port}`]) {
+        assert.ok(!x.out.includes(sec) && !x.err.includes(sec), `run ${i} prints ${sec}: ${x.out} ${x.err}`);
+      }
+    }
+    for (const file of filesUnder(b.rk)) {
+      const bytes = readFileSync(file);
+      for (const sec of secrets) assert.ok(!bytes.includes(sec), `${file} holds ${sec}`);
+    }
+  } finally { await f.close(); await g.close(); }
+});
+
+test('R-ROUTE-C9 concurrent writers', async () => {
+  const b = newRook();
+  const s = await startServerNode(b, { reset: resetBody() });
+  try {
+    const r = routedRepo(b, { url: s.url });
+    const ws = await Promise.all(Array.from({ length: 10 }, (_, i) => writeAsync(b, ['post', 'c11', `m${i}`], {}, r)));
+    for (const w of ws) assert.ok(w.code === 0 && ['sent', 'queued'].includes(w.result?.state), `${w.out} ${w.err}`);
+    await syncAsync(b, ['--now'], {}, r);
+    assert.deepStrictEqual(outboxOps(b, {}, r), [], 'every op was sent');
+    const ev = await api(s.url, 'GET', '/events?boards=team-web&types=message.posted&limit=500');
+    assert.strictEqual(ev.status, 200, ev.text);
+    const onServer = ev.json.events.filter((e) => e.message?.channel === 'c11').map((e) => e.message.id);
+    const inOpOrder = [...ws].sort((x, y) => (x.result.op < y.result.op ? -1 : 1)).map((w) => w.result.ref.split(':').pop());
+    assert.deepStrictEqual(onServer, inOpOrder, 'each message once, in the order of the op IDs');
+  } finally { await s.stop(); }
+});
+
+test('R-VER-C3 brief --json servers and routing keys', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  const up = await startFake({ name: 'up' });
+  const strip = await startFake({ name: 'strip' });
+  const acme = await startFake({ name: 'acme.example' });
+  try {
+    f.headers.Deprecation = '@1796083200';
+    f.headers.Sunset = 'Mon, 01 Mar 2027 00:00:00 GMT';
+    f.opResult = () => ({ status: 422, error: errorBody('invalid_request') });
+    up.answer = () => refusal({ upgrade: 'client' });
+    strip.answer = () => refusal({ upgrade: 'client', minimum: '0.2.0', current: '0.3.0', clientVersion: null });
+    const names = { example: f.url, up: up.url, strip: strip.url, acme: acme.url, third: await deadUrl() };
+    writeRouting(b, {
+      servers: Object.fromEntries(Object.entries(names).map(([n, url]) => [n, { url, token: n === 'third' ? 'env:NOT_SET_ANYWHERE' : 'env:ROOKERY_TOKEN' }])),
+      projects: Object.keys(names).map((n) => ({ remotes: [`git.example.test/org/${n}`], server: n, board: 'team-web' })),
+    });
+    const repos = Object.fromEntries(Object.keys(names).map((n) => [n, mkRepo(b, n, { origin: `https://git.example.test/org/${n}.git` })]));
+    for (const n of Object.keys(names)) await writeAsync(b, ['post', 'c12', 'refused'], {}, repos[n]);
+
+    const brief = briefJson(b, {}, repos.example);
+    assert.deepStrictEqual(keys(brief.routing), ['board', 'error', 'key', 'reason', 'server', 'valid']);
+    const OP = ['basis', 'board', 'contract', 'createdAt', 'dependsOn', 'id', 'key', 'op', 'reason', 'ref', 'server', 'state'];
+    const MARK = {
+      upgrade_required: ['hint', 'kind', 'nextCheckAt', 'range', 'step', 'upgrade'],
+      header_stripped: ['kind', 'nextCheckAt', 'step'],
+      name_mismatch: ['configName', 'kind', 'serverName'],
+      token: ['kind', 'source'],
+      deprecation: ['kind', 'sunset'],
+      renamed: ['from', 'kind'],
+    };
+    const seen = new Set();
+    for (const s of brief.servers) {
+      assert.deepStrictEqual(keys(s), ['counts', 'marks', 'name', 'ops'], s.name);
+      assert.deepStrictEqual(keys(s.counts), ['attention', 'expired', 'queued', 'refused'], `${s.name} counts`);
+      for (const o of s.ops) assert.deepStrictEqual(keys(o), OP, `${s.name} op`);
+      for (const m of s.marks) {
+        assert.deepStrictEqual(keys(m), MARK[m.kind], `${s.name} mark ${m.kind}`);
+        if (m.kind === 'upgrade_required') assert.deepStrictEqual(keys(m.range), ['current', 'min']);
+        seen.add(m.kind);
+      }
+    }
+    for (const kind of ['upgrade_required', 'header_stripped', 'name_mismatch', 'token', 'deprecation']) assert.ok(seen.has(kind), `brief has a ${kind} mark`);
+    assert.ok(serverOf(brief, 'example').ops.some((o) => o.state === 'refused'), 'a refused op is listed');
+    const inbox = await rkAsync(b, ['inbox', '--json'], tokenEnv(), { cwd: repos.example });
+    assert.deepStrictEqual(JSON.parse(inbox.out).servers, brief.servers, 'inbox --json has the same servers');
+  } finally { for (const x of [f, up, strip, acme]) await x.close(); }
+});
+
+test('R-SYNC-C2 outbox is durable before send', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  let s;
+  try {
+    const r = routedRepo(b, { url: f.url });
+    f.answer = (e) => (e.path === '/batch' ? HANG : null);
+    let child;
+    const done = rkAsync(b, ['post', 'c15', 'held', '--json'], tokenEnv(), { cwd: r, onStart: (p) => { child = p; } });
+    for (let i = 0; i < 500 && f.batches().length === 0; i++) await sleep(20);
+    assert.strictEqual(f.batches().length, 1, 'the batch request is held');
+    child.kill('SIGKILL');
+    await done;
+    const heldKey = f.batches()[0][0].idempotencyKey;
+    assert.deepStrictEqual(outboxOps(b, {}, r).map((o) => [o.key, o.state]), [[heldKey, 'queued']], 'the op is in the outbox with the key it was sent with');
+
+    s = await startServerNode(b, { reset: resetBody() });
+    writeRouting(b, config(s.url));
+    const sync = await syncAsync(b, [], {}, r);
+    assert.strictEqual(sync.code, 0, `${sync.out} ${sync.err}`);
+    const entry = sync.result.servers.find((x) => x.name === 'example');
+    assert.strictEqual(entry.sent + entry.replayed, 1, `one first apply or replay: ${JSON.stringify(entry)}`);
+    const ev = await api(s.url, 'GET', '/events?boards=team-web&types=message.posted&limit=500');
+    assert.deepStrictEqual(ev.json.events.filter((e) => e.message?.channel === 'c15').map((e) => e.message.text), ['held'], 'once on the server');
+    const replay = await api(s.url, 'POST', '/boards/team-web/messages', { key: heldKey, body: f.batches()[0][0].body });
+    assert.strictEqual(replay.json?.replayed, true, `the same key replays: ${replay.text}`);
+  } finally { await f.close(); await s?.stop(); }
+});
+
+test('R-LOCAL-C1 sync is a write', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  try {
+    const r = routedRepo(b, { url: f.url });
+    f.answer = unavailable;
+    const w = await writeAsync(b, ['post', 'c16', 'queued'], {}, r);
+    assert.strictEqual(w.result?.state, 'queued', w.err);
+    f.clear();
+    const RO = { ROOKERY_READONLY: '1' };
+    for (const args of [['sync'], ['sync', '--now'], ['outbox', 'retry', w.result.op], ['outbox', 'drop', w.result.op, '--as', 'user']]) {
+      const x = await rkAsync(b, [...args, '--json'], tokenEnv(undefined, RO), { cwd: r });
+      assert.strictEqual(x.code, 1, `${args.join(' ')}: ${x.out} ${x.err}`);
+      assert.strictEqual(x.errJson().reason, 'read_only', args.join(' '));
+    }
+    assert.deepStrictEqual(f.log, [], 'nothing was sent');
+    assert.strictEqual(outboxOps(b, RO, r).length, 1, 'outbox --json still reads, and the op is still there');
+  } finally { await f.close(); }
+});
+
+test('R-ROUTE-C8 write result states and exits', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  try {
+    const r = routedRepo(b, { url: f.url });
+    const sent = await writeAsync(b, ['post', 'c17', 'sent'], {}, r);
+    assert.deepStrictEqual([sent.code, sent.result?.state], [0, 'sent'], sent.err);
+    assert.deepStrictEqual(keys(sent.result), ['cursor', 'message', 'op', 'ref', 'state', 'where']);
+
+    f.opResult = () => ({ status: 409, error: errorBody('message_exists') });
+    const attention = await writeAsync(b, ['post', 'c17', 'attention'], {}, r);
+    assert.deepStrictEqual([attention.code, attention.result?.state, attention.result?.reason], [0, 'attention', 'message_exists'], attention.err);
+
+    f.opResult = () => ({ status: 422, error: errorBody('invalid_request') });
+    const refused = await writeAsync(b, ['post', 'c17', 'refused'], {}, r);
+    assert.deepStrictEqual([refused.code, refused.result?.state, refused.result?.reason], [1, 'refused', 'invalid_request'], refused.err);
+    assert.deepStrictEqual(keys(refused.result), ['detail', 'op', 'ref', 'reason', 'state', 'where']);
+
+    f.answer = unavailable;
+    const queued = await writeAsync(b, ['post', 'c17', 'queued'], {}, r);
+    assert.deepStrictEqual([queued.code, queued.result?.state], [0, 'queued'], queued.err);
+    assert.deepStrictEqual(keys(queued.result), ['detail', 'op', 'ref', 'reason', 'state', 'where']);
+    const human = await rkAsync(b, ['post', 'c17', 'queued, in words'], tokenEnv(), { cwd: r });
+    assert.match(human.out.trim(), /^example:team-web:msg_[0-9a-z]+ → example:team-web \(queued: [a-z_:]+\)$/, 'the human line');
+
+    // An R-ROUTE-C7 refusal.
+    writeRouting(b, {
+      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, group: { url: f.url, token: 'env:ROOKERY_TOKEN' } },
+      projects: [{ remotes: [KEY], server: 'group', board: 'tools' }],
+    });
+    const usage = await writeAsync(b, ['post', 'c17', 'usage', '--board', 'example:general'], {}, r);
+    assert.strictEqual(usage.code, 2, usage.err);
+    assert.strictEqual(usage.errJson().reason, 'usage');
+  } finally { await f.close(); }
+});
+
+test('R-VER-C4 brief and outbox stay offline', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  const g = await startFake({ name: 'group' });
+  try {
+    writeRouting(b, {
+      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, group: { url: g.url, token: 'env:ROOKERY_TOKEN' } },
+      projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }, { remotes: ['git.example.test/org/group'], server: 'group', board: 'team-web' }],
+    });
+    const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
+    const q = mkRepo(b, 'group', { origin: 'https://git.example.test/org/group.git' });
+    f.answer = () => refusal({ upgrade: 'client' });
+    g.answer = unavailable;
+    await writeAsync(b, ['post', 'c18', 'marked'], at(T0), r);
+    await writeAsync(b, ['post', 'c18', 'backed off'], at(T0), q);
+    f.clear();
+    g.clear();
+    const later = at(T0 + 2 * 3600_000);
+    for (const args of [['brief'], ['brief', '--json'], ['outbox'], ['outbox', '--json'], ['inbox'], ['inbox', '--json']]) {
+      for (const cwd of [r, q]) {
+        const x = await rkAsync(b, args, tokenEnv(undefined, later), { cwd });
+        assert.strictEqual(x.code, 0, `${args.join(' ')}: ${x.err}`);
+      }
+    }
+    assert.deepStrictEqual([f.log, g.log], [[], []], 'no request from brief, outbox or inbox, with checks due');
+  } finally { await f.close(); await g.close(); }
+});
+
