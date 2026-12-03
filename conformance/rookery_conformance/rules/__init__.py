@@ -8,7 +8,7 @@ against the OpenAPI documents and the checks of `checks.py`. When a test lands, 
 `pending` to `tested` in the same commit.
 """
 from . import (  # noqa: F401  (each module registers its tests)
-    core_auth, core_events, cross_batch, cross_link, cross_move, cross_search, cross_view, core_idem, core_ids, core_perm,
+    core_auth, core_events, core_snapshot, cross_batch, cross_link, cross_move, cross_search, cross_view, core_idem, core_ids, core_perm,
     core_prec, core_testmode, core_time, core_version, mcp_session, mcp_tools, messages_file,
     messages_label, messages_msg, messages_own, messages_schema, tasks_card, tasks_claim, tasks_lease,
     tasks_inbox, tasks_needs, tasks_proof, tasks_source, tasks_task,

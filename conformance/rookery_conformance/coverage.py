@@ -12,7 +12,8 @@ that mixes kinds has one entry for each part, each with its own `part`. The cate
 - `review`: a part that the release review checks.
 - `client`: a client test: a `-C` rule, or a line that says "Client test" or "Client rule".
 
-`capability` names the capability that a part needs (`shared-tasks`), so that `--without-capability` skips it.
+`capability` names the capability that a part needs (`shared-tasks` or `board-snapshot`), so that
+`--without-capability` skips it.
 """
 import json
 import os
@@ -21,7 +22,7 @@ import re
 RULE = re.compile(r"^\*\*(R-[A-Z]+-C?\d+)\*\*", re.M)
 README_ITEM_4 = {"R-TEST-7", "R-TEST-10", "R-VER-14", "R-IDEM-9", "R-CLAIM-4"}
 CATEGORIES = ("http", "covered-by", "not-http", "review", "client")
-CAPABILITIES = {"shared-tasks"}
+CAPABILITIES = {"shared-tasks", "board-snapshot"}
 # A Test line outside R-SHARE that names a shared-task fixture or rule has a shared part: one of its http entries must
 # carry the capability, so that --without-capability skips that part and the counts show it.
 SHARED_MENTION = re.compile(r"\bR-SHARE-\d+|`shared-[a-z-]+`")

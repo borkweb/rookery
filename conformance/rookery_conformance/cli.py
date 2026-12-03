@@ -39,7 +39,7 @@ def parser():
                    help="the test control token of the test configuration (default: the fixtures' literal)")
     p.add_argument("--probe-token", default=PROBE_LITERAL,
                    help="the probe person's token on the production start (default: the fixtures' literal)")
-    p.add_argument("--without-capability", action="append", default=[], choices=[SHARED], metavar="NAME",
+    p.add_argument("--without-capability", action="append", default=[], choices=sorted(coverage.CAPABILITIES), metavar="NAME",
                    help="skip the tests of a capability the server does not list; the run is then not a claim")
     p.add_argument("--fixtures-only", action="store_true", help="replay the fixtures and skip the other tests")
     p.add_argument("--fixture", action="append", default=[], metavar="ID", help="replay only this fixture (repeatable)")
@@ -251,7 +251,7 @@ def run(args, out):
         # Run-wide tests come last: they read what the whole run checked.
         for t in sorted(selected(RULE_TESTS, args, rules), key=lambda t: t.last):
             if t.capability in without:
-                out.line(SKIP_SHARED, t.name)
+                out.line(f"SKIP (capability {t.capability} off)", t.name)
                 continue
             if t.race:
                 # R-TEST-9: both probes run before each group of race tests.

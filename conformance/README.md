@@ -24,6 +24,7 @@ npm run conformance -- --base-url http://127.0.0.1:8080 --production-url http://
 | `--control-token <t>` | The test control token. Default: `test-control-token-0000000000001`, the fixtures' value. |
 | `--probe-token <t>` | The probe person's token on the production start. Default: `probe-token-000000000001`. |
 | `--without-capability shared-tasks` | Skip the tests of shared tasks, for a server that does not list `shared-tasks` yet. |
+| `--without-capability board-snapshot` | Skip the tests of the board snapshot (R-SNAP), for a 0.3.0 server that does not list `board-snapshot`. |
 | `--fixtures-only` | Replay the fixtures and skip the other tests. |
 | `--fixture <id>` | Replay only this fixture. Repeat it to select more. |
 | `--area <area>` | Run only the rule tests of this `coverage.json` area (`core`, `messages`, `tasks`, `cross-board`, `mcp`, `shared-tasks`). Repeat it to select more. The run is then not a claim. |

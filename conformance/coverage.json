@@ -1272,6 +1272,50 @@
    "area": "core"
   },
   {
+   "rule": "R-SNAP-1",
+   "category": "http",
+   "status": "tested",
+   "area": "core",
+   "capability": "board-snapshot"
+  },
+  {
+   "rule": "R-SNAP-2",
+   "category": "http",
+   "status": "tested",
+   "area": "core",
+   "capability": "board-snapshot"
+  },
+  {
+   "rule": "R-SNAP-3",
+   "category": "http",
+   "status": "tested",
+   "area": "core",
+   "capability": "board-snapshot"
+  },
+  {
+   "rule": "R-SNAP-4",
+   "part": "the claim token, the task view, the link stub and the thread-read records",
+   "category": "http",
+   "status": "tested",
+   "area": "core",
+   "capability": "board-snapshot"
+  },
+  {
+   "rule": "R-SNAP-4",
+   "part": "a blind result under R-SHARE-15",
+   "category": "http",
+   "status": "pending",
+   "area": "shared-tasks",
+   "capability": "shared-tasks"
+  },
+  {
+   "rule": "R-SNAP-5",
+   "category": "http",
+   "status": "tested",
+   "area": "core",
+   "capability": "board-snapshot"
+  },
+  {
    "rule": "R-SEARCH-1",
    "category": "http",
    "status": "tested",
