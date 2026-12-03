@@ -1,6 +1,7 @@
 // test_cards.mjs — cards (R-CARD-1 to R-CARD-6), source cards (R-SOURCE-1 to R-SOURCE-7), the inbox and resolve
 // (R-INBOX-1 to R-INBOX-9), and R-PREC-2's card order.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { testServer } from './testkit.mjs';
 
@@ -111,6 +112,22 @@ describe('source cards (R-SOURCE)', () => {
     const again = await card({ ...SRC, sourceRef: 'T-2b', ...ask() }, AS_SOURCE);
     assert.equal(again.body.message.labels['rookery.inbox'], 'open');
     assert.equal((await inbox()).body.items.some((i) => i.id.endsWith(asked.id)), true);
+  });
+
+  test('R-SOURCE-2, R-PROOF-9: an update with file proof attaches the file, as a new card does, and the board reads it', async () => {
+    const bytes = Buffer.from('source card report');
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    await s.req('PUT', `/files/${sha}`, { person: 'alice', raw: bytes, headers: { 'Content-Type': 'text/plain', 'Rookery-File-Name': 'r.txt' } });
+    assert.equal((await s.req('GET', `/files/${sha}`, { person: 'bob' })).status, 404, 'only the uploader reads it before a card attaches it');
+    const first = (await card({ ...SRC, sourceRef: 'T-2d', status: 'in-progress' }, AS_SOURCE)).body.message;
+    assert.deepEqual(first.attachments, []);
+    const proof = [{ kind: 'file', fileId: `file_${sha}` }];
+    const up = await card({ ...SRC, sourceRef: 'T-2d', status: 'done', proof }, AS_SOURCE);
+    const fresh = await card({ ...SRC, sourceRef: 'T-2e', status: 'done', proof }, AS_SOURCE);
+    assert.deepEqual([up.status, up.body.message.attachments.map((x) => x.sha256)], [200, [sha]]);
+    assert.deepEqual(up.body.message.attachments, fresh.body.message.attachments);
+    assert.equal((await s.req('DELETE', `/boards/alpha/messages/${fresh.body.message.id}`, { person: 'alice', agent: 'source:tracker' })).status, 200);
+    assert.equal((await s.req('GET', `/files/${sha}`, { person: 'bob' })).status, 200, 'a reader of the board reads it through the updated card');
   });
 
   test('R-SOURCE-3: only <person>/source:<source> writes a source card', async () => {

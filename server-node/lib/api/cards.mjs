@@ -8,7 +8,7 @@ import { defineLabel, labelOf, labelSql, replaceLabels, setLabels } from '../lab
 import { boardRow, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
 import { checkProofList, cut, machineOf, MAX_ATTACHMENTS, MAX_PROOF_ITEMS, prepareProof } from '../proof.mjs';
 import { PERSON_RE, personOf, qualifiedNeeds, taskOf, taskRow } from '../tasks.mjs';
-import { addFileRefs, resolveAttachments } from './files.mjs';
+import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { checkAttachments, checkCallerLabels, checkChannel, checkText, insertMessage, parsePathId, replayMessage } from './messages.mjs';
 import { assertOwnerOp, unblockTask } from './tasks.mjs';
 
@@ -128,11 +128,9 @@ function writeCard(ctx, a) {
   const p = prepareProof(ctx, a.proof, { order: 'card', done: a.status === 'done', requireVerified: false, machine: a.machine });
   const block = { schema: 'rookery-handoff', version: 1, data: blockData(a, p.items) };
   const text = cardText(a);
-  if (old) return updateSourceCard(ctx, old, a, block, text);
+  if (old) return updateSourceCard(ctx, old, a, block, text, cardAttachments(ctx, a, p));
   if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
-  const atts = [...resolveAttachments(ctx, a.attachments)];
-  for (const f of p.files) if (!atts.some((x) => x.sha256 === f.sha256)) atts.push(f);
-  if (atts.length > MAX_ATTACHMENTS) usage(`the card would have ${atts.length} attachments`, `at most ${MAX_ATTACHMENTS} attachments for each message`);
+  const atts = cardAttachments(ctx, a, p);
   const labels = { ...a.labels };
   setKey(labels, 'rookery.card', 'handoff');
   setKey(labels, 'rookery.status', a.status);
@@ -150,21 +148,33 @@ function writeCard(ctx, a) {
   return { status: 201, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(stored), cursor: cursorOf(pos) }, created: { objectId: row.id, cursor: pos } };
 }
 
-// R-SOURCE-2: the same content changes nothing; other content replaces the block and the text, and sets rookery.status
-// and rookery.inbox, in one step with one message.edited.
-function updateSourceCard(ctx, old, a, block, text) {
+// A card's attachments: the request's, then each proof file not among them (R-PROOF-9).
+function cardAttachments(ctx, a, p) {
+  const atts = [...resolveAttachments(ctx, a.attachments)];
+  for (const f of p.files) if (!atts.some((x) => x.sha256 === f.sha256)) atts.push(f);
+  if (atts.length > MAX_ATTACHMENTS) usage(`the card would have ${atts.length} attachments`, `at most ${MAX_ATTACHMENTS} attachments for each message`);
+  return atts;
+}
+
+// R-SOURCE-2: the same content changes nothing; other content replaces the block, the text and the attachments, and
+// sets rookery.status and rookery.inbox, in one step with one message.edited. The attachments and their file
+// references come from the update as they would on a new card, so the card attaches the files its proof names.
+function updateSourceCard(ctx, old, a, block, text, atts) {
   const labels = old.labels;
   const was = labels['rookery.inbox'];
   // From the new content, as R-CARD-1 sets it: open with an ask, else none, whatever the card had before.
   const inbox = a.ask ? 'open' : undefined;
-  const same = JSON.stringify(JSON.parse(old.blocks)) === JSON.stringify([block]) && old.text === text && labels['rookery.status'] === a.status && was === inbox;
+  const same = JSON.stringify(JSON.parse(old.blocks)) === JSON.stringify([block]) && JSON.stringify(JSON.parse(old.attachments)) === JSON.stringify(atts)
+    && old.text === text && labels['rookery.status'] === a.status && was === inbox;
   if (same) return { status: 200, body: { ref: qualify(ctx, ctx.board, old.id), message: messageOf(old), cursor: cursorOf(ctx.store.head()), replayed: true } };
   labels['rookery.status'] = a.status;
   if (inbox === undefined) delete labels['rookery.inbox'];
   else labels['rookery.inbox'] = inbox;
   const forPerson = labels['rookery.for'] ?? personOf(old.by);
   replaceLabels(ctx.store, old.seq, labels);
-  ctx.store.run('UPDATE messages SET text = ?, blocks = ?, revision = revision + 1, inbox_for = ? WHERE id = ?', text, JSON.stringify([block]), inbox === 'open' ? forPerson : null, old.id);
+  ctx.store.run('UPDATE messages SET text = ?, blocks = ?, attachments = ?, revision = revision + 1, inbox_for = ? WHERE id = ?', text, JSON.stringify([block]), JSON.stringify(atts), inbox === 'open' ? forPerson : null, old.id);
+  dropFileRefs(ctx, old.id);
+  addFileRefs(ctx, old.id, atts);
   const next = messageRow(ctx.store, old.id);
   const pos = emit(ctx, { type: 'message.edited', board: ctx.board, row: next });
   return { status: 200, body: { ref: qualify(ctx, ctx.board, next.id), message: messageOf(next), cursor: cursorOf(pos) } };
