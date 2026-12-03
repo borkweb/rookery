@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS staging (
 CREATE INDEX IF NOT EXISTS staging_board ON staging(board, generation);
 CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, board TEXT NOT NULL, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS follows (board TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS excluded (board TEXT PRIMARY KEY, seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS exclusions (board TEXT PRIMARY KEY, seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lock (id INTEGER PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, pid INTEGER NOT NULL, until INTEGER NOT NULL);
 `;
@@ -67,13 +67,14 @@ export function openCopyRead(home, name) {
   }
 }
 
-export const ckvGet = (copy, k) => { const r = copy.get('SELECT v FROM kv WHERE k = ?', k); return r ? jparse(r.v, null) : null; };
-export const ckvSet = (copy, k, v) => (v === null || v === undefined ? copy.run('DELETE FROM kv WHERE k = ?', k) : copy.run('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', k, JSON.stringify(v)));
+// kv values are plain text, so `url_hash` and `token_hash` read as the hex digest itself (a frozen test seam).
+export const ckvGet = (copy, k) => copy.get('SELECT v FROM kv WHERE k = ?', k)?.v ?? null;
+export const ckvSet = (copy, k, v) => (v === null || v === undefined ? copy.run('DELETE FROM kv WHERE k = ?', k) : copy.run('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', k, String(v)));
 
 // A new board generation: one counter for the whole copy, so a board that is dropped and added again never gets an old
 // number back (G20).
 export function nextGeneration(copy) {
-  const n = (ckvGet(copy, 'generation') ?? 0) + 1;
+  const n = Number(ckvGet(copy, 'generation') ?? 0) + 1;
   ckvSet(copy, 'generation', n);
   return n;
 }
@@ -128,7 +129,7 @@ export function configBoards(config, name) {
 // included) unless an unfollow excluded it and no op came after, and every followed board.
 export function syncedSet(config, name, state, copy) {
   const set = configBoards(config, name);
-  const excluded = new Map(copy ? copy.all('SELECT board, seq FROM excluded').map((r) => [r.board, Number(r.seq)]) : []);
+  const excluded = new Map(copy ? copy.all('SELECT board, seq FROM exclusions').map((r) => [r.board, Number(r.seq)]) : []);
   for (const r of state.all('SELECT board, MAX(seq) AS seq FROM ops GROUP BY board')) {
     if (!excluded.has(r.board) || Number(r.seq) > excluded.get(r.board)) set.add(r.board);
   }
@@ -165,7 +166,7 @@ export function runFollow(c) {
   try {
     copy.tx(() => {
       copy.run('INSERT INTO follows (board) VALUES (?) ON CONFLICT (board) DO NOTHING', board);
-      copy.run('DELETE FROM excluded WHERE board = ?', board);
+      copy.run('DELETE FROM exclusions WHERE board = ?', board);
     });
   } finally { copy.close(); }
   return { server, board, following: true };
@@ -186,7 +187,7 @@ export function runUnfollow(c) {
   try {
     copy.tx(() => {
       copy.run('DELETE FROM follows WHERE board = ?', board);
-      if (seq !== null) copy.run('INSERT INTO excluded (board, seq) VALUES (?, ?) ON CONFLICT (board) DO UPDATE SET seq = excluded.seq', board, Number(seq));
+      if (seq !== null) copy.run('INSERT INTO exclusions (board, seq) VALUES (?, ?) ON CONFLICT (board) DO UPDATE SET seq = excluded.seq', board, Number(seq));
       dropBoard(copy, board);
     });
   } finally { copy.close(); }
