@@ -349,6 +349,8 @@ class Replayer:
                 issues.append(f"{label}capture {name}: {ptr} is missing from the response")
                 continue
             self._bind(name, rv[0][1], lv[0][1], subst, recorded, issues, label)
+            if name in recorded and self.distinct(st, rv[0][0]):
+                subst.ids.setdefault(lv[0][1], rv[0][1])
         for name, h in (st.get("captureHeaders") or {}).items():
             rvals = [v for k, v in (rec.get("headers") or {}).items() if k.lower() == h.lower()]
             if not rvals:
@@ -371,19 +373,32 @@ class Replayer:
             self._bind(name, rv, lv, subst, recorded, issues, label)
 
     @staticmethod
-    def check_aliases(st, rec_body, live, subst, issues, label):
-        """Different recorded values stay different live values. At each `variable` pointer whose key is an ID, cursor,
-        ref or token (`id`, `cursor`, `ref`, `token` or a key ending in `Id`), the whole live value may not be one that
-        stood for a different recorded value earlier in the fixture: a capture, or a value at such a pointer. Prose
-        (`message`, `hint`, `next`) is never checked, and no value is searched for inside another."""
+    def distinct(st, path):
+        """Whether the value at `path` of this step's answer names one new thing, so that two different recorded values
+        there must be two different live values. IDs, refs and tokens are fresh by rule. A cursor names one event in an
+        event list or in the answer to a write. A reset, a head or a read gives a position instead: two positions with
+        nothing written between them are one live value, however the recording numbers them."""
+        key = path[-1] if path else None
+        if not isinstance(key, str):
+            return False
+        if key == "cursor":
+            if len(path) >= 3 and path[-3] == "events":
+                return True
+            req = st["request"]
+            return req["method"] not in ("GET", "HEAD") and not req["path"].startswith("/test/")
+        return key in ID_KEYS or key.endswith("Id")
+
+    @classmethod
+    def check_aliases(cls, st, rec_body, live, subst, issues, label):
+        """Different recorded values stay different live values. At each `variable` pointer that names one new thing
+        (see `distinct`), the whole live value may not be one that stood for a different recorded value earlier in the
+        fixture, as a capture or at such a pointer. Prose (`message`, `hint`, `next`) is never checked, and no value is
+        searched for inside another."""
         for ptr in st.get("variable", []):
             recs = {tuple(path): v for path, v in P.expand(rec_body, ptr)}
             for path, lv in P.expand(live, ptr):
                 rv = recs.get(tuple(path))
-                key = path[-1] if path else None
-                if not isinstance(lv, str) or not isinstance(rv, str) or not isinstance(key, str):
-                    continue
-                if key not in ID_KEYS and not key.endswith("Id"):
+                if not isinstance(lv, str) or not isinstance(rv, str) or not cls.distinct(st, path):
                     continue
                 prev = subst.ids.setdefault(lv, rv)
                 if prev != rv:
@@ -406,7 +421,6 @@ class Replayer:
             return
         recorded[name] = rec_value
         subst.add(rec_value, live_value)
-        subst.ids.setdefault(live_value, rec_value)
 
     def adjust_capabilities(self, st, exp_body, notes):
         """With a capability off, meta must list the other names exactly, not the recorded list."""

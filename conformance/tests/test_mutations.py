@@ -137,6 +137,14 @@ def prefix_cursors(double):
     return lambda r: None
 
 
+def head_at_reset(double):
+    """Nothing is written between the reset and the head read, so a server may give both one cursor, although the
+    recording numbers them apart."""
+    lit = double.scripts[0].lit.map
+    lit["c0000000900"] = lit["c0000000000"]
+    return lambda r: None
+
+
 def capture_twice(double):
     first = double.scripts[0].lit.map["msg_0mx5ab0019ssssssssss"]
 
@@ -206,6 +214,7 @@ ALLOWED = [
     ("a hint that names the live task ID", "claim-lost-after-lapse", 5,
      name_in_prose("claim-lost-after-lapse", 5, "hint", "claim {} again", "msg_0mx5ab0007gggggggggg")),
     ("cursors where one is a prefix of a later one", "idempotent-replay", 4, WithDouble(prefix_cursors)),
+    ("a head read right after a reset at the reset's cursor", "upgrade-required", 1, WithDouble(head_at_reset)),
 ]
 
 
