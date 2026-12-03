@@ -53,7 +53,8 @@ def share_3(r):
     proof = {"proof": URL_PROOF}
     t = new(r, channel="q/s3", max=2)
     join(r, t, "bob", leaseMs=60000)
-    join(r, t, "dave")
+    # dave names his lease: a join without leaseMs takes the task's stored lease, which bob's set (R-LEASE-4).
+    join(r, t, "dave", leaseMs=600000)
     v = view(r, t)
     r.eq((by_of(v.get("participants")), v.get("claim")), (["bob", "dave"], None), "the participants in join order")
     for p in v.get("participants") or []:
@@ -150,7 +151,7 @@ def share_11(r):
                     board("beta", {"alice": EVERY, "bob": EVERY, "dave": EVERY})])
     t = new(r, channel="q/s11", max=2)
     b = join(r, t, "bob", leaseMs=60000)
-    d = join(r, t, "dave")
+    d = join(r, t, "dave", leaseMs=600000)
     r.advance(61000)
     start = r.head()
     r.post(channel="other", who="alice")
@@ -217,7 +218,7 @@ def share_11_race(r):
         def once():
             t = new(r, channel="q/s11r", text=f"lapse race {n}")
             join(r, t, "bob", leaseMs=1000)
-            join(r, t, "dave")
+            join(r, t, "dave", leaseMs=600000)
             r.advance(2000)
             start = r.head()
             got = r.at_once(16, lambda k: r.post(channel=f"race{k}", who="alice", expect=None))
@@ -461,7 +462,7 @@ def needs_5_shared(r):
 def blind_setup(r):
     """alice's blind task, bob's completed result with a file proof, dave (manage, hidden) joined. The reply carries a
     word nobody else wrote."""
-    r.reset(boards=[board("alpha", {"alice": EVERY, "bob": EVERY, "dave": EVERY, "carol": ["read", "write"]}),
+    r.reset(boards=[board("alpha", {"alice": EVERY, "bob": EVERY, "dave": EVERY, "carol": ["read", "write", "claim"]}),
                     board("beta")])
     data = b"bob's blind proof, nobody else's"
     sha = sha256(data)
@@ -484,12 +485,12 @@ def share_15(r):
     to_reply = mid(r.post(channel="q/s15-links", text="links to the reply"))
     link(r, "alpha", to_reply, qid("alpha", reply))
     start = r.head()
-    # Later events on the reply: an edit by bob, a reaction and a label by alice, and a link from the reply.
+    # Later events on the reply: an edit by bob, and a reaction and a label by alice.
     r.need(r.call("PATCH", f"/boards/alpha/messages/{reply}", who="bob", agent="claude",
                   body={"text": "quokka-blind-word, edited"}), 200, what="bob edits the reply")
     r.need(r.post_json(f"/boards/alpha/messages/{reply}/reactions", {"emoji": "+1"}), 200, what="alice reacts")
     r.need(r.post_json(f"/boards/alpha/messages/{reply}/labels", {"set": {"k": "v"}}), 200, what="alice labels")
-    link(r, "alpha", reply, qid("alpha", s), who="bob", agent="claude")
+    # A reply cannot be a link source (R-LINK-1), so no link.added comes from it.
 
     def hidden_entry(v, who):
         res = (v or {}).get("results") or []

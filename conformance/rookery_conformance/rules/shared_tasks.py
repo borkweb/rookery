@@ -425,7 +425,7 @@ def share_10(r):
         pre["open"] = new(r, channel="q/s10")
         pre["two"] = new(r, channel="q/s10", max=2)
         pre["one"] = join(r, pre["two"], "bob")
-        pre["full"] = new(r, channel="q/s10", max=2)
+        pre["full"] = new(r, channel="q/s10", max=2, completion="owner")
         pre["fb"], pre["fd"] = join(r, pre["full"], "bob"), join(r, pre["full"], "dave")
         pre["solo"] = new(r, channel="q/s10", completion="owner")
         pre["sb"] = join(r, pre["solo"], "bob")
