@@ -57,10 +57,11 @@ describe('the store', () => {
     }
   }));
 
-  test('B1R-6: commits are synchronous = FULL', () => withDir(async (dir) => {
+  test('B1R-6, R2-3: commits are synchronous = FULL, with fullfsync for macOS', () => withDir(async (dir) => {
     const s = await start(testModeConfig(dir));
     try {
       assert.equal(Number(s.app.store.get('PRAGMA synchronous').synchronous), 2);
+      assert.equal(Number(s.app.store.get('PRAGMA fullfsync').fullfsync), 1);
     } finally {
       await s.close();
     }

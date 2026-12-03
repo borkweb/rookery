@@ -167,8 +167,9 @@ and finds no raw token, and checks the file modes.
 
 ## Workers and connections
 
-server-node is one process with one SQLite connection, in WAL mode with `synchronous = FULL`, so a commit is on disk
-before its answer and a power loss cannot drop an acknowledged write. Every write is one synchronous
+server-node is one process with one SQLite connection, in WAL mode with `synchronous = FULL` and `fullfsync = ON`
+(which on macOS also flushes the drive's cache), so a commit is on disk before its answer and a power loss cannot drop
+an acknowledged write. Every write is one synchronous
 `BEGIN IMMEDIATE` transaction with no `await` inside it (`Store.write` refuses an async function). The event loop
 therefore runs writes one after another, and each write's checks and changes are one atomic step:
 
@@ -204,6 +205,16 @@ The connection holds the store's lock from start to exit (`locking_mode = EXCLUS
 `admin.mjs remove-board`, on the same store waits `busy_timeout` (250 ms) and then refuses to start, with exit code 2
 and the message that the store is in use. So no other process can hold a lock that stalls this one. Test:
 `test_store.mjs`, "a second server on the same store".
+
+The lock also keeps every other process from reading the store, so a backup cannot run beside the server. To back up,
+stop the server (it writes the WAL back into the store as it closes), then copy the store file, or write a compact copy
+with `VACUUM INTO`:
+
+```sh
+node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.argv[1]).prepare("VACUUM INTO ?").run(process.argv[2])' rookery.db backup.db
+```
+
+Then start the server again.
 
 ## Event retention and pruning
 

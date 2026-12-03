@@ -113,8 +113,11 @@ export class Store {
       this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
       this.db.exec('PRAGMA locking_mode = EXCLUSIVE');
       this.db.exec('PRAGMA journal_mode = WAL');
-      // FULL: a commit is on disk before its answer, so a power loss cannot drop an acknowledged write (B1R-6).
+      // FULL: a commit is on disk before its answer, so a power loss cannot drop an acknowledged write (B1R-6). On
+      // macOS, fsync leaves the data in the drive's cache; fullfsync makes SQLite use F_FULLFSYNC there (R2-3). Other
+      // systems ignore it.
       this.db.exec('PRAGMA synchronous = FULL');
+      this.db.exec('PRAGMA fullfsync = ON');
       // Take the lock now and keep it.
       this.db.exec('BEGIN EXCLUSIVE');
       this.db.exec('COMMIT');
