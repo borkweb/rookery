@@ -598,7 +598,7 @@ change.
 | A body over 16 MiB on `/mcp`. | `413 request_too_large` with the plain error body, as on every route (step 4); not a JSON-RPC error. |
 | `rookery_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |
 | `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: the message's reference, board, ID and status, and nothing else. `lib/tools.mjs` builds it from the status an event stub shows, until B4's refs serve the same stub. |
-| `rookery_tasks` with op `join` or `finish` while `shared-tasks` is off. | `404 route_not_found`, as their sync routes (S-1). The suite's double answers `409` with a code that is not in errors.md. |
+| `rookery_tasks` with op `join` or `finish` while `shared-tasks` is off. | `404 route_not_found`, as their sync routes (S-1). |
 | An unexpected fault inside a tool. | An `isError` result `internal: ...` (R-MCP-5), logged on stderr; not a JSON-RPC error. |
 | R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
 
