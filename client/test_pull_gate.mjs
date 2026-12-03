@@ -2,7 +2,7 @@
 // (R-ROUTE-C10, G3), the headers of each pull request, the marks (R-VER-C4) and the transport back-off (G22).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorBody, refusal } from './fakeserver.mjs';
+import { errorBody, HANG, refusal } from './fakeserver.mjs';
 import { ALICE, briefJson, serverOf, writeRouting } from './testkit.mjs';
 import { KEY, T0, WEB, at, box, cli, pulledOf, boardOf, snapFake, keys } from './test_pull_kit.mjs';
 
@@ -99,6 +99,34 @@ test('W2-2 C28 R-VER-C4 no pull in back-off; a pull failure starts it', async ()
     assert.deepStrictEqual(f.log, [], 'a plain sync in the back-off makes no request');
     assert.deepStrictEqual(keys(pulledOf(s3)), ['boards', 'inbox'], s3.out);
   } finally { await f.close(); }
+});
+
+test('W2-2 C26 C28 R-VER-C4 a mark or back-off that this sync\'s /batch starts stops its pull', async () => {
+  const HOUR = 3_600_000;
+  const cases = [
+    ['426 upgrade_required', () => refusal({ upgrade: 'client' }), 'marked'],
+    ['429', () => ({ status: 429, body: errorBody('rate_limited') }), 'unreachable'],
+    ['503', unavailable, 'unreachable'],
+  ];
+  for (const [what, answer, inbox] of cases) {
+    const { b, f, r } = await box();
+    try {
+      f.post(WEB, { text: 'copied' });
+      const s1 = await cli(b, ['sync'], at(T0), r);
+      assert.strictEqual(boardOf(s1)?.status, 'ok', `${what}: the first sync makes a copy: ${s1.out} ${s1.err}`);
+      f.answer = (e) => (route(e) === 'POST /batch' ? HANG : null);
+      const q = await cli(b, ['post', 'c26', what], { ...at(T0 + 1000), ROOKERY_NET_TIMEOUT_MS: '500' }, r);
+      assert.strictEqual(q.result?.state, 'queued', `${what}: ${q.out} ${q.err}`);
+      f.answer = (e) => (route(e) === 'POST /batch' ? answer() : null);
+      f.clear();
+      const s = await cli(b, ['sync'], at(T0 + HOUR), r);
+      const i = f.log.findIndex((e) => route(e) === 'POST /batch');
+      assert.ok(i >= 0, `${what}: the sync sent the queued op: ${f.log.map(route)}`);
+      const pulls = f.log.slice(i + 1).filter((e) => /^\/events|\/snapshot$|\/messages\/|^\/inbox/.test(e.path.split('?')[0]));
+      assert.deepStrictEqual(pulls.map(route), [], `${what}: no pull request after the /batch`);
+      assert.deepStrictEqual(pulledOf(s), { boards: [], inbox }, `${what}: ${s.out} ${s.err}`);
+    } finally { await f.close(); }
+  }
 });
 
 test('W2-2 C28 R-VER-C7 a deprecation mark does not stop a pull', async () => {
