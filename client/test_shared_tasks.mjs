@@ -99,7 +99,7 @@ test('W4 C2 C4 tasks join and tasks finish: their help, their bodies, and the fi
     writeFileSync(file, 'from a file');
     for (const [args, body, input] of [
       [['--outcome', 'completed'], { outcome: 'completed' }],
-      [['--outcome', 'completed', '--reason', 'kept'], { outcome: 'completed', reason: 'kept' }],
+      [['--outcome', 'completed', '--reason', 'ignored'], { outcome: 'completed' }],
       [['--outcome', 'failed', '--reason', 'no'], { outcome: 'failed', reason: 'no' }],
       [['--outcome', 'failed', '--reason-file', file], { outcome: 'failed', reason: 'from a file' }],
       [['--outcome', 'failed', '--reason-file', '-'], { outcome: 'failed', reason: 'from stdin' }, 'from stdin'],
@@ -108,7 +108,7 @@ test('W4 C2 C4 tasks join and tasks finish: their help, their bodies, and the fi
       f.clear();
       const w = await writeAsync(b, ['tasks', 'finish', T, ...args], {}, r, input);
       assert.equal(w.result?.state, 'sent', `${args.join(' ')}: ${w.err}`);
-      assert.deepEqual(bodyOf(f, 'task.finish'), [body], `${args.join(' ')}: the body is exactly the outcome and the reason given`);
+      assert.deepEqual(bodyOf(f, 'task.finish'), [body], `${args.join(' ')}: the body is exactly the outcome, and the reason given with failed`);
     }
     f.clear();
     const errors = [
@@ -116,7 +116,6 @@ test('W4 C2 C4 tasks join and tasks finish: their help, their bodies, and the fi
       [['--outcome', 'done'], '--outcome takes completed or failed'],
       [['--outcome', 'failed'], '--outcome failed needs --reason'],
       [['--outcome', 'failed', '--reason', SMILE.repeat(1001)], 'a finish reason is at most 1000 characters'],
-      [['--outcome', 'completed', '--reason', 'x'.repeat(1001)], 'a finish reason is at most 1000 characters'],
     ];
     const before = outboxOps(b, {}, r).length;
     for (const [args, message] of errors) usageOf(await writeAsync(b, ['tasks', 'finish', T, ...args], {}, r), message, args.join(' ') || 'no --outcome');
