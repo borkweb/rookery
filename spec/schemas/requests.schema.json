@@ -567,7 +567,7 @@
     },
     "finish": {
       "title": "Finish",
-      "description": "POST .../tasks/{id}/finish (R-SHARE-8): the owner completes or fails a shared task. reason is required for failed.",
+      "description": "POST .../tasks/{id}/finish (R-SHARE-8): the owner completes or fails a shared task. reason is required for failed, at most 1,000 characters (D-112), and ignored for completed.",
       "type": "object",
       "required": [
         "outcome"
@@ -596,7 +596,13 @@
       "then": {
         "required": [
           "reason"
-        ]
+        ],
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
       }
     },
     "empty": {

@@ -38,6 +38,17 @@ Page size (R-SNAP-6, R-SNAP-7, DEFAULT D-111), added after the 0.4.0 review and 
 
 What a 0.3.0 client or server sees: a 0.3.0 client never asks for a snapshot. A 0.3.0 server answers the path with `404 route_not_found` and does not list `board-snapshot`, so a 0.4.0 client does not ask it (R-SNAP-5).
 
+### Shared tasks: a size bound
+
+Added after the wave-4 spec review and before the release, in place (D-112). No server implemented shared tasks before it.
+
+- A shared task takes at most 100 active participations and results in one round together, whether or not `max` is set; `max` only lowers it. A task at that cap takes no join: a join gets `409 task_full` and a claim `409 task_claimed`, and the task reads `claimed` even with no active participation, so `state=ready` never lists it (R-SHARE-2, R-SHARE-4, R-SHARE-5).
+- The `reason` of a fail on a shared task and of a finish `failed` is at most 1,000 code points, else `400 usage`: for finish at step 7, for fail right after `message_not_found` (R-SHARE-6, R-SHARE-8). A single task keeps 10,000. `requests.schema.json` `finish` gives `reason` a `maxLength` of 1,000 when `outcome` is `failed`.
+- `max: null` is the same as an absent `max` (R-SHARE-2). A finish `completed` ignores `reason` (R-SHARE-8).
+- R-IDEM-3's table names join and finish with the task ID as target, as R-SHARE-14 already said.
+
+Why: with no cap, `results` grew with every result of a round, and each failed result could carry 60,000 bytes of JSON, so one task view could pass 6 MB, past a snapshot page (R-SNAP-7). At the cap a view is at most about 0.63 MB.
+
 ### Version and fixtures
 
 - `VERSION` is `0.4.0`. A 0.4.0 server publishes `minimum: 0.2.0, current: 0.4.0`, so it serves 0.2.0 and 0.3.0 clients, which see none of the additions.

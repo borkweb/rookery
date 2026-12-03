@@ -707,6 +707,13 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 - **Alternative:** A count of links for each page, or a limit published in `GET /meta`.
 - **Why:** With full targets, one member who links 100 roots to 1,000 large messages each makes every snapshot of the board build gigabytes of JSON, which stalls a server and can run it out of memory, and no client could take the page whole. A slim target keeps a link to a few hundred bytes, and the client reads a target when it needs one. A byte bound covers every source of size at once (text, labels, links), where a count covers one. 4 MiB is half of the 8 MiB that the local client in this repo accepts for one response, so a page that keeps the bound always fits. A fixed figure needs no new meta field, and a later minor can publish one.
 
+### D-112 A shared task takes at most 100 participations and results in a round, and a shared fail's reason is short
+
+- **Question:** The wave-4 spec review: an absent `max` meant no limit on participants, and `results` grew with each result of a round, each with a `reason` of up to 10,000 code points (60,000 bytes of JSON as `\u0001` escapes). One task view could pass 6 MB, a snapshot page and a client's `/batch` response cap with it. What bounds one task view?
+- **Default:** A count cap and a shorter reason. A shared task takes at most 100 active participations and results in one round together, whether or not `max` is set; `max` (1 to 100) only lowers it. A task at the cap takes no join (`409 task_full`, a claim `409 task_claimed`) and reads `claimed`, even with no active participation (R-SHARE-4, R-SHARE-5). The `reason` of a fail on a shared task, a participation's fail or a finish `failed`, is at most 1,000 code points, else `400 usage` (R-SHARE-6, R-SHARE-8). `max: null` is the same as an absent `max` (R-SHARE-2).
+- **Alternative:** No cap, with a byte budget on every read that shows a task view; or a byte cap on a round's results.
+- **Why:** 100 is the top of `max`'s own range, so a task without `max` takes no more than a task with the largest one. With the shorter reason a result is at most about 6.3 KB of JSON and a participant about 215 bytes, so a view at the cap is at most about 0.63 MB. It takes the next free number, D-112, because a number that the 0.3.0 ranges do not use stays unused. No server implemented shared tasks before 0.4.0, so the tighter limits break no client in use.
+
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client. The routing questions Q4, Q5, Q6 and Q8, listed here before 0.3.0, are answered by D-105 to D-109.
