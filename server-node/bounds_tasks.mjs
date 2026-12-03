@@ -308,8 +308,8 @@ describe('the bounds of one request', () => {
     within(`claim-ready over ${BIG} ready tasks`, cases, bases, 3);
     assert.equal((await as('carol', 'POST', `/boards/beta/messages/${seeded.bigLast}/labels`, { set: { k63: value(63) } })).status, 200);
     const won = await beside(claim, `claim-ready with ${MAX_CONDITIONS} conditions over ${BIG} tasks, the newest of which matches all`);
+    // One sample, held only to the hang guard: test_work.mjs counts the work of a claim-ready that finds its task.
     assert.deepEqual([won.status, won.body.message.id], [200, seeded.bigLast]);
-    within(`claim-ready over ${BIG} ready tasks, the newest of which matches`, [won], bases, 3);
   });
 
   test(`the task list: filters that match nothing over ${N} tasks answer (test_work.mjs pins their plans)`, async () => {

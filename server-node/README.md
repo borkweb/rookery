@@ -360,13 +360,18 @@ Each input whose size or count drives the work of one task request has a bound: 
 limit that is a departure (see "Spec questions"). Two test files hold them, and neither asserts a fixed time below a
 5 s hang guard, so that they pass on a slow or loaded machine and still fail when the work grows:
 
-- `test_work.mjs` (in `npm run test:server`) counts the work of claim-ready, four list filters, the inbox and a
-  completion that readies its waiters, on a board of N items and then of 10 N. Every statement each request runs must
-  reach its rows through the named index (`EXPLAIN QUERY PLAN`; the store runs no `ANALYZE`, so a plan does not
-  depend on the table's size), and none may scan a table; claim-ready must start from a condition's messages. The
+- `test_work.mjs` (in `npm run test:server`) counts the work of claim-ready (one that finds nothing and one that
+  finds the newest task), four list filters, the inbox, a completion that readies its waiters, and the fail and
+  reopen of a need with waiters, on a board of N items and then of 10 N. Between the two, the board also gains
+  unrelated waiting and ready tasks. Every statement each request runs must reach its rows through the named index
+  (`EXPLAIN QUERY PLAN`; the store runs no `ANALYZE`, so a plan does not depend on the table's size), and none may
+  scan a table; claim-ready must start from a condition's messages, and a completion, a fail and a reopen must find
+  the waiters by their need (`task_needs_need`) and read no range of the board's tasks (`tasks_board_state`). The
   store counts the rows each statement returns to JavaScript (`Store.rowsRead`, not the rows SQLite reads to find
-  them): claim-ready and the list read the same rows at 10 N as at N, the inbox at most 3 rows for each item it lists,
-  and a completion that readies 10 times the waiters at most 12 times the rows.
+  them): claim-ready, the list, a fail and a reopen read the same rows at 10 N as at N, the inbox at most 3 rows for
+  each item it lists, and a completion that readies 10 times the waiters at most 12 times the rows. Neither count
+  sees work that stays inside one SQLite statement over the right index, such as a statement that counts all the
+  waiters again for each waiter; node:sqlite exposes no step counter.
 - `bounds_tasks.mjs` (`npm run test:bounds`, and its own step in the CI `server-node` job; it seeds 100,000 tasks and
   takes about a minute, so it runs alone) times each bound over HTTP against a server in its own process, with a
   `GET /meta` sent while the request runs. Each timed case is the median of 3 runs against a baseline in the same
