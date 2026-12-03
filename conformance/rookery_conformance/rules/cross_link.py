@@ -67,7 +67,8 @@ def link_1(r):
     r.eq([again.at("link", "id"), again.at("replayed")], [first.get("id"), True],
          "alice/claude:x's link ID and replayed")
     bobs = link(r, "alpha", a, f"beta:{b}", who="bob", what="bob links the same pair").at("link") or {}
-    r.true(bobs.get("id") not in (None, first.get("id")), f"bob's link ID: {bobs.get('id')}, alice's: {first.get('id')}")
+    r.true(bobs.get("id") not in (None, first.get("id")),
+           f"bob's link ID: {bobs.get('id')}, alice's: {first.get('id')}")
     added = [e for e in r.all_events("alpha", start) if e.get("type") == "link.added"]
     r.eq(sorted((e.get("payload") or {}).get("link", {}).get("by") for e in added), ["alice", "bob"],
          "the by of each link.added")

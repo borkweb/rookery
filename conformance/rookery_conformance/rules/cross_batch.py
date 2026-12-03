@@ -1,0 +1,214 @@
+"""Cross-board rule tests: POST /batch, its order, failures, keys, agents, results, limits and dependencies
+(R-BATCH-1 to R-BATCH-9)."""
+import re
+import secrets
+
+from .kit import EVERY, board, mid, rule
+
+AREA = "cross-board"
+
+
+def pid(tag):
+    """A fresh proposed message ID (R-ID-2)."""
+    return f"msg_{tag}{secrets.token_hex(8)}"
+
+
+def op(name, key, body, board_name="alpha", target=None, **extra):
+    out = {"op": name, "board": board_name, "idempotencyKey": key, "body": body, **extra}
+    if target is not None:
+        out["target"] = target
+    return out
+
+
+def post_op(key, m, channel="b", text="from a batch", **extra):
+    return op("message.post", key, {"id": m, "channel": channel, "text": text}, **extra)
+
+
+def send(r, ops, who="alice", agent=None, stop=None, expect=200, what="the batch", **kw):
+    body = {"ops": ops}
+    if stop is not None:
+        body["stopOnError"] = stop
+    a = r.call("POST", "/batch", who=who, agent=agent, body=body, **kw)
+    if expect is not None:
+        r.need(a, expect, what=what)
+    return a
+
+
+def outcomes(a):
+    """Each result's index, status and error reason."""
+    return [(x.get("index"), x.get("status"), (x.get("error") or {}).get("reason")) for x in a.at("results") or []]
+
+
+def exists(r, m, board_name="alpha"):
+    return r.get(f"/boards/{board_name}/messages/{m}").status == 200
+
+
+@rule("R-BATCH-1 a batch applies its ops in order, so a reply can follow the root it names", area=AREA)
+def batch_1(r):
+    r.reset()
+    root = pid("b1")
+    a = send(r, [post_op("b1:1", root), op("message.reply", "b1:2", {"text": "a reply"}, target=root),
+                 post_op("b1:3", pid("b1"))])
+    r.eq(outcomes(a), [(0, 201, None), (1, 201, None), (2, 201, None)], "the results")
+    results = a.at("results") or []
+    if len(results) == 3:
+        r.eq(((results[1].get("result") or {}).get("message") or {}).get("re"), root, "the reply's re")
+        cursors = [(x.get("result") or {}).get("cursor") for x in results]
+        events = [e.get("cursor") for e in r.all_events("alpha") if e.get("type") == "message.posted"]
+        r.eq(events, cursors, "the message.posted cursors, in the order of the ops")
+
+
+def failing_batch(n):
+    """Post, an edit that fails (a stale ifRevision), post: the batch of R-BATCH-2."""
+    first, second = pid("bf"), pid("bf")
+    ops = [post_op(f"b{n}:1", first),
+           op("message.edit", f"b{n}:2", {"text": "edited", "ifRevision": 9}, target=first),
+           post_op(f"b{n}:3", second)]
+    return ops, first, second
+
+
+@rule("R-BATCH-2 each op is its own step: a failed op does not undo the ops before it", area=AREA)
+def batch_2(r):
+    r.reset()
+    ops, first, second = failing_batch(2)
+    a = send(r, ops)
+    r.eq(outcomes(a), [(0, 201, None), (1, 409, "revision_conflict"), (2, 201, None)], "the results")
+    r.eq([exists(r, first), exists(r, second)], [True, True], "the two posts exist")
+
+
+@rule("R-BATCH-3 with stopOnError, every op after a failed op is skipped with 424 and a usage error that names it",
+      area=AREA)
+def batch_3(r):
+    r.reset()
+    ops, first, second = failing_batch(3)
+    a = send(r, ops, stop=True)
+    r.eq(outcomes(a), [(0, 201, None), (1, 409, "revision_conflict"), (2, 424, "usage")], "the results")
+    results = a.at("results") or []
+    if len(results) == 3:
+        r.eq(results[2].get("skipped"), True, "the third op's skipped")
+        said = (results[2].get("error") or {}).get("message") or ""
+        r.true(re.search(r"\b1\b", said), f"the skipped op's error does not name op 1: {said!r}")
+    r.eq([exists(r, first), exists(r, second)], [True, False], "the posts that exist")
+    a = send(r, ops[:1] + ops[2:], stop=False, what="the batch without stopOnError")
+    r.eq(outcomes(a), [(0, 200, None), (1, 201, None)], "the results without stopOnError: a replay, then a post")
+
+
+@rule("R-BATCH-4 every op needs idempotencyKey, and each op's agent sets its actor; the batch's Rookery-Agent is "
+      "ignored", area=AREA)
+def batch_4(r):
+    r.reset()
+    m = pid("b4")
+    keyless = {k: v for k, v in post_op("x", pid("b4")).items() if k != "idempotencyKey"}
+    r.expect(send(r, [post_op("b4:1", m), keyless], expect=None, check_request=False), 400, "usage",
+             "a batch whose op 1 has no idempotencyKey")
+    r.eq(exists(r, m), False, "op 0 after the refused batch")
+    a = send(r, [post_op("b4:2", pid("b4"), agent="claude:a"), post_op("b4:3", pid("b4"), agent="codex:b"),
+                 post_op("b4:4", pid("b4"))], agent="claude:zz")
+    r.eq([((x.get("result") or {}).get("message") or {}).get("by") for x in a.at("results") or []],
+         ["alice/claude:a", "alice/codex:b", "alice"], "the by of each op's message, sent as alice/claude:zz")
+
+
+@rule("R-BATCH-5 each op result carries the status, result or error that its single endpoint gives", area=AREA)
+def batch_5(r):
+    m, unknown = pid("b5"), pid("b5")
+    body = {"id": m, "channel": "b5", "text": "the same post"}
+    ops = [op("message.post", "b5:1", body), op("message.edit", "b5:2", {"text": "x"}, target=unknown)]
+
+    def run(single):
+        r.reset()
+        if single:
+            got = [r.call("POST", "/boards/alpha/messages", body=body, key="b5:other"),
+                   r.call("PATCH", f"/boards/alpha/messages/{unknown}", body={"text": "x"}, key="b5:edit")]
+            got.append(r.call("POST", "/boards/alpha/messages", body=body, key="b5:other"))
+            return [(a.status, a.body) for a in got]
+        out = []
+        for _ in range(2):
+            out += [(x.get("status"), x.get("result", x.get("error"))) for x in send(r, ops).at("results") or []]
+        return out[:3]
+
+    def without_cursor(v):
+        return {k: x for k, x in v.items() if k != "cursor"} if isinstance(v, dict) else v
+
+    batched, single = run(False), run(True)
+    for what, b, s in zip(("the post", "the edit of an unknown message", "the post again"), batched, single):
+        r.eq((b[0], without_cursor(b[1])), (s[0], without_cursor(s[1])),
+             f"{what}: the batch's status and result against the single endpoint's, cursors aside")
+
+
+@rule("R-BATCH-6 the same batch again replays each op that succeeded and runs each op that failed again", area=AREA)
+def batch_6(r):
+    r.reset()
+    ops, first, second = failing_batch(6)
+    send(r, ops)
+    a = send(r, ops, what="the same batch again")
+    r.eq(outcomes(a), [(0, 200, None), (1, 409, "revision_conflict"), (2, 200, None)], "the results again")
+    r.eq([(x.get("result") or {}).get("replayed") for x in a.at("results") or []], [True, None, True],
+         "the replayed of each result")
+    r.eq(len(r.threads("alpha", channel="b").at("threads") or []), 2, "the number of posts after the second batch")
+
+    def runs_again():
+        m = pid("b6")
+        again = [post_op("b6r:1", m), op("message.edit", "b6r:2", {"text": "second", "ifRevision": 2}, target=m)]
+        r.eq(outcomes(send(r, again)), [(0, 201, None), (1, 409, "revision_conflict")], "the first send")
+        r.need(r.call("PATCH", f"/boards/alpha/messages/{m}", body={"text": "first"}), 200, what="edit to revision 2")
+        r.eq(outcomes(send(r, again)), [(0, 200, None), (1, 200, None)], "the second send, at revision 2")
+    r.part("a failed op runs again", runs_again)
+
+
+@rule("R-BATCH-7 a batch of more than maxBatchOps ops is refused whole", area=AREA)
+def batch_7(r):
+    r.reset()
+    most = (r.need(r.get("/meta"), 200, what="meta").at("limits") or {}).get("maxBatchOps")
+    if not r.true(isinstance(most, int) and most > 0, f"meta's maxBatchOps: {most!r}"):
+        return
+    ids = [pid("b7") for _ in range(most + 1)]
+    a = send(r, [post_op(f"b7:{n}", m, channel="b7") for n, m in enumerate(ids)], expect=None, check_request=False)
+    r.true((a.status, a.reason) in ((400, "usage"), (413, "request_too_large")),
+           f"a batch of maxBatchOps + 1 ops answered {a.status} {a.reason}, not 400 usage or 413 request_too_large")
+    r.eq(r.threads("alpha", channel="b7").at("threads"), [], "the posts after the refused batch")
+
+
+@rule("R-BATCH-8 version and authentication errors refuse the whole batch; board and permission errors only their op",
+      area=AREA)
+def batch_8(r):
+    r.reset(boards=[board("alpha"), board("gamma", {"*": ["read"], "dave": EVERY})])
+    m, n = pid("b8"), pid("b8")
+    a = send(r, [post_op("b8:1", pid("b8"), board_name="nosuch"), post_op("b8:2", m),
+                 post_op("b8:3", pid("b8"), board_name="gamma")], check_request=False)
+    r.eq(outcomes(a), [(0, 404, "board_not_found"), (1, 201, None), (2, 403, "forbidden")], "the results")
+    for what, kw, status, reason in (("an old version", {"version": "0.0.1"}, 426, "upgrade_required"),
+                                     ("no token", {"who": None}, 401, "unauthenticated")):
+        r.expect(send(r, [post_op("b8:4", n)], expect=None, **kw), status, reason, f"a batch with {what}")
+    r.eq(exists(r, n), False, "the op of the refused batches")
+
+
+@rule("R-BATCH-9 an op whose dependsOn names a failed or skipped op is skipped with dependency_failed; a bad "
+      "dependsOn refuses the whole batch", area=AREA)
+def batch_9(r):
+    r.reset()
+    taken = pid("b9")
+    r.post(channel="taken", text="bob was first", who="bob", id=taken)
+    a = send(r, [post_op("b9:1", taken, channel="offline"),
+                 op("message.reply", "b9:2", {"text": "a reply"}, target=taken, dependsOn=[0]),
+                 post_op("b9:3", pid("b9"), channel="offline")])
+    r.eq(outcomes(a), [(0, 409, "message_exists"), (1, 424, "dependency_failed"), (2, 201, None)], "the results")
+    results = a.at("results") or []
+    if len(results) == 3:
+        r.eq(results[1].get("skipped"), True, "op 1's skipped")
+        said = (results[1].get("error") or {}).get("message") or ""
+        r.true(re.search(r"\b0\b", said), f"op 1's error does not name op 0: {said!r}")
+    r.eq(r.thread("alpha", taken).at("replies"), [], "bob's message's replies")
+
+    for what, deps, at in (("op 0 names itself", [0], 0), ("[0, 0]", [0, 0], 1), ("[-1]", [-1], 1),
+                           ('["0"]', ["0"], 1)):
+        m = pid("b9")
+        ops = [post_op(f"b9s:{what}:0", m), post_op(f"b9s:{what}:1", pid("b9"))]
+        ops[at]["dependsOn"] = deps
+        r.expect(send(r, ops, expect=None, check_request=False), 400, "usage", f"a batch whose dependsOn is {what}")
+        r.eq(exists(r, m), False, f"op 0 after the batch whose dependsOn is {what}")
+
+    def with_stop():
+        ops = [post_op("b9t:1", taken), post_op("b9t:2", pid("b9"), dependsOn=[0]), post_op("b9t:3", pid("b9"))]
+        r.eq(outcomes(send(r, ops, stop=True)), [(0, 409, "message_exists"), (1, 424, "dependency_failed"),
+                                                (2, 424, "usage")], "the results with stopOnError")
+    r.part("with stopOnError", with_stop)

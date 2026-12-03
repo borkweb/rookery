@@ -1359,55 +1359,55 @@
   {
    "rule": "R-BATCH-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {
    "rule": "R-BATCH-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "cross-board"
   },
   {

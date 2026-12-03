@@ -4,13 +4,13 @@ the rule tests.
 It stands in for `Client` under `kit.Run` and the replayer: `send(method, path, headers, body, timeout)` returns a
 `Response`. It serves posts, replies, edits, deletes, reactions, labels, channels and user schemas; files; tasks and
 their operations, claims, leases on the test clock and lapses; needs; proof; cards and source cards; the inbox and
-resolve; links, their removal, `/refs` and backlinks; board counts, task history and search; idempotency keys;
-events (with a long-poll wait and pruning), the head and `/meta`. Every answer passes through the kit's schema and
-record checks, as a server's does.
+resolve; links, their removal, `/refs` and backlinks; board counts, task history, search and batches; idempotency
+keys; events (with a long-poll wait and pruning), the head and `/meta`. Every answer passes through the kit's schema
+and record checks, as a server's does.
 
 It is built from behavior.md and the schemas, and checked against the recorded fixtures that test_task_double.py
-replays. It is not a server: it has no moves, batches, MCP or shared tasks, it checks few arguments, and it
-answers 404 route_not_found for every route it does not serve.
+replays. It is not a server: it has no moves, MCP or shared tasks, it checks few arguments, and it answers 404
+route_not_found for every route it does not serve.
 
 `bugs` names deliberate faults, one behavior each, so that a rule test can be shown to fail against it (see BUGS).
 """
@@ -30,6 +30,22 @@ from rookery_conformance.http import Response
 from rookery_conformance.replay import CONTROL_LITERAL
 
 FINISHED = ("completed", "failed", "canceled")
+MAX_BATCH = 100
+MSG_ID = re.compile(r"^msg_[0-9a-z]{8,64}$")
+TASK_OPS = ("claim", "join", "renew", "release", "complete", "fail", "block", "unblock", "reopen", "cancel", "assign",
+            "needs", "break", "finish")
+# A batch op -> the method and the route under /boards/{board}/ of its single endpoint; {t} is the op's target.
+BATCH_OPS = {
+    "message.post": ("POST", "messages"), "message.reply": ("POST", "messages/{t}/replies"),
+    "message.edit": ("PATCH", "messages/{t}"), "message.delete": ("DELETE", "messages/{t}"),
+    "message.react": ("POST", "messages/{t}/reactions"), "message.label": ("POST", "messages/{t}/labels"),
+    "message.move": ("POST", "messages/{t}/move"), "message.resolve": ("POST", "messages/{t}/resolve"),
+    "card.write": ("POST", "cards"), "card.close": ("POST", "cards/close"),
+    "link.add": ("POST", "messages/{t}/links"), "link.remove": ("DELETE", "messages/{m}/links/{t}"),
+    "link.resolve": ("POST", "links/{t}/resolve"), "schema.create": ("POST", "schemas"),
+    "task.create": ("POST", "tasks"), "task.claimReady": ("POST", "tasks/claim-ready"),
+    **{f"task.{name}": ("POST", f"tasks/{{t}}/{name}") for name in TASK_OPS},
+}
 STATES = ("waiting", "ready", "claimed", "blocked", "completed", "failed", "canceled")
 MAX_PAGE = 500
 HOLDER = ("renew", "release", "complete", "fail", "block")
@@ -190,16 +206,36 @@ BUGS = {
     "search_unreadable": "search finds messages on boards the person cannot read (R-SEARCH-3)",
     "search_next_counts_hidden": "a search's next counts hits on boards the person cannot read (R-SEARCH-3)",
     "search_sweeps": "a search records the lapses on the boards it reads (R-SEARCH-3)",
+    "batch_reversed": "a batch runs its ops last to first (R-BATCH-1)",
+    "batch_undo_on_error": "a failed op undoes the batch's earlier ops (R-BATCH-2)",
+    "batch_ignores_stop": "a batch goes on after a failed op even with stopOnError (R-BATCH-3)",
+    "batch_skip_no_index": "an op skipped by stopOnError has an error that does not name the failed op (R-BATCH-3)",
+    "batch_key_optional": "a batch op may leave out idempotencyKey (R-BATCH-4)",
+    "batch_header_agent": "an op with no agent acts as the batch's Rookery-Agent (R-BATCH-4)",
+    "batch_status_200": "every op that succeeds is reported with status 200 (R-BATCH-5)",
+    "batch_keys_store_errors": "a batch op's key also stores a failed answer, so the op is not run again (R-BATCH-6)",
+    "batch_limit_after": "a batch over maxBatchOps applies its first maxBatchOps ops, then refuses (R-BATCH-7)",
+    "batch_no_version": "a batch with an old Rookery-Contract runs its ops (R-BATCH-8)",
+    "batch_board_whole": "a batch op on a board that does not exist refuses the whole batch (R-BATCH-8)",
+    "batch_depends_ignored": "dependsOn is ignored (R-BATCH-9)",
+    "batch_depends_shape": "dependsOn takes any list (R-BATCH-9)",
+    "batch_stop_wins": "with stopOnError, an op that depends on a failed op gets usage, not dependency_failed "
+                       "(R-BATCH-9)",
     "link_remove_owner_first": "a link removal checks the remover before the link, so an unknown link gets 403 "
                                "(R-LINK-8)",
 }
 
 
 class Err(Exception):
-    def __init__(self, status, reason, hint=None, message=None, headers=(), leak=None):
+    def __init__(self, status, reason, hint=None, message=None, headers=(), leak=None, extra=None):
         super().__init__(reason)
         self.status, self.reason, self.hint, self.headers, self.leak = status, reason, hint, list(headers), leak
+        self.extra = extra or {}
         self.message = message or reason.replace("_", " ")
+
+
+def error_body(e):
+    return {"reason": e.reason, "message": e.message, "hint": e.hint, "next": [], **e.extra}
 
 
 def stamp(ms):
@@ -285,7 +321,7 @@ class TaskDouble:
                 with self.lock:
                     status, out = self.route(method, url.path, query, h, body)
         except Err as e:
-            status, out = e.status, {"reason": e.reason, "message": e.message, "hint": e.hint, "next": []}
+            status, out = e.status, error_body(e)
             extra = e.headers
             if "reqid" in self.bugs:
                 out["requestId"] = secrets.token_hex(8)
@@ -364,6 +400,14 @@ class TaskDouble:
         if p.startswith("/test/"):
             self.who(h, control=True)
             return self.test_route(m, p, self.json_body(raw))
+        if p == "/batch" and "batch_no_version" not in self.bugs:
+            version = tuple(int(x) for x in re.findall(r"\d+", h.get("rookery-contract") or "0.3.0")[:3])
+            if version < (0, 2, 0):
+                sent = h.get("rookery-contract")
+                raise Err(426, "upgrade_required", "update the rookery client", headers=[
+                    ("Upgrade", "rookery-contract/0.3.0")], extra={
+                    "upgrade": "client", "contract": {"minimum": "0.2.0", "current": "0.3.0"}, "clientVersion": sent},
+                    message=f"this server accepts contract 0.2.0 and later 0.x versions; the client sent {sent}")
         if m == "GET" and p == "/meta":
             out = meta(True, CAPABILITIES)
             out["limits"]["maxCheckoutLeaseMs"] = self.max_checkout
@@ -383,6 +427,8 @@ class TaskDouble:
             return 200, self.inbox(person_of(actor), q)
         if m == "GET" and p == "/refs":
             return 200, self.refs(actor, q)
+        if m == "POST" and p == "/batch":
+            return 200, self.batch(h, self.json_body(raw))
         if m == "GET" and p == "/search":
             return 200, self.search(actor, q)
         if m == "GET" and "counts_forbidden_tells" in self.bugs and p.endswith("/counts"):
@@ -480,8 +526,15 @@ class TaskDouble:
         scope = (actor, b, self.key_kind(m, rest, body), key)
         self.sweep(b, actor)
         if scope in self.keys:
+            if "error" in self.keys[scope]:
+                raise self.keys[scope]["error"]
             return self.replay(self.keys[scope])
-        status, out = self.write_op(m, actor, b, rest, body, h)
+        try:
+            status, out = self.write_op(m, actor, b, rest, body, h)
+        except Err as e:
+            if "batch_keys_store_errors" in self.bugs and h.get("x-batch-op"):
+                self.keys[scope] = {"error": e}
+            raise
         self.keys[scope] = {"status": status, "out": copy.deepcopy(out), "create": m == "POST" and rest in (
             ["messages"], ["tasks"], ["cards"]) and "token" not in out}
         return status, out
@@ -567,8 +620,8 @@ class TaskDouble:
         return f"msg_{len(self.order) + 1:020d}"
 
     def add_message(self, b, actor, channel, text, re_=None, reply_to=None, labels=None, blocks=None,
-                    attachments=None):
-        mid = self.new_id()
+                    attachments=None, mid=None):
+        mid = mid or self.new_id()
         msg = {"id": mid, "channel": channel, "text": text, "re": re_, "replyTo": reply_to, "by": actor,
                "labels": dict(labels or {}), "reactions": {}, "attachments": list(attachments or []),
                "blocks": list(blocks or []), "from": None, "noSync": True, "revision": 1,
@@ -592,19 +645,32 @@ class TaskDouble:
             if k.startswith(("board.", "rookery.")):
                 raise Err(400, "reserved_label")
 
+    def proposed(self, body):
+        """R-ID-2: a proposed ID that matches the grammar and is not in use, or None."""
+        pid = body.get("id")
+        if pid is None:
+            return None
+        if not isinstance(pid, str) or not MSG_ID.match(pid):
+            raise Err(400, "usage")
+        if pid in self.msgs:
+            raise Err(409, "message_exists", "propose another ID", message=f"{pid} is already in use")
+        return pid
+
     def post(self, actor, b, body):
         if not body.get("text"):
             raise Err(400, "usage")
         self.check_labels(body.get("labels"))
+        pid = self.proposed(body)
         rec = self.add_message(b, actor, body["channel"], body["text"], labels=body.get("labels"),
-                               attachments=self.attachments(actor, body.get("attachments") or []))
+                               attachments=self.attachments(actor, body.get("attachments") or []), mid=pid)
         return self.write_result(rec, self.emit(b, "message.posted", actor, {}, rec))
 
     def reply(self, actor, b, mid, body):
         target = self.find(b, mid)
         root = target["m"]["re"] or target["id"]
+        pid = self.proposed(body)
         rec = self.add_message(b, actor, self.msgs[root]["m"]["channel"], body["text"], re_=root,
-                               reply_to=target["id"] if target["m"]["re"] else None)
+                               reply_to=target["id"] if target["m"]["re"] else None, mid=pid)
         return self.write_result(rec, self.emit(b, "message.posted", actor, {}, rec))
 
     def guard_author(self, actor, rec):
@@ -623,6 +689,10 @@ class TaskDouble:
         self.sweep(b, actor)
         rec = self.find(b, mid)
         self.guard_author(actor, rec)
+        want = body.get("ifRevision")
+        if want is not None and want != rec["m"]["revision"]:
+            raise Err(409, "revision_conflict", "read it again and retry",
+                      message=f"{mid} is at revision {rec['m']['revision']}, not {want}")
         rec["m"]["text"] = body["text"]
         rec["m"]["revision"] += 1
         return self.write_result(rec, self.emit(b, "message.edited", actor, {}, rec))
@@ -895,6 +965,86 @@ class TaskDouble:
             token = self.page_token("search", query, at)
         return {"hits": [{"ref": self.qid(h["board"], h["id"]), "board": h["board"], "message": self.view_message(h)}
                          for h in shown], "next": token, "cursor": self.head()}
+
+    # --- batch ---
+
+    def batch(self, h, body):
+        """POST /batch (R-BATCH-1 to R-BATCH-9): the whole batch is checked first; then each op runs through its single
+        endpoint, with the op's own key and agent, in order."""
+        ops = body.get("ops")
+        if not isinstance(ops, list) or not ops:
+            raise Err(400, "usage", message="ops must be a list of 1 or more ops")
+        if len(ops) > MAX_BATCH and "batch_limit_after" not in self.bugs:
+            raise Err(400, "usage", message=f"a batch holds at most {MAX_BATCH} ops")
+        for i, o in enumerate(ops):
+            if not isinstance(o, dict) or o.get("op") not in BATCH_OPS or not isinstance(o.get("body"), dict):
+                raise Err(400, "usage", message=f"op {i} is not an op")
+            if "batch_board_whole" in self.bugs:
+                self.board(o.get("board"))
+            if not o.get("idempotencyKey") and "batch_key_optional" not in self.bugs:
+                raise Err(400, "usage", message=f"op {i} has no idempotencyKey")
+            deps = o.get("dependsOn", [])
+            good = isinstance(deps, list) and all(type(d) is int and 0 <= d < i for d in deps) and \
+                len(set(deps)) == len(deps)
+            if not good and "batch_depends_shape" not in self.bugs:
+                raise Err(400, "usage", message=f"op {i}: dependsOn must list distinct earlier op indexes")
+        stop = body.get("stopOnError") is True
+        kept = copy.deepcopy([self.msgs, self.order, self.events, self.keys, self.links, self.notices, self.held,
+                              self.seq]) if "batch_undo_on_error" in self.bugs else None
+        results, gone, first = {}, {}, None
+        order = list(range(len(ops)))
+        if "batch_reversed" in self.bugs:
+            order.reverse()
+        for i in order:
+            if i >= MAX_BATCH:
+                raise Err(400, "usage", message=f"a batch holds at most {MAX_BATCH} ops")
+            o = ops[i]
+            deps = [] if "batch_depends_ignored" in self.bugs else [d for d in o.get("dependsOn") or [] if d in gone]
+            if deps and not (stop and first is not None and "batch_stop_wins" in self.bugs):
+                d = deps[0]
+                results[i] = {"index": i, "op": o["op"], "status": 424, "skipped": True, "error": error_body(Err(
+                    424, "dependency_failed", f"fix op {d} and send the batch again",
+                    message=f"op {i} depends on op {d}, which {gone[d]}"))}
+                gone[i] = "was skipped"
+                continue
+            if stop and first is not None and "batch_ignores_stop" not in self.bugs:
+                said = "an earlier op failed" if "batch_skip_no_index" in self.bugs else f"op {first} failed"
+                results[i] = {"index": i, "op": o["op"], "status": 424, "skipped": True, "error": error_body(Err(
+                    424, "usage", "fix it and send the batch again", message=f"{said}, and stopOnError is true"))}
+                gone[i] = "was skipped"
+                continue
+            try:
+                status, out = self.batch_op(h, o)
+                results[i] = {"index": i, "op": o["op"], "status": 200 if "batch_status_200" in self.bugs else status,
+                              "result": out}
+            except Err as e:
+                results[i] = {"index": i, "op": o["op"], "status": e.status, "error": error_body(e)}
+                gone[i] = "failed"
+                first = i if first is None else first
+                if kept is not None:
+                    self.msgs, self.order, self.events, self.keys, self.links, self.notices, self.held, self.seq = \
+                        copy.deepcopy(kept)
+        return {"results": [results[i] for i in sorted(results)], "cursor": self.head()}
+
+    def batch_op(self, h, o):
+        method, route = BATCH_OPS[o["op"]]
+        target = o.get("target") or ""
+        if "/" in target or not isinstance(target, str):
+            raise Err(400, "usage")
+        source = (self.links.get(target) or {}).get("from", "msg_00000000")
+        path = f"/boards/{o.get('board')}/" + route.format(t=target.rsplit(":", 1)[-1], m=source)
+        hh = {"authorization": h.get("authorization", ""), "idempotency-key": o.get("idempotencyKey"),
+              "x-batch-op": "1"}
+        agent = o.get("agent")
+        if agent is None and "batch_header_agent" in self.bugs:
+            agent = h.get("rookery-agent")
+        if agent is not None and agent != "user":
+            hh["rookery-agent"] = agent
+        if o.get("machine"):
+            hh["rookery-machine"] = o["machine"]
+        if hh["idempotency-key"] is None:
+            del hh["idempotency-key"]
+        return self.route(method, path, {}, hh, json.dumps(o["body"]).encode())
 
     def in_channel(self, channel, want):
         if want is None:

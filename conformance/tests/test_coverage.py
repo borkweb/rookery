@@ -51,12 +51,12 @@ class Coverage(unittest.TestCase):
         def landed(e):
             return e["area"] in ("core", "messages", "tasks") or (
                 e["area"] == "cross-board" and e.get("capability") != "shared-tasks" and
-                e["rule"].startswith(("R-LINK-", "R-VIEW-", "R-SEARCH-")))
+                e["rule"].startswith(("R-LINK-", "R-VIEW-", "R-SEARCH-", "R-BATCH-")))
 
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (180, 48))
+                         (189, 39))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-SHARE-1")))
