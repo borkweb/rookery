@@ -128,7 +128,7 @@ describe('sessions', () => {
   test('R-VER-11: a refused Rookery-Contract on /mcp is the status and Upgrade header of R-VER-3 with JSON-RPC error -32001, and opens no session', async () => {
     const r = await rpc('alice', null, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { version: '0.0.1' });
     assert.equal(r.status, 426);
-    assert.equal(r.headers.get('upgrade'), 'rookery-contract/0.3.0');
+    assert.equal(r.headers.get('upgrade'), 'rookery-contract/0.4.0');
     assert.equal(r.headers.get('mcp-session-id'), null);
     assert.deepEqual([r.body.jsonrpc, r.body.id, r.body.error.code, r.body.error.data.reason], ['2.0', null, -32001, 'upgrade_required']);
     assert.equal(r.body.error.message, r.body.error.data.message);
@@ -200,7 +200,7 @@ describe('the envelope and the tools', () => {
       const r = await rpc('alice', null, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: asked, clientInfo: { name: 'x' } } });
       assert.equal(r.body.result.protocolVersion, got);
       assert.deepEqual(r.body.result.capabilities, { tools: { listChanged: false } });
-      assert.deepEqual(r.body.result._meta, { 'rookery/contract': { minimum: '0.2.0', current: '0.3.0' }, 'rookery/server': 'test' });
+      assert.deepEqual(r.body.result._meta, { 'rookery/contract': { minimum: '0.2.0', current: '0.4.0' }, 'rookery/server': 'test' });
       assert.match(r.headers.get('mcp-session-id'), /^[0-9a-f]{8}[0-9a-f]{24}$/);
     }
     const none = await rpc('alice', null, ping(3));

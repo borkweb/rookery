@@ -215,6 +215,11 @@ export const MIGRATIONS = [
   CREATE TABLE mcp_prefixes (person TEXT NOT NULL, prefix TEXT NOT NULL, opened_at INTEGER NOT NULL, PRIMARY KEY (person, prefix));
   CREATE INDEX mcp_prefixes_opened ON mcp_prefixes (person, opened_at);
   `,
+  // 8 (snapshot): the board's undeleted messages in insertion order, so that each page of a board snapshot is one
+  // range read of at most limit + 1 rows, however large the board (R-SNAP-1, R-SNAP-2).
+  `
+  CREATE INDEX messages_board_live ON messages (board, seq) WHERE deleted = 0;
+  `,
 ];
 
 // The user_version of a store with every migration applied.

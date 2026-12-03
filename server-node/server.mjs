@@ -13,6 +13,7 @@ import { routes as fileRoutes } from './lib/api/files.mjs';
 import { routes as messageRoutes } from './lib/api/messages.mjs';
 import { routes as metaRoutes } from './lib/api/meta.mjs';
 import { routes as schemaRoutes } from './lib/api/schemas.mjs';
+import { routes as snapshotRoutes } from './lib/api/snapshot.mjs';
 import { routes as testRoutes } from './lib/api/testmode.mjs';
 import { routes as taskRoutes } from './lib/api/tasks.mjs';
 import { routes as cardRoutes } from './lib/api/cards.mjs';
@@ -20,7 +21,7 @@ import { routes as crossRoutes } from './lib/api/cross.mjs';
 import { routes as mcpRoutes } from './lib/api/mcp.mjs';
 import { Sessions } from './lib/sessions.mjs';
 
-export const ROUTES = [...metaRoutes, ...messageRoutes, ...schemaRoutes, ...fileRoutes, ...eventRoutes, ...taskRoutes, ...cardRoutes, ...testRoutes];
+export const ROUTES = [...metaRoutes, ...snapshotRoutes, ...messageRoutes, ...schemaRoutes, ...fileRoutes, ...eventRoutes, ...taskRoutes, ...cardRoutes, ...testRoutes];
 ROUTES.push(...crossRoutes);
 ROUTES.push(...mcpRoutes);
 

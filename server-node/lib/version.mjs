@@ -1,7 +1,7 @@
 // version.mjs — contract versions, the supported range and its rules (R-VER-1, R-VER-3, R-VER-8, R-VER-14).
 import { ApiError } from './errors.mjs';
 
-export const CURRENT = '0.3.0';
+export const CURRENT = '0.4.0';
 export const FLOOR = '0.2.0'; // 0.1.0 is withdrawn: no range may go below 0.2.0 (DEFAULT D-50)
 export const VERSION_RE = /^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,5})$/;
 export const TIMESTAMP_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$/;

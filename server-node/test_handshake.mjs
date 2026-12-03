@@ -7,7 +7,7 @@ import { CAPABILITIES } from './lib/api/meta.mjs';
 import * as http from './lib/http.mjs';
 import { sleep, testServer, TOKENS } from './testkit.mjs';
 
-const RANGE = 'min=0.2.0, current=0.3.0';
+const RANGE = 'min=0.2.0, current=0.4.0';
 let s;
 before(async () => { s = await testServer(); });
 after(async () => { await s.close(); });
@@ -22,10 +22,10 @@ describe('meta', () => {
     }
   });
 
-  test('R-VER-1, S-1: meta reports contract 0.2.0 to 0.3.0 and exactly the eight baseline capabilities, without shared-tasks', async () => {
+  test('R-VER-1, R-SNAP-5, S-1: meta reports contract 0.2.0 to 0.4.0, the eight baseline capabilities and board-snapshot, without shared-tasks', async () => {
     const { body } = await s.req('GET', '/meta', { version: null });
-    assert.deepEqual(body.contract, { minimum: '0.2.0', current: '0.3.0' });
-    assert.deepEqual(body.capabilities, ['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'test-mode']);
+    assert.deepEqual(body.contract, { minimum: '0.2.0', current: '0.4.0' });
+    assert.deepEqual(body.capabilities, ['batch', 'board-snapshot', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'test-mode']);
     assert.deepEqual(CAPABILITIES, body.capabilities);
     assert.ok(!body.capabilities.includes('shared-tasks'));
     assert.equal(body.server.name, 'test');
@@ -49,9 +49,9 @@ describe('the version check', () => {
         assert.equal(r.status, 426, `${version} ${method} ${path}`);
         assert.equal(r.body.reason, 'upgrade_required');
         assert.equal(r.body.upgrade, 'client');
-        assert.deepEqual(r.body.contract, { minimum: '0.2.0', current: '0.3.0' });
+        assert.deepEqual(r.body.contract, { minimum: '0.2.0', current: '0.4.0' });
         assert.equal(r.body.clientVersion, sent);
-        assert.equal(r.headers.get('upgrade'), 'rookery-contract/0.3.0');
+        assert.equal(r.headers.get('upgrade'), 'rookery-contract/0.4.0');
         assert.equal(r.headers.get('rookery-contract-supported'), RANGE);
       }
     }
@@ -67,7 +67,7 @@ describe('the version check', () => {
   });
 
   test('R-VER-3, R-VER-6: versions compare part by part as integers: 0.10.0 and 0.9.0 are accepted', async () => {
-    for (const version of ['0.10.0', '0.9.0', '0.2.0', '0.3.0']) {
+    for (const version of ['0.10.0', '0.9.0', '0.2.0', '0.3.0', '0.4.0']) {
       const r = await s.req('GET', '/boards', { version, person: 'alice' });
       assert.equal(r.status, 200, version);
     }

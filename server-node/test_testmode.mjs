@@ -60,7 +60,7 @@ describe('a test-mode server', () => {
   });
 
   test('R-TEST-4: a reset with a minimum above the server version, below 0.2.0, or a short limit gets 400 usage', async () => {
-    for (const extra of [{ contract: { minimum: '0.4.0' } }, { contract: { minimum: '0.1.0' } }, { eventRetentionMs: 1000 }, { mcpSessionIdleMs: 1000 }, { maxWaitMs: 60001 }]) {
+    for (const extra of [{ contract: { minimum: '0.5.0' } }, { contract: { minimum: '0.1.0' } }, { eventRetentionMs: 1000 }, { mcpSessionIdleMs: 1000 }, { maxWaitMs: 60001 }]) {
       const r = await s.req('POST', '/test/reset', { token: CONTROL, body: { ...RESET, ...extra } });
       assert.equal(r.status, 400, JSON.stringify(extra));
       assert.equal(r.body.reason, 'usage');
@@ -86,12 +86,12 @@ describe('a test-mode server', () => {
   test('R-VER-8, R-VER-14, R-TEST-4: a consistent range is accepted, and the reset answers under it', async () => {
     const r = await s.req('POST', '/test/reset', { token: CONTROL, version: '0.2.0', body: { ...RESET, contract: DEPRECATED } });
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get('rookery-contract-supported'), 'min=0.2.0, current=0.3.0, deprecated-below=0.3.0');
+    assert.equal(r.headers.get('rookery-contract-supported'), 'min=0.2.0, current=0.4.0, deprecated-below=0.3.0');
     assert.equal(r.headers.get('deprecation'), '@1796083200');
     assert.equal(r.headers.get('sunset'), 'Mon, 01 Mar 2027 00:00:00 GMT');
     assert.match(r.headers.get('link'), /rel="deprecation"/);
     const meta = await s.req('GET', '/meta', { version: '0.2.0' });
-    assert.deepEqual(meta.body.contract, { minimum: '0.2.0', current: '0.3.0', deprecatedBelow: '0.3.0', deprecatedSince: '2026-12-01T00:00:00Z', nextMinimum: '0.3.0', minimumRisesAt: '2027-03-01T00:00:00Z' });
+    assert.deepEqual(meta.body.contract, { minimum: '0.2.0', current: '0.4.0', deprecatedBelow: '0.3.0', deprecatedSince: '2026-12-01T00:00:00Z', nextMinimum: '0.3.0', minimumRisesAt: '2027-03-01T00:00:00Z' });
     assert.equal(meta.headers.get('deprecation'), null);
     const old = await s.req('POST', '/boards/alpha/messages', { person: 'alice', version: '0.2.0', body: { channel: 'dep', text: 'still works' } });
     assert.equal(old.status, 201);
@@ -105,7 +105,7 @@ describe('a test-mode server', () => {
     assert.equal(cur.headers.get('sunset'), null);
     const plain = await s.reset();
     assert.equal(plain.headers.get('deprecation'), null);
-    assert.equal(plain.headers.get('rookery-contract-supported'), 'min=0.2.0, current=0.3.0');
+    assert.equal(plain.headers.get('rookery-contract-supported'), 'min=0.2.0, current=0.4.0');
   });
 
   test('R-TEST-5, R-TIME-4: freeze, advance, read and unfreeze the clock', async () => {

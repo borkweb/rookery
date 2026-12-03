@@ -7,9 +7,9 @@ import { rangeBody } from '../version.mjs';
 export const SOFTWARE = 'rookery-server-node';
 export const SOFTWARE_VERSION = '0.1.0';
 
-// The 0.2.0 baseline. shared-tasks is left out until the server implements R-SHARE (R-SHARE-1, R-VER-13): the server
-// reports contract 0.3.0 and does not conform to it yet. See server-node/README.md.
-export const CAPABILITIES = Object.freeze(['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'test-mode']);
+// The 0.2.0 baseline and board-snapshot (R-SNAP-5). shared-tasks is left out until the server implements R-SHARE
+// (R-SHARE-1, R-VER-13): the server reports contract 0.4.0 and does not conform to it yet. See server-node/README.md.
+export const CAPABILITIES = Object.freeze(['batch', 'board-snapshot', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'test-mode']);
 export const MCP_PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26']);
 
 export function metaOf(app) {

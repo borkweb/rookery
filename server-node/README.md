@@ -14,12 +14,13 @@ claim, claim-ready, renew, release, complete, fail, block, unblock, reopen, canc
 their expiry, needs, proof, cards and source cards, the inbox and resolve. Part B4 (cross-board) adds links with
 their notices and `GET /refs`, a card's links, moves, search, the board views (counts, history, backlinks) and
 `POST /batch`. Part B5 adds the MCP endpoint at `/mcp`: sessions, the eight tools on the sync API's own ops, and the
-version check of R-VER-11.
+version check of R-VER-11. Part B6 adds the board snapshot of contract 0.4.0, `GET /boards/{board}/snapshot`, under
+the capability `board-snapshot` (R-SNAP-1 to R-SNAP-5).
 
-server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
+server-node does not conform to 0.4.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
 
-Its meta reports `contract {minimum 0.2.0, current 0.3.0}` and the eight baseline capabilities (`batch`, `checkout`,
-`events.wait`, `files`, `links`, `mcp`, `move`, `test-mode`), without `shared-tasks`. The routes of shared tasks
+Its meta reports `contract {minimum 0.2.0, current 0.4.0}`, the eight baseline capabilities (`batch`, `checkout`,
+`events.wait`, `files`, `links`, `mcp`, `move`, `test-mode`) and `board-snapshot`, without `shared-tasks`. The routes of shared tasks
 (`join`, `finish`) get `404 route_not_found`, and a task create with `participation: "shared"` gets `400 usage` that
 names `shared-tasks` (S-1). Without it, `max`, `completion` and `blind` are ignored (R-SHARE-2).
 
@@ -548,6 +549,19 @@ The times below are from one run on an Apple laptop with Node 24.
 - **The prefix table.** `mcp_prefixes` has one row for each session opened in the window: at most 10,000 for each
   person. An open first deletes that person's rows older than the window (`mcp_prefixes_opened`).
 
+## The board snapshot (B6)
+
+`GET /boards/{board}/snapshot` (`lib/api/snapshot.mjs`) reads the page's head and rows in one store snapshot, so the
+page's `cursor` is never later than the page (R-EVT-10, R-SNAP-3). Its rows are the board's undeleted messages after
+the token's position, in `seq` order, through the partial index `messages_board_live (board, seq) WHERE deleted = 0`
+(migration 8), so each page is one range read of at most `limit + 1` rows, however large the board. The `next` token
+is a page token of `lib/pages.mjs` over the `seq` of the page's last message, signed with the board as its query: a
+position, not a message, so it stays valid when that message is deleted or moves away, and a token of another board,
+of search or of backlinks gets `400 usage` (R-SNAP-2). A root goes through `rootView` and a link through `linkOf`, as
+in the thread read, so a lapsed claim reads `ready`, no token or hash appears, and a target on a board the reader
+cannot read is a stub (R-SNAP-4). R-SHARE-15's item (10) has nothing to hide here yet: server-node serves no shared
+tasks (S-1). A page writes nothing, and records no lapse (R-MSG-13).
+
 ## Spec questions
 
 server-node takes these choices where the contract is silent or contradicts itself. Each is parked for a contract
@@ -616,7 +630,7 @@ change.
 | `lib/store.mjs` | The SQLite store, its migrations and its transactions. |
 | `lib/model.mjs` | IDs, cursors, the message object, events and stubs. |
 | `lib/schemas.mjs` | The JSON Schema subset, block data checks and the built-in schemas. Patterns go through `client/lib/iregexp.mjs`. |
-| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`, `mcp`, and the cross-board routes of B4 (`cross` lists them): `links` (links, notices, `GET /refs`), `move`, `views` (counts, history, backlinks, search) and `batch`. |
+| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `snapshot` (the board snapshot of B6), `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`, `mcp`, and the cross-board routes of B4 (`cross` lists them): `links` (links, notices, `GET /refs`), `move`, `views` (counts, history, backlinks, search) and `batch`. |
 | `lib/links.mjs`, `lib/pages.mjs` | The link model (references, targets, stubs, notices' targets) and signed page tokens. |
 | `lib/api/mcp.mjs` | The MCP endpoint at `/mcp`: the JSON-RPC envelope, `initialize`, and the JSON-RPC form of a version refusal (R-VER-11). |
 | `lib/tools.mjs` | The eight MCP tools, each on the ops of the sync routes through `runOp`; the served input schemas (`$ref` inlined); `rookery_brief`. |
@@ -645,7 +659,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VER-10 | none | Rule for contract versions, not for a server. |
 | R-VER-11 | B5 | test_mcp.mjs, test_handshake.mjs; fixture `mcp-initialize-and-call`; the suite's rule tests (area mcp) |
 | R-VER-12 | B1 | test_messages.mjs (the message object); the claim result and the task view: the fixtures of ci/fixtures.txt, checked by the suite |
-| R-VER-13 | expected failure | Expected failure (S-1): server-node does not serve shared tasks, so it does not conform to 0.3.0. |
+| R-VER-13 | expected failure | Expected failure (S-1): server-node does not serve shared tasks, so it does not conform to 0.3.0 or 0.4.0. It lists `board-snapshot` (test_handshake.mjs). |
 | R-VER-14 | B1 | test_testmode.mjs; fixture `range-rules` |
 | R-TIME-1 | B1 | test_messages.mjs |
 | R-TIME-2 | B1 | test_events.mjs (`wait` and `ms`), test_tasks.mjs (`leaseMs: "30m"` on a claim) |
@@ -814,6 +828,11 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-EVT-11 | B1 | test_events.mjs (`message.posted`); test_writes.mjs (B2's `message.edited`, `message.deleted`, `reactions.changed`, `labels.changed` and `schema.created`, each checked against `event.schema.json` with `ci/check_shapes.py`; skipped when `uv` is not installed, and failed then when `CI=true`) |
 | R-EVT-12 | B1 | test_events.mjs; test_writes.mjs (the `message.edited` event's message has the new text and revision 2, and each B2 event carries the message after its change) |
 | R-EVT-13 | B1 | test_events.mjs; fixtures `cursor-expired`, `cursor-pruned` |
+| R-SNAP-1 | B6 | test_snapshot.mjs (the order of roots and replies, a deleted message, tasks and links on their root's page, the check order) |
+| R-SNAP-2 | B6 | test_snapshot.mjs (a token after its message is deleted or moved, a token of another board, position or query, a limit above `maxPageSize`) |
+| R-SNAP-3 | B6 | test_snapshot.mjs (the page cursor, a post between pages, a thread moved in and out between pages) |
+| R-SNAP-4 | B6 | test_snapshot.mjs (a claim without its token, a lapsed claim as `ready` with no write, a stub link target) |
+| R-SNAP-5 | B6 | test_snapshot.mjs, test_handshake.mjs (meta lists `board-snapshot`) |
 | R-SEARCH-1 | B4 | test_views.mjs |
 | R-SEARCH-2 | B4 | test_views.mjs |
 | R-SEARCH-3 | B4 | test_views.mjs |

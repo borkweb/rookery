@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkConfig, hashToken } from './lib/config.mjs';
+import { CURRENT } from './lib/version.mjs';
 import { startServer } from './server.mjs';
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
@@ -67,7 +68,7 @@ export async function testServer(extra = {}) {
 export function client(base) {
   return async function req(method, path, o = {}) {
     const headers = { ...(o.headers ?? {}) };
-    if (o.version !== null) headers['Rookery-Contract'] = o.version ?? '0.3.0';
+    if (o.version !== null) headers['Rookery-Contract'] = o.version ?? CURRENT;
     const token = o.token ?? (o.person ? TOKENS[o.person] : undefined);
     if (token) headers.Authorization = `Bearer ${token}`;
     if (o.agent) headers['Rookery-Agent'] = o.agent;
