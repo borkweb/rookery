@@ -118,6 +118,16 @@ BUGS = {
     "card_labels_unchecked": "a card's caller labels may name reserved keys (R-CARD-4)",
     "card_for_ignored": "a card's inbox item is for its author's person even with for (R-CARD-6)",
     "card_links_after_write": "a card is written before its link targets are checked (R-CARD-7)",
+    "inbox_no_stuck": "the inbox lists no stuck items (R-INBOX-1)",
+    "task_item_for_blocker": "a task item is for the person who blocked it (R-INBOX-2)",
+    "inbox_repo_ignored": "the inbox ignores its repo filter (R-INBOX-3)",
+    "choice_any_answer": "resolve sets rookery.choice to any answer, not only an option label (R-INBOX-4)",
+    "resolve_reply_first": "resolving a blocked task writes the reply before it unblocks the task (R-INBOX-5)",
+    "dismiss_no_note": "a dismiss reply leaves out the note (R-INBOX-6)",
+    "resolve_any_reader": "anyone who can read the board may resolve an item (R-INBOX-7)",
+    "resolve_agent_ok": "an agent may resolve an item (R-INBOX-8)",
+    "resolve_closed_card": "a resolved card can be resolved again (R-INBOX-9)",
+    "notice_resolve_grant": "the resolve grant lets another person resolve a link notice (R-INBOX-10)",
     "claim_no_sweep": "a claim does not record a lapse first, so a lapsed task answers task_claimed (R-CLAIM-8)",
 }
 
@@ -1095,6 +1105,7 @@ class TaskDouble:
 
     def op_block(self, actor, rec, c, body, h):
         kind = body.get("kind", "person")
+        rec["task"]["blocker"] = person_of(actor)
         self.end_claim(rec)
         self.set_state(rec, "blocked", reason=body["reason"], blockKind=kind)
         return self.write_result(rec, self.emit(rec["board"], "task.blocked", actor,
@@ -1399,12 +1410,13 @@ class TaskDouble:
     def item_kind(self, rec):
         if rec["deleted"]:
             return None
-        if rec["m"]["labels"].get("rookery.inbox") == "open":
+        if rec["m"]["labels"].get("rookery.inbox") == "open" or \
+                ("resolve_closed_card" in self.bugs and rec["m"]["labels"].get("rookery.inbox") == "done"):
             return "card"
         t = rec["task"]
         if t and t["state"] == "blocked" and t["blockKind"] == "person":
             return "task"
-        if t and t["state"] == "waiting" and self.stuck_needs(t):
+        if t and t["state"] == "waiting" and self.stuck_needs(t) and "inbox_no_stuck" not in self.bugs:
             return "stuck"
         return None
 
@@ -1416,6 +1428,8 @@ class TaskDouble:
             if "card_for_ignored" in self.bugs:
                 return person_of(rec["m"]["by"])
             return rec["m"]["labels"].get("rookery.for") or person_of(rec["m"]["by"])
+        if kind == "task" and "task_item_for_blocker" in self.bugs:
+            return rec["task"].get("blocker") or person_of(rec["task"]["owner"])
         return person_of(rec["task"]["owner"])
 
     def inbox(self, person, q):
@@ -1428,7 +1442,7 @@ class TaskDouble:
                 continue
             if self.item_for(rec, kind) != person:
                 continue
-            if q.get("repo") and rec["m"]["labels"].get("repo") != q["repo"]:
+            if q.get("repo") and rec["m"]["labels"].get("repo") != q["repo"] and "inbox_repo_ignored" not in self.bugs:
                 continue
             ask = self.ask_of(rec) if kind == "card" else {}
             question = {"card": ask.get("question", ""), "task": rec["task"]["reason"] if rec["task"] else "",
@@ -1457,7 +1471,7 @@ class TaskDouble:
 
     def resolve(self, actor, b, mid, body):
         self.need_perm(actor, b, "read")
-        if "/" in actor:
+        if "/" in actor and "resolve_agent_ok" not in self.bugs:
             raise Err(403, "as_required")
         if "answer" not in body and not body.get("dismiss"):
             raise Err(400, "usage")
@@ -1468,20 +1482,32 @@ class TaskDouble:
         kind = self.item_kind(rec)
         if kind is None:
             raise Err(422, "invalid_card")
-        if self.item_for(rec, kind) != actor and "resolve" not in self.perms(actor, b):
+        if self.item_for(rec, kind) != person_of(actor) and "resolve" not in self.perms(actor, b) and \
+                "resolve_any_reader" not in self.bugs:
             raise Err(403, "forbidden")
         if kind != "card":
             self.owner_check(actor, rec)
         text = body["answer"] if "answer" in body else f"Dismissed: {body.get('note') or 'no reason given'}"
+        if "dismiss_no_note" in self.bugs and "answer" not in body:
+            text = "Dismissed"
+        first = "resolve_reply_first" in self.bugs and kind == "task"
+        if first:
+            reply = self.add_message(b, actor, rec["m"]["channel"], text, re_=rec["m"]["re"] or rec["id"],
+                                     reply_to=rec["id"] if rec["m"]["re"] else None)
+            self.emit(b, "message.posted", actor, {}, reply)
         if kind == "task":
             self.emit(b, "task.unblocked", actor, {}, rec)
             self.ready_or_waiting(rec, actor, reason=None, blockKind=None)
-        reply = self.add_message(b, actor, rec["m"]["channel"], text, re_=rec["m"]["re"] or rec["id"],
-                                 reply_to=rec["id"] if rec["m"]["re"] else None)
-        cursor = self.emit(b, "message.posted", actor, {}, reply)
+        if first:
+            cursor = self.head()
+        else:
+            reply = self.add_message(b, actor, rec["m"]["channel"], text, re_=rec["m"]["re"] or rec["id"],
+                                     reply_to=rec["id"] if rec["m"]["re"] else None)
+            cursor = self.emit(b, "message.posted", actor, {}, reply)
         if kind == "card":
             sets = {"rookery.inbox": "done"}
-            if body.get("answer") in self.option_labels(rec):
+            if body.get("answer") in self.option_labels(rec) or ("choice_any_answer" in self.bugs and
+                                                                 "answer" in body):
                 sets["rookery.choice"] = body["answer"]
             cursor = self.set_labels(rec, actor, sets)
         return self.write_result(reply, cursor, item=self.qid(b, rec["id"]))
@@ -1548,7 +1574,8 @@ class TaskDouble:
             raise Err(404, "link_not_found")
         if "/" in actor:
             raise Err(403, "as_required")
-        if person_of(lk["by"]) != actor:
+        if person_of(lk["by"]) != actor and not ("notice_resolve_grant" in self.bugs and
+                                                 "resolve" in self.perms(actor, b)):
             raise Err(403, "forbidden")
         self.notices.pop(lid, None)
         return {"link": self.view_link(lk, actor), "cursor": self.head()}

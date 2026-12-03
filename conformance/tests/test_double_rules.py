@@ -91,6 +91,16 @@ FAULTS = {
     "R-CARD-4": [("card_labels_unchecked", "a card with the label rookery.source=tracker: POST")],
     "R-CARD-6": [("card_for_ignored", "bob's inbox does not list the card")],
     "R-CARD-7": [("card_links_after_write", "the threads of channel c7-bad: [")],
+    "R-INBOX-1": [("inbox_no_stuck", "the types in alice's inbox: [\"card\", \"link\", \"task\"]")],
+    "R-INBOX-2": [("task_item_for_blocker", "bob's inbox lists alice's task")],
+    "R-INBOX-3": [("inbox_repo_ignored", "the inbox with repo=a: [")],
+    "R-INBOX-4": [("choice_any_answer", "answer maybe: rookery.inbox and rookery.choice: [\"done\", \"maybe\"]")],
+    "R-INBOX-5": [("resolve_reply_first", "the events of the resolve: [\"message.posted\"")],
+    "R-INBOX-6": [("dismiss_no_note", "the card's replies: [\"Dismissed\"]")],
+    "R-INBOX-7": [("resolve_any_reader", "bob resolves alice's card: POST")],
+    "R-INBOX-8": [("resolve_agent_ok", "alice/claude:x resolves: POST")],
+    "R-INBOX-9": [("resolve_closed_card", "resolve the card again: POST")],
+    "R-INBOX-10": [("notice_resolve_grant", "dave, with resolve and manage, resolves the notice: POST")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.
