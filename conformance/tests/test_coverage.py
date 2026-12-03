@@ -38,7 +38,7 @@ class Coverage(unittest.TestCase):
     def test_the_real_files_pass(self):
         problems, counts = self.run_check()
         self.assertEqual(problems, [])
-        self.assertEqual(counts["lines"], 285)
+        self.assertEqual(counts["lines"], 290)
         self.assertEqual(counts["tested"] + counts["pending"], counts["http"])
         self.assertGreater(counts["pending"], 0)
         print("\n    " + coverage.describe(counts))
@@ -56,7 +56,7 @@ class Coverage(unittest.TestCase):
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (209, 19))
+                         (214, 20))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-SHARE-1")))
@@ -68,7 +68,7 @@ class Coverage(unittest.TestCase):
             f.write("\n**R-TEST-99** A new rule.\nTest: Something new.\n")
         problems, counts = self.run_check()
         self.assertEqual(problems, ["R-TEST-99: Test line 1 has no entry in coverage.json"])
-        self.assertEqual(counts["lines"], 286)
+        self.assertEqual(counts["lines"], 291)
 
     def test_a_second_test_line_in_a_rule_fails(self):
         text = open(self.beh).read().replace("Test: The suite refuses to run unless",

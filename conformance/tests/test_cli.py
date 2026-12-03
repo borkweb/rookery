@@ -62,7 +62,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 2 + 2 * len(races))
         self.assertEqual(sum(line.startswith("PASS R-TEST-1") or line.startswith("PASS R-TEST-10") for line in out), 3)
         self.assertFalse(any(line.startswith("SKIP") for line in out))
-        self.assertTrue(out[-3].startswith("coverage: 285 Test lines"), out[-3])
+        self.assertTrue(out[-3].startswith("coverage: 290 Test lines"), out[-3])
         self.assertRegex(out[-2], r"^not a claim: \d+ coverage entries are pending$")
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
         print("\n    " + "\n    ".join(out[:4] + ["..."] + out[-6:]))
@@ -78,7 +78,7 @@ class Cli(unittest.TestCase):
         skips = [line for line in out if line.startswith("SKIP")]
         # Expected: the 5 shared fixtures, and every recorded meta body that lists shared-tasks, found here from the
         # fixtures themselves (meta.json has two; control-token-scope and deprecation-warning read meta too).
-        caps = "expected ['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'test-mode'] instead"
+        caps = f"expected {sorted(BASELINE)!r} instead"
         expected = []
         for fx in fixtures():
             if is_shared(fx):
@@ -109,7 +109,7 @@ class Cli(unittest.TestCase):
             s.close()
         self.assertEqual(code, 1, "\n".join(out))
         self.assertIn("FAIL fixture meta", out)
-        self.assertTrue(any("body /capabilities: 9 items, expected 8" in line for line in out), out)
+        self.assertTrue(any(f"body /capabilities: {len(CAPABILITIES)} items, expected {len(BASELINE)}" in line for line in out), out)
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
 
     def test_a_missing_production_url_fails_the_production_items(self):
@@ -131,7 +131,7 @@ class Cli(unittest.TestCase):
             shutil.copy(SPEC.behavior_path(), beh)
             code, out = cli(["--check-coverage", "--behavior", beh])
             self.assertEqual(code, 0, out)
-            self.assertTrue(out[0].startswith("coverage: 285 Test lines"), out)
+            self.assertTrue(out[0].startswith("coverage: 290 Test lines"), out)
             with open(beh, "a") as f:
                 f.write("\n**R-TEST-99** A new rule.\nTest: Something new.\n")
             code, out = cli(["--check-coverage", "--behavior", beh])
