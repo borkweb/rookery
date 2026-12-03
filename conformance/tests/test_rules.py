@@ -13,9 +13,9 @@ from rookery_conformance.registry import PROBE_NAMES, SuiteTest
 from rookery_conformance.rules import kit
 
 
-def run_rule(fn, double, control="test-control-token-0000000000001"):
+def run_rule(fn, double, control="test-control-token-0000000000001", checker=None):
     """Run one rule function against a live double, as the CLI would. Returns its problems."""
-    checker = ResponseChecker(SPEC)
+    checker = checker or ResponseChecker(SPEC)
     ctx = {"spec": SPEC, "clients": {"test": Client(double.url)},
            "args": argparse.Namespace(control_token=control), "check": checker.check, "checker": checker}
     kit.rule("R-DEMO-1 (demo)")(fn)
@@ -64,6 +64,24 @@ class Kit(unittest.TestCase):
         problems = run_rule(fn, self.double)
         self.assertEqual(problems, ["first: route not served: task create on alpha/q/x: POST /boards/alpha/tasks "
                                     "answered 404 route_not_found, expected 201", "second: reached"])
+
+    def test_a_run_wide_test_fails_when_the_run_checked_nothing_of_its_kind_or_found_a_problem(self):
+        def wide(r):
+            kit.run_wide(r, "R-TIME-1", ["timestamp"], "timestamps")
+
+        checker = ResponseChecker(SPEC)
+        self.assertEqual(run_rule(wide, self.double, checker=checker),
+                         ["this run checked no timestamps: {'timestamp': 0}"])
+
+        def post(r):
+            r.reset()
+            r.post()
+        self.assertEqual(run_rule(post, self.double, checker=checker), [])
+        self.assertEqual(run_rule(wide, self.double, checker=checker), [])
+        checker.found["R-TIME-1"] += 1
+        self.assertEqual(run_rule(wide, self.double, checker=checker),
+                         ["1 R-TIME-1 problems in this run, each printed with its fixture or test; checked "
+                          "{'timestamp': 1}"])
 
 
 class RuleLoop(unittest.TestCase):
