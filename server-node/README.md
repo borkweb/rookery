@@ -585,9 +585,9 @@ own (DEFAULT D-112, the contract amendment of this wave):
   `message_not_found`. As `\u0001` escapes that is 6,000 bytes of JSON. A completed result names its reply by ID; the
   reply's text is not in the view. An actor is at most 129 characters.
 - **Where the reasons go.** An entry of `results` carries its `reason` only in the task view of a thread read (the
-  root's, also through `rookery_read`) and in a snapshot's task record (R-SHARE-3, D-112). Every other view of the
+  root's, also through `rookery_read` with `id`) and in a snapshot's task record (R-SHARE-3, D-112). Every other view of the
   task leaves the key out: the channel read, the task list, `GET /refs`, link targets (a thread read's included), the
-  inbox, write, claim and join results, `/batch` results, `rookery_tasks` and `rookery_brief`. `rootView` and
+  inbox, cards, write, claim and join results, `/batch` results, `rookery_tasks` and `rookery_brief`. `rootView` and
   `taskOf` take `{ reasons: true }` for the two that carry them. The task's own `reason` is in every view.
 
 `bounds_shared.mjs` (in `npm run test:bounds`) builds the worst task: 100 failed results, each by a 129-character
