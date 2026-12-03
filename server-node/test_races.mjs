@@ -1,11 +1,12 @@
 // test_races.mjs — the race groups that B1 serves, each after the two probes of R-TEST-9 (S-7):
-//   R-IDEM-6: 16 posts with one key, 5 times, and a post whose client hangs up before the answer;
+//   R-IDEM-6: 16 posts with one key, 5 times, and a post whose client hangs up after sending it;
 //   R-EVT-3: 8 writers and a paging reader, 3 times.
 // The R-EVT-10 race reads GET /boards/{b}/threads, which B2 serves; it joins this file then.
 // CI runs this file 5 times in a row (C7).
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { CONTROL, testServer } from './testkit.mjs';
+import { request } from 'node:http';
+import { CONTROL, testServer, TOKENS } from './testkit.mjs';
 
 let s;
 before(async () => { s = await testServer(); });
@@ -74,20 +75,25 @@ describe('R-IDEM-6 race group', () => {
     }
   });
 
-  test('R-IDEM-6, D-56: a post whose client hangs up before the answer, then a retry with its key: one event, never 409', async () => {
+  test('R-IDEM-6, D-56: a post whose client hangs up after sending it still commits once; a retry with its key replays it', async () => {
     const from = await head();
-    const ac = new AbortController();
-    const first = s.req('POST', '/boards/alpha/messages', { person: 'alice', key: 'k10', body: { channel: 'gone', text: 'hung up' }, signal: ac.signal }).catch((e) => e);
-    ac.abort();
-    await first;
+    // Send the whole request, then close the socket before the answer arrives.
+    await new Promise((resolve) => {
+      const body = JSON.stringify({ channel: 'gone', text: 'hung up' });
+      const req = request(`${s.url}/boards/alpha/messages`, { method: 'POST', headers: { 'Rookery-Contract': '0.3.0', Authorization: `Bearer ${TOKENS.alice}`, 'Idempotency-Key': 'k10', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } });
+      req.on('error', () => resolve());
+      req.on('response', (res) => { res.resume(); resolve(); });
+      req.on('finish', () => { req.destroy(); resolve(); });
+      req.end(body);
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    const committed = (await postedAfter(from)).filter((e) => e.message.channel === 'gone');
+    assert.equal(committed.length, 1, 'the closed connection stopped the write');
     const t0 = Date.now();
     const retry = await post({ key: 'k10', body: { channel: 'gone', text: 'hung up' } });
     assert.ok(Date.now() - t0 < 10000);
-    assert.notEqual(retry.status, 409);
-    assert.ok([200, 201, 503].includes(retry.status), `status ${retry.status}`);
-    if (retry.status === 503) assert.ok(retry.headers.get('retry-after'));
-    const evs = (await postedAfter(from)).filter((e) => e.message.channel === 'gone');
-    assert.equal(evs.length, 1);
+    assert.deepEqual([retry.status, retry.body.replayed, retry.body.message.id], [200, true, committed[0].message.id]);
+    assert.equal((await postedAfter(from)).filter((e) => e.message.channel === 'gone').length, 1);
   });
 });
 
