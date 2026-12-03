@@ -5,11 +5,13 @@ through `node:sqlite`. It uses Node built-ins only: `package.json` gains no depe
 
 ## Status
 
-server-node is built in parts. This is part B1, the core: the HTTP envelope, the version handshake, meta, bearer
+server-node is built in parts. Part B1 is the core: the HTTP envelope, the version handshake, meta, bearer
 authentication, permissions and grants, test mode with both starts, the configuration and `admin.mjs`, the store,
-posting and reading a message, idempotency for posts, and the event log with long-polls and pruning. Parts B2
-(messages), B3 (tasks), B4 (cross-board) and B5 (MCP) come later. A route that a later part serves gets
-`404 route_not_found` today.
+posting and reading a message, idempotency for posts, and the event log with long-polls and pruning. Part B2 adds the
+messages: reply, edit, delete, reactions, labels, the channel read (`threads`) and the channel list, the schema
+registry with block validation, and files with attachments. Parts B3 (tasks, cards and proof), B4 (cross-board:
+moves, links, search, batch) and B5 (MCP) come later. A route that a later part serves gets `404 route_not_found`
+today.
 
 server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
 
@@ -223,6 +225,49 @@ whose cursor is below the pruned prefix, gets `410 cursor_expired` (R-EVT-13). I
 `POST /test/prune` in test mode (R-TEST-12) and by `admin.mjs remove-board --purge`; both raise the watermark. A
 production server otherwise keeps every event; a pruning job comes later.
 
+## Schema patterns (R-SCHEMA-7)
+
+A `pattern` is checked and matched by `client/lib/iregexp.mjs`, the one I-Regexp module that the client and
+server-node share, so both refuse exactly the same patterns. The module parses the pattern itself and matches with a
+Pike VM over code points (a Thompson NFA run breadth first), so matching time is linear in the length of the value
+times the size of the compiled pattern, with no backtracking. The only JavaScript `RegExp` left in matching tests
+one code point against a `\p{…}` property, so it cannot backtrack. The server needs no V8 flag. A pattern whose compiled program would have more than 2,000 instructions
+(`MAX_PROGRAM`) gets `400 invalid_schema`, with a message that names the limit. A counted repeat copies what it
+repeats, so `[a-z]{2000}` is near the limit; the cap keeps the worst case for a 10,000-character value near 80 ms.
+The tests are in `client/test_schemas.mjs` (a differential test against the ECMA mapping of RFC 9485 on 366 seeded
+pairs, a time test, a size test) and in `test_schemas.mjs` (every case of the Test line over HTTP).
+
+## Files (R-FILE-1 to R-FILE-6)
+
+`PUT /files/{sha256}` takes up to 26,214,400 bytes, above the 16 MiB limit of a JSON body; a larger body, declared or
+streamed, gets `413 proof_too_large` and closes the connection, and nothing is stored. The bytes live in the store
+(table `files`), under their SHA-256. Each person's upload is its own record (`file_uploads`: name, type, time), so an
+answer never shows another person's upload.
+
+A person may read a file when they uploaded it, or when they read a board that holds a message attaching it. The read
+check joins the attaching message (`file_refs` to `messages`), so the grant holds only while the message is on that
+board and not deleted: a delete empties the attachments and ends it. A person who may not read a file gets the answer
+of a file the server does not hold: `422 proof_missing_file` on an attachment, `404 route_not_found` on `GET` and
+`HEAD`.
+
+## Spec questions
+
+server-node takes these choices where the contract is silent or contradicts itself. Each is parked for a contract
+change.
+
+| Question | What server-node does |
+| --- | --- |
+| Repeat counts in a pattern. RFC 9485 sets no limit on `{n,m}`; PCRE2 refuses a count over 65,535. | No count limit of its own: the program-size cap below refuses large counts. |
+| Nesting in a pattern. | A pattern that nests groups deeper than 100 levels gets `invalid_schema` (the client module's cap). |
+| `^` followed by a quantifier, such as `^*a`. RFC 9485 has no anchors; R-SCHEMA-7 adds them, and engines differ on a quantified anchor. | `invalid_schema`: a quantifier needs something to repeat. |
+| The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"). The contract names no limit, so another server may accept a pattern that server-node refuses. |
+| R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
+| R-FILE-5 lets a person read a file attached to a message they can read. In fixture `file-attach-needs-read`, bob attaches the file on `beta`, which carol reads, yet carol must get `422` when she attaches it and `404` when she fetches it. | Follows R-FILE-5, so carol may attach the file and the fixture fails at step 7. With uploaders as the only readers the fixture passes, but R-FILE-5's Test line fails. `ci/fixtures.txt` leaves the fixture out until the contract settles this. |
+| How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |
+| `GET /boards/{b}/schemas/{ref}` for a schema the board lacks. | `422 schema_not_found`. |
+| A label request that sets and unsets the same key. | `400 usage`. |
+| `limit` on `threads` has no maximum. | Capped at `limits.maxPageSize` (500 by default), as on `GET /events`. |
+
 ## Layout
 
 | File | Role |
@@ -233,7 +278,8 @@ production server otherwise keeps every event; a pruning job comes later.
 | `lib/ops.mjs` | Steps 5 onward for one operation: board, permission, arguments, idempotency, and the write transaction. Batch (B4) and MCP (B5) call the same runner. |
 | `lib/store.mjs` | The SQLite store, its migrations and its transactions. |
 | `lib/model.mjs` | IDs, cursors, the message object, events and stubs. |
-| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `events`, `testmode`. |
+| `lib/schemas.mjs` | The JSON Schema subset, block data checks and the built-in schemas. Patterns go through `client/lib/iregexp.mjs`. |
+| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `testmode`. |
 | `lib/config.mjs`, `lib/version.mjs`, `lib/ijson.mjs`, `lib/clock.mjs`, `lib/notify.mjs`, `lib/errors.mjs` | Config checks, the version range, I-JSON parsing, the test clock, long-poll wake-ups, error codes. |
 
 ## Rule table
@@ -262,7 +308,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-TIME-2 | B1 | test_events.mjs (partial: `wait` and `ms`; the rule's own test, `leaseMs: "30m"` on a claim, comes with B3) |
 | R-TIME-3 | client | Client rule. The server issues opaque `c<n>` cursors. |
 | R-TIME-4 | B1 | test_testmode.mjs |
-| R-TIME-5 | B1 | test_events.mjs (the event order); thread and task orders come with B2 and B3 |
+| R-TIME-5 | B2 | test_events.mjs (the event order), test_writes.mjs (the channel read); the task orders come with B3 |
 | R-AUTH-1 | B1 | test_handshake.mjs, test_testmode.mjs |
 | R-AUTH-2 | B1 | test_messages.mjs |
 | R-AUTH-3 | B1 | test_messages.mjs; fixture `post` |
@@ -272,12 +318,12 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-AUTH-7 | B3 | Not served yet (fixture `person-matches-actors`). |
 | R-PERM-1 | B1 | test_messages.mjs, test_store.mjs |
 | R-PERM-2 | B1 | test_messages.mjs |
-| R-PERM-3 | B1 | test_messages.mjs, test_handshake.mjs (post and read; the other operations come with their parts) |
+| R-PERM-3 | B1 | test_messages.mjs, test_handshake.mjs, test_writes.mjs, test_schemas.mjs (post, reply, edit, delete, react, label, reads, schemas; the task operations come with B3) |
 | R-PERM-4 | B1 | test_messages.mjs |
 | R-PERM-5 | B1 | test_events.mjs (events; inbox and refs come with B3 and B4) |
 | R-PERM-6 | B1 | test_messages.mjs |
 | R-ID-1 | B1 | test_messages.mjs |
-| R-ID-2 | B1 | test_messages.mjs (post; reply, card and task create come with B2 and B3) |
+| R-ID-2 | B2 | test_messages.mjs (post), test_writes.mjs (reply); card and task create come with B3 |
 | R-ID-3 | B1 | test_messages.mjs; fixture `post` |
 | R-ID-4 | B1 | test_messages.mjs (the path segment; needs, links and refs come with B3 and B4) |
 | R-ID-5 | B1 | test_messages.mjs, test_events.mjs |
@@ -286,27 +332,27 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-MSG-2 | B1 | test_messages.mjs; fixture `post` |
 | R-MSG-3 | B1 | test_messages.mjs |
 | R-MSG-4 | B1 | test_messages.mjs |
-| R-MSG-5 | B1 | test_messages.mjs (post; the default text of a block-only post comes with B2) |
-| R-MSG-6 | B2 | Not served yet. |
-| R-MSG-7 | B2 | Not served yet. |
-| R-MSG-8 | B2 | Not served yet. |
-| R-MSG-9 | B2 | Not served yet. |
-| R-MSG-10 | B1 | test_messages.mjs (`replies` is empty and there is no `task` until B2 and B3) |
-| R-MSG-11 | B2 | Not served yet. |
-| R-MSG-12 | B2 | Not served yet. |
+| R-MSG-5 | B2 | test_messages.mjs, test_schemas.mjs (the default text of a block-only post); fixture `i-json` |
+| R-MSG-6 | B2 | test_writes.mjs |
+| R-MSG-7 | B2 | test_writes.mjs. The source card update is B3. |
+| R-MSG-8 | B2 | test_writes.mjs, test_files.mjs. The cancel of a task root on delete comes with B3. |
+| R-MSG-9 | B2 | test_writes.mjs |
+| R-MSG-10 | B2 | test_messages.mjs, test_writes.mjs (the thread read, `threads` and its filters); `task` comes with B3 |
+| R-MSG-11 | B2 | test_writes.mjs (reply, edit, delete, react, label); move and resolve come with B4 and B3 |
+| R-MSG-12 | B2 | test_writes.mjs |
 | R-MSG-13 | B1 | test_messages.mjs |
-| R-MSG-14 | B1 | test_messages.mjs (C10) |
-| R-OWN-1 | B2 | Not served yet. |
-| R-OWN-2 | B2 | Not served yet. |
-| R-OWN-3 | B2 | Not served yet. |
-| R-REV-1 | B2 | Not served yet. |
-| R-REV-2 | B2 | Not served yet. |
-| R-REV-3 | B2 | Not served yet. |
-| R-REV-4 | B2 | Not served yet. |
+| R-MSG-14 | B1 | test_messages.mjs (C10); fixture `i-json` |
+| R-OWN-1 | B2 | test_writes.mjs. A source card (R-SOURCE-4) comes with B3. |
+| R-OWN-2 | B3 | Not served yet. |
+| R-OWN-3 | B2 | test_writes.mjs |
+| R-REV-1 | B2 | test_writes.mjs; fixture `revision-conflict` |
+| R-REV-2 | B2 | test_writes.mjs; fixture `revision-conflict`. The move comes with B4. |
+| R-REV-3 | B4 | Not served yet. |
+| R-REV-4 | B2 | test_writes.mjs |
 | R-IDEM-1 | B1 | test_idempotency.mjs |
 | R-IDEM-2 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
-| R-IDEM-3 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
-| R-IDEM-4 | B2 | Not served yet: B1 serves no write other than a create. |
+| R-IDEM-3 | B1 | test_idempotency.mjs, test_writes.mjs, test_schemas.mjs, test_files.mjs; fixture `idempotent-replay` |
+| R-IDEM-4 | B2 | test_writes.mjs, test_schemas.mjs (edit, delete, react, label, schema create); the claim replay comes with B3 |
 | R-IDEM-5 | B1 | test_idempotency.mjs |
 | R-IDEM-6 | B1 | test_races.mjs |
 | R-IDEM-7 | B1 | test_idempotency.mjs |
@@ -314,18 +360,18 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-IDEM-9 | B3 | Not served yet. The store files are 0600 from B1 on (test_store.mjs). |
 | R-LABEL-1 | B1 | test_messages.mjs (caller labels on a post) |
 | R-LABEL-2 | B1 | test_messages.mjs (caller labels on a post) |
-| R-LABEL-3 | B2 | Not served yet. |
-| R-LABEL-4 | B2 | Not served yet. |
-| R-LABEL-5 | B2 | Not served yet. |
-| R-LABEL-6 | B1 | test_events.mjs (events; `threads` comes with B2) |
-| R-LABEL-7 | B2 | Not served yet. |
-| R-SCHEMA-1 | B2 | Not served yet. |
-| R-SCHEMA-2 | B2 | Not served yet. |
-| R-SCHEMA-3 | B1 | test_messages.mjs (a `rookery-*` block on a post; schema create comes with B2) |
-| R-SCHEMA-4 | B2 | Not served yet. |
-| R-SCHEMA-5 | B1 | test_messages.mjs (B1 holds no schema, so every block gets `schema_not_found`; validation comes with B2) |
-| R-SCHEMA-6 | B2 | Not served yet. |
-| R-SCHEMA-7 | B2 | Not served yet. |
+| R-LABEL-3 | B2 | test_writes.mjs |
+| R-LABEL-4 | B2 | test_writes.mjs |
+| R-LABEL-5 | B2 | test_writes.mjs |
+| R-LABEL-6 | B2 | test_events.mjs (events), test_writes.mjs (`threads`, on the root) |
+| R-LABEL-7 | B2 | test_writes.mjs (`rookery.deleted` and `rookery.inbox` on delete); the card, source and proof labels come with B3 |
+| R-SCHEMA-1 | B2 | test_schemas.mjs |
+| R-SCHEMA-2 | B2 | test_schemas.mjs |
+| R-SCHEMA-3 | B2 | test_messages.mjs, test_schemas.mjs |
+| R-SCHEMA-4 | B2 | test_schemas.mjs. See "Spec questions". |
+| R-SCHEMA-5 | B2 | test_messages.mjs, test_schemas.mjs; fixture `i-json` |
+| R-SCHEMA-6 | B2 | test_schemas.mjs |
+| R-SCHEMA-7 | B2 | test_schemas.mjs (every case of the Test line over HTTP, and U+2028; C11); client/test_schemas.mjs (the matcher). See "Schema patterns". |
 | R-TASK-1 | B3 | Not served yet. |
 | R-TASK-2 | B3 | Not served yet. |
 | R-TASK-3 | B3 | Not served yet. |
@@ -336,10 +382,10 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-TASK-8 | B3 | Not served yet. |
 | R-PREC-1 | B1 | test_handshake.mjs |
 | R-PREC-2 | B3 | Not served yet. |
-| R-PREC-3 | B2 | Not served yet. |
-| R-PREC-4 | B2 | Not served yet. |
+| R-PREC-3 | B2 | test_writes.mjs |
+| R-PREC-4 | B2 | test_writes.mjs. The source card guard comes with B3. |
 | R-PREC-5 | B3 | Not served yet. |
-| R-PREC-6 | B1 | test_idempotency.mjs |
+| R-PREC-6 | B1 | test_idempotency.mjs; fixture `revision-conflict` |
 | R-CLAIM-1 | B3 | Not served yet. |
 | R-CLAIM-2 | B3 | Not served yet. |
 | R-CLAIM-3 | B3 | Not served yet. |
@@ -421,7 +467,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-EVT-7 | B1 | test_events.mjs |
 | R-EVT-8 | B1 | test_events.mjs; fixture `idempotent-replay` |
 | R-EVT-9 | B1 | test_messages.mjs, test_events.mjs; fixture `post` |
-| R-EVT-10 | B1 | test_messages.mjs, test_events.mjs (the thread read); its race reads `threads`, so it comes with B2 |
+| R-EVT-10 | B2 | test_messages.mjs, test_events.mjs, test_writes.mjs (thread and `threads` reads), test_races.mjs (the race) |
 | R-EVT-11 | B1 | test_events.mjs (B1 emits `message.posted` only) |
 | R-EVT-12 | B1 | test_events.mjs |
 | R-EVT-13 | B1 | test_events.mjs; fixtures `cursor-expired`, `cursor-pruned` |
@@ -432,12 +478,12 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VIEW-2 | B4 | Not served yet. |
 | R-VIEW-3 | B4 | Not served yet. |
 | R-VIEW-4 | B4 | Not served yet. |
-| R-FILE-1 | B2 | Not served yet. |
-| R-FILE-2 | B2 | Not served yet. |
-| R-FILE-3 | B2 | Not served yet. |
-| R-FILE-4 | B1 | test_messages.mjs (B1 holds no file, so every attachment gets `proof_missing_file`; the rest comes with B2) |
-| R-FILE-5 | B2 | Not served yet. |
-| R-FILE-6 | B2 | Not served yet. |
+| R-FILE-1 | B2 | test_files.mjs |
+| R-FILE-2 | B2 | test_files.mjs |
+| R-FILE-3 | B2 | test_files.mjs |
+| R-FILE-4 | B2 | test_messages.mjs, test_files.mjs. Proof items come with B3. |
+| R-FILE-5 | B2 | test_files.mjs. See "Spec questions" for fixture `file-attach-needs-read`. |
+| R-FILE-6 | B2 | test_files.mjs |
 | R-BATCH-1 | B4 | Not served yet. |
 | R-BATCH-2 | B4 | Not served yet. |
 | R-BATCH-3 | B4 | Not served yet. |

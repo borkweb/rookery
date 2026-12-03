@@ -12,3 +12,6 @@ idempotent-replay
 events-page
 cursor-expired
 cursor-pruned
+# B2. file-attach-needs-read waits on a contract question: README, "Spec questions".
+revision-conflict
+i-json
