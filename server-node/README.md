@@ -836,7 +836,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-MCP-1 | B5 | test_mcp.mjs; fixture `mcp-initialize-and-call` |
 | R-MCP-2 | B5 | test_mcp.mjs; fixture `mcp-initialize-and-call` |
 | R-MCP-3 | B5 | test_mcp.mjs (another person's session answers as an unknown one, headers included; prefixes across a restart); fixtures `mcp-initialize-and-call`, `mcp-session-lifetime`, `mcp-i-json` |
-| R-MCP-4 | B5 | test_mcp.mjs (the served schemas, and the inliner on property names, brief ruling 8) |
+| R-MCP-4 | B5 | test_mcp.mjs (the served schemas; the inliner on property names, brief ruling 8, on data values and on `$ref` cycles) |
 | R-MCP-5 | B5 | test_mcp.mjs; fixtures `mcp-initialize-and-call`, `mcp-idempotency-key` |
 | R-MCP-6 | B5 | test_mcp.mjs; fixture `mcp-i-json` |
 | R-MCP-7 | B5 | test_mcp.mjs; fixture `mcp-initialize-and-call` |
