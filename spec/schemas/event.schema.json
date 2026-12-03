@@ -57,7 +57,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -76,7 +81,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -95,7 +105,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -114,7 +129,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -133,7 +153,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -152,7 +177,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -171,7 +201,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -190,7 +225,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -209,7 +249,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -228,7 +273,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -247,7 +297,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -266,7 +321,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -285,7 +345,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -304,7 +369,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -323,7 +393,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -342,7 +417,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -361,7 +441,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -380,7 +465,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -399,7 +489,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -418,7 +513,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -437,7 +537,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -456,7 +561,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -475,7 +585,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -494,7 +609,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -513,7 +633,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -532,7 +657,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -551,7 +681,12 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
@@ -570,12 +705,32 @@
         },
         "required": [
           "type"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stub"
+          ]
+        }
       },
       "then": {
         "properties": {
           "payload": {
             "$ref": "#/$defs/payloads/task_stopped"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "stub"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "description": "A stub event carries an empty payload (R-LINK-6).",
+            "maxProperties": 0
           }
         }
       }
