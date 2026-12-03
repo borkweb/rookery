@@ -34,7 +34,10 @@ const CLAIM_OPS = new Set(['task.claim', 'task.claimReady', 'task.renew']);
 const DEFAULT_LEASE_MS = 1_800_000;
 const RETENTION_FLOOR_MS = 604_800_000;
 const LOCK_MS = 60_000;
-const BLOCKING = ['upgrade_required', 'header_stripped', 'name_mismatch'];
+export const BLOCKING = ['upgrade_required', 'header_stripped', 'name_mismatch'];
+// G3: a cached GET /meta older than this is fetched again (by the rookery clock), so a server that gains a capability is
+// seen within a day.
+const META_MAX_AGE_MS = 86_400_000;
 export const HINTS = { client: 'update the rookery client', server: "the server's operator must update it" };
 
 // ---- migrations (R-SYNC-C2) --------------------------------------------------------------------------------------
@@ -89,7 +92,7 @@ export const kvGet = (store, k) => { const r = store.get('SELECT v FROM kv WHERE
 export const kvSet = (store, k, v) => (v === null || v === undefined ? store.run('DELETE FROM kv WHERE k = ?', k) : store.run('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', k, JSON.stringify(v)));
 
 export const getMarks = (store) => store.all('SELECT kind, data FROM marks ORDER BY kind').map((r) => ({ kind: r.kind, ...jparse(r.data, {}) }));
-const getMark = (store, kind) => { const r = store.get('SELECT data FROM marks WHERE kind = ?', kind); return r ? { kind, ...jparse(r.data, {}) } : null; };
+export const getMark = (store, kind) => { const r = store.get('SELECT data FROM marks WHERE kind = ?', kind); return r ? { kind, ...jparse(r.data, {}) } : null; };
 const setMark = (store, kind, data) => store.run('INSERT INTO marks (kind, data) VALUES (?, ?) ON CONFLICT (kind) DO UPDATE SET data = excluded.data', kind, JSON.stringify(data));
 const clearMark = (store, kind) => store.run('DELETE FROM marks WHERE kind = ?', kind);
 
@@ -182,7 +185,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
 // A lease row taken with BEGIN IMMEDIATE, on the wall clock (ROOKERY_NOW never sets a timer length). A lease whose holder
 // process is gone is broken, so a killed send never locks the outbox for its 60 s.
-function takeLock(store) {
+export function takeLock(store) {
   const holder = randomBytes(8).toString('hex');
   try {
     return store.tx(() => {
@@ -198,12 +201,12 @@ function takeLock(store) {
 }
 // Ruling 19: before each round, the holder renews its lease. false when another process holds the lock now (this
 // lease ran out and was taken): the caller stops, so no batch is sent twice.
-function renewLock(store, holder) {
+export function renewLock(store, holder) {
   try {
     return store.tx(() => Number(store.run('UPDATE lock SET until = ? WHERE id = 1 AND holder = ?', Date.now() + LOCK_MS, holder).changes) === 1);
   } catch { return false; }
 }
-const releaseLock = (store, holder) => { try { store.tx(() => store.run('DELETE FROM lock WHERE id = 1 AND holder = ?', holder)); } catch { /* the lease runs out */ } };
+export const releaseLock = (store, holder) => { try { store.tx(() => store.run('DELETE FROM lock WHERE id = 1 AND holder = ?', holder)); } catch { /* the lease runs out */ } };
 
 // ---- versions -------------------------------------------------------------------------------------------------------
 
@@ -253,7 +256,7 @@ export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_
 // stalled TLS handshake, and so the process, alive. Redirects are never followed (a 3xx is an answer, step 7). Any failure
 // is { transport }, a fixed value: an error can hold the URL.
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
+export function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
   let u;
   try {
     u = new URL(url);
@@ -440,7 +443,7 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
       headers: { 'Content-Type': 'application/json', 'Rookery-Contract': ours, Authorization: `Bearer ${tok.token}` },
       body: JSON.stringify({ ops: batch.map((b) => b.wire) }),
     });
-    const more = handleBatch({ store, name, env, now, res, batch, full: batch.length >= max, out, outcomes, stop, startBackoff, probe, ours, tokenSource: tok.source });
+    const more = handleBatch({ store, name, env, now, res, batch, full: batch.length >= max, out, outcomes, stop, startBackoff, probe, tokenSource: tok.source });
     if (!more || mode === 'write') return;
     probe = false;
   }
@@ -487,7 +490,8 @@ export async function preflight({ store, name, entry, env, mode = 'sync', now = 
   // Brief step 3: a due R-VER-C4 check runs first, even in a transport back-off (C-NIT-1); a meta answer ends the back-off.
   // Otherwise the back-off holds the whole send, with no request at all (C8).
   if (inBackoff && !markDue(upgrade) && !markDue(stripped)) return no('backoff', `${name} did not answer; the next try is after ${iso(backoff.until)}`);
-  if (mode === 'now' || !meta || nameDue || markDue(upgrade) || markDue(stripped)) {
+  const stale = !meta || !Number.isFinite(meta.fetchedAt) || now - meta.fetchedAt >= META_MAX_AGE_MS;
+  if (mode === 'now' || stale || nameDue || markDue(upgrade) || markDue(stripped)) {
     const r = await request(entry.url, '/meta', { timeoutMs });
     const m = r.json;
     if (r.transport || r.status !== 200 || !m || typeof m.server?.name !== 'string' || !m.contract) {
@@ -505,7 +509,7 @@ export async function preflight({ store, name, entry, env, mode = 'sync', now = 
       return no('unreachable', `${name} did not answer`, `${name} did not answer GET /meta`);
     }
     store.tx(() => {
-      kvSet(store, 'meta', { contract: m.contract, capabilities: Array.isArray(m.capabilities) ? m.capabilities : [], limits: m.limits ?? {}, server: m.server.name });
+      kvSet(store, 'meta', { contract: m.contract, capabilities: Array.isArray(m.capabilities) ? m.capabilities : [], limits: m.limits ?? {}, server: m.server.name, fetchedAt: now });
       kvSet(store, 'name_checked', eh);
       kvSet(store, 'backoff', null);
     });
@@ -577,18 +581,20 @@ function buildBatch(store, { caps, limits, maxOps, outcomes }) {
 
 const isRefusal = (body) => body && (body.reason === 'upgrade_required' || body.reason === 'server_upgrade_required');
 
-// Apply one /batch answer (brief "Outcomes"). Returns true when another batch may follow at once.
-function handleBatch({ store, name, env, now, res, batch, full, out, outcomes, stop, startBackoff, probe, ours, tokenSource }) {
+// The checks that every answer of a send or a pull goes through, in this order (W2-2 G3): a transport failure, no
+// Rookery-Contract-Supported (R-VER-C9), Deprecation (R-VER-C7), a version refusal (R-VER-C4, R-VER-C10), 401, and 429 or
+// 5xx. Returns null when the answer passed them all, else the stop { reason, detail, error }: `unreachable` (the
+// transport back-off has started), a blocking mark's kind, or `token` (the 401 mark).
+export function answerStop({ store, name, env, now, res, tokenSource }) {
   if (res.transport) {
-    startBackoff();
-    stop('unreachable', `${name} did not answer`, `${name} did not answer`);
-    return false;
+    backoffStart(store, env, now);
+    return { reason: 'unreachable', detail: `${name} did not answer`, error: `${name} did not answer` };
   }
   // R-VER-C9: an answer without Rookery-Contract-Supported did not come from the server's code: a transport error.
   if (!res.headers.get('rookery-contract-supported')) {
-    startBackoff();
-    stop('unreachable', `${name} answered ${res.status} without its contract header`, `${name} answered ${res.status} without its contract header`);
-    return false;
+    backoffStart(store, env, now);
+    const t = `${name} answered ${res.status} without its contract header`;
+    return { reason: 'unreachable', detail: t, error: t };
   }
   const body = res.json;
   // R-VER-C7: a deprecation warning, cleared by the first answer without Deprecation.
@@ -603,7 +609,7 @@ function handleBatch({ store, name, env, now, res, batch, full, out, outcomes, s
     const range = body.contract ?? {};
     // Ruling 16: the client's last meta result decides, including a meta check run earlier in this same send.
     const lastMeta = kvGet(store, 'meta')?.contract;
-    const metaAccepts = !!lastMeta && rangeAccepts(lastMeta, ours) === 'ok';
+    const metaAccepts = !!lastMeta && rangeAccepts(lastMeta, CONTRACT) === 'ok';
     store.tx(() => {
       if (body.clientVersion === null && metaAccepts) {
         // R-VER-C10: the client sent Rookery-Contract, the server saw none, and its last meta range accepts the client:
@@ -617,16 +623,32 @@ function handleBatch({ store, name, env, now, res, batch, full, out, outcomes, s
       }
     });
     const m = getMarks(store).find((k) => BLOCKING.includes(k.kind));
-    stop(m.kind, markText(name, m));
-    return false;
+    return { reason: m.kind, detail: markText(name, m), error: null };
   }
   if (res.status === 401) {
     store.tx(() => setMark(store, 'token', { source: tokenSource, blocking: false }));
-    stop('token', `${name} refused the token (401)`, `${name} refused the token (401)`);
+    const t = `${name} refused the token (401)`;
+    return { reason: 'token', detail: t, error: t };
+  }
+  if (res.status === 429 || res.status >= 500) {
+    backoffStart(store, env, now, res.status === 429 ? retryAfterMs(res.headers.get('retry-after'), now) : 0);
+    const why = body && typeof body.reason === 'string' ? ` ${body.reason.slice(0, 64)}` : '';
+    const t = `${name} answered ${res.status}${why}`;
+    return { reason: 'unreachable', detail: t, error: t };
+  }
+  return null;
+}
+
+// Apply one /batch answer (brief "Outcomes"). Returns true when another batch may follow at once.
+function handleBatch({ store, name, env, now, res, batch, full, out, outcomes, stop, startBackoff, probe, tokenSource }) {
+  const s = answerStop({ store, name, env, now, res, tokenSource });
+  if (s) {
+    stop(s.reason, s.detail, s.error);
     return false;
   }
-  if (res.status === 429 || res.status >= 500 || res.status !== 200 || !Array.isArray(body?.results)) {
-    startBackoff(res.status === 429 ? retryAfterMs(res.headers.get('retry-after'), now) : 0);
+  const body = res.json;
+  if (res.status !== 200 || !Array.isArray(body?.results)) {
+    startBackoff();
     const why = body && typeof body.reason === 'string' ? ` ${body.reason.slice(0, 64)}` : '';
     stop('unreachable', `${name} answered ${res.status}${why}`, `${name} answered ${res.status}${why}`);
     return false;
