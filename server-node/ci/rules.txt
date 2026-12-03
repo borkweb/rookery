@@ -1,18 +1,10 @@
 # The rule tests that ci/conformance.sh runs against server-node: every core, messages, tasks and cross-board rule test
-# that passes in full on the parts that have landed (B1 to B4). Each part adds the rule IDs it makes pass. A run without
+# that passes in full on the parts that have landed (B1 to B5). Each part adds the rule IDs it makes pass. A run without
 # --fixtures-only always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9,
 # R-TEST-10) as well.
 #
-# Core rule tests left out, and what each waits for:
-#   R-MSG-14                      B5: MCP (POST /mcp)
-#
-# Messages rule tests left out:
+# Rule tests left out, and what each waits for:
 #   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
-#
-# Tasks rule tests left out:
-#   R-CLAIM-4                     B5: MCP (rookery_brief)
-#   R-SOURCE-3                    B5: MCP (rookery_card)
-#   R-SOURCE-6                    B5: MCP (rookery_resolve)
 
 R-AUTH-1
 R-AUTH-2
@@ -110,6 +102,7 @@ R-MSG-9
 R-MSG-10
 R-MSG-11
 R-MSG-12
+R-MSG-14
 
 R-OWN-1
 R-OWN-2
@@ -137,6 +130,7 @@ R-CARD-7
 R-CLAIM-1
 R-CLAIM-2
 R-CLAIM-3
+R-CLAIM-4
 R-CLAIM-5
 R-CLAIM-6
 R-CLAIM-7
@@ -182,8 +176,10 @@ R-PROOF-11
 
 R-SOURCE-1
 R-SOURCE-2
+R-SOURCE-3
 R-SOURCE-4
 R-SOURCE-5
+R-SOURCE-6
 R-SOURCE-7
 
 R-TASK-1

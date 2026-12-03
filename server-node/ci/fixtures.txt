@@ -31,3 +31,8 @@ search-text
 board-counts
 task-history
 backlinks-stub
+# B5
+mcp-initialize-and-call
+mcp-idempotency-key
+mcp-session-lifetime
+mcp-i-json
