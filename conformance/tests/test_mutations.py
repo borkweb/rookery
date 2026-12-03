@@ -57,6 +57,32 @@ def replayed_off_by_one(rs):
     r["body"].pop("replayed")
 
 
+def malformed_winner(rs):
+    next(r for r in rs if r["status"] == 200)["body"] = {"totally": "wrong"}
+
+
+def winner_without_body(rs):
+    next(r for r in rs if r["status"] == 200)["body"] = None
+
+
+def body_on_202(r):
+    r["body"] = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "not a request"}}
+
+
+def wrong_reason_on_mcp_401(r):
+    r["body"] = {"reason": "forbidden", "message": "no", "hint": None, "next": []}
+
+
+def extra_key_in_error_body(r):
+    r["body"]["extra"] = "a key that error.schema.json allows"
+
+
+def extra_key_in_parallel_error_body(rs):
+    for r in rs:
+        if r["status"] == 409:
+            r["body"]["extra"] = "a key that error.schema.json allows"
+
+
 def capture_not_carried(fx):
     recorded = fx["steps"][1]["response"]["body"]["message"]["id"]
 
@@ -84,6 +110,21 @@ MUTATIONS = [
     ("a replayed count off by one in a parallel step", "same-key-claims", 2, replayed_off_by_one,
      '"replayed": false}: 2 responses, expected 1'),
     ("a captured value that is not carried into a later step", "post", 2, None, "body /message/id"),
+    ("a malformed body on a status the recording does not show (the winning claim)", "claim-and-lose", 5,
+     malformed_winner, "body vs sync.yaml POST /boards/{board}/tasks/{id}/claim 200: /: 'ref' is a required property"),
+    ("no body on a status the recording does not show (the winning claim)", "claim-and-lose", 5, winner_without_body,
+     "no body; sync.yaml POST /boards/{board}/tasks/{id}/claim 200 gives a JSON body"),
+    ("a body on an MCP 202, which has none", "mcp-initialize-and-call", 2, body_on_202,
+     "a body on a response that has none (mcp.yaml POST /mcp 202)"),
+    ("a wrong reason on an MCP 401 that the recording gives no body", "control-token-scope", 3,
+     wrong_reason_on_mcp_401, "reason 'forbidden' with status 401, expected unauthenticated"),
+]
+
+# Answers that the contract allows and the recording does not show: each must still pass.
+ALLOWED = [
+    ("an extra key in an error body", "test-mode-fence", 0, extra_key_in_error_body),
+    ("an extra key in a parallel step's error bodies", "claim-and-lose", 5, extra_key_in_parallel_error_body),
+    ("a body on an MCP 404, for which mcp.yaml declares no content", "mcp-i-json", 5, wrong_reason_on_mcp_401),
 ]
 
 
@@ -109,3 +150,15 @@ class Mutations(unittest.TestCase):
                 self.assertTrue(any(phrase in i for i in issues), f"{name}: {phrase!r} not in {issues}")
                 report.append(f"{name} ({fid} step {step}): FAIL\n        " + "\n        ".join(issues))
         print("\n    " + "\n    ".join(report))
+
+    def test_each_allowed_answer_passes(self):
+        for name, fid, step, mutate in ALLOWED:
+            with self.subTest(name):
+                fx = fixture(fid)
+                d = ReplayDouble(SPEC, SEED, mutations={(fid, step): mutate})
+                try:
+                    d.load(fx)
+                    status, issues, _ = replay(d, fx)
+                finally:
+                    d.close()
+                self.assertEqual((status, issues), ("PASS", []), name)

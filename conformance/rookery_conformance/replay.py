@@ -279,11 +279,9 @@ class Replayer:
             if st.get("responseSchema"):
                 for e in self.spec.errors(st["responseSchema"], live_body):
                     issues.append(f"{label}body vs {st['responseSchema'].replace(BASE, '')}: {e}")
-        elif not has_body and resp.body:
-            try:
-                live_body = resp.json()
-            except JsonError:
-                live_body = None
+        elif not has_body and resp.status == rec["status"]:
+            # The recording has no body: the contract says what the body is (or that there is none).
+            live_body = self.check_declared(method, path, resp, issues, label)
 
         if isinstance(live_body, (dict, list)):
             live_body, live_embedded = parse_embedded(live_body, st.get("embeddedJson", []), issues, label)
@@ -307,7 +305,7 @@ class Replayer:
                 if text != exp_body:
                     issues.append(f"{label}raw body {short(text)}, expected {short(exp_body)}")
             elif live_body is not None:
-                self.compare_body(st, exp_body, live_body, issues, label)
+                self.compare_body(st, exp_body, live_body, issues, label, open_error=resp.status >= 400)
         same = st.get("sameAs")
         if same is not None:
             self.check_same_as(same, resp, live_body, lives.get(same["step"]), issues, label)
@@ -403,7 +401,45 @@ class Replayer:
                 # A header may come as several field lines, such as two WWW-Authenticate challenges; one must match.
                 issues.append(f"{label}header {name}: no field line of {lines!r} matches {rx!r}")
 
-    def compare_body(self, st, expected, live, issues, label):
+    def check_declared(self, method, path, resp, issues, label):
+        """Check a response that the recording does not describe against what the OpenAPI documents declare for its
+        operation and status. Returns the parsed body, or None.
+
+        - The contract says there is no body (HEAD, 204, or a response such as the MCP 202 that says "No body"): the live
+          body must be empty.
+        - The contract gives a JSON body: it must be there and validate. An error body's `reason` must be a code that
+          rules/errors.md maps to the status.
+        - The contract declares no content and says nothing more (the MCP 404s): no body check.
+        """
+        d = self.spec.openapi.response(method, path, resp.status)
+        if d is None or d.kind == "open":
+            try:
+                return resp.json() if resp.body else None
+            except JsonError:
+                return None
+        if d.kind == "empty":
+            if resp.body:
+                issues.append(f"{label}a body on a response that has none ({d.where}): "
+                              f"{short(resp.body.decode('utf-8', 'replace'))}")
+            return None
+        if not resp.body:
+            issues.append(f"{label}no body; {d.where} gives a JSON body")
+            return None
+        try:
+            body = resp.json()
+        except JsonError as e:
+            issues.append(f"{label}the body is not I-JSON: {e}")
+            return None
+        for e in self.spec.errors_for(d.schema, body):
+            issues.append(f"{label}body vs {d.where}: {e}")
+        codes = self.spec.error_codes.get(resp.status, [])
+        if d.error_body and codes and isinstance(body, dict) and body.get("reason") not in codes:
+            want = codes[0] if len(codes) == 1 else f"one of {codes}"
+            issues.append(f"{label}reason {body.get('reason')!r} with status {resp.status}, expected {want} "
+                          f"(rules/errors.md)")
+        return body
+
+    def compare_body(self, st, expected, live, issues, label, open_error=False):
         variable = [P.parse(p) for p in st.get("variable", [])]
         matches = [(P.parse(p), rx, p) for p, rx in (st.get("match") or {}).items()]
         for ptr in st.get("variable", []):
@@ -432,9 +468,12 @@ class Replayer:
                         issues.append(f"{label}body {P.show(path + [k])} is missing")
                     else:
                         walk(exp[k], got[k], path + [k])
-                for k in got:
-                    if k not in exp:
-                        issues.append(f"{label}body {P.show(path + [k])} is an extra key")
+                # error.schema.json is open (R-VER-12 closes only the records), so an error body may carry a key
+                # that the recording lacks; a parallel step's error bodies are checked the same way.
+                if not (open_error and not path and "reason" in exp):
+                    for k in got:
+                        if k not in exp:
+                            issues.append(f"{label}body {P.show(path + [k])} is an extra key")
             elif isinstance(exp, list):
                 if not isinstance(got, list):
                     issues.append(f"{label}body {where}: {short(got)}, expected an array")
@@ -496,17 +535,21 @@ class Replayer:
                 continue
             self.check_headers(rec, st, r, subst, issues, lab)
             b = None
-            if r.body:
-                try:
-                    b = r.json()
-                except JsonError as e:
-                    issues.append(f"{lab}the body is not I-JSON: {e}")
             if r.status == rec["status"] and st.get("responseSchema"):
+                if r.body:
+                    try:
+                        b = r.json()
+                    except JsonError as e:
+                        issues.append(f"{lab}the body is not I-JSON: {e}")
                 if b is None:
                     issues.append(f"{lab}no JSON body to validate against {st['responseSchema'].replace(BASE, '')}")
                 else:
                     for e in self.spec.errors(st["responseSchema"], b):
                         issues.append(f"{lab}body vs {st['responseSchema'].replace(BASE, '')}: {e}")
+            else:
+                # A status that the recording does not show: the contract's own response for it, and the outcome
+                # below pins its reason.
+                b = self.check_declared(method, path, r, issues, lab)
             if isinstance(b, (dict, list)):
                 for p in self.checker.check(b):
                     issues.append(f"{lab}{p}")

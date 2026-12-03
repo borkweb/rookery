@@ -265,11 +265,27 @@ class Script:
                 body["capabilities"] = [c for c in body["capabilities"] if c not in self.drop_capabilities]
         elif isinstance(body, str):
             body = self.lit.sub(body)
+        elif "body" not in rec and rec["status"] == 401:
+            # The recording leaves out the body, but a 401 carries the error body (mcp.yaml), as a real server's does.
+            body = {"reason": "unauthenticated", "message": "a bearer token is required", "hint": None, "next": []}
         headers = {k: self.lit.sub(v) for k, v in (rec.get("headers") or {}).items()}
         for k, rx in (st.get("matchHeaders") or {}).items():
             headers[k] = sample(rx, self.rng)
         return {"status": rec["status"], "headers": headers, "body": body, "embedded": st.get("embeddedJson", []),
                 "raw": st.get("responseSchema") == RAW}
+
+    def donor(self, i, status):
+        """A body for a status that step i's recording does not show: an earlier step's body for the same operation and
+        status, such as the claim result of an earlier claim. IDs in the path count as one segment."""
+        def shape(st):
+            path = st["request"]["path"].split("?")[0]
+            return st["request"]["method"], re.sub(r"(msg|lnk)_[0-9a-z]+", "ID", path)
+
+        for j in range(i - 1, -1, -1):
+            st = self.steps[j]
+            if shape(st) == shape(self.steps[i]) and st["response"]["status"] == status and "parallel" not in st:
+                return self.response(j)["body"]
+        return {}
 
     def parallel_responses(self, i):
         st = self.steps[i]
@@ -289,7 +305,7 @@ class Script:
                         r["body"].pop("replayed", None)
                 elif not same:
                     r["body"] = ({"reason": o.get("reason", "usage"), "message": "a losing request", "hint": None,
-                                  "next": []} if o["status"] >= 400 else {})
+                                  "next": []} if o["status"] >= 400 else self.donor(i, o["status"]))
                     r["embedded"] = []
                 out.append(r)
         self.rng.shuffle(out)

@@ -50,6 +50,8 @@ class Spec:
             registry = registry.with_resource(doc["$id"], Resource.from_contents(doc, default_specification=DRAFT202012))
         self.registry = registry
         self._validators = {}
+        self._openapi = None
+        self._codes = None
         with open(os.path.join(spec_dir, "VERSION")) as f:
             self.version = f.read().strip()
 
@@ -69,6 +71,29 @@ class Spec:
             where = "/" + "/".join(str(x) for x in e.absolute_path)
             out.append(f"{where}: {e.message}")
         return out
+
+    def errors_for(self, schema, instance):
+        """As errors(), for a schema given as an object whose references are absolute, such as an OpenAPI one."""
+        v = ContractValidator(schema, registry=self.registry, format_checker=FormatChecker())
+        return [f"/{'/'.join(str(x) for x in e.absolute_path)}: {e.message}" for e in v.iter_errors(instance)]
+
+    @property
+    def openapi(self):
+        """The two OpenAPI documents (openapi.OpenApi), read once."""
+        if self._openapi is None:
+            from .openapi import OpenApi
+
+            self._openapi = OpenApi(self.dir)
+        return self._openapi
+
+    @property
+    def error_codes(self):
+        """{status: [reason codes]} from rules/errors.md."""
+        if self._codes is None:
+            from .openapi import error_codes
+
+            self._codes = error_codes(self.dir)
+        return self._codes
 
     def fixture_paths(self):
         return sorted(glob.glob(os.path.join(self.dir, "fixtures", "*.json")))
