@@ -48,6 +48,7 @@ MCP_BUGS = {
     "mcp_result_wrapped": "a tool success wraps the sync result in {result: ...} (R-MCP-5)",
     "mcp_stub_full": "rookery_read of an ID on a board the person cannot read returns the full thread (R-MCP-5)",
     "mcp_stub_labels": "rookery_read's stub carries the message's labels (R-MCP-5)",
+    "mcp_stub_header": "rookery_read of a stub has the header X-Thread-Size, the message's replies (R-MCP-5)",
     "mcp_parse_after_session": "the body is parsed before a present Mcp-Session-Id is checked (R-MCP-6)",
     "mcp_parse_id_kept": "a parse error answers with the request's id, not null (R-MCP-6)",
     "mcp_arguments_unchecked": "a lone surrogate in a tool's arguments reaches the tool (R-MCP-6)",
@@ -485,6 +486,8 @@ class McpMixin:
                 stub = self.target(rec, person)
                 if "mcp_stub_labels" in self.bugs:
                     stub["labels"] = dict(rec["m"]["labels"])
+                if "mcp_stub_header" in self.bugs:
+                    self.out_headers.append(("X-Thread-Size", str(self.replies_of(rec["id"]))))
                 return {"ref": stub["ref"], "stub": stub, "cursor": self.head()}
             if "mcp_stub_full" in self.bugs and not self.can_read(person, b):
                 return self.thread_view(self.find(b, mid, live=False), person)

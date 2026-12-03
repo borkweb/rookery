@@ -135,7 +135,7 @@ The MCP tests check these parts past their lines, each as its own part or check:
 | Rule | What the test checks past its line, from the rule's text |
 | --- | --- |
 | R-MCP-3 | D-42: bob's answers with alice's session equal his answers with sessions nobody opened, body and headers, session IDs masked. bob's request does not refresh alice's session: it still expires after `mcpSessionIdleMs` idle. |
-| R-MCP-5 | A success is the sync API's JSON: `rookery_read` equals the thread view, and `rookery_events ids=` equals `GET /events?ids=`. D-42: carol's `rookery_read` and `rookery_events` of bob's labelled task on a board she cannot read equal hers of plain tasks there, up to the ID. |
+| R-MCP-5 | A success is the sync API's JSON: `rookery_read` equals the thread view, and `rookery_events ids=` equals `GET /events?ids=`. D-42: carol's `rookery_read` and `rookery_events` of bob's labelled task on a board she cannot read equal hers of plain tasks there, results and HTTP headers, up to the ID. |
 | R-MCP-7 | `Rookery-Agent` names the agent when there is no `as`, and `as` wins over it. Client names clean as the rule says: case, characters outside the name set, a leading digit run, an empty name and the length cap. |
 | R-MCP-8 | Inline `contentBase64` one byte over `maxInlineFileBytes` gets `proof_too_large` and writes nothing; a small one is attached. |
 | R-MCP-12 | Keys are scoped per actor, so the same `id` in a second session makes a new post, and the same `as` in both sessions replays. The JSON-RPC `id` is not a key. `rookery_tasks` create keys on `id` and ignores `idempotencyKey`. |

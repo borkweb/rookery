@@ -60,6 +60,7 @@ class Mcp:
         if rid is not None:
             self.rid = rid - 1
         a = self.request("tools/call", {"name": name, "arguments": arguments}, **kw)
+        self.last = a
         return tool_result(self.r, a, name)
 
 

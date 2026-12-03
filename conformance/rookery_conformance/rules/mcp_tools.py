@@ -8,7 +8,7 @@ import re
 from .cross_link import qid, without_carol
 from .kit import URL_PROOF, mid, rule
 from .mcp_session import Mcp, failed, ok
-from .messages_file import differences, same_but_id
+from .messages_file import differences, header_differences, same_but_id
 
 AREA = "mcp"
 TOOLS = sorted(["rookery_brief", "rookery_inbox", "rookery_resolve", "rookery_card", "rookery_post", "rookery_read",
@@ -87,18 +87,23 @@ def mcp_5(r):
 
     def stubs():
         # D-42: carol's rookery_read of bob's labelled task with a reply on alpha, which she cannot read, equals her
-        # reads of plain tasks there, up to the ID. So do her rookery_events of their threads.
+        # reads of plain tasks there, up to the ID, and so do the headers of the answers. So do her rookery_events of
+        # their threads.
         x = mid(r.task(channel="q/m5s", text="the launch is on Friday", who="bob", labels={"team": "red"}))
         r.need(r.post_json(f"/boards/alpha/messages/{x}/replies", {"text": "more"}, who="bob"), 201, what="reply")
         y, z = (mid(r.task(channel="q/m5s", text=f"plain {n}")) for n in (1, 2))
         c = Mcp(r, who="carol")
         for tool, args in (("rookery_read", lambda t: {"id": qid("alpha", t)}),
                            ("rookery_events", lambda t: {"ids": [qid("alpha", t)]})):
-            got = [(c.tool(tool, args(t)), t) for t in (x, y, y, z)]
+            got, answers = [], []
+            for t in (x, y, y, z):
+                got.append((c.tool(tool, args(t)), t))
+                answers.append((c.last, [t]))
             said = [str(o)[:80] for (_, o), _ in got]
             if not r.true(all(not e for (e, _), _ in got), f"carol's {tool} results: {said}"):
                 continue
             found = differences(*(same_but_id(o, t) for (_, o), t in got))
+            found += header_differences(answers[0][0], answers[0][1], answers[1:])
             r.true(not found, f"carol's {tool} of bob's task against her {tool} of plain tasks, IDs masked: "
                    + "; ".join(found))
             r.true("Friday" not in json.dumps(got[0][0][1]), f"carol's {tool} of bob's task shows its text")

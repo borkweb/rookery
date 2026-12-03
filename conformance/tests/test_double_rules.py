@@ -233,7 +233,9 @@ FAULTS = {
                 ("mcp_error_no_hint", "rookery_read of msg_missing00: isError True, text 'message_not_found: "),
                 ("mcp_result_wrapped", "rookery_read against GET /boards/alpha/messages/<id>: {\"result\": "),
                 ("mcp_stub_full", "carol's rookery_read of bob's task shows its text"),
-                ("mcp_stub_labels", "/stub/labels/team: \"red\"")],
+                ("mcp_stub_labels", "/stub/labels/team: \"red\""),
+                ("mcp_stub_header", "carol's rookery_read of bob's task against her rookery_read of plain tasks, IDs "
+                                    "masked: header /x-thread-size: \"1\", expected \"0\"")],
     "R-MCP-6": [("mcp_parse_after_session", "{not json with Mcp-Session-Id: nope: POST /mcp answered 400"),
                 ("mcp_parse_id_kept", "a ping with 1e400: id is 7, not null"),
                 ("mcp_arguments_unchecked", "a lone surrogate in a tool's arguments: POST /mcp answered 200"),
