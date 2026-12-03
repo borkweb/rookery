@@ -2,8 +2,9 @@
 // (B7)"). The worst task holds 100 failed results in one round, the cap of R-SHARE-5, each by a 129-character actor
 // with a 16-digit epoch and a reason of 1,000 U+0001 code points, which JSON escapes as 6,000 bytes. It measures the
 // bytes and the time of every body that carries such task views: one view, its thread read and the snapshot page that
-// holds it; a task-list page and rookery_brief over maxPageSize such tasks; GET /refs with MAX_REFS of them; a thread
-// read whose root links to such tasks; and a /batch of maxBatchOps joins. It also times 100 joins in a row on one task.
+// holds it, which carry the reasons (R-SHARE-3); a task-list page and rookery_brief over maxPageSize such tasks; GET
+// /refs with MAX_REFS of them; a thread read whose root links to MAX_LINKS of them; and a /batch of maxBatchOps joins,
+// which carry the results without their reasons. It also times 100 joins in a row on one task.
 // As in bounds_tasks.mjs, no assertion is a fixed number of milliseconds, except a hang guard; each timed case is set
 // against a baseline at a tenth of the size, within the growth it expects, and a GET /meta sent beside it must answer.
 // The seeding runs in this process; the timed requests go over HTTP to a server in its own process. npm run
@@ -12,14 +13,15 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { MAX_REFS } from './lib/api/links.mjs';
+import { MAX_LINKS } from './lib/links.mjs';
 import { PAGE_BYTES } from './lib/api/snapshot.mjs';
 import { client, CONTROL, mcpClient, scratchDir, sleep, spawnServer, start, testModeConfig } from './testkit.mjs';
 
-const HANG_MS = 15000; // a hang guard only: the largest bodies here are about 300 MB
+const HANG_MS = 15000; // a hang guard only
 const FLOOR_MS = 10;
 const PAGE = 500; // maxPageSize, the default
 const OPS = 100; // maxBatchOps, the default
-const LINKS = 100; // links from one root to worst tasks; the README extrapolates to MAX_LINKS
+const LINKS = MAX_LINKS; // links from one root to worst tasks
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 // The bound of DEFAULT D-112, written here rather than imported, so that a server without it fails this file.
 const CAP = 100;
@@ -31,7 +33,7 @@ const REASON = '\u0001'.repeat(SHARED_REASON_MAX);
 let dir;
 let srv;
 let m;
-const ids = { worst: [], open: [], one: null, root: null, small: null };
+const ids = { worst: [], more: [], open: [], one: null, root: null, small: null };
 
 // Gives each task of `list` CAP - 1 failed results of the worst size, in one statement.
 function fill(st, list) {
@@ -52,20 +54,21 @@ before(async () => {
     assert.equal((await s.reset()).status, 200);
     const create = async (channel, labels) => (await s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel, text: 'worst', participation: 'shared', completion: 'owner', labels } })).body.message.id;
     for (let i = 0; i < PAGE; i++) ids.worst.push(await create('worst/t', { repo: 'w' }));
+    for (let i = PAGE; i < LINKS; i++) ids.more.push(await create('worst/u', { repo: 'u' }));
     for (let i = 0; i < OPS + OPS / 10; i++) ids.open.push(await create('worst/open'));
     ids.small = await create('worst/small');
     const st = s.app.store;
-    st.write(() => fill(st, [...ids.worst, ...ids.open]));
+    st.write(() => fill(st, [...ids.worst, ...ids.more, ...ids.open]));
     // The 100th result of each worst task goes through the server: a join and a fail, which leave it claimed at the cap.
-    for (const id of ids.worst) {
+    for (const id of [...ids.worst, ...ids.more]) {
       const j = await s.req('POST', `/boards/alpha/tasks/${id}/join`, { person: 'bob', agent: AGENT, body: {} });
       assert.equal(j.status, 200, JSON.stringify(j.body).slice(0, 200));
       const f = await s.req('POST', `/boards/alpha/tasks/${id}/fail`, { person: 'bob', agent: AGENT, body: { reason: REASON } });
-      assert.deepEqual([f.status, f.body.task.state, f.body.task.results.length], [200, 'claimed', CAP]);
+      assert.deepEqual([f.status, f.body.task.state, f.body.task.results.length], [200, 'claimed', CAP], JSON.stringify(f.body).slice(0, 200));
     }
     ids.one = ids.worst[0];
     ids.root = (await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'worst/links', text: 'links' } })).body.message.id;
-    for (const id of ids.worst.slice(0, LINKS)) assert.equal((await s.req('POST', `/boards/alpha/messages/${ids.root}/links`, { person: 'alice', body: { to: id } })).status, 201);
+    for (const id of [...ids.worst, ...ids.more].slice(0, LINKS)) assert.equal((await s.req('POST', `/boards/alpha/messages/${ids.root}/links`, { person: 'alice', body: { to: id } })).status, 201);
     ids.tenth = (await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'worst/links10', text: 'links' } })).body.message.id;
     for (const id of ids.worst.slice(0, LINKS / 10)) assert.equal((await s.req('POST', `/boards/alpha/messages/${ids.tenth}/links`, { person: 'alice', body: { to: id } })).status, 201);
   } finally {
@@ -118,7 +121,7 @@ describe('shared tasks at their bound (B7)', () => {
     assert.equal(r.body.task.results.length, CAP);
     const view = Buffer.byteLength(JSON.stringify(r.body.task));
     process.stdout.write(`one worst task view: ${view} bytes\n`);
-    assert.ok(view > CAP * 6 * SHARED_REASON_MAX, 'the reasons are escaped at 6 bytes each');
+    assert.ok(view > CAP * 6 * SHARED_REASON_MAX, 'the thread read carries the reasons, escaped at 6 bytes each');
     const page = await beside(() => srv.req('GET', '/boards/alpha/snapshot?limit=500', { person: 'alice' }), 'the first snapshot page');
     assert.ok(page.bytes <= PAGE_BYTES, `${page.bytes} bytes`);
     assert.ok(page.body.messages.length > 1 && page.body.more, 'the bound ends the page, not the one-message exception');
@@ -130,6 +133,13 @@ describe('shared tasks at their bound (B7)', () => {
     const big = await beside(() => srv.req('GET', `/boards/alpha/tasks?channel=worst/t&limit=${PAGE}`, { person: 'alice' }), `a task list of ${PAGE}`);
     assert.equal(big.body.tasks.length, PAGE);
     linear('the task list', big, base);
+    // R-SHARE-3: off the thread read an entry of results has no reason, so a view at the cap is small.
+    const view = big.body.tasks[0].task;
+    assert.equal(view.results.length, CAP);
+    assert.ok(view.results.every((r) => !('reason' in r) && r.outcome === 'failed'), 'no entry carries its reason');
+    const vb = Buffer.byteLength(JSON.stringify(view));
+    process.stdout.write(`one worst task view in the task list: ${vb} bytes\n`);
+    assert.ok(vb < CAP * 400, `${vb} bytes`);
     const sid = await m.init('alice');
     const brief = await beside(() => m.rpc('alice', sid, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'rookery_brief', arguments: { board: 'alpha', repo: 'w' } } }), `rookery_brief over ${PAGE} worst tasks`);
     assert.equal(brief.status, 200);

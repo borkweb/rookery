@@ -584,38 +584,44 @@ own (DEFAULT D-112, the contract amendment of this wave):
   participation's fail and on finish `failed`; a longer one gets `400 usage`, checked right after
   `message_not_found`. As `\u0001` escapes that is 6,000 bytes of JSON. A completed result names its reply by ID; the
   reply's text is not in the view. An actor is at most 129 characters.
+- **Where the reasons go.** An entry of `results` carries its `reason` only in the task view of a thread read (the
+  root's, also through `rookery_read`) and in a snapshot's task record (R-SHARE-3, D-112). Every other view of the
+  task leaves the key out: the channel read, the task list, `GET /refs`, link targets (a thread read's included), the
+  inbox, write, claim and join results, `/batch` results, `rookery_tasks` and `rookery_brief`. `rootView` and
+  `taskOf` take `{ reasons: true }` for the two that carry them. The task's own `reason` is in every view.
 
 `bounds_shared.mjs` (in `npm run test:bounds`) builds the worst task: 100 failed results, each by a 129-character
 actor with a 16-digit epoch and a reason of 1,000 U+0001 code points. It times each body that carries such views over
 HTTP to a server in its own process, with a `GET /meta` beside each request, against a baseline at a tenth of the size
 (linear growth, within 20 times), under a 15 s hang guard. The numbers below are from one run on an Apple laptop with
-16 cores, Node 22, at a load average of about 8 (other work on the machine):
+16 cores, Node 22, at a load average of about 7 to 9 (other work on the machine):
 
 | Body | Bytes | Time |
 | --- | --- | --- |
-| One worst task view | 624,297 | |
-| The thread read of its root | 624,673 | 5 ms |
+| One worst task view, with the reasons (thread read, snapshot record) | 624,297 | |
+| One worst task view, without them (every other surface) | 23,097 | |
+| The thread read of its root | 624,673 | 4 ms |
 | The first snapshot page of a board of such tasks | 3,747,852 (6 tasks; the 4 MiB page bound ends it, R-SNAP-7) | 15 ms |
-| A task-list page of 50 / 500 (`maxPageSize`) such tasks | 31,231,690 / 312,316,541 | 86 / 828 ms |
-| `GET /refs` of 50 / 500 (`MAX_REFS`) such tasks | 31,236,327 / 312,363,027 | 79 / 918 ms |
-| A thread read whose root links to 10 / 100 such tasks | 6,249,830 / 62,495,238 | 26 / 165 ms |
-| `rookery_brief` over 500 such open tasks | 75,336 (the brief lists each task in one line) | 112 ms |
-| A `/batch` of 10 / 100 (`maxBatchOps`) joins on tasks one short of the cap | 6,187,100 / 61,870,720 | 154 / 1,499 ms |
+| A task-list page of 50 / 500 (`maxPageSize`) such tasks | 1,171,690 / 11,716,541 | 16 / 144 ms |
+| `GET /refs` of 50 / 500 (`MAX_REFS`) such tasks | 1,176,327 / 11,763,027 | 14 / 132 ms |
+| A thread read whose root links to 100 / 1,000 (`MAX_LINKS`) such tasks | 2,375,240 / 23,749,338 | 27 / 290 ms |
+| `rookery_brief` over 500 such open tasks | 75,336 (the brief lists each task in one line) | 99 ms |
+| A `/batch` of 10 / 100 (`maxBatchOps`) joins on tasks one short of the cap | 235,220 / 2,351,920 | 58 / 544 ms |
 
-Each grows linearly with the number of views it carries (about 9 to 10 times at ten times the size). The test process
-peaked at about 2 GB of memory. 100 joins in a row on one task take 50 ms for joins 1 to 10 and 66 ms for joins 91 to
-100: a join reads its own task's participations and results once, so a run of joins is linear.
+Each grows linearly with the number of views it carries (about 9 to 11 times at ten times the size). 100 joins in a
+row on one task take 51 ms for joins 1 to 10 and 51 ms for joins 91 to 100: a join reads its own task's
+participations and results once, so a run of joins is linear.
 
-Three bodies have no byte bound, and the contract names none; see "Spec questions":
+Before the reasons left these surfaces, the same task list and `GET /refs` were about 312 MB, a thread read with 100
+links 62 MB (1,000 links would have passed what one JavaScript string holds), and the `/batch` of 100 joins 62 MB.
+Now a shared task adds at most about 23 KB to a view. A single task's view could already carry about 120 KB before
+0.4.0: a text and a `reason` of 10,000 code points each, 60,000 bytes of JSON each as escapes (worked out, not run).
+So no read is larger than it could be before 0.4.0, by the view's own size. What is left:
 
-- A task-list page and `GET /refs` at their counts reach about 300 MB. A client that reads at most 20 MiB of a reply,
-  as the reference client does, must ask for such a page with a smaller `limit`, and ask `/refs` in parts.
-- A thread read carries one full target for each link from the root (at most `MAX_LINKS`, 1,000). At 100 worst
-  targets it is 60 MB; at 1,000 it would be about 625 MB, more than one JavaScript string holds (about 512 MiB), so
-  such a read would fail with `500 internal` (worked out from the 100-link case, not run). It needs 1,000 distinct
-  tasks, each with 100 failed results.
-- A `/batch` of 100 joins or completes on such tasks answers about 60 MB, over the 20 MiB that the reference client
-  reads of a batch reply. About 30 such ops fit in 20 MiB.
+- A task-list page and `GET /refs` of 500 such tasks are about 11.2 MiB, and a thread read with 1,000 such link
+  targets about 22.6 MiB, past the 20 MiB that the reference client reads of a reply. None of the three has a byte
+  bound, before 0.4.0 or now; see "Spec questions".
+- A `/batch` of 100 joins on such tasks is about 2.2 MiB, within the client's 20 MiB.
 
 `test_work_shared.mjs` (in `npm run test:server`) counts the work of the requests that shared tasks change, at N and
 10 N shared tasks: claim-ready with ready shared tasks before the one single task (through `tasks_ready_single`), the
@@ -660,7 +666,7 @@ change.
 | A search, backlinks or history `limit` over `maxPageSize`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
 | A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
-| The body size of a task-list page, `GET /refs`, a thread read's link targets and a `/batch` reply, now that a shared task's view can hold 100 results (D-112). Only the snapshot has a byte bound (R-SNAP-7). | No byte bound: they grow linearly, to about 300 MB at their counts (see "Shared tasks (B7)"). Parked for a contract change, such as results without `reason` outside the thread read and the snapshot. |
+| The body size of a task-list page, `GET /refs` and a thread read's link targets. Only the snapshot has a byte bound (R-SNAP-7). Since D-112 keeps the reasons of `results` to the thread read and the snapshot, a shared task adds at most about 23 KB to a view, less than a single task's own text and reason can carry. | No byte bound, as before 0.4.0. At their counts the worst shared tasks give about 11.2 MiB (a list or `/refs` of 500) and 22.6 MiB (1,000 link targets), and single tasks with the longest text and reason about 60 MB and 120 MB (worked out). Parked: a contract question whether these reads need a byte budget, as the snapshot has. |
 | R-LEASE-2 records every lapse of a board first. A lapse that a sweep records can complete a shared task under `all` (R-SHARE-11), and the completion readies its waiters on other boards. | The waiters are readied in the sweep's own step; a lapse on a waiter's board is recorded by that board's next write or waiting pull, not before. A finish, a holder operation, a break and a complete on a shared task record their waiters' boards first, as a completion does (`lapseBoards`). |
 | A link whose source is a hidden reply (R-SHARE-15). The rule hides the reply, and says nothing of backlinks or snapshot links from it. | Ruled (brief ruling 10): such a link is left out of backlinks and snapshot `links` for a reader who cannot see the reply. server-node makes links from thread roots only (R-LINK-1), so no such link exists, and nothing is filtered. |
 | A link add whose target is a reply hidden from the person (R-SHARE-15). | Ruled (brief ruling 11): `404 message_not_found`, as item (3) answers for the reply's own `{id}`. `GET /refs` of it gives the stub (item (5)). |
@@ -832,7 +838,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-NEEDS-6 | B3 | test_tasks.mjs |
 | R-SHARE-1 | W4 | test_handshake.mjs, test_fixtures_smoke.mjs; fixture `meta` |
 | R-SHARE-2 | W4 | test_shared.mjs, test_tasks.mjs, test_handshake.mjs |
-| R-SHARE-3 | W4 | test_shared.mjs, test_work_shared.mjs; fixture `shared-join-and-full` |
+| R-SHARE-3 | W4 | test_shared.mjs (the reasons of `results` only in the thread read and the snapshot), test_work_shared.mjs, bounds_shared.mjs; fixture `shared-join-and-full` |
 | R-SHARE-4 | W4 | test_shared.mjs, test_races.mjs; fixture `shared-join-and-full` |
 | R-SHARE-5 | W4 | test_shared.mjs, test_work_shared.mjs; fixture `shared-join-and-full` |
 | R-SHARE-6 | W4 | test_shared.mjs |
