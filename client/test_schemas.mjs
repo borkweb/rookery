@@ -1,6 +1,7 @@
 // test_schemas.mjs — a schema `pattern` is an I-Regexp with optional anchors that apply to the whole pattern, matched on code
 // points (contract R-SCHEMA-7, DEFAULT D-69), and a schema stored before that rule keeps working.
 import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import * as iregexp from './lib/iregexp.mjs';
@@ -50,7 +51,7 @@ test('groups nested deeper than 100 fail with invalid_schema, a message that say
   const h = await inproc(b);
   const nested = (n) => `${'('.repeat(n)}a${')'.repeat(n)}`;
   assert.equal(codeOf(() => createSchema(h.ctx, 'deep@1', { type: 'string', pattern: nested(100) })), 'ok', '100 levels are allowed');
-  for (const [n, start] of [[101, ''], [20000, '^']]) {
+  for (const [n, start] of [[101, ''], [2000, '^']]) { // 2,000 levels: the deepest that fits in 4,096 characters
     let err = null;
     try { createSchema(h.ctx, `deep${n}@1`, { type: 'string', pattern: `${start}${nested(n)}` }); } catch (e) { err = e; }
     assert.equal(err?.code, 'invalid_schema', `${n} levels`);
@@ -173,7 +174,7 @@ test('matching is linear: patterns that make a backtracking engine explode answe
 test('a pattern whose compiled program is over the size limit fails with invalid_schema, and the message names the limit', async () => {
   const b = newRook();
   const h = await inproc(b);
-  for (const pattern of ['(a{1000}){1000}', 'a{100000}', 'a{99999999999999999999}', `^[a-z]{${iregexp.MAX_PROGRAM + 1}}$`]) {
+  for (const pattern of ['(a{1000}){1000}', 'a{100000}', 'a{99999999999999999999}', `a{${'9'.repeat(400)}}`, `^[a-z]{${iregexp.MAX_PROGRAM + 1}}$`]) {
     let err = null;
     try { createSchema(h.ctx, 'big@1', { type: 'string', pattern }); } catch (e) { err = e; }
     assert.equal(err?.code, 'invalid_schema', pattern);
@@ -183,6 +184,84 @@ test('a pattern whose compiled program is over the size limit fails with invalid
   assert.equal(codeOf(() => createSchema(h.ctx, 'edge@1', { type: 'string', pattern: `^[a-z]{${iregexp.MAX_PROGRAM}}$` })), 'ok', 'exactly the limit');
   assert.equal(getSchema(h.store, 'big', 1), null);
   h.close();
+});
+
+// Runs checkPattern in a worker, so a compile that does not end cannot hang the test run: the worker is stopped at the
+// deadline, and the patterns it did not finish are missing from `seen`.
+function timedChecks(patterns, deadlineMs) {
+  return new Promise((resolve) => {
+    const w = new Worker(`
+      const { parentPort, workerData } = require('node:worker_threads');
+      import(workerData.url).then(({ checkPattern }) => {
+        for (const p of workerData.patterns) {
+          const t = performance.now();
+          let r = { code: 'ok', message: '' };
+          try { checkPattern(p); } catch (e) { r = { code: e.code ?? e.name, message: e.message }; }
+          parentPort.postMessage({ p: p.slice(0, 40), ...r, ms: performance.now() - t });
+        }
+        parentPort.postMessage({ done: true });
+      });`, { eval: true, workerData: { url: new URL('./lib/iregexp.mjs', import.meta.url).href, patterns } });
+    const seen = [];
+    const timer = setTimeout(() => { w.terminate(); resolve({ timedOut: true, seen }); }, deadlineMs);
+    w.on('message', (m) => {
+      if (!m.done) return void seen.push(m);
+      clearTimeout(timer);
+      w.terminate();
+      resolve({ timedOut: false, seen });
+    });
+  });
+}
+
+test('a repeat of an empty group or of x{0}, and a count past the limit or past a safe integer, fail with invalid_schema at once', async () => {
+  const nines = '9'.repeat(400);
+  const patterns = ['((){100000}){100000}', '(){1000000000,}', '(a{0}){99999999}', `a{${nines}}`, `a{${nines},${nines}}`, `a{1,${nines}}`, `(){${nines}}`];
+  const { timedOut, seen } = await timedChecks(patterns, 5000);
+  assert.equal(timedOut, false, `stopped after 5 s; finished: ${JSON.stringify(seen)}`);
+  assert.equal(seen.length, patterns.length);
+  for (const r of seen) {
+    assert.equal(r.code, 'invalid_schema', `${r.p}: ${r.message}`);
+    assert.match(r.message, new RegExp(`the limit is ${iregexp.MAX_PROGRAM} instructions`), r.message);
+    assert.ok(r.ms < 100, `${r.p} took ${r.ms.toFixed(1)} ms`);
+  }
+  const fits = await timedChecks([`(){${iregexp.MAX_PROGRAM}}`, `((){2}){${iregexp.MAX_PROGRAM / 2}}`], 5000);
+  assert.deepEqual(fits.seen.map((r) => r.code), ['ok', 'ok'], 'an empty body counts as one instruction, so these are exactly the limit');
+});
+
+test('each item of a class counts toward the size limit, and a pattern longer than 4,096 code points fails before it is parsed', async () => {
+  const items = Array.from({ length: iregexp.MAX_PROGRAM + 1 }, (_, k) => String.fromCodePoint(0x4E00 + k)).join('');
+  const props = '\\p{Lu}'.repeat(682);
+  const { timedOut, seen } = await timedChecks([`[${items}]`, `[${items.slice(1)}]`, `[^${items.slice(1)}\\p{L}]`, `[${'b'.repeat(1e6)}]`, `${props}abcd`, `${props}abcde`], 5000);
+  assert.equal(timedOut, false, `stopped after 5 s; finished: ${JSON.stringify(seen)}`);
+  const [over, exact, withCategory, huge, longest, tooLong] = seen;
+  assert.equal(over.code, 'invalid_schema');
+  assert.match(over.message, new RegExp(`the limit is ${iregexp.MAX_PROGRAM} instructions`), over.message);
+  assert.equal(exact.code, 'ok', `${iregexp.MAX_PROGRAM} items is exactly the limit`);
+  assert.equal(withCategory.code, 'invalid_schema', 'a category item counts too');
+  assert.equal(huge.code, 'invalid_schema');
+  assert.match(huge.message, /the limit is 4,096 characters/, huge.message);
+  assert.ok(huge.ms < 100, `a 1,000,002-character pattern took ${huge.ms.toFixed(1)} ms to refuse`);
+  assert.equal(longest.code, 'ok', '4,096 code points is exactly the length limit');
+  assert.equal(tooLong.code, 'invalid_schema');
+  assert.match(tooLong.message, /the limit is 4,096 characters/, tooLong.message);
+});
+
+test('a class matches through its sorted ranges: members, gaps, both ends and categories', () => {
+  const m = iregexp.checkPattern('^[zyxa-cb-de\u{1F600}-\u{1F602}\\p{Nd}]+$');
+  assert.deepEqual(['abcde', 'xyz', '\u{1F601}', '٣', 'f', 'w', '\u{1F603}', '`'].map((v) => m.test(v)), [true, true, true, true, false, false, false, false]);
+  const neg = iregexp.checkPattern('^[^a-c\\p{Lu}]$');
+  assert.deepEqual(['d', 'b', 'Q', '1'].map((v) => neg.test(v)), [true, false, false, true]);
+});
+
+test('a refused pattern is not kept: refusing 300 distinct large patterns leaves the heap flat', () => {
+  const url = new URL('./lib/iregexp.mjs', import.meta.url).href;
+  const script = `const { checkPattern } = await import(${JSON.stringify(url)});
+    gc(); const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < 300; i++) { try { checkPattern('a'.repeat(4000) + '{2}' + i); } catch {} }
+    gc(); console.log(JSON.stringify({ grewMB: (process.memoryUsage().heapUsed - before) / 1048576 }));`;
+  const r = spawnSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, r.stderr);
+  const { grewMB } = JSON.parse(r.stdout);
+  assert.ok(grewMB < 10, `the heap grew by ${grewMB.toFixed(1)} MB`);
 });
 
 // A small seeded generator (mulberry32), so the corpus is the same on every run.

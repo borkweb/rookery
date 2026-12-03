@@ -231,9 +231,12 @@ A `pattern` is checked and matched by `client/lib/iregexp.mjs`, the one I-Regexp
 server-node share, so both refuse exactly the same patterns. The module parses the pattern itself and matches with a
 Pike VM over code points (a Thompson NFA run breadth first), so matching time is linear in the length of the value
 times the size of the compiled pattern, with no backtracking. The only JavaScript `RegExp` left in matching tests
-one code point against a `\p{…}` property, so it cannot backtrack. The server needs no V8 flag. A pattern whose compiled program would have more than 2,000 instructions
-(`MAX_PROGRAM`) gets `400 invalid_schema`, with a message that names the limit. A counted repeat copies what it
-repeats, so `[a-z]{2000}` is near the limit; the cap keeps the worst case for a 10,000-character value near 80 ms.
+one code point against a `\p{…}` property, so it cannot backtrack. The server needs no V8 flag. A pattern longer
+than 4,096 code points (`MAX_PATTERN`) gets `400 invalid_schema` before it is parsed. A pattern whose compiled program
+would cost more than 2,000 instructions (`MAX_PROGRAM`) gets `400 invalid_schema`, with a message that names the limit.
+A counted repeat copies what it repeats, so `[a-z]{2000}` is at the limit; a class counts one for each item, categories
+included; a repeated body counts at least one, even when it is empty; and a count above 2,000 is refused as it is read.
+A refused pattern is never cached.
 The tests are in `client/test_schemas.mjs` (a differential test against the ECMA mapping of RFC 9485 on 366 seeded
 pairs, a time test, a size test) and in `test_schemas.mjs` (every case of the Test line over HTTP).
 
@@ -257,10 +260,11 @@ change.
 
 | Question | What server-node does |
 | --- | --- |
-| Repeat counts in a pattern. RFC 9485 sets no limit on `{n,m}`; PCRE2 refuses a count over 65,535. | No count limit of its own: the program-size cap below refuses large counts. |
+| Repeat counts in a pattern. RFC 9485 sets no limit on `{n,m}`; PCRE2 refuses a count over 65,535. | A count above 2,000 (the program-size cap) gets `invalid_schema` as the parser reads it, with a message that names the limit, whatever its number of digits. A larger count can never fit the cap, because every copy counts at least one instruction, even the copy of an empty group or of `x{0}`. |
+| The length of a pattern. | More than 4,096 characters (code points) gets `invalid_schema` before the pattern is parsed, with a message that names the limit. The contract names no limit. |
 | Nesting in a pattern. | A pattern that nests groups deeper than 100 levels gets `invalid_schema` (the client module's cap). |
 | `^` followed by a quantifier, such as `^*a`. RFC 9485 has no anchors; R-SCHEMA-7 adds them, and engines differ on a quantified anchor. | `invalid_schema`: a quantifier needs something to repeat. |
-| The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"). The contract names no limit, so another server may accept a pattern that server-node refuses. |
+| The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"); a class counts one for each of its items. The contract names no limit, so another server may accept a pattern that server-node refuses. |
 | R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
 | How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |
 | `GET /boards/{b}/schemas/{ref}` for a schema the board lacks. | `422 schema_not_found`. |

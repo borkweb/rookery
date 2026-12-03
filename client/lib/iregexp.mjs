@@ -23,12 +23,17 @@ const NORMAL = [[0x00, 0x27], [0x2C, 0x2C], [0x2D, 0x2D], [0x2F, 0x3E], [0x40, 0
 const CCCHAR = [[0x00, 0x2C], [0x2E, 0x5A], [0x5E, 0xD7FF], [0xE000, 0x10FFFF]];
 // The deepest nesting of groups a pattern may have. Deeper nesting fails with its own message, not the engine's stack error.
 const MAX_DEPTH = 100;
-// The most instructions a new pattern may compile to. A counted repeat copies what it repeats, so `(a{1000}){1000}` would be
-// a million instructions. A match costs at most (code points of the value) x (instructions) steps of about 4 ns, so the cap
-// bounds every match: at 2,000, the worst pattern takes about 80 ms on 10,000 code points and 0.5 s on 65,536. It still
-// allows a class repeated up to 1,000 times ([a-z]{0,1000} is 2,000), and real patterns are far smaller:
-// `^[a-z0-9]{1,64}(\.[a-z0-9]{1,64}){0,3}$` is 514, `^[^@]{1,64}@[^@]{1,255}$` is 637.
+// The most instructions a new pattern may compile to, counted as cost() counts them: a counted repeat copies what it
+// repeats, so `(a{1000}){1000}` would be a million; a repeated body counts at least 1, even when it is empty, so `(){n}`
+// costs n; and a class counts each of its items, categories too, so one class cannot hide a long scan. One step of a match
+// costs at most this much work for each code point of the value. A repeat count above the limit is refused as it is read,
+// so no count reaches the arithmetic as Infinity. The limit still allows a class repeated up to 1,000 times
+// ([a-z]{0,1000} is 2,000), and real patterns are far smaller: `^[a-z0-9]{1,64}(\.[a-z0-9]{1,64}){0,3}$` is 770,
+// `^[^@]{1,64}@[^@]{1,255}$` is 637.
 export const MAX_PROGRAM = 2000;
+// The longest new pattern, in code points. It is checked before anything else, so a long pattern costs no parse and no
+// memory, and it bounds the work of a refusal.
+export const MAX_PATTERN = 4096;
 // A schema stored before the cap may have a larger pattern; it keeps a linear matcher up to this size.
 const MAX_STORED_PROGRAM = 1000000;
 const show = (c) => (c === undefined ? 'the end' : /^[\x21-\x7E]$/.test(c) ? JSON.stringify(c) : `U+${cp(c).toString(16).toUpperCase().padStart(4, '0')}`);
@@ -38,12 +43,24 @@ const show = (c) => (c === undefined ? 'the end' : /^[\x21-\x7E]$/.test(c) ? JSO
 // where a set of code points is { k: 'lit', code } | { k: 'dot' } | { k: 'cat', name, neg } | { k: 'cls', neg, items }, and a
 // class item is { lo, hi } or { cat, neg }.
 
-// Parses an I-Regexp body into a tree, or throws an Error whose message says what is outside the subset.
-// offset: the code points before the body (1 after a leading ^), so a position counts from the start of the pattern.
-function parse(chars, offset) {
+const tooLarge = (limit) => `the limit is ${limit} instructions, and a counted repeat such as {n,m} copies what it repeats`;
+
+// Parses an I-Regexp body into a tree, or throws an Error whose message says what is outside the subset (with large set
+// when it is a repeat count over the limit). offset: the code points before the body (1 after a leading ^), so a position
+// counts from the start of the pattern. limit: the most instructions the program may have.
+function parse(chars, offset, limit) {
   let i = 0;
   let depth = 0; // open groups; the parser recurses once for each, so a cap keeps it off the end of the stack
   const bad = (why) => { throw new Error(`${why} at position ${offset + i + 1}`); };
+  // A count above the limit makes the program larger than the limit whatever it repeats, since every copy counts at least
+  // 1. The digits are compared as text first, so a count of any length is never read as an unsafe number or Infinity.
+  const count = (d) => {
+    const v = d.replace(/^0+(?=[0-9])/, '');
+    if (v.length > String(limit).length || Number(v) > limit) {
+      throw Object.assign(new Error(`the repeat count ${v.length > 12 ? `${v.slice(0, 12)}...` : v} at position ${offset + i} is more than ${limit}; ${tooLarge(limit)}`), { large: true });
+    }
+    return Number(v);
+  };
   const peek = (k = 0) => chars[i + k];
 
   function regexp() {
@@ -76,8 +93,10 @@ function parse(chars, offset) {
     if (peek() === ',') { i++; comma = true; hi = digits(); }
     if (peek() !== '}') bad('a { quantifier ends with }');
     i++;
-    if (hi && Number(hi) < Number(lo)) bad(`the quantifier {${lo},${hi}} is out of order`);
-    return { min: Number(lo), max: !comma ? Number(lo) : hi ? Number(hi) : null };
+    const min = count(lo);
+    const max = !comma ? min : hi ? count(hi) : null;
+    if (max !== null && max < min) bad(`the quantifier {${lo},${hi}} is out of order`);
+    return { min, max };
   }
   // \p{..} or \P{..}, at a backslash.
   function category() {
@@ -149,7 +168,7 @@ function parse(chars, offset) {
     if (peek() === '-') { i++; set.items.push({ lo: 0x2D, hi: 0x2D }); } else set.items.push(cce1());
     for (;;) {
       const c = peek();
-      if (c === ']') { i++; return set; }
+      if (c === ']') { i++; return sortClass(set); }
       if (c === undefined) bad('a [ has no ]');
       if (c === '-') {
         if (peek(1) !== ']') bad('a - in a class is first, last or part of a range');
@@ -166,6 +185,23 @@ function parse(chars, offset) {
   return tree;
 }
 
+// Adds to a class its ranges, sorted and merged, so takes() finds a code point by binary search, and its categories, each
+// once. items stays as written, for ecmaSource() and for cost().
+function sortClass(set) {
+  const ranges = set.items.filter((x) => !x.cat).sort((a, b) => a.lo - b.lo);
+  const lo = [];
+  const hi = [];
+  for (const r of ranges) {
+    if (lo.length > 0 && r.lo <= hi[hi.length - 1] + 1) hi[hi.length - 1] = Math.max(hi[hi.length - 1], r.hi);
+    else { lo.push(r.lo); hi.push(r.hi); }
+  }
+  const seen = new Set();
+  set.lo = Int32Array.from(lo);
+  set.hi = Int32Array.from(hi);
+  set.cats = set.items.filter((x) => x.cat && !seen.has(`${x.neg}:${x.cat}`) && seen.add(`${x.neg}:${x.cat}`));
+  return set;
+}
+
 // The instructions of a compiled program, in parallel arrays: CHAR consumes one code point that its set takes and goes on
 // at x, SPLIT goes on at both x and y, JMP goes on at x, MATCH accepts.
 const CHAR = 0;
@@ -173,7 +209,8 @@ const SPLIT = 1;
 const JMP = 2;
 const MATCH = 3;
 
-// How many instructions a tree compiles to, MATCH not counted. It is only compared with MAX_PROGRAM, so a huge product is fine.
+// How many instructions a tree compiles to, MATCH not counted: the exact length of the program, for its arrays. It is
+// called only after cost() passed, which is never less.
 function size(n) {
   switch (n.t) {
     case 'one': return 1;
@@ -186,13 +223,46 @@ function size(n) {
   }
 }
 
+// What a tree costs, the measure that MAX_PROGRAM limits: its instructions, with a class counted as its items (categories
+// too) and a repeated body as at least 1. It bounds both the work of program() (the copies of an empty body are loop
+// turns too) and the work of one step of a match. It is only compared with a limit, so a huge product is fine.
+function cost(n) {
+  switch (n.t) {
+    case 'one': return n.set.k === 'cls' ? Math.max(1, n.set.items.length) : 1;
+    case 'seq': return n.items.reduce((s, x) => s + cost(x), 0);
+    case 'alt': return n.items.reduce((s, x) => s + cost(x), 0) + 2 * (n.items.length - 1);
+    default: {
+      const s = Math.max(1, cost(n.e));
+      return n.min * s + (n.max === null ? s + 2 : (n.max - n.min) * (s + 1));
+    }
+  }
+}
+
 // A general category is read from the engine's Unicode tables, one code point at a time: each RegExp here takes exactly one
-// code point, so it cannot backtrack.
+// code point, so it cannot backtrack. Every thread of one step reads the same code point, so each category remembers its
+// last answer and is asked at most once per step, however many sets name it.
 const categoryTests = new Map();
 function inCategory(name, code) {
-  let rx = categoryTests.get(name);
-  if (!rx) categoryTests.set(name, (rx = new RegExp(`^\\p{${name}}$`, 'u')));
-  return rx.test(String.fromCodePoint(code));
+  let t = categoryTests.get(name);
+  if (!t) categoryTests.set(name, (t = { rx: new RegExp(`^\\p{${name}}$`, 'u'), code: -1, takes: false }));
+  if (t.code !== code) {
+    t.takes = t.rx.test(String.fromCodePoint(code));
+    t.code = code;
+  }
+  return t.takes;
+}
+// Whether a class takes a code point: a binary search of its sorted ranges, then its categories.
+function inClass(set, code) {
+  const { lo, hi } = set;
+  let a = 0;
+  let b = lo.length - 1;
+  while (a <= b) {
+    const m = (a + b) >> 1;
+    if (code < lo[m]) b = m - 1;
+    else if (code > hi[m]) a = m + 1;
+    else return true;
+  }
+  return set.cats.some((x) => inCategory(x.cat, code) !== x.neg);
 }
 function takes(set, code) {
   switch (set.k) {
@@ -202,9 +272,7 @@ function takes(set, code) {
       // A repeat copies one set into many instructions, and every thread of one step reads the same code point: remember
       // the last answer, so each set is asked once per step.
       if (set.memo === code) return set.memoTakes;
-      const r = set.k === 'cat'
-        ? inCategory(set.name, code) !== set.neg
-        : set.items.some((x) => (x.cat ? inCategory(x.cat, code) !== x.neg : code >= x.lo && code <= x.hi)) !== set.neg;
+      const r = set.k === 'cat' ? inCategory(set.name, code) !== set.neg : inClass(set, code) !== set.neg;
       set.memo = code;
       set.memoTakes = r;
       return r;
@@ -329,13 +397,24 @@ function compile(pattern, limit = MAX_PROGRAM) {
   const end = chars.length > 0 && chars.at(-1) === '$';
   if (end) chars = chars.slice(0, -1);
   let tree;
-  try { tree = parse(chars, start ? 1 : 0); } catch (e) { return { why: e.message }; }
-  const n = size(tree);
-  if (n > limit) return { large: true, tree, start, end, why: `it compiles to more than ${limit} instructions; the limit is ${limit} instructions, and a counted repeat such as {n,m} copies what it repeats` };
-  const prog = program(tree, n);
-  return { tree, start, end, matcher: { test: (value) => run(prog, start, end, String(value)) } };
+  try { tree = parse(chars, start ? 1 : 0, limit); } catch (e) { return { large: e.large === true, why: e.message }; }
+  const c = cost(tree);
+  if (!(c <= limit)) return { large: true, tree, start, end, why: `it compiles to more than ${limit} instructions; ${tooLarge(limit)}` };
+  const prog = program(tree, size(tree));
+  return { tree, start, end, matcher: { test: (value) => run(prog, start, end, String(value)), cost: c } };
 }
 
+// Whether a string has more than max code points. The length in UTF-16 units settles most strings without a count.
+function longer(s, max) {
+  if (s.length <= max) return false;
+  if (s.length > 2 * max) return true;
+  let n = 0;
+  for (const _ of s) if (++n > max) return true;
+  return false;
+}
+
+// Accepted patterns only: a refusal is never kept, so refused patterns cannot fill the memory, and a refusal costs at most
+// the parse of MAX_PATTERN code points.
 const cache = new Map();
 const MAX_CACHE = 1000;
 function cached(key, make) {
@@ -346,15 +425,18 @@ function cached(key, make) {
   return v;
 }
 
-// Create-time check: fails with invalid_schema when the pattern is outside the subset or over the size limit. Returns the
-// matcher. The cache is keyed on strings only: a template key would read ["a"] or 8 as "a" or "8", so a non-string is refused
-// here, before any lookup.
+// Create-time check: fails with invalid_schema when the pattern is outside the subset, longer than MAX_PATTERN code points
+// or over the size limit. Returns the matcher. The cache is keyed on strings only: a template key would read ["a"] or 8 as
+// "a" or "8", so a non-string is refused here, before any lookup. The length is checked before the cache key is made.
 export function checkPattern(pattern, path = '$') {
   if (typeof pattern !== 'string') fail('invalid_schema', `${path}.pattern is not an I-Regexp: a pattern is a string, not ${Array.isArray(pattern) ? 'a list' : typeof pattern}`, HINT);
-  const r = cached(`i\0${pattern}`, () => compile(pattern));
-  if (r.large) fail('invalid_schema', `${path}.pattern is too large: ${r.why}`, 'use smaller repeat counts, or fewer of them');
+  if (longer(pattern, MAX_PATTERN)) fail('invalid_schema', `${path}.pattern is too large: it has more than ${MAX_PATTERN.toLocaleString('en-US')} characters (code points); the limit is ${MAX_PATTERN.toLocaleString('en-US')} characters`, 'write a shorter pattern');
+  const key = `i\0${pattern}`;
+  if (cache.has(key)) return cache.get(key);
+  const r = compile(pattern);
+  if (r.large) fail('invalid_schema', `${path}.pattern is too large: ${r.why}`, 'use smaller repeat counts or classes, or fewer of them');
   if (!r.matcher) fail('invalid_schema', `${path}.pattern is not an I-Regexp: ${r.why}`, HINT);
-  return r.matcher;
+  return cached(key, () => r.matcher);
 }
 
 // The matcher of a stored pattern, { test(value) }. A schema stored before the size limit keeps a linear matcher up to

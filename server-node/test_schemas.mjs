@@ -2,7 +2,7 @@
 // default text of a post with only a block (R-MSG-5). C11: every case of R-SCHEMA-7's Test line, and U+2028, over HTTP.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { MAX_PROGRAM } from '../client/lib/iregexp.mjs';
+import { MAX_PATTERN, MAX_PROGRAM } from '../client/lib/iregexp.mjs';
 import { BUILTIN } from '../client/lib/schemas.mjs';
 import { testServer } from './testkit.mjs';
 
@@ -182,10 +182,26 @@ describe('R-SCHEMA-7 over HTTP', () => {
     assert.deepEqual([await statusOf('dot@1', '😀'), await statusOf('dot@1', ' '), await statusOf('dot@1', '\n'), await statusOf('dot@1', 'ab')], [201, 201, 422, 422]);
   });
 
-  test(`a pattern that compiles to more than ${MAX_PROGRAM} instructions is invalid_schema, and the message names the limit`, async () => {
-    const r = await create('big@1', { type: 'string', pattern: `^[a-z]{${MAX_PROGRAM + 1}}$` });
+  test(`a pattern that compiles to more than ${MAX_PROGRAM} instructions is invalid_schema at once, and the message names the limit`, async () => {
+    const nines = '9'.repeat(400);
+    const items = Array.from({ length: MAX_PROGRAM + 1 }, (_, k) => String.fromCodePoint(0x4E00 + k)).join('');
+    // A repeat of an empty group or of x{0} counts each copy, a count is never read as Infinity, and a class counts its items.
+    for (const pattern of [`^[a-z]{${MAX_PROGRAM + 1}}$`, '((){100000}){100000}', '(){1000000000,}', '(a{0}){99999999}', `a{${nines}}`, `a{${nines},${nines}}`, `(){${nines}}`, `[${items}]`]) {
+      const t = Date.now();
+      const r = await create('big@1', { type: 'string', pattern });
+      assert.deepEqual([r.status, r.body.reason], [400, 'invalid_schema'], pattern.slice(0, 40));
+      assert.match(r.body.message, new RegExp(`the limit is ${MAX_PROGRAM} instructions`));
+      assert.ok(Date.now() - t < 1000, `${pattern.slice(0, 40)}: ${Date.now() - t} ms`);
+    }
+  });
+
+  test(`a pattern longer than ${MAX_PATTERN} code points is invalid_schema before it is parsed`, async () => {
+    const t = Date.now();
+    const r = await create('long@1', { type: 'string', pattern: `[${'b'.repeat(1e6)}]` });
     assert.deepEqual([r.status, r.body.reason], [400, 'invalid_schema']);
-    assert.match(r.body.message, new RegExp(`the limit is ${MAX_PROGRAM} instructions`));
+    assert.match(r.body.message, /the limit is 4,096 characters/);
+    assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+    assert.equal((await create('long@1', { type: 'string', pattern: `${'\\p{Lu}'.repeat(682)}abcd` })).status, 201, `exactly ${MAX_PATTERN}`);
   });
 
   test('matching is linear: ^(a|a)*b$ on 10,000 a and a c answers at once', async () => {
