@@ -150,6 +150,8 @@ const ROUTED = {
   'tasks cancel': [['tasks', 'cancel', T, 'not needed'], ['task.cancel']],
   'tasks assign': [['tasks', 'assign', T, 'claude:1a2b3c4d'], ['task.assign']],
   'tasks needs': [['tasks', 'needs', T, T2], ['task.needs']],
+  'tasks join': [['tasks', 'join', T], ['task.join']],
+  'tasks finish': [['tasks', 'finish', T, '--outcome', 'completed'], ['task.finish']],
   'schemas create': [['schemas', 'create', 'thing@1', '--file', '-'], ['schema.create'], JSON.stringify({ type: 'object' })],
 };
 // More forms of the routed verbs above.

@@ -14,11 +14,13 @@ export const keys = (o) => Object.keys(o ?? {}).sort();
 export const STATUSES = ['ok', 'reread', 'pending', 'unsynced', 'forbidden', 'board_not_found', 'capability_missing', 'marked', 'backoff', 'locked', 'unreachable', 'too_large', 'cursor_expired', 'usage', 'snapshot_incomplete'];
 // A body text past the 20 MiB that a pull read accepts (Revision 4): too large for any pull read.
 export const overCap = () => 'x'.repeat(21 * 1024 * 1024);
-export const BASE_CAPS =['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move'];
+// The capabilities of a 0.4.0 server in production (no test-mode), without board-snapshot: a test turns that one on.
+export const BASE_CAPS = ['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'shared-tasks'];
+const withSnapshot = () => ['batch', 'board-snapshot', ...BASE_CAPS.slice(1)];
 
 // A fake server that lists board-snapshot (G26: a test turns it on explicitly), with the boards given.
 export async function snapFake({ name = 'example', boards = [WEB], snapshot = true } = {}) {
-  const f = await startFake({ name, meta: metaBody(name, { capabilities: snapshot ? [...BASE_CAPS, 'board-snapshot'] : BASE_CAPS }) });
+  const f = await startFake({ name, meta: metaBody(name, { capabilities: snapshot ? withSnapshot() : BASE_CAPS }) });
   for (const b of boards) f.addBoard(b);
   return f;
 }

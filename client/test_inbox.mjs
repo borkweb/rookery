@@ -169,6 +169,9 @@ test('no write path lets another actor change a source card\'s labels', async ()
     ['tasks cancel', ['tasks', 'cancel', C, 'why'], null],
     ['tasks assign', ['tasks', 'assign', C, 'someone'], null],
     ['tasks needs', ['tasks', 'needs', C, O], null],
+    // Shared tasks need a board on a server: on this local board both are refused before anything is read or written.
+    ['tasks join', ['tasks', 'join', C], 'usage'],
+    ['tasks finish', ['tasks', 'finish', C, '--outcome', 'completed'], 'usage'],
     ['label as source:ci through --as', ['label', C, 'env=prod', '--as', 'source:ci'], 'invalid_profile'],
     ['tasks create as source:ci through --as', ['tasks', 'create', C, ...lab, '--as', 'source:ci'], 'invalid_profile'],
   ];
