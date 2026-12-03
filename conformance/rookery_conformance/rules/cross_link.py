@@ -227,7 +227,8 @@ def link_7(r):
     head = r.head()
     r.advance(61000)
     r.eq([x.get("status") for x in refs(r, [t])], ["ready"], "GET /refs after the lapse")
-    r.eq([x.get("previousStatus") for x in notices(r)], ["ready"], "the notice after the unrecorded lapse")
+    r.eq([(x.get("previousStatus"), ((x.get("link") or {}).get("target") or {}).get("status")) for x in notices(r)],
+         [("ready", "claimed")], "the notice's previousStatus and status after the unrecorded lapse")
     r.eq(r.head(), head, "the head after the lapse and the reads")
     r.post(channel="l7c")
     got = notices(r)

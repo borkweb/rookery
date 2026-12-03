@@ -131,10 +131,13 @@ failure there names the clause:
 ## Known limits
 
 - R-FILE-4 and R-FILE-5 compare carol's answer for a file she may not read with her answers for files nobody uploaded: two about one unknown hash and one about a second (DEFAULT D-42). The answers may differ only in the hash, in values derived from it (such as an ETag) and in per-request noise, matched token by token. A key or header that a correct server sends on some answers and not on others, such as a sampled trace header, is in none of the unknown answers when it happens to come only with carol's, so the test then fails at random.
+- In the same comparison, a string that varies between the unknown answers, as per-request noise or as a value derived from the hash, is matched against the tokens that all three share at its start and its end, with anything between. A leak inside that varying middle span passes.
 - The cross-board tests use the same comparison for D-42: stubs, backlinks and search hits against those of other
   items, and `403`s for boards against those for other boards, each masked by its own ID or board name.
-- In the same comparison, a string that varies between the unknown answers, as per-request noise or as a value derived from the hash, is matched against the tokens that all three share at its start and its end, with anything between. A leak inside that varying middle span passes.
 - R-TASK-2 lets unblock and reopen go to `waiting` (and R-NEEDS-5 has the matching clause), but a single task cannot get there over HTTP: a claim needs `ready`, so every need of a task that is later blocked or failed is already `completed`, and `needs` is refused on a blocked or failed task. No test checks those cells. They may matter for shared tasks in wave 4.
+- `inbox-item.schema.json` describes a `link` item as "the link and its target's current status". R-LINK-7 says
+  that a lapse no write has recorded changes the link's status in reads, not the notice, so a notice keeps the
+  recorded status, and R-LINK-7 tests that. The description is a wording issue only, for a later contract pass.
 
 ## coverage.json
 

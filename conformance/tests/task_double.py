@@ -60,6 +60,7 @@ REF = re.compile(r"^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,6
 # Each fault breaks one behavior; the rule test that checks that behavior must fail against it.
 BUGS = {
     "ops_not_served": "every task operation route answers 404 route_not_found",
+    "notice_lazy_status": "a link notice shows its target's status with lazy expiry, not the recorded one (R-LINK-7)",
     "replay_answer_cursor": "a keyed replay of a task create answers with its first answer's cursor (task.ready), not "
                             "task.created's (R-IDEM-2)",
     "replay_stored": "a replayed task create answers with the stored answer's cursor (task.ready), not task.created's",
@@ -1957,11 +1958,15 @@ class TaskDouble:
             if person_of(lk["by"]) != person or lk["board"] not in boards or not self.can_read(person, lk["board"]):
                 continue
             src = self.msgs[lk["from"]]
+            view = self.view_link(lk, person)
+            if "notice_lazy_status" not in self.bugs:
+                # R-LINK-7: a notice keeps the recorded status until a write records a lapse.
+                view["target"]["status"] = self.status_of(self.msgs[lk["to"]], recorded=True)
             items.append((n["seq"], {"id": self.qid(lk["board"], lid), "type": "link", "board": lk["board"],
                                      "channel": src["m"]["channel"], "by": lk["by"], "for": person,
                                      "createdAt": n["at"], "question": "a linked message changed", "options": [],
                                      "recommendation": None, "source": None,
-                                     "link": self.view_link(lk, person), "previousStatus": n["previous"]}))
+                                     "link": view, "previousStatus": n["previous"]}))
         return {"items": [x for _, x in sorted(items, key=lambda p: p[0])], "cursor": self.head()}
 
     def resolve(self, actor, b, mid, body):
