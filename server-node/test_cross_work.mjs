@@ -52,7 +52,7 @@ async function bounded(name, send, { index, grow = () => unrelated(9 * N), scan 
   const b = await work(send);
   assert.ok(a.res.status < 300, `${name}: ${a.res.status} ${JSON.stringify(a.res.body)}`);
   assert.deepEqual(scans([...a.plans, ...b.plans]).filter((d) => d !== scan), [], `${name}: no table scan`);
-  assert.equal(b.rows, a.rows, `${name}: the rows read do not grow with unrelated links`);
+  assert.equal(b.rows, a.rows, `${name}: the rows read do not grow from N to 10 N`);
   if (index) assert.ok(uses(b.plans, index), `${name}: reads through ${index}: ${b.plans.join(' | ')}`);
   return b;
 }
@@ -112,7 +112,11 @@ describe('move work (R-MOVE-1)', () => {
     for (let i = 0; i < n; i++) st.run("INSERT INTO messages (id, board, channel, text, re, by, created_at) VALUES (?, 'alpha', 'w', 't', ?, 'alice', 0)", `msg_rply${tag}${String(i).padStart(8, '0')}`, root);
   });
 
-  test('a move reads the same rows for a thread of N replies as for one of 10 N, and updates them through messages_re', async () => {
+  // The rows check sees a read of each reply into JavaScript. A per-reply step inside SQLite reads no row into
+  // JavaScript and shows SEARCH, not SCAN, in its plan; the one form a plan shows is a correlated subquery, run again
+  // for each row, so no statement of a move may have one. What neither check sees is a quadratic step that SQLite runs
+  // as one uncorrelated statement, such as a self-join of the replies (see the README, "Resource bounds (B4)").
+  test('a move reads the same rows for a thread of N replies as for one of 10 N, updates them through messages_re, and runs no correlated subquery', async () => {
     const small = await post('alpha');
     const big = await post('alpha');
     replies(small, N, 's');
@@ -123,6 +127,7 @@ describe('move work (R-MOVE-1)', () => {
     assert.deepEqual(scans([...a.plans, ...b.plans]), []);
     assert.equal(b.rows, a.rows, 'the replies are not read into JavaScript');
     assert.ok(uses(b.plans, 'messages_re'), b.plans.join(' | '));
+    assert.deepEqual([...a.plans, ...b.plans].filter((d) => /CORRELATED/.test(d)), [], 'no subquery runs once for each reply');
     assert.equal(Number(st.get("SELECT COUNT(*) AS n FROM messages WHERE re = ? AND board = 'beta'", big).n), 10 * N);
   });
 });
@@ -155,20 +160,47 @@ describe('view work (R-VIEW-1 to R-VIEW-3, R-SEARCH-1)', () => {
     assert.ok(uses(b.plans, 'tasks_claims'), b.plans.join(' | '));
   });
 
-  test('a history reads its thread\'s events through events_root', async () => {
+  // Each page below reads at most limit + 1 of the rows it pages over. Between N and 10 N, what it pages over grows
+  // too (the task's own thread, the links to the message, the matching messages), so a read without its LIMIT reads
+  // more rows at 10 N and fails.
+  const LIMIT = 5;
+
+  test('a history page reads limit + 1 of its thread\'s events through events_root, however long the thread', async () => {
     const t = await task();
-    await bounded('history', () => as('alice', 'GET', `/boards/alpha/tasks/${t}/history`), { index: 'events_root (root_id=? AND pos>?)', grow: beta });
+    // n events in t's own thread, after the head.
+    const thread = (n) => st.write(() => {
+      const head = st.head();
+      for (let i = 1; i <= n; i++) st.run("INSERT INTO events (pos, type, board, actor, created_at, message_id, root_id, root_status, channel, payload) VALUES (?, 'message.reacted', 'alpha', 'alice', 0, ?, ?, 'ready', 'q/w', '{}')", head + i, t, t);
+      st.setMeta('head', head + n);
+    });
+    thread(N);
+    const b = await bounded('history', () => as('alice', 'GET', `/boards/alpha/tasks/${t}/history?limit=${LIMIT}`), { index: 'events_root (root_id=? AND pos>?)', grow: async () => { await beta(); thread(9 * N); } });
+    assert.deepEqual([b.res.body.events.length, b.res.body.more], [LIMIT, true]);
   });
 
-  test('backlinks read the message\'s links through links_to', async () => {
+  test('a backlinks page reads limit + 1 of the message\'s links through links_to, however many link to it', async () => {
     const m = await post('alpha');
-    for (let i = 0; i < 3; i++) await as('alice', 'POST', `/boards/beta/messages/${await post()}/links`, { to: `alpha:${m}` });
-    await bounded('backlinks', () => as('alice', 'GET', `/boards/alpha/messages/${m}/backlinks?limit=2`), { index: 'links_to', grow: beta });
+    // n links to m, each from its own new message on beta.
+    let k = 0;
+    const linksTo = (n) => st.write(() => {
+      for (let i = 0; i < n; i++, k++) {
+        const id = `msg_blnk${String(k).padStart(8, '0')}`;
+        st.run("INSERT INTO messages (id, board, channel, text, by, created_at) VALUES (?, 'beta', 'w', 't', 'alice', 0)", id);
+        st.run("INSERT INTO links (id, from_id, to_id, by, person, created_at, seen) VALUES (?, ?, ?, 'alice', 'alice', 0, 'message')", `lnk_blnk${String(k).padStart(8, '0')}`, id, m);
+      }
+    });
+    linksTo(N);
+    const b = await bounded('backlinks', () => as('alice', 'GET', `/boards/alpha/messages/${m}/backlinks?limit=${LIMIT}`), { index: 'links_to', grow: async () => { await beta(); linksTo(9 * N); } });
+    assert.equal(b.res.body.backlinks.length, LIMIT);
+    assert.ok(b.res.body.next);
   });
 
-  test('search walks the messages inside SQLite and reads only its hits into JavaScript (see the README, "Resource bounds")', async () => {
-    await as('alice', 'POST', '/boards/alpha/messages', { channel: 'w', text: 'a quokka' });
-    const b = await bounded('search', () => as('alice', 'GET', '/search?q=quokka&limit=1'), { grow: beta, scan: 'SCAN messages' });
-    assert.deepEqual(b.res.body.hits.map((h) => h.message.text), ['a quokka']);
+  test('search walks the messages inside SQLite and reads only limit + 1 hits into JavaScript, however many match (see the README, "Resource bounds")', async () => {
+    const one = (await as('alice', 'POST', '/boards/alpha/messages', { channel: 'w', text: 'a quokka' })).body.message.id;
+    const matching = (n) => st.write(() => cloneTask(st, one, n, { prefix: 'qkka' }));
+    matching(N);
+    const b = await bounded('search', () => as('alice', 'GET', `/search?q=quokka&limit=${LIMIT}`), { grow: async () => { await beta(); matching(9 * N); }, scan: 'SCAN messages' });
+    assert.equal(b.res.body.hits.length, LIMIT);
+    assert.ok(b.res.body.next);
   });
 });

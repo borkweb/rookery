@@ -115,6 +115,17 @@ describe('links (R-LINK-1, R-LINK-8, R-PERM-5)', () => {
     assert.equal(JSON.stringify(ev.payload).includes('"message"'), false, 'no target message in the payload');
   });
 
+  test('R-ID-4: a link target may be a plain ID, <board>:<id> or <server>:<board>:<id>, and GET /refs takes both qualified forms; an empty refs entry is 400 usage', async () => {
+    const src = await post();
+    const [x, y, z] = [await post(), await post(), await post()];
+    const tos = [];
+    for (const to of [x, `beta:${y}`, `test:beta:${z}`]) tos.push((await link(src, to)).body.link.to);
+    assert.deepEqual(tos, [`test:beta:${x}`, `test:beta:${y}`, `test:beta:${z}`]);
+    const refs = await as('alice', 'GET', `/refs?ids=beta:${x},test:beta:${y}`);
+    assert.equal(refs.status, 200);
+    assert.deepEqual(reason(await as('alice', 'GET', `/refs?ids=beta:${x},`)), [400, 'usage'], 'as the client refuses parseRef(\'\') (see "Spec questions")');
+  });
+
   test('R-LINK-9, R-ID-5: a link and GET /refs that name another server get 400 cross_server_reference', async () => {
     const src = await post();
     assert.deepEqual(reason(await link(src, `other:beta:${src}`)), [400, 'cross_server_reference']);

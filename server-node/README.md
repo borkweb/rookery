@@ -452,18 +452,27 @@ How each is kept bounded:
 
 ## Resource bounds (B4)
 
-The cross-board routes follow the same two forms. `test_cross_work.mjs` (in `npm run test:server`) counts the work of
-a link add, a link read, a notice resolve, `GET /refs`, a move, counts, history, backlinks and search at N and 10 N,
-with unrelated links, tasks, claimed tasks, cards, posts and events grown between the two: each statement must use
-its named index and scan no table, and read the same rows into JavaScript at 10 N as at N (search: only its hits).
-`bounds_cross.mjs` (`npm run test:bounds`, after `bounds_tasks.mjs`; about 5 s) times each case over HTTP against a
-server in its own process: the median of 3 runs at full size against the median of 5 at a tenth, at most 15 times; a
-batch of `maxBatchOps` ops must let a `GET /meta` beside it answer in under half its time; every request must end
-within 5 s.
+The cross-board routes follow the same two forms, but only the batch is timed.
+
+- `test_cross_work.mjs` (in `npm run test:server`) counts the work of a post, a status change of a linked task, a
+  link add, the thread view, the link list, `GET /refs`, the inbox, a move, counts, history, backlinks and search at
+  N and 10 N, with unrelated links, tasks, claimed tasks, cards, posts and events grown between the two. Each
+  statement must use its named index and scan no table, and read the same rows into JavaScript at 10 N as at N.
+  Between N and 10 N, what each page pages over grows too: the task's own thread for history, the links to the
+  message for backlinks and the matching messages for search, so a page that loses its `LIMIT` reads more rows and
+  fails. A move of 10 N replies must read the same rows as one of N, and no statement of it may run a correlated
+  subquery.
+- `bounds_cross.mjs` (`npm run test:bounds`, after `bounds_tasks.mjs`; about 15 s) times the batch over HTTP against
+  a server in its own process: the median of 3 runs against the median of 5 baseline runs in the same run, at most 15
+  times, with a `GET /meta` beside each batch that must answer in under half its time, and every batch within 5 s.
+  The other B4 requests answer in under 10 ms at full size, below the 10 ms floor of a baseline, so a timed ratio
+  would be a fixed wall-clock gate: the counted test carries them alone. Their times in the table below were measured
+  once, as information.
 
 | Input | Bound | Over the bound | Measured at the bound |
 | --- | --- | --- | --- |
-| Ops of a batch | `maxBatchOps` (100 by default) (R-BATCH-7) | `400 usage`, nothing applied | 100 posts: 466 to 485 ms, `GET /meta` beside it 1 to 5 ms; with every `dependsOn` (4,950 indexes), the same |
+| Ops of a batch | `maxBatchOps` (100 by default, at most 1,000 by config) (R-BATCH-7) | `400 usage`, nothing applied | 100 posts: 427 to 485 ms, `GET /meta` beside it 1 to 5 ms; with every `dependsOn` (4,950 indexes), the same |
+| What one batch can do | `maxBatchOps` times one request's bound: at 100 ops, 10,000 card links (100 cards of `MAX_CARD_LINKS`), or 100,000 notice writes (100 claims and releases of a task with `MAX_LINKS` links, each replacing the same 1,000 notices); at the configured maximum of 1,000 ops, ten times as many | | 100 cards of 100 links: 1,064 to 1,190 ms, `GET /meta` beside it 2 to 13 ms, against about 590 ms for 10 links each; 100 claims and releases with 1,000 links: 1,300 to 1,420 ms, `GET /meta` 6 to 9 ms, against about 1,040 ms with 100 links (`bounds_cross.mjs`). At 1,000 ops a batch takes about ten times as long, and `GET /meta` still answers between its ops |
 | `dependsOn` of one op | distinct indexes of earlier ops, so at most the op's own index (R-BATCH-9) | `400 usage`, nothing applied | in the row above |
 | Matching work of a batch | one match budget for the whole batch (ruling 7) | the op that passes it: `422 invalid_block` | |
 | Labels set by a batch op | the label cap of a message, on each op that sets labels (post, reply, label, card, task create) | that op: `400 invalid_label` | |
@@ -483,6 +492,11 @@ within 5 s.
 - **A move.** One update for the root and one for its replies (`messages_re`), plus its task and source card key,
   and two events; links need no update (a link's board is its source's board), and no row comes into JavaScript for
   each reply. A move sets no label, so the label cap does not apply to it; a batch's `message.move` op is the same.
+  The counted test sees a read of each reply into JavaScript, and a correlated subquery run for each reply. What
+  neither it nor any timed test sees is a quadratic step that SQLite runs as one uncorrelated statement, such as a
+  self-join of the replies.
+- **Pages.** History, backlinks and search each read at most `limit` + 1 rows of what they page over, through
+  `LIMIT` in SQL; `test_cross_work.mjs` pins this by growing what they page over.
 - **Link notices.** A status change opens a notice for each link to the message and its root, through `links_to`.
   `MAX_LINKS` bounds them.
 - **A batch.** Each op is one request's work, through the same runner, with a turn of the event loop before each op,
@@ -521,11 +535,16 @@ change.
 | How many links a message may have. R-LINK has no limit, and a status change opens a notice for every link to the message (R-LINK-7). | At most 1,000 links from one message and 1,000 to one message; the next gets `400 usage`, with a message that names the limit. |
 | How many IDs one `GET /refs` may name. | At most 500; more gets `400 usage`. |
 | How many links one card may make (R-CARD-7). | At most 100; more gets `400 usage`, and nothing is written. |
-| The messages one search reads. R-SEARCH-1 asks for a substring match on the folded text, which no index serves. | The search walks every message of the store, newest first, until it has `limit` + 1 hits: linear in the store when hits are few (about 10 ms over 100,000 messages). Not ruled: open for a contract bound (a cap on the messages walked, with a sign of the cut) or acceptance with this measurement; a full-text index would change what a substring matches. |
-| A search, backlinks or history `limit` over `maxPageSize`. The conformance suite's double refuses it with `400 usage`. | Served as `maxPageSize`, as on `GET /events` and `threads`. Not ruled: a departure from the double. |
-| A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). The conformance double overwrites only `target.status`, and shows the lapsed `task`. |
+| The messages one search reads. R-SEARCH-1 asks for a substring match on the folded text, which no index serves. | The search walks every message of the store, newest first, until it has `limit` + 1 hits: linear in the store when hits are few (about 10 ms over 100,000 messages). Accepted with this measurement, as for the list filters; a full-text index would change what a substring matches. |
+| A search, backlinks or history `limit` over `maxPageSize`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
+| A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
 | A batch op whose single endpoint this server does not serve (`task.join`, `task.finish` without `shared-tasks`). | A route error: `404 route_not_found` for the whole batch, nothing applied (R-BATCH-8). |
+| A batch `link.remove` names a link only, but its single endpoint's path also names the link's source message (R-BATCH-5), and R-LINK-8 answers an unknown link with `404 link_not_found`. | Ruled: the op finds the source from the link only when that message is on the op's board now. An unknown link, a link from another board and a link whose source moved off the board all get `404 link_not_found`, whose text names only the link ID sent, so the answer shows nothing of a board the person may not read (D-42). |
+| Whether a source card's `links` (R-CARD-7) count as its content on an update (R-SOURCE-2). | Ruled: they do. An update that adds a link is a change: not `replayed`, it emits the `link.added` events, and its `cursor` is the last of them (R-EVT-9). An update with the same content and the same links is a replay that emits nothing. A card's `cursor`, and its key replay's, is always the write's last event, its `link.added` events included. |
+| An empty entry in `GET /refs` `ids`, such as a trailing comma. R-LINK-5 is silent. | `400 usage`, as the reference client refuses `parseRef('')`. An empty entry counts toward the 500. |
+| R-MOVE-4's `409 message_moved` puts the new qualified ID, with its board, in `next`, also for a reader of the old board who cannot read the new one. | As the rule says: `next` names the new board. |
+| A lone surrogate, or a non-finite number, inside one batch op's body. R-BATCH-8 applies argument errors to each op alone; R-MSG-14 applies to the request body. | The batch body is not I-JSON, so the whole batch gets `400 usage` and nothing is applied, as the rule for request bodies says. |
 | A batch whose own `Rookery-Agent` header is set. | Ignored: each op's `agent` sets its actor (R-BATCH-4). |
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
 | R-SOURCE-2 lists what a source card update replaces (the block, the text, the status and the inbox) and says nothing of attachments. R-MSG-7 makes attachments immutable apart from that update. | An update sets the attachments as a new card with the same content would: the request's attachments, then each file of its proof (R-PROOF-9), with their file references. So the card attaches the file its block names, and a reader of the board reads that file through it. Test: `test_cards.mjs`, "an update with file proof attaches the file, as a new card does, and the board reads it". |
@@ -586,12 +605,12 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-PERM-2 | B1 | test_messages.mjs |
 | R-PERM-3 | B1 | test_messages.mjs, test_handshake.mjs, test_writes.mjs, test_schemas.mjs (post, reply, edit, delete, react, label, reads, schemas; the task operations come with B3) |
 | R-PERM-4 | B1 | test_messages.mjs |
-| R-PERM-5 | B1 | test_events.mjs (events; inbox and refs come with B3 and B4) |
+| R-PERM-5 | B1 | test_events.mjs (events), test_links.mjs (link events and refs, B4) |
 | R-PERM-6 | B1 | test_messages.mjs |
 | R-ID-1 | B1 | test_messages.mjs |
 | R-ID-2 | B2 | test_messages.mjs (post), test_writes.mjs (reply); card and task create come with B3 |
 | R-ID-3 | B1 | test_messages.mjs; fixture `post` |
-| R-ID-4 | B1 | test_messages.mjs (the path segment; needs, links and refs come with B3 and B4) |
+| R-ID-4 | B1 | test_messages.mjs (the path segment), test_links.mjs (links and refs, B4) |
 | R-ID-5 | B1 | test_messages.mjs, test_events.mjs |
 | R-ID-6 | B1 | test_messages.mjs (`ref`; needs, links and inbox IDs come with B3 and B4) |
 | R-MSG-1 | B1 | test_messages.mjs; fixture `post` |

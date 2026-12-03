@@ -71,6 +71,30 @@ describe('cards (R-CARD)', () => {
     assert.equal((await card({ channel: 'c7/cap', links: Array.from({ length: 100 }, () => `beta:${target}`) })).status, 201, '100 links pass');
   });
 
+  test('R-EVT-9, R-CARD-7: a card\'s cursor is its last event, link.added included, and so is its key replay\'s', async () => {
+    const t = async () => (await s.req('POST', '/boards/beta/messages', { person: 'alice', body: { channel: 'c7', text: 't' } })).body.message.id;
+    const [x, y] = [await t(), await t()];
+    const r = await card({ channel: 'c7/cursor', links: [`beta:${x}`, `beta:${y}`] }, { key: 'c7-cursor' });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.cursor, await head(), 'the cursor of the second link.added');
+    const again = await card({ channel: 'c7/cursor', links: [`beta:${x}`, `beta:${y}`] }, { key: 'c7-cursor' });
+    assert.deepEqual([again.status, again.body.replayed, again.body.cursor], [200, true, r.body.cursor]);
+  });
+
+  test('R-SOURCE-2, R-CARD-7, R-EVT-1: a source card\'s links are its content: a new link is a change, and the same links again are a replay that emits nothing', async () => {
+    const target = (await s.req('POST', '/boards/beta/messages', { person: 'alice', body: { channel: 'c7', text: 't' } })).body.message.id;
+    const body = { ...SRC, sourceRef: 'L-1', channel: 'c7/src' };
+    assert.equal((await card(body, AS_SOURCE)).status, 201);
+    const h = await head();
+    const linked = await card({ ...body, links: [`beta:${target}`] }, AS_SOURCE);
+    assert.deepEqual([linked.status, linked.body.replayed, linked.body.cursor], [200, undefined, await head()]);
+    assert.deepEqual(await types(h), ['link.added'], 'the same content with a new link: its link.added, no message.edited');
+    const h2 = await head();
+    const same = await card({ ...body, links: [`beta:${target}`] }, AS_SOURCE);
+    assert.deepEqual([same.status, same.body.replayed, same.body.cursor], [200, true, h2]);
+    assert.equal(await head(), h2, 'a replay emits nothing');
+  });
+
   test('R-PREC-2: a card checks invalid_block, proof_missing_file, proof_required, proof_failed, then message_exists', async () => {
     const missing = `file_${'0'.repeat(64)}`;
     assert.deepEqual(reason(await card({ proof: [{ kind: 'file', fileId: missing }, { kind: 'video' }] })), [422, 'invalid_block']);

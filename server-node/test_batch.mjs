@@ -66,8 +66,35 @@ describe('the batch (R-BATCH)', () => {
       op('link.remove', {}, { target: `alpha:${lid}` }),
       op('link.remove', {}, { target: lid }),
     ]);
-    assert.deepEqual(outcomes(r), [[200, null], [200, null], [404, 'message_not_found']], 'a removed link names no source message');
+    assert.deepEqual(outcomes(r), [[200, null], [200, null], [404, 'link_not_found']], 'a removed link is an unknown link');
     assert.equal(r.body.results[1].result.link.id, lid);
+  });
+
+  test('D-42, R-LINK-8: a link.remove of a link from a board carol cannot read, of one whose source moved away, and of an unknown link answer the same 404 link_not_found, headers included', async () => {
+    const link = async (board) => {
+      const src = (await as('alice', 'POST', `/boards/${board}/messages`, { channel: 'd42', text: 's' })).body.message.id;
+      const to = (await as('alice', 'POST', `/boards/${board}/messages`, { channel: 'd42', text: 't' })).body.message.id;
+      return { src, lid: (await as('alice', 'POST', `/boards/${board}/messages/${src}/links`, { to })).body.link.id };
+    };
+    const hidden = (await link('alpha')).lid;
+    const away = await link('beta');
+    assert.equal((await as('alice', 'POST', `/boards/beta/messages/${away.src}/move`, { to: 'alpha' })).status, 200);
+    const unknown = `lnk_${'0'.repeat(hidden.length - 4)}`;
+    const answers = [];
+    for (const lid of [hidden, away.lid, unknown]) {
+      const r = await batch([op('link.remove', {}, { target: lid, board: 'beta' })], { person: 'carol' });
+      const headers = Object.fromEntries(r.headers);
+      assert.ok(Object.keys(headers).length > 2, 'the headers are compared');
+      delete headers.date;
+      delete headers['content-length'];
+      answers.push(JSON.stringify([r.status, headers, r.body]).replaceAll(lid, '<link>'));
+    }
+    assert.equal(answers[0], answers[2], 'a hidden link answers as an unknown one');
+    assert.equal(answers[1], answers[2], 'a link whose source moved away answers as an unknown one');
+    assert.match(answers[2], /"status":404,"error":\{[^}]*"reason":"link_not_found"/);
+    assert.ok(!answers[0].includes('msg_'), 'no message ID in the answer');
+    const mine = await batch([op('link.remove', {}, { target: away.lid, board: 'alpha' })]);
+    assert.deepEqual(outcomes(mine), [[200, null]], 'on the source\'s board now, alice removes it');
   });
 
   test('R-BATCH-4: an op\'s agent sets its actor, an invalid one fails that op alone, and an op key is scoped to its actor', async () => {

@@ -138,7 +138,13 @@ function writeCard(ctx, a) {
   const text = cardText(a);
   if (old) {
     const out = updateSourceCard(ctx, old, a, block, text, cardAttachments(ctx, a, p));
-    cardLinks(ctx, messageRow(ctx.store, old.id), targets);
+    // A source card's links are its content too (SQ-2): an update that adds a link is a change, not a replay, and its
+    // cursor is its last event (R-EVT-9). The same content with the same links stays a replay that emits nothing.
+    const last = cardLinks(ctx, messageRow(ctx.store, old.id), targets);
+    if (last !== null) {
+      out.body.cursor = cursorOf(last);
+      delete out.body.replayed;
+    }
     return out;
   }
   if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
@@ -156,17 +162,21 @@ function writeCard(ctx, a) {
   if (a.key) ctx.store.run('INSERT INTO source_cards (board, source, ref, id) VALUES (?, ?, ?, ?)', ctx.board, a.key.source, a.key.ref, row.id);
   addFileRefs(ctx, row.id, atts);
   const stored = messageRow(ctx.store, row.id);
-  const pos = emit(ctx, { type: 'message.posted', board: ctx.board, row: stored });
-  cardLinks(ctx, stored, targets);
+  const emitted = emit(ctx, { type: 'message.posted', board: ctx.board, row: stored });
+  // R-EVT-9: the cursor is the write's last event, its link.added events included.
+  const pos = cardLinks(ctx, stored, targets) ?? emitted;
   return { status: 201, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(stored), cursor: cursorOf(pos) }, created: { objectId: row.id, cursor: pos } };
 }
 
 // R-CARD-7: the card's links, made as R-LINK-1 makes them, in the card's step. A link the person already has replays.
+// Returns the position of the last link.added, or null when it made no link.
 function cardLinks(ctx, card, targets) {
+  let last = null;
   for (const to of targets) {
     const { link, created } = addLink(ctx, card, to);
-    if (created) emit(ctx, { type: 'link.added', board: card.board, row: card, payload: { link: linkOf(ctx, link, null, { stub: true }) } });
+    if (created) last = emit(ctx, { type: 'link.added', board: card.board, row: card, payload: { link: linkOf(ctx, link, null, { stub: true }) } });
   }
+  return last;
 }
 
 // A card's attachments: the request's, then each proof file not among them (R-PROOF-9).

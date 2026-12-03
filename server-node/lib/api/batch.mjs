@@ -9,12 +9,13 @@
 // once, by the HTTP layer, so their errors refuse the whole batch (R-BATCH-8).
 import { setImmediate as turn } from 'node:timers/promises';
 import { ApiError, fail, usage } from '../errors.mjs';
-import { linkRow } from '../links.mjs';
-import { cursorOf } from '../model.mjs';
+import { LINK_ID_RE, linkRow } from '../links.mjs';
+import { cursorOf, messageRow } from '../model.mjs';
 import { runOp } from '../ops.mjs';
+import { routes as linkRoutes } from './links.mjs';
 
-// The single endpoint of each op: its method and its path under /boards/{board}/. {t} is the target; for link.remove
-// {m} is the link's source message.
+// The single endpoint of each op: its method and its path under /boards/{board}/. {t} is the target. link.remove,
+// whose path also names the link's source message {m}, which the op does not send, runs through removeById below.
 const TASK_OPS = ['claim', 'join', 'renew', 'release', 'complete', 'fail', 'block', 'unblock', 'reopen', 'cancel', 'assign', 'needs', 'break', 'finish'];
 export const BATCH_OPS = {
   'message.post': ['POST', 'messages'],
@@ -36,9 +37,23 @@ export const BATCH_OPS = {
   ...Object.fromEntries(TASK_OPS.map((n) => [`task.${n}`, ['POST', `tasks/{t}/${n}`]])),
 };
 
-// A message ID that names no message, for link.remove of a link the server does not hold: its single endpoint then
-// answers as for any path that names no message.
-const NO_MESSAGE = 'msg_00000000';
+// link.remove by link ID alone: the single endpoint's route, with its board, permission and idempotency steps, which
+// finds the source message from the link only when that message is on the op's board now. An unknown link, a link
+// from another board and a link whose source moved off the board get the same 404 link_not_found (R-LINK-8), whose
+// text names only the ID the client sent, so the answer shows nothing of a board the person may not read (D-42).
+const removeLink = linkRoutes.find((r) => r.name === 'removeLink');
+const removeById = {
+  ...removeLink,
+  name: 'batchRemoveLink',
+  path: null,
+  args: (ctx, input) => ({ linkId: input.params.linkId, raw: input.params.raw }),
+  run(ctx, a) {
+    const l = LINK_ID_RE.test(a.linkId) ? linkRow(ctx.store, a.linkId) : null;
+    const from = l ? messageRow(ctx.store, l.from_id) : null;
+    if (!from || from.board !== ctx.board) fail('link_not_found', `no link ${a.raw.slice(0, 80)}`, 'list the links with GET .../links');
+    return removeLink.run(ctx, { id: from.id, raw: from.id, linkId: a.linkId });
+  },
+};
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -50,8 +65,8 @@ function resolve(ctx, o) {
   if (template.includes('{t}')) {
     if (typeof o.target !== 'string' || o.target === '' || o.target.includes('/')) return new ApiError('usage', `op ${o.op} needs a target, a message or link ID`, 'send target');
     const t = o.target.split(':').at(-1);
-    path = path.replace('{t}', encodeURIComponent(o.op.startsWith('link.re') ? t : o.target));
-    if (template.includes('{m}')) path = path.replace('{m}', linkRow(ctx.store, t)?.from_id ?? NO_MESSAGE);
+    if (o.op === 'link.remove') return { route: removeById, params: { board: o.board, linkId: t, raw: o.target } };
+    path = path.replace('{t}', encodeURIComponent(o.op === 'link.resolve' ? t : o.target));
   }
   const full = `/boards/${encodeURIComponent(o.board)}/${path}`;
   for (const r of ctx.app.routes) {
