@@ -188,6 +188,7 @@ BUGS = {
     "stub_event_board_only": "GET /events?ids= leaves out the events of a thread's replies (R-LINK-6)",
     "notice_on_lapse": "an inbox read opens a link notice for a lapse that no write has recorded (R-LINK-7)",
     "notice_keeps_first": "a replaced link notice keeps the first notice's previousStatus (R-LINK-7)",
+    "refs_skip_empty": "GET /refs skips an empty entry in ids instead of refusing it (R-LINK-5)",
     "link_event_full_target": "link.added and link.removed carry the target as the actor may read it, so every "
                               "reader of the source board sees a full target (R-PERM-5)",
     "batch_link_remove_leaks": "a batch link.remove finds the link's source on any board, so a hidden link answers "
@@ -2238,7 +2239,8 @@ class TaskDouble(McpMixin):
 
     def refs(self, actor, q):
         out = []
-        for ref in [x for x in (q.get("ids") or "").split(",") if x]:
+        # An empty entry, as in ids=alpha:<id>, is no ID: 400 usage, as the reference client and server-node answer.
+        for ref in [x for x in (q.get("ids") or "").split(",") if x or "refs_skip_empty" not in self.bugs]:
             b, mid = self.parse_ref(ref, None)
             rec = self.msgs.get(mid)
             if rec is None or (b and rec["board"] != b):

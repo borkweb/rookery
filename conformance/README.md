@@ -112,7 +112,7 @@ failure there names the clause:
 | R-LINK-2 | The status of a card (its `rookery.status`), a plain message and a deleted message, beside the line's task. |
 | R-LINK-3 | The `kind` of a task, a card and a message, and their `message` and `task` against the thread view. |
 | R-LINK-4 | D-42: carol's stub of a labelled task with a reply equals her stubs of two plain tasks, up to the ID, and the headers of her link lists match, masked by source and target IDs. |
-| R-LINK-5 | The answer follows the order of `ids`, and an unknown ID gets `404 message_not_found`. |
+| R-LINK-5 | The answer follows the order of `ids`, and an unknown ID gets `404 message_not_found`. The rule is silent on an empty entry; as ruled, `ids=beta:<id>,` gets `400 usage`, as the reference client and server-node answer. |
 | R-LINK-6 | The events of the thread's replies, and the keys of each stub event against a reader's event. |
 | R-LINK-7 | Resolving an unknown link gets `404 link_not_found`. Each resolve sends `dismiss: true`, which R-INBOX-6 requires. During a lapse that no write has recorded, a notice's whole `link.target` is the recorded one: its `status` and its `task.state`. |
 | R-LINK-8 | A remover who may not remove the link gets `404 link_not_found` first, once it is gone. |

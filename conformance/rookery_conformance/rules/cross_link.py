@@ -182,6 +182,7 @@ def link_5(r):
     unknown = "msg_" + "0" * 19 + "9"
     r.expect(refs(r, [f"beta:{b}", f"beta:{unknown}"], who="carol", expect=None), 404, "message_not_found",
              "GET /refs with an unknown ID")
+    r.expect(refs(r, [f"beta:{b}", ""], who="carol", expect=None), 400, "usage", "GET /refs with an empty entry last")
 
 
 @rule("R-LINK-6 GET /events?ids= returns a thread's events from every board, as stubs with an empty payload on a "

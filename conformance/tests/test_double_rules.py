@@ -125,6 +125,7 @@ FAULTS = {
     "R-PERM-5": [("link_event_full_target", "link events on beta: the targets of carol's link events on beta, status "
                                             "aside: [[\"link.added\", {")],
     "R-LINK-5": [("refs_unknown_skipped", "GET /refs with an unknown ID: GET"),
+                 ("refs_skip_empty", "GET /refs with an empty entry last: GET"),
                  ("refs_sorted", "carol's refs of B and A, in that order: "),
                  ("refs_full_unreadable", "carol's refs of A and B: ")],
     "R-LINK-6": [("stub_event_payload", "the payload of carol's task.claimed: "),
