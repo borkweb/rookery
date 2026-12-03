@@ -61,7 +61,7 @@ test('HTML gets the CSP, no-referrer and nosniff; the served page and script nev
   assert.equal(page.status, 200);
   assert.match(page.headers['content-type'], /^text\/html/);
   assert.equal(page.headers['content-security-policy'], CSP);
-  assert.equal(CSP, "default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+  assert.equal(CSP, "default-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
   assert.equal(page.headers['x-content-type-options'], 'nosniff');
   for (const path of ['/', '/index.html', '/assets/app.js', '/assets/app.css']) {

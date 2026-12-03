@@ -6,6 +6,9 @@
 // load something: fetch(), new Request(), XMLHttpRequest's open(), EventSource, WebSocket, Worker, sendBeacon,
 // importScripts, a dynamic or static import, a <script src> or <link href> written as HTML or as a JSX element
 // (`jsx("link", {href: ...})`), a .src or .href assignment, setAttribute("src" | "href", ...), and a CSS url() or @import.
+// It also looks at the ways the page could leave for another origin: a <form action> (as HTML or JSX) and an .action
+// assignment, a <meta http-equiv="refresh">, location = ..., location.assign() and location.replace(). The CSP has
+// form-action 'self', since form-action does not fall back to default-src; navigation is outside what a CSP governs.
 // A sink fails the test when its URL argument is a string or template literal that starts with a scheme (https:, wss: and
 // so on, except data: and blob:, which load nothing from a server) or with // (protocol-relative).
 //
@@ -31,7 +34,7 @@ const TEXT = new Set(['.html', '.js', '.css', '.svg']);
 const FONTS = new Set(['.woff2']);
 
 // A URL that leaves the page's origin: a scheme other than data: and blob:, or // (a browser reads /\ as // too). A
-// JavaScript string may write / as \/ or /.
+// JavaScript string may write / as \/ or \u002f.
 function offOrigin(raw) {
   const url = raw.trim().replace(/\\u002f/gi, '/').replace(/\\\//g, '/');
   if (/^(?:data|blob):/i.test(url)) return false;
@@ -67,12 +70,16 @@ const JS_SINKS = [
   ['a static import', /\bimport\s*(?=["'`])/g],
   ['a static import', /\bfrom\s*(?=["'`])/g],
   ['XMLHttpRequest open()', /\.open\s*\(\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[A-Za-z_$][\w$]*)\s*,\s*/g],
-  ['a JSX <script> or <link>', new RegExp(`\\(\\s*${Q}(?:script|link)${Q}\\s*,\\s*\\{[^{}]*?\\b(?:src|href)\\s*:\\s*`, 'g')],
-  ['a .src or .href assignment', /\.(?:src|href)\s*=(?![=>])\s*/g],
+  ['a JSX <script>, <link> or <form>', new RegExp(`\\(\\s*${Q}(?:script|link|form)${Q}\\s*,\\s*\\{[^{}]*?\\b(?:src|href|action)\\s*:\\s*`, 'g')],
+  ['a .src, .href or .action assignment', /\.(?:src|href|action)\s*=(?![=>])\s*/g],
+  ['a location assignment', /(?<![\w$])location\s*=(?![=>])\s*/g],
+  ['location.assign() or replace()', /(?<![\w$])location\s*\.\s*(?:assign|replace)\s*\(\s*/g],
   ['setAttribute()', new RegExp(`\\bsetAttribute\\s*\\(\\s*${Q}(?:src|href)${Q}\\s*,\\s*`, 'g')],
 ];
-// A <script src> or <link href>, in HTML or inside a script's string; the value may be quoted, and in a script escaped.
-const TAG_SINK = /<(script|link)\b[^>]*?\s(src|href)\s*=\s*\\?["']?\s*([^"'\s>\\]*(?:\\\/[^"'\s>\\]*)*)/gi;
+// A <script src>, <link href> or <form action>, in HTML or inside a script's string; the value may be quoted, and in a
+// script escaped. A <meta http-equiv="refresh"> names its URL inside content.
+const META_REFRESH = /<meta\b[^>]*?http-equiv\s*=\s*\\?["']?refresh\b[^>]*>/gi;
+const TAG_SINK = /<(script|link|form)\b[^>]*?\s(src|href|action)\s*=\s*\\?["']?\s*([^"'\s>\\]*(?:\\\/[^"'\s>\\]*)*)/gi;
 const CSS_SINKS = [
   ['CSS url()', /\burl\(\s*\\?["']?\s*([^"')\s\\]*)/gi],
   ['CSS @import', /@import\s+(?:url\(\s*)?["']?\s*([^"')\s;]*)/gi],
@@ -87,6 +94,10 @@ function sinks(text, ext) {
     }
   }
   for (const m of text.matchAll(TAG_SINK)) out.push({ sink: `<${m[1].toLowerCase()} ${m[2].toLowerCase()}>`, url: m[3], at: m.index });
+  for (const m of text.matchAll(META_REFRESH)) {
+    const url = /\bcontent\s*=\s*\\?["']?\s*[0-9.]*\s*[;,]?\s*url\s*=\s*['"]?([^"'\s>\\;]*)/i.exec(m[0]);
+    out.push({ sink: '<meta refresh>', url: url ? url[1] : null, at: m.index });
+  }
   if (ext !== '.js') {
     for (const [sink, re] of CSS_SINKS) for (const m of text.matchAll(re)) out.push({ sink, url: m[1], at: m.index });
   }
@@ -139,6 +150,7 @@ test('rookery ui sends the page with a CSP that limits its requests to its own o
   const csp = page.headers['content-security-policy'];
   const directives = Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v.join(' ')]));
   assert.equal(directives['connect-src'], "'self'");
+  assert.equal(directives['form-action'], "'self'", 'form-action does not fall back to default-src, so it is set');
   assert.equal(directives['default-src'], "'self'", 'scripts, styles and fonts fall back to the own origin');
   assert.equal(directives['img-src'], "'self'");
   assert.ok(!/https?:|\*/.test(csp), 'the CSP names no other origin and no wildcard');
@@ -153,6 +165,8 @@ test('the Markdown library\'s scheme tables and other URL strings are data, not 
   assert.deepEqual(offOriginSinks(md, '.js'), []);
   // A URL string outside a sink, a relative path, a variable and a comparison are not flagged.
   assert.deepEqual(offOriginSinks('const s = "https://example.com"; fetch("/meta"); fetch(e, {}); fetch(`/files/${id}`); a.href==="https://x"', '.js'), []);
+  assert.deepEqual(offOriginSinks('location.href==="https://x"; x.location=y; location.assign("/boards"); f.action="/post"; location=`#/inbox`', '.js'), []);
+  assert.deepEqual(offOriginSinks('<meta http-equiv="refresh" content="0;url=/index.html"><form action="/post"></form>', '.html'), []);
 });
 
 test('the check fails on fetch("https://example.com"), and on each other kind of request to another origin, added to a copy of the bundle', () => {
@@ -186,6 +200,15 @@ test('the check fails on fetch("https://example.com"), and on each other kind of
     ['.css', css, "b{background:url('//example.com/x.png')}"],
     ['.css', css, '@import "https://example.com/x.css";'],
     ['.svg', svg, '<style>@import url(https://example.com/x.css);</style>'],
+    ['.html', html, '<form action="https://example.com/post" method="post"></form>'],
+    ['.js', app, 'f.action="https://example.com/post"'],
+    ['.js', app, '(0,k.jsx)(`form`,{method:`post`,action:`https://example.com/post`})'],
+    ['.html', html, '<meta http-equiv="refresh" content="0;url=https://example.com/">'],
+    ['.js', app, 'el.innerHTML=`<meta http-equiv="refresh" content="5; URL=//example.com">`'],
+    ['.js', app, 'location="https://example.com"'],
+    ['.js', app, 'window.location = "//example.com"'],
+    ['.js', app, 'location.assign("https://example.com")'],
+    ['.js', app, 'window.location.replace(`https://example.com/${p}`)'],
   ];
   for (const [ext, base, added] of cases) {
     assert.deepEqual(offOriginSinks(base, ext), [], 'the copy starts clean');
