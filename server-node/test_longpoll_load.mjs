@@ -49,7 +49,9 @@ test(`R-EVT-7: ${WAITERS} waiting pulls with a channel filter over ${EVENTS} eve
   const first = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'noise' } });
   seed(first.body.cursor);
   const ac = new AbortController();
-  const waits = Array.from({ length: WAITERS }, () => s.req('GET', `/events?boards=alpha&channel=nomatch&after=${start}&wait=20000`, { person: 'bob', signal: ac.signal }).catch(() => null));
+  // Spread over the three readers of alpha, so no person passes the limit of open long-polls (MAX_WAITS_PER_PERSON).
+  const readers = ['alice', 'bob', 'dave'];
+  const waits = Array.from({ length: WAITERS }, (_, i) => s.req('GET', `/events?boards=alpha&channel=nomatch&after=${start}&wait=20000`, { person: readers[i % readers.length], signal: ac.signal }).catch(() => null));
   // Start once every waiter has made its first read and waits for a commit.
   for (let i = 0; i < 300 && s.app.notifier.waiters.size < WAITERS; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(s.app.notifier.waiters.size, WAITERS);

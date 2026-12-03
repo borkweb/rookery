@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { connect } from 'node:net';
 import { CAPABILITIES } from './lib/api/meta.mjs';
-import { HEADERS_TIMEOUT_MS, MAX_CONNECTIONS, REQUEST_TIMEOUT_MS } from './server.mjs';
+import * as http from './lib/http.mjs';
 import { sleep, testServer, TOKENS } from './testkit.mjs';
 
 const RANGE = 'min=0.2.0, current=0.3.0';
@@ -162,12 +162,53 @@ describe('transport', () => {
     assert.equal((await s.req('GET', '/boards', { person: 'alice' })).status, 200);
   });
 
-  test('R-TEST-9 (B1R-10): headers within 10 s, the request within 60 s, at most 512 connections, and never fewer than 16', () => {
-    assert.equal(s.server.headersTimeout, HEADERS_TIMEOUT_MS);
-    assert.equal(s.server.requestTimeout, REQUEST_TIMEOUT_MS);
-    assert.equal(s.server.maxConnections, MAX_CONNECTIONS);
-    assert.deepEqual([HEADERS_TIMEOUT_MS, REQUEST_TIMEOUT_MS, MAX_CONNECTIONS], [10000, 60000, 512]);
+  test('R-TEST-9 (B1R-10, R2-2): headers within 5 s, the request within 60 s, and no server-wide connection cap', () => {
+    assert.deepEqual([s.server.headersTimeout, s.server.requestTimeout, s.server.keepAliveTimeout], [5000, 60000, 5000]);
     // The request timer stops once the request has arrived, so it must not be shorter than the longest long-poll wait.
-    assert.ok(REQUEST_TIMEOUT_MS >= 60000 && MAX_CONNECTIONS >= 16);
+    assert.ok(s.server.requestTimeout >= 60000);
+    // A cap on connections lets one client lock every other out; the limit is per person, on long-polls.
+    assert.ok(s.server.maxConnections === undefined || s.server.maxConnections === Infinity, `maxConnections ${s.server.maxConnections}`);
+  });
+
+  test('R2-2: a socket that sends no request is closed within a few seconds', async () => {
+    const { port, hostname } = new URL(s.url);
+    const sock = connect(Number(port), hostname);
+    const t0 = Date.now();
+    await new Promise((r) => sock.once('connect', r));
+    const closed = await Promise.race([new Promise((r) => sock.once('close', () => r(Date.now() - t0))), sleep(8000).then(() => null)]);
+    sock.destroy();
+    assert.ok(closed !== null && closed <= 8000, `the idle socket was still open after 8 s (${closed})`);
+  });
+
+  test('R-EVT-7 (R2-2): a long-poll that waits longer than the header and first-request timers is not cut off', async () => {
+    const t0 = Date.now();
+    const r = await s.req('GET', '/events?boards=beta&channel=nomatch&wait=6500', { person: 'carol' });
+    assert.deepEqual([r.status, r.body.events], [200, []]);
+    assert.ok(Date.now() - t0 >= 6000, `answered after ${Date.now() - t0} ms`);
+  });
+
+  test('R2-2, R-PREC-1: past the per-person limit of open long-polls, a waiting pull gets 429 rate_limited with Retry-After at step 4', async () => {
+    const limit = http.MAX_WAITS_PER_PERSON ?? 64;
+    const ac = new AbortController();
+    const waits = Array.from({ length: limit }, () => s.req('GET', '/events?boards=alpha&channel=nomatch&wait=20000', { person: 'bob', signal: ac.signal }).catch(() => null));
+    try {
+      for (let i = 0; i < 300 && s.app.notifier.waiters.size < limit; i++) await sleep(20);
+      assert.equal(s.app.notifier.waiters.size, limit);
+      const over = await s.req('GET', '/events?boards=alpha&channel=nomatch&wait=1000', { person: 'bob' });
+      assert.deepEqual([over.status, over.body?.reason, over.headers.get('retry-after')], [429, 'rate_limited', '1']);
+      // Step 4 comes before the board (step 5) and the board permission (step 6).
+      const first = await s.req('GET', '/events?boards=nope&wait=1000', { person: 'bob' });
+      assert.deepEqual([first.status, first.body?.reason], [429, 'rate_limited']);
+      // A pull without a wait, another person's long-poll and a write still answer.
+      assert.equal((await s.req('GET', '/events?boards=alpha&channel=nomatch', { person: 'bob' })).status, 200);
+      assert.equal((await s.req('GET', '/events?boards=alpha&channel=nomatch&wait=50', { person: 'alice' })).status, 200);
+      assert.equal((await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'still writes' } })).status, 201);
+    } finally {
+      ac.abort();
+      await Promise.all(waits);
+    }
+    // The waits that ended free their places.
+    for (let i = 0; i < 100 && s.app.notifier.waiters.size > 0; i++) await sleep(20);
+    assert.equal((await s.req('GET', '/events?boards=alpha&channel=nomatch&wait=50', { person: 'bob' })).status, 200);
   });
 });

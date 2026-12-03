@@ -5,7 +5,8 @@
 //   2 auth        the bearer token (R-AUTH-1); the test control token works only under /test/ in test mode
 //                 (R-TEST-3, R-TEST-11), and a person's token never works there
 //   3 route       an unknown path, or a /test/ path on a server not in test mode, is 404 route_not_found (R-TEST-2)
-//   4 transport   a body over the limit is 413 request_too_large
+//   4 transport   a body over the limit is 413 request_too_large; a long-poll over the person's limit of open waits
+//                 is 429 rate_limited with Retry-After (R2-2)
 //
 // Every response carries Rookery-Contract-Supported (R-VER-1), and every response to an accepted version inside the
 // deprecation window carries Deprecation, Link and Sunset (R-VER-8). Both use the range in force when the response is
@@ -17,6 +18,10 @@ import { metaOf } from './api/meta.mjs';
 import { checkClientVersion, deprecationHeaders, supportedHeader } from './version.mjs';
 
 export const MAX_JSON_BYTES = 16 * 1024 * 1024;
+// The most long-polls (GET /events with a wait other than 0) one person may hold open at once. R-TEST-9's probe holds
+// 15 from one person; a request past the limit gets 429 rate_limited, so one person cannot take every socket.
+export const MAX_WAITS_PER_PERSON = 64;
+export const WAIT_RETRY_AFTER_S = 1;
 
 const unauthenticated = (message, hint) => new ApiError('unauthenticated', message, hint);
 
@@ -44,6 +49,23 @@ class ClientGone extends Error {}
 export function createHandler(app, routes) {
   const { state } = app;
   const table = routes.filter((r) => !r.test || state.testMode);
+  const waits = new Map();
+
+  // Counts an open long-poll of a person, or refuses it at step 4. Returns the release function.
+  function holdWait(person) {
+    const n = waits.get(person) ?? 0;
+    if (n >= MAX_WAITS_PER_PERSON) {
+      const e = new ApiError('rate_limited', `${person} already holds ${n} waiting pulls; the limit is ${MAX_WAITS_PER_PERSON}`, 'wait for one of them to answer, or pull without wait');
+      e.headers['Retry-After'] = String(WAIT_RETRY_AFTER_S);
+      throw e;
+    }
+    waits.set(person, n + 1);
+    return () => {
+      const left = waits.get(person) - 1;
+      if (left > 0) waits.set(person, left);
+      else waits.delete(person);
+    };
+  }
 
   function authenticate(req, path) {
     const m = /^Bearer +([^\s]+) *$/i.exec(req.headers.authorization ?? '');
@@ -83,6 +105,7 @@ export function createHandler(app, routes) {
 
   return async function handle(req, res) {
     let version = null;
+    let release = null;
     try {
       const url = new URL(req.url, 'http://server.invalid');
       let path = url.pathname;
@@ -112,6 +135,7 @@ export function createHandler(app, routes) {
       }
       // Step 4: transport limits.
       const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req, MAX_JSON_BYTES) : (req.resume(), null);
+      if (identity.person && route.waits?.(url.searchParams)) release = holdWait(identity.person);
       const closed = new AbortController();
       res.on('close', () => closed.abort());
       const out = await runOp(app, route, {
@@ -127,6 +151,8 @@ export function createHandler(app, routes) {
       if (e instanceof ClientGone) return void res.destroy();
       if (!req.readableEnded) req.resume();
       sendError(res, version, e, req);
+    } finally {
+      release?.();
     }
   };
 }

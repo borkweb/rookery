@@ -181,6 +181,19 @@ therefore runs writes one after another, and each write's checks and changes are
 The HTTP server takes requests concurrently, so `POST /test/hold` and long-polls wait without holding the store
 (R-TEST-9): 16 holds of 2 s answer together. A long-poll is woken right after a commit that emitted events.
 
+Connection limits (`server.mjs`, `lib/http.mjs`; tests: `test_handshake.mjs`, "transport"):
+
+| Limit | Value | What happens |
+| --- | --- | --- |
+| Open connections | no server-wide cap | Only the process's file-descriptor limit (`ulimit -n`) bounds them. A cap would let one client, or anyone with bare sockets and no token, lock every other client out. |
+| Open long-polls per person | 64 (`MAX_WAITS_PER_PERSON`) | A `GET /events` with a `wait` other than 0 past the limit gets `429 rate_limited` with `Retry-After: 1`, at step 4 of R-PREC-1. Pulls without `wait`, writes and other persons are not affected. R-TEST-9's probe holds 15. |
+| First request on a new socket | 5 s | A socket that sends no request is closed. |
+| Request headers | 5 s (`headersTimeout`) | Counted from the request's first byte. |
+| Whole request | 60 s (`requestTimeout`) | The timer stops once the request has arrived, so a long-poll that waits up to `maxWaitMs` (at most 60 s) is not cut off. |
+| Idle keep-alive socket | 5 s (`keepAliveTimeout`) | Closed after 5 s without a new request. |
+
+Node checks the header and request timers every second (`connectionsCheckingInterval`).
+
 A pull runs every filter (`boards`, `ids`, `types`, `channel`, `re`, `label`) in SQL, and scans the log in windows of
 5,000 positions (`lib/api/events.mjs`). It always scans to the head or to a full page, so its cursor and `more` keep
 the meaning of R-EVT-4: a pull over more than 100,000 positions returns its match and the head

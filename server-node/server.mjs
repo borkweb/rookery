@@ -43,9 +43,17 @@ function syncConfig(store, config) {
   });
 }
 
-export const HEADERS_TIMEOUT_MS = 10000;
+// A new socket must start its first request within FIRST_REQUEST_TIMEOUT_MS: Node's headersTimeout counts only from
+// the first byte, so a socket that sends nothing needs a timer of its own. A request must send its headers within
+// HEADERS_TIMEOUT_MS and the whole request within REQUEST_TIMEOUT_MS, and a keep-alive socket closes after
+// KEEP_ALIVE_TIMEOUT_MS without a request. Node checks its timers every CONNECTIONS_CHECK_MS. There is no server-wide
+// connection cap, which would let one client lock every other out (R2-2); the per-person limit of open long-polls is
+// in http.mjs.
+export const FIRST_REQUEST_TIMEOUT_MS = 5000;
+export const HEADERS_TIMEOUT_MS = 5000;
 export const REQUEST_TIMEOUT_MS = 60000;
-export const MAX_CONNECTIONS = 512;
+export const KEEP_ALIVE_TIMEOUT_MS = 5000;
+export const CONNECTIONS_CHECK_MS = 1000;
 
 // Opens the store and builds the app. Throws StartError for every refusal of R-TEST-10.
 export function createApp(config) {
@@ -73,12 +81,21 @@ export function createApp(config) {
 // Starts the HTTP server. Resolves to { url, server, app, close }.
 export async function startServer(config, { log = () => {} } = {}) {
   const app = createApp(config);
-  // B1R-10: a request must send its headers within 10 s and its whole body within 60 s. These timers stop once the
-  // request has arrived, so a long-poll that waits up to maxWaitMs (at most 60 s) for its answer is not cut off.
-  const server = createServer({ keepAliveTimeout: 65000, headersTimeout: HEADERS_TIMEOUT_MS, requestTimeout: REQUEST_TIMEOUT_MS }, createHandler(app, ROUTES));
+  // B1R-10, R2-2: the header and request timers stop once the request has arrived, so a long-poll that waits up to
+  // maxWaitMs (at most 60 s) for its answer is not cut off.
+  const server = createServer({
+    keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS,
+    headersTimeout: HEADERS_TIMEOUT_MS,
+    requestTimeout: REQUEST_TIMEOUT_MS,
+    connectionsCheckingInterval: CONNECTIONS_CHECK_MS,
+  }, createHandler(app, ROUTES));
   server.maxRequestsPerSocket = 0;
-  // At most MAX_CONNECTIONS open connections. R-TEST-9 needs at least 16 requests at once, and every long-poll holds one.
-  server.maxConnections = MAX_CONNECTIONS;
+  const firstRequest = Symbol('firstRequest');
+  server.on('connection', (socket) => {
+    socket[firstRequest] = setTimeout(() => socket.destroy(), FIRST_REQUEST_TIMEOUT_MS);
+    socket.once('close', () => clearTimeout(socket[firstRequest]));
+  });
+  server.on('request', (req) => clearTimeout(req.socket[firstRequest]));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(config.port, config.host, resolve);

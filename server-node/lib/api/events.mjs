@@ -106,6 +106,8 @@ export const routes = [
     name: 'pullEvents',
     method: 'GET',
     path: /^\/events$/,
+    // A pull that may wait counts against the person's limit of open long-polls (http.mjs, step 4).
+    waits: (query) => !['', '0'].includes(query.get('wait') ?? ''),
     // Step 6 for the boards parameter: a board the person cannot read is 403 (R-EVT-6). An unknown board is 403 too,
     // as R-SEARCH-2 answers for search, so the answer does not show which boards exist.
     access(ctx, input) {
