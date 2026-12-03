@@ -58,6 +58,15 @@ class CrossCuttingChecks(unittest.TestCase):
                                                           "payload": {}}]}))
         self.assertEqual(self.rules({"task": {"state": "ready", "x": 1}}), {"R-VER-12"})
 
+    def test_user_data_is_not_read_as_records(self):
+        # A user schema's definition and a block's data are the person's own JSON: a property named task or cursor
+        # there is not a task view or a cursor.
+        user = {"type": "object", "properties": {"task": {"type": "object"}, "cursor": {"type": "integer"}}}
+        block = {"schema": "rec", "version": 1, "data": {"task": {"x": 1}, "cursor": 5, "message": {"y": 2}}}
+        self.assertEqual(self.c.check({"schemas": [{"name": "rec", "version": 1, "description": None,
+                                                    "definition": user}]}), [])
+        self.assertEqual(self.c.check({"message": {**self.msg, "blocks": [block]}}), [])
+
     def test_every_recorded_body_passes(self):
         import copy
         import json

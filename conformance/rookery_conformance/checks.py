@@ -9,6 +9,9 @@
 A record is found by the key that holds it, as the schemas name it: `message` and `replies` hold messages, `claim` and
 `participants` hold claims, `task` holds a task view, `blocks` holds blocks and `events` holds events. Only objects are
 checked under these keys, because an error body's `message` is a string.
+
+The walk does not enter the person's own JSON: a user schema's `definition` and a block's `data` (a JSON-RPC error's
+`data` is an error body, which holds no record either). A property named `task` or `cursor` there is not a record.
 """
 from collections import Counter
 
@@ -26,6 +29,7 @@ RECORDS = {
     "events": "event.schema.json",
 }
 TIMESTAMP_REF = "ids.schema.json#/$defs/timestamp"
+USER_DATA = {"definition", "data"}
 
 
 def _refs(node):
@@ -85,6 +89,8 @@ class ResponseChecker:
         def walk(node, path):
             if isinstance(node, dict):
                 for k, v in node.items():
+                    if k in USER_DATA:
+                        continue
                     p = f"{path}/{k}"
                     if k == "cursor":
                         self.seen["cursor"] += 1
