@@ -394,3 +394,19 @@ describe('inline content of any size within the body (B5 review IMPORTANT-2)', (
     }
   });
 });
+
+describe('stubs (B5 review NIT-1)', () => {
+  test('D-42: a stub read names its board: an ID from another board, under a board the person cannot read, answers as a missing ID', async () => {
+    await s.reset();
+    const onBeta = (await s.req('POST', '/boards/beta/messages', { person: 'alice', body: { channel: 'x', text: 'beta' } })).body.message.id;
+    const onAlpha = (await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'x', text: 'alpha' } })).body.message.id;
+    const sid = await init('carol');
+    const stub = await tool('carol', sid, 'rookery_read', { id: `alpha:${onAlpha}` });
+    assert.deepEqual(Object.keys(stub.json.stub).sort(), ['board', 'id', 'ref', 'status', 'stub'], 'a stub of a message on alpha');
+    const missing = 'msg_missing0000000000';
+    const elsewhere = await tool('carol', sid, 'rookery_read', { id: `alpha:${onBeta}` });
+    const none = await tool('carol', sid, 'rookery_read', { id: `alpha:${missing}` });
+    assert.equal(elsewhere.isError, true);
+    assert.equal(elsewhere.text.replaceAll(onBeta, missing), none.text);
+  });
+});
