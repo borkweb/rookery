@@ -1,6 +1,7 @@
 """MCP rule tests: the tool list, tool results and errors, the actor, ignored arguments, the brief, usage errors and
 writes with their keys (R-MCP-4, R-MCP-5, R-MCP-7, R-MCP-8, R-MCP-9, R-MCP-10, R-MCP-12)."""
 import base64
+import copy
 import json
 import os
 import re
@@ -9,6 +10,8 @@ from .cross_link import qid, without_carol
 from .kit import URL_PROOF, mid, rule
 from .mcp_session import Mcp, failed, ok
 from .messages_file import differences, header_differences, same_but_id
+from .tasks_inbox import ask_card
+from .tasks_task import hold, op
 
 AREA = "mcp"
 TOOLS = sorted(["rookery_brief", "rookery_inbox", "rookery_resolve", "rookery_card", "rookery_post", "rookery_read",
@@ -67,6 +70,14 @@ def mcp_4(r):
         r.eq(schema, expected_schema(r.spec.dir, name), f"{name}'s inputSchema against the file's, inlined")
 
 
+def whole(a, t):
+    """A tool call's JSON-RPC body with its result's text read as JSON, and the ID t masked."""
+    body = copy.deepcopy(a.body)
+    item = body["result"]["content"][0]
+    item["text"] = json.loads(item["text"])
+    return same_but_id(body, t)
+
+
 @rule("R-MCP-5 a rookery error in a tool is an isError result with <reason>: <message> and a hint line; a success is "
       "the sync API's JSON", area=AREA)
 def mcp_5(r):
@@ -85,10 +96,30 @@ def mcp_5(r):
         r.eq(got, r.events(f"ids={qid('alpha', t)}").body, "rookery_events against GET /events?ids=")
     r.part("a success is the sync API's JSON", same_json)
 
+    def write_keys():
+        # The results of rookery_card and of rookery_tasks complete have the keys of the sync answers to the same
+        # writes; the record checks of tool_result check what the keys hold.
+        card = {"status": "needs-decision", "asked": "a", "did": "d", "question": "which?",
+                "options": [{"label": "A"}, {"label": "B"}]}
+        mine = ok(r, s.tool("rookery_card", {"board": "alpha", "channel": "m5/c1", **card}), "rookery_card")
+        sync = r.need(r.post_json("/boards/alpha/cards", {"channel": "m5/c2", **card}), 201, what="a card over HTTP")
+        r.eq(sorted(mine), sorted(sync.body or {}), "the keys of rookery_card's result against the sync answer's")
+        r.eq(sorted(mine.get("message") or {}), sorted(sync.at("message") or {}),
+             "the keys of rookery_card's message against the sync answer's")
+        t1, t2 = (mid(r.task(channel="q/m5c")) for _ in range(2))
+        ok(r, s.tool("rookery_tasks", {"op": "claim", "board": "alpha", "id": t1}), "the claim")
+        done = ok(r, s.tool("rookery_tasks", {"op": "complete", "board": "alpha", "id": t1, "proof": URL_PROOF}),
+                  "rookery_tasks complete")
+        c = r.claim("alpha", t2)
+        sync = r.need(op(r, "alpha", t2, "complete", {"proof": URL_PROOF, **hold(c)}), 200, what="complete over HTTP")
+        r.eq(sorted(done), sorted(sync.body or {}), "the keys of rookery_tasks complete's result against the sync "
+             "answer's")
+    r.part("write results have the sync API's keys", write_keys)
+
     def stubs():
         # D-42: carol's rookery_read of bob's labelled task with a reply on alpha, which she cannot read, equals her
-        # reads of plain tasks there, up to the ID, and so do the headers of the answers. So do her rookery_events of
-        # their threads.
+        # reads of plain tasks there, up to the ID: the whole JSON-RPC body, with the result's text read as JSON, and
+        # the headers. So do her rookery_events of their threads.
         x = mid(r.task(channel="q/m5s", text="the launch is on Friday", who="bob", labels={"team": "red"}))
         r.need(r.post_json(f"/boards/alpha/messages/{x}/replies", {"text": "more"}, who="bob"), 201, what="reply")
         y, z = (mid(r.task(channel="q/m5s", text=f"plain {n}")) for n in (1, 2))
@@ -102,7 +133,7 @@ def mcp_5(r):
             said = [str(o)[:80] for (_, o), _ in got]
             if not r.true(all(not e for (e, _), _ in got), f"carol's {tool} results: {said}"):
                 continue
-            found = differences(*(same_but_id(o, t) for (_, o), t in got))
+            found = differences(*(whole(a, ids[0]) for a, ids in answers))
             found += header_differences(answers[0][0], answers[0][1], answers[1:])
             r.true(not found, f"carol's {tool} of bob's task against her {tool} of plain tasks, IDs masked: "
                    + "; ".join(found))
@@ -249,6 +280,13 @@ def mcp_12(r):
             ok(r, s.tool("rookery_post", {"board": "alpha", "channel": "m12/r", "text": f"keyless {n}"}, rid=77),
                f"keyless post {n}")
         r.eq(len(r.threads("alpha", channel="m12/r").at("threads") or []) - head, 2, "the keyless posts with one id")
+        # Nor on a task op: a claim that reuses the first claim's id is a new claim.
+        u = mid(r.task(channel="q/m12r"))
+        ok(r, s.tool("rookery_tasks", {"op": "claim", "board": "alpha", "id": u}, rid=88), "a claim with id 88")
+        ok(r, s.tool("rookery_tasks", {"op": "release", "board": "alpha", "id": u}), "the release")
+        again = ok(r, s.tool("rookery_tasks", {"op": "claim", "board": "alpha", "id": u}, rid=88),
+                   "the claim again with id 88")
+        r.eq([again.get("epoch"), again.get("replayed")], [2, None], "the second claim's epoch and replayed")
     r.part("the JSON-RPC id", rpc_ids)
 
     def create():
@@ -262,3 +300,29 @@ def mcp_12(r):
         r.true((x.get("message") or {}).get("id") != (y.get("message") or {}).get("id") and y.get("replayed") is None,
                "two creates with ids c2 and c3 and one idempotencyKey made one task")
     r.part("create keys on id", create)
+
+    def card_key():
+        card = {"board": "alpha", "channel": "m12/card", "status": "in-progress", "asked": "a", "did": "d",
+                "id": "card1"}
+        a = ok(r, s.tool("rookery_card", card), "rookery_card with id card1")
+        b = ok(r, s.tool("rookery_card", card), "rookery_card with id card1 again")
+        r.eq([b.get("replayed"), (b.get("message") or {}).get("id")], [True, (a.get("message") or {}).get("id")],
+             "the second rookery_card's replayed and message ID")
+    r.part("rookery_card keys on id", card_key)
+
+    def resolve_key():
+        m = mid(ask_card(r, channel="m12/q"))
+        args = {"board": "alpha", "id": m, "answer": "A", "as": "user", "idempotencyKey": "r1"}
+        ok(r, s.tool("rookery_resolve", args), "rookery_resolve with idempotencyKey r1")
+        again = ok(r, s.tool("rookery_resolve", args), "rookery_resolve with idempotencyKey r1 again")
+        r.eq(again.get("replayed"), True, "the second rookery_resolve's replayed")
+    r.part("rookery_resolve keys on idempotencyKey", resolve_key)
+
+    def permission():
+        # The same rules: carol may not write to alpha, through a tool as over HTTP.
+        r.reset(boards=without_carol())
+        head = r.head()
+        failed(r, Mcp(r, who="carol").tool("rookery_post", {"board": "alpha", "channel": "m12/p", "text": "x"}),
+               "forbidden", "carol's rookery_post to alpha")
+        r.eq(r.head(), head, "the head after carol's rookery_post")
+    r.part("the board's permissions", permission)

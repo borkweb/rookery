@@ -77,6 +77,20 @@ MCP_BUGS = {
     "mcp_brief_token": "rookery_brief carries the claim token of a claimed task (R-CLAIM-4)",
     "mcp_card_any_actor": "rookery_card with source acts as the session's actor, not source:<source> (R-SOURCE-3)",
     "mcp_resolve_source_ok": "rookery_resolve closes a source card (R-SOURCE-6)",
+    "mcp_ttl_from_init": "session idle time counts from initialize, so a request does not refresh it (R-MCP-13)",
+    "mcp_no_write_perm": "a tool runs its sync op without the board's write check (R-MCP-12)",
+    "mcp_card_key_ignored": "rookery_card does not key on its id (R-MCP-12)",
+    "mcp_resolve_key_ignored": "rookery_resolve does not key on its idempotencyKey (R-MCP-12)",
+    "mcp_rpc_key_on_ops": "rookery_tasks ops and rookery_resolve without idempotencyKey key on the JSON-RPC id "
+                          "(R-MCP-12)",
+    "mcp_card_shape": "rookery_card and rookery_tasks complete and create results lose cursor, and their message gets "
+                      "a 15th key and a createdAt in +00:00 (R-MCP-5)",
+    "mcp_meta_leak": "a rookery_read stub's result carries _meta with the message's reply count (R-MCP-5)",
+    "mcp_annotation_leak": "a rookery_read stub's text item carries annotations with the message's reply count "
+                           "(R-MCP-5)",
+    "mcp_foreign_ping": "ping and notifications with another person's session are answered (R-MCP-3)",
+    "mcp_odd_session_400": "an empty, long or non-ASCII Mcp-Session-Id gets 400, not 404 (R-MCP-3)",
+    "mcp_protocol_header_ignored": "an unsupported MCP-Protocol-Version is ignored (R-MCP-3)",
 }
 
 
@@ -200,6 +214,9 @@ class McpMixin:
         session = None
         if sid is not None and not ("mcp_parse_after_session" in self.bugs and m == "POST"):
             session = self.session_of(sid, person)
+            if session is None and "mcp_foreign_ping" in self.bugs and sid in self.sessions and (
+                    b'"ping"' in (raw or b"") or b'"notifications/' in (raw or b"")):
+                session = self.sessions[sid]
             if session is None and not ("mcp_init_session_ignored" in self.bugs and b'"initialize"' in (raw or b"")):
                 return 404, self.not_found(sid)
         if m == "DELETE":
@@ -226,7 +243,7 @@ class McpMixin:
                 return 404, self.not_found(sid)
         version = h.get("mcp-protocol-version")
         rid = msg.get("id") if isinstance(msg, dict) else None
-        if version is not None and version not in PROTOCOLS:
+        if version is not None and version not in PROTOCOLS and "mcp_protocol_header_ignored" not in self.bugs:
             return 400, McpReply(400, self.rpc_error(rid, -32600, f"unsupported MCP-Protocol-Version {version}"))
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             return 400, McpReply(400, self.rpc_error(None, -32600, "not a JSON-RPC 2.0 message"))
@@ -272,6 +289,8 @@ class McpMixin:
     def not_found(self, sid):
         if "mcp_bad_session_400" in self.bugs and not re.match(r"^[0-9a-f]{8}", sid or ""):
             return McpReply(400, self.rpc_error(None, -32600, "a malformed Mcp-Session-Id"))
+        if "mcp_odd_session_400" in self.bugs and (not sid or len(sid) > 64 or not sid.isascii()):
+            return McpReply(400, self.rpc_error(None, -32600, "a malformed Mcp-Session-Id"))
         return McpReply(404)
 
     def version_refusal(self, sent):
@@ -296,7 +315,8 @@ class McpMixin:
         s = self.sessions.get(sid)
         if s is None:
             return None
-        if self.mcp_clock() - s["last"] > (79200000 if "mcp_idle_short" in self.bugs else self.idle_ms):
+        since = s["opened"] if "mcp_ttl_from_init" in self.bugs else s["last"]
+        if self.mcp_clock() - since > (79200000 if "mcp_idle_short" in self.bugs else self.idle_ms):
             del self.sessions[sid]
             return None
         if s["person"] != person:
@@ -376,6 +396,7 @@ class McpMixin:
         from task_double import Err, error_body
         if "mcp_undeclared_args" not in self.bugs:
             args = {k: v for k, v in args.items() if k in self.declared(name)}
+        self.mcp_stub_replies = None
         try:
             agent, step = self.mcp_agent(h, person, session, name, args)
             out = getattr(self, "tool_" + name[len("rookery_"):])(h, person, agent, step, args, rid)
@@ -390,8 +411,20 @@ class McpMixin:
                 "content": [{"type": "text", "text": text}], "isError": True}})
         if "mcp_result_wrapped" in self.bugs:
             out = {"result": out}
-        return McpReply(200, {"jsonrpc": "2.0", "id": rid, "result": {
-            "content": [{"type": "text", "text": json.dumps(out)}], "isError": False}})
+        if "mcp_card_shape" in self.bugs and (name == "rookery_card" or (
+                name == "rookery_tasks" and args.get("op") in ("complete", "create"))) and isinstance(out, dict):
+            out = dict(out)
+            out.pop("cursor", None)
+            if isinstance(out.get("message"), dict):
+                out["message"] = {**out["message"], "extra": 1,
+                                  "createdAt": out["message"]["createdAt"].replace("Z", "+00:00")}
+        result = {"content": [{"type": "text", "text": json.dumps(out)}], "isError": False}
+        n = self.mcp_stub_replies
+        if n is not None and "mcp_meta_leak" in self.bugs:
+            result["_meta"] = {"rookery/replies": n}
+        if n is not None and "mcp_annotation_leak" in self.bugs:
+            result["content"][0]["annotations"] = {"priority": n / 10}
+        return McpReply(200, {"jsonrpc": "2.0", "id": rid, "result": result})
 
     def mcp_agent(self, h, person, session, name, args):
         """R-MCP-7: (the agent, or None for the person directly, and where it came from)."""
@@ -427,10 +460,15 @@ class McpMixin:
             hh["rookery-machine"] = h["rookery-machine"]
         q = {k: v for k, v in (query or {}).items() if v is not None}
         raw = None if body is None else json.dumps(body).encode()
-        return self.route(m, path, q, hh, raw)[1]
+        self.mcp_skip_write = "mcp_no_write_perm" in self.bugs
+        try:
+            return self.route(m, path, q, hh, raw)[1]
+        finally:
+            self.mcp_skip_write = False
 
     def key_of(self, args, rid, name="id"):
-        if "mcp_jsonrpc_id_key" in self.bugs and args.get(name) is None:
+        rpc = "mcp_jsonrpc_id_key" in self.bugs or ("mcp_rpc_key_on_ops" in self.bugs and name == "idempotencyKey")
+        if rpc and args.get(name) is None:
             return None if rid is None else f"rpc-{rid}"
         return args.get(name)
 
@@ -488,6 +526,7 @@ class McpMixin:
                     stub["labels"] = dict(rec["m"]["labels"])
                 if "mcp_stub_header" in self.bugs:
                     self.out_headers.append(("X-Thread-Size", str(self.replies_of(rec["id"]))))
+                self.mcp_stub_replies = self.replies_of(rec["id"])
                 return {"ref": stub["ref"], "stub": stub, "cursor": self.head()}
             if "mcp_stub_full" in self.bugs and not self.can_read(person, b):
                 return self.thread_view(self.find(b, mid, live=False), person)
@@ -513,7 +552,7 @@ class McpMixin:
     def tool_resolve(self, h, person, agent, step, args, rid):
         b, mid = self.parse_ref(args.get("id") or "", args.get("board"))
         body = {k: args[k] for k in ("answer", "dismiss", "note") if k in args}
-        key = self.key_of(args, rid, "idempotencyKey")
+        key = None if "mcp_resolve_key_ignored" in self.bugs else self.key_of(args, rid, "idempotencyKey")
         if "mcp_resolve_source_ok" in self.bugs:
             rec = self.msgs.get(mid)
             if rec is not None and rec["source"]:
@@ -531,7 +570,8 @@ class McpMixin:
         body = {k: v for k, v in args.items() if k not in ("board", "as", "id")}
         if "proof" in body:
             body["proof"] = self.inline(h, agent, body["proof"])
-        return self.op(h, agent, "POST", f"/boards/{b}/cards", body, self.key_of(args, rid))
+        key = None if "mcp_card_key_ignored" in self.bugs else self.key_of(args, rid)
+        return self.op(h, agent, "POST", f"/boards/{b}/cards", body, key)
 
     def tool_tasks(self, h, person, agent, step, args, rid):
         from task_double import Err

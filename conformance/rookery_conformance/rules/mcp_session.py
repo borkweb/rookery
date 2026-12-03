@@ -74,10 +74,13 @@ def tool_result(r, a, name):
     if result.get("isError"):
         return True, text
     try:
-        return False, json.loads(text)
+        parsed = json.loads(text)
     except ValueError:
         r.fail(f"{name}: a success whose text is not JSON: {text[:120]!r}")
         raise Stop() from None
+    # The result is the sync API's JSON (R-MCP-5), so it gets the record checks that a sync answer gets.
+    r.problems += [f"{name}'s result: {p}" for p in r.check(parsed)]
+    return False, parsed
 
 
 def ok(r, got, what):
@@ -156,6 +159,12 @@ def mcp_3(r):
     r.expect(s.request("tools/list", session=False, expect=None), 400, what="tools/list without Mcp-Session-Id")
     r.expect(s.request("tools/list", sid="nope", expect=None), 404, what="tools/list with Mcp-Session-Id: nope")
     r.expect(s.request("tools/list", sid="NOT-HEX", expect=None), 404, what="tools/list with Mcp-Session-Id: NOT-HEX")
+    for what, sid in (("an empty Mcp-Session-Id", ""), ("an Mcp-Session-Id of 300 characters", "a" * 300),
+                      ("Mcp-Session-Id: café", "café")):
+        r.expect(s.request("tools/list", sid=sid, expect=None), 404, what=f"tools/list with {what}")
+    for version, status in (("1999-01-01", 400), ("2025-06-18", 200)):
+        r.expect(s.request("tools/list", extra={"MCP-Protocol-Version": version}, expect=None), status,
+                 what=f"tools/list with MCP-Protocol-Version: {version}")
 
     def foreign():
         head = r.head()
@@ -164,6 +173,9 @@ def mcp_3(r):
                            ("a rookery_post call", lambda sid: s.request(
                                "tools/call", {"name": "rookery_post", "arguments": post}, sid=sid, who="bob",
                                expect=None)),
+                           ("ping", lambda sid: s.request("ping", sid=sid, who="bob", expect=None)),
+                           ("notifications/initialized", lambda sid: s.send(
+                               {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid=sid, who="bob")),
                            ("DELETE /mcp", lambda sid: s.send(method="DELETE", sid=sid, who="bob"))):
             theirs = send(s.sid)
             r.expect(theirs, 404, what=f"bob's {what} with alice's session")
@@ -254,6 +266,9 @@ def mcp_13(r):
            "renew in a second session without credentials")
     ok(r, two.tool("rookery_tasks", {"op": "renew", "board": "alpha", "id": t, "epoch": claim.get("epoch"),
                                      "token": claim.get("token")}), "renew in the second session with the credentials")
+    # Idle time counts from the session's last request: 46 hours old but 23 idle, it lives.
+    r.advance(23 * 3600000)
+    r.expect(s.request("tools/list", expect=None), 200, what="the first session 23 hours after its renew")
     r.advance(DAY + 1)
     r.expect(s.request("tools/list", expect=None), 404, what="the first session after a day and a millisecond idle")
     three = Mcp(r)

@@ -433,6 +433,8 @@ class TaskDouble(McpMixin):
         return set(g.get(person, [])) | set(g.get("*", []))
 
     def need_perm(self, actor, board, perm):
+        if perm == "write" and getattr(self, "mcp_skip_write", False):
+            return
         if perm not in self.perms(person_of(actor), board):
             raise Err(403, "forbidden")
 
