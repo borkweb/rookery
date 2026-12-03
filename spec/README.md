@@ -36,7 +36,7 @@ spec/
 
 Every operation in the two OpenAPI documents names the profiles that serve it in `x-rookery-profiles`: `server`, the whole contract that a central server implements, and `local`, the subset in `profiles/local.md`. The conformance suite runs only against the server profile.
 
-The repo around this folder holds `client/` (the local rookery client), `tools/` (the checks) and `conformance/` (the suite), and later one folder for each server, such as `server-php/` and `server-node/` or `server-rust/` (DEFAULT D-1). The client changes with this folder in the same commit and keeps no copy of it (DEFAULT D-2).
+The repo around this folder holds `client/` (the local rookery client), `tools/` (the checks), `conformance/` (the suite) and `server-node/` (a server in Node, built in parts), and later one folder for each other server, such as `server-php/` or `server-rust/` (DEFAULT D-1). The client changes with this folder in the same commit and keeps no copy of it (DEFAULT D-2).
 
 ## Conventions
 

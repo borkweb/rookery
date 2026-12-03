@@ -1,0 +1,415 @@
+# server-node
+
+A rookery server in Node. It serves the sync API of the contract in `spec/` over HTTP, and stores its data in SQLite
+through `node:sqlite`. It uses Node built-ins only: `package.json` gains no dependency.
+
+## Status
+
+server-node is built in parts. This is part B1, the core: the HTTP envelope, the version handshake, meta, bearer
+authentication, permissions and grants, test mode with both starts, the configuration and `admin.mjs`, the store,
+posting and reading a message, idempotency for posts, and the event log with long-polls and pruning. Parts B2
+(messages), B3 (tasks), B4 (cross-board) and B5 (MCP) come later. A route that a later part serves gets
+`404 route_not_found` today.
+
+server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
+
+Its meta reports `contract {minimum 0.2.0, current 0.3.0}` and the eight baseline capabilities (`batch`, `checkout`,
+`events.wait`, `files`, `links`, `mcp`, `move`, `test-mode`), without `shared-tasks`. The routes of shared tasks
+(`join`, `finish`) get `404 route_not_found`.
+
+server-node is not deployed anywhere. It runs in CI and on a developer's machine.
+
+## Run it
+
+```sh
+node server-node/server.mjs --config <file> [--store <path>] [--port <n>]
+```
+
+The server prints `rookery server listening on <url>` on its first line. `--store` and `--port` override the
+config. Port 0 picks a free port.
+
+The two starts that CI uses:
+
+```sh
+# test mode: control token test-control-token-0000000000001
+node server-node/server.mjs --config server-node/ci/test-mode.json --store /tmp/rookery-test.db
+# without test mode: one probe person with the token probe-token-000000000001
+node server-node/server.mjs --config server-node/ci/production.json --store /tmp/rookery-production.db
+```
+
+`server-node/ci/conformance.sh` starts both on port 0, each on a new store, and runs the conformance suite against
+them with `--fixtures-only --without-capability shared-tasks`. Set `CONFORMANCE_DIR` to run the suite from another
+checkout.
+
+The Node tests are smoke and unit tests: `npm run test:server`. The acceptance gate is the conformance suite.
+`test_fixtures_smoke.mjs` replays the B1 fixtures with a small Node replayer that checks no JSON Schema; it is not
+acceptance evidence.
+
+## Configuration
+
+The server reads one JSON file at start, and never changes it. `admin.mjs` writes it (next section).
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `serverName` | The canonical server name in meta and in every qualified ID (D-38). | `rookery` |
+| `store` | The SQLite file, relative to the config file. | none: `--store` is then required |
+| `host`, `port` | Where to listen. | `127.0.0.1`, `0` |
+| `basePath` | A path prefix for every route, such as `/api/rookery/v0`. | empty |
+| `testMode` | Start in test mode (R-TEST-1). Only this key turns test mode on. | `false` |
+| `controlToken` | `{sha256, chars}`: the SHA-256 hex of the test control token and its length in characters. Required in test mode. | none |
+| `contract` | The published range: `minimum`, and optionally the four deprecation fields (R-VER-14). | `{minimum: "0.2.0"}` |
+| `proofPolicy` | `{origins: [...]}`, from `server` and `client`. | `{origins: ["server"]}` |
+| `limits` | Overrides of the meta limits, inside the bounds of `meta.schema.json`. | the values of the fixtures |
+| `persons` | `[{person, displayName?, tokenHashes: [sha256 hex]}]`. Ignored in test mode. | `[]` |
+| `boards` | `[{name, title, team, description?, grants: {<person or *>: [permissions]}}]`. Ignored in test mode. | `[]` |
+
+A config file holds no raw token. The control token is stored with its length because a hash alone cannot show that
+the token has the 32 characters that R-TEST-10 asks for.
+
+In test mode the server accepts only the tokens that `POST /test/reset` creates, plus the control token under
+`/test/`. Without test mode, the persons, tokens, boards and grants in the config replace the ones in the store at
+each start.
+
+## admin.mjs
+
+```sh
+node server-node/admin.mjs init --config <file> [--server-name <name>] [--store <path>] [--test-mode]
+node server-node/admin.mjs add-person --config <file> --person <person> [--display-name <text>]
+node server-node/admin.mjs add-token --config <file> --person <person> [--token <token>]
+node server-node/admin.mjs add-board --config <file> --board <name> --team <team> [--title <text>] [--description <text>]
+node server-node/admin.mjs grant --config <file> --board <name> --person <person|*> --perms <read,write,claim,resolve,manage>
+node server-node/admin.mjs set-control-token --config <file> [--token <token>]
+```
+
+`add-token` and `set-control-token` make a random token when `--token` is not given, and print it once. The file
+keeps only the hash. `set-control-token` refuses a token shorter than 32 characters. Every command checks the whole
+config before it writes the file, with mode 0600. Restart the server after a change.
+
+## The probe person
+
+The second start of "How a server claims conformance" (item 3 of `spec/README.md`) runs without test mode, on its
+own store, with one probe person. `server-node/ci/production.json` configures it:
+
+```sh
+node server-node/admin.mjs init --config server-node/ci/production.json --server-name test --store production.db
+node server-node/admin.mjs add-person --config server-node/ci/production.json --person probe
+node server-node/admin.mjs add-token --config server-node/ci/production.json --person probe --token probe-token-000000000001
+```
+
+Test: `test_testmode.mjs`, "a production start".
+
+## Test mode and production data (R-TEST-7)
+
+Test mode comes only from `testMode` in the config (R-TEST-1). A test-mode server ignores `persons` and `boards` in
+its config, and accepts only the tokens that a reset creates, so no production token works there. The store marker
+(next section) keeps a test-mode server off a store that holds production data. Test: `test_testmode.mjs`,
+"a test-mode start ignores the config persons".
+
+## The test marker and the control token (R-TEST-10)
+
+On its first start in test mode, the server writes the row `test_marker` into the table `store_meta`
+(`lib/store.mjs`). It refuses, with exit code 2:
+
+- to start in test mode on a store that has tables and no marker;
+- to start without test mode on a store that has the marker;
+- to start in test mode with no control token, or with one shorter than 32 characters (`controlToken.chars`).
+
+Tests: `test_testmode.mjs`, "start-up refusals", each through a child process that must exit non-zero.
+
+## The deprecation window (R-VER-14)
+
+The operator sets the range in `contract`. The server checks it at start, and `POST /test/reset` checks it with the
+same code (`checkRange` in `lib/version.mjs`). The rules: `minimum` from 0.2.0 up to the server's version;
+`deprecatedBelow`, `deprecatedSince`, `nextMinimum` and `minimumRisesAt` all present or all absent;
+`deprecatedBelow` above `minimum`; `nextMinimum` above `minimum` and at most `deprecatedBelow`; `deprecatedSince`
+before `minimumRisesAt`. A bad range stops the start with exit code 2, or gets `400 usage` on a reset.
+
+The window is the time from `deprecatedSince` to `minimumRisesAt`. While the range has `deprecatedBelow`, a client below
+it gets `Deprecation`, `Sunset` and a `Link` to meta on every answer except `GET /meta` (R-VER-8). The server never raises `minimum` by
+itself: at `minimumRisesAt` the operator sets `minimum` to `nextMinimum` and restarts. Tests: `test_testmode.mjs`;
+fixtures `range-rules` and `deprecation-warning`.
+
+## Raw tokens at rest (R-IDEM-9) and token hashes (R-CLAIM-4)
+
+The store and the config hold bearer tokens and the control token only as SHA-256 hashes (table `tokens`,
+`controlToken.sha256`). From B3 on, the claim token of a task is stored only as a hash too, and the raw claim token
+lives only in the claim's idempotency record (`idem.raw_token`) while the claim lasts.
+
+Because the store can hold that raw token, its files get the protection of a bearer token at rest: the server sets
+its umask to 077, so the database and its `-wal` and `-shm` files are mode 0600, readable only by the server's user.
+`admin.mjs` writes the config with mode 0600 too. Test: `test_store.mjs`, which reads the store files and the config
+and finds no raw token, and checks the file modes.
+
+## Workers and connections
+
+server-node is one process with one SQLite connection, in WAL mode. Every write is one synchronous
+`BEGIN IMMEDIATE` transaction with no `await` inside it (`Store.write` refuses an async function). The event loop
+therefore runs writes one after another, and each write's checks and changes are one atomic step:
+
+- R-IDEM-6: a second request with the same key runs after the first one committed, and replays it. It never waits on
+  a pending key, so the 10-second `503 unavailable` cannot happen in one process, and a write cannot hang inside a
+  transaction, so the 30-second rollback of D-71 never triggers. A client that hangs up does not stop a write that
+  has started.
+- R-EVT-3: events commit in position order, so a reader never sees a gap that fills later.
+
+The HTTP server takes requests concurrently, so `POST /test/hold` and long-polls wait without holding the store
+(R-TEST-9): 16 holds of 2 s answer together. A long-poll is woken right after a commit that emitted events.
+
+A second process on the same store waits up to `busy_timeout` (5 s) for the write lock; past that, the request gets
+`503 unavailable` with `Retry-After: 1`. Run one server process for each store.
+
+## Event retention and pruning
+
+Events are kept for `limits.eventRetentionMs` (30 days by default). A pull whose next event is older than that, or
+whose cursor is below the pruned prefix, gets `410 cursor_expired` (R-EVT-13). In B1, events are deleted only by
+`POST /test/prune` in test mode (R-TEST-12). A production server keeps every event; a pruning job comes later.
+
+## Layout
+
+| File | Role |
+| --- | --- |
+| `server.mjs` | The command line, the route list, the start-up checks, and the production sync of the config into the store. |
+| `admin.mjs` | Writes the config file. |
+| `lib/http.mjs` | The envelope: precedence steps 1 to 4 (version, authentication, route, body size) and the response headers. |
+| `lib/ops.mjs` | Steps 5 onward for one operation: board, permission, arguments, idempotency, and the write transaction. Batch (B4) and MCP (B5) call the same runner. |
+| `lib/store.mjs` | The SQLite store, its migrations and its transactions. |
+| `lib/model.mjs` | IDs, cursors, the message object, events and stubs. |
+| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `events`, `testmode`. |
+| `lib/config.mjs`, `lib/version.mjs`, `lib/ijson.mjs`, `lib/clock.mjs`, `lib/notify.mjs`, `lib/errors.mjs` | Config checks, the version range, I-JSON parsing, the test clock, long-poll wake-ups, error codes. |
+
+## Rule table
+
+One row for each rule in `spec/rules/behavior.md` that does not end in `-C<n>` and is not R-SHARE (S-8). "B1" rows
+name the tests that prove the rule; the files are in this folder. `test_readme.mjs` checks that the table has
+exactly these rows, and that each B1 row's test files name the rule.
+
+| Rule | Part | Test, or why not yet |
+| --- | --- | --- |
+| R-VER-1 | B1 | test_handshake.mjs, test_testmode.mjs; fixtures `meta`, `deprecation-warning` |
+| R-VER-2 | client | Client rule: the client sends the header. The server side is R-VER-3. |
+| R-VER-3 | B1 | test_handshake.mjs; fixture `upgrade-required` |
+| R-VER-4 | B1 | test_idempotency.mjs; fixture `upgrade-required` |
+| R-VER-5 | B1 | test_handshake.mjs; fixture `meta` |
+| R-VER-6 | B1 | test_handshake.mjs |
+| R-VER-7 | client | Client rule. |
+| R-VER-8 | B1 | test_testmode.mjs; fixture `deprecation-warning` |
+| R-VER-9 | B4 | Not served yet (batch). |
+| R-VER-10 | none | Rule for contract versions, not for a server. |
+| R-VER-11 | B5 | Not served yet (MCP). B1 already lets a `/mcp` request with no version header reach authentication (test_handshake.mjs). |
+| R-VER-12 | B1 | test_messages.mjs (the message object); the claim and the task view come with B3 |
+| R-VER-13 | expected failure | Expected failure (S-1): server-node does not serve shared tasks, so it does not conform to 0.3.0. |
+| R-VER-14 | B1 | test_testmode.mjs; fixture `range-rules` |
+| R-TIME-1 | B1 | test_messages.mjs |
+| R-TIME-2 | B1 | test_events.mjs |
+| R-TIME-3 | client | Client rule. The server issues opaque `c<n>` cursors. |
+| R-TIME-4 | B1 | test_testmode.mjs |
+| R-TIME-5 | B1 | test_events.mjs (the event order); thread and task orders come with B2 and B3 |
+| R-AUTH-1 | B1 | test_handshake.mjs, test_testmode.mjs |
+| R-AUTH-2 | B1 | test_messages.mjs |
+| R-AUTH-3 | B1 | test_messages.mjs; fixture `post` |
+| R-AUTH-4 | B1 | test_messages.mjs; fixture `post` |
+| R-AUTH-5 | B1 | test_messages.mjs, test_store.mjs |
+| R-AUTH-6 | client | Client rule. |
+| R-AUTH-7 | B3 | Not served yet (fixture `person-matches-actors`). |
+| R-PERM-1 | B1 | test_messages.mjs, test_store.mjs |
+| R-PERM-2 | B1 | test_messages.mjs |
+| R-PERM-3 | B1 | test_messages.mjs, test_handshake.mjs (post and read; the other operations come with their parts) |
+| R-PERM-4 | B1 | test_messages.mjs |
+| R-PERM-5 | B1 | test_events.mjs (events; inbox and refs come with B3 and B4) |
+| R-PERM-6 | B1 | test_messages.mjs |
+| R-ID-1 | B1 | test_messages.mjs |
+| R-ID-2 | B1 | test_messages.mjs (post; reply, card and task create come with B2 and B3) |
+| R-ID-3 | B1 | test_messages.mjs; fixture `post` |
+| R-ID-4 | B1 | test_messages.mjs (the path segment; needs, links and refs come with B3 and B4) |
+| R-ID-5 | B1 | test_messages.mjs, test_events.mjs |
+| R-ID-6 | B1 | test_messages.mjs (`ref`; needs, links and inbox IDs come with B3 and B4) |
+| R-MSG-1 | B1 | test_messages.mjs; fixture `post` |
+| R-MSG-2 | B1 | test_messages.mjs; fixture `post` |
+| R-MSG-3 | B1 | test_messages.mjs |
+| R-MSG-4 | B1 | test_messages.mjs |
+| R-MSG-5 | B1 | test_messages.mjs (post; the default text of a block-only post comes with B2) |
+| R-MSG-6 | B2 | Not served yet. |
+| R-MSG-7 | B2 | Not served yet. |
+| R-MSG-8 | B2 | Not served yet. |
+| R-MSG-9 | B2 | Not served yet. |
+| R-MSG-10 | B1 | test_messages.mjs (`replies` is empty and there is no `task` until B2 and B3) |
+| R-MSG-11 | B2 | Not served yet. |
+| R-MSG-12 | B2 | Not served yet. |
+| R-MSG-13 | B1 | test_messages.mjs |
+| R-MSG-14 | B1 | test_messages.mjs (C10) |
+| R-OWN-1 | B2 | Not served yet. |
+| R-OWN-2 | B2 | Not served yet. |
+| R-OWN-3 | B2 | Not served yet. |
+| R-REV-1 | B2 | Not served yet. |
+| R-REV-2 | B2 | Not served yet. |
+| R-REV-3 | B2 | Not served yet. |
+| R-REV-4 | B2 | Not served yet. |
+| R-IDEM-1 | B1 | test_idempotency.mjs |
+| R-IDEM-2 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
+| R-IDEM-3 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
+| R-IDEM-4 | B2 | Not served yet: B1 serves no write other than a create. |
+| R-IDEM-5 | B1 | test_idempotency.mjs |
+| R-IDEM-6 | B1 | test_races.mjs |
+| R-IDEM-7 | B1 | test_idempotency.mjs |
+| R-IDEM-8 | B3 | Not served yet. |
+| R-IDEM-9 | B3 | Not served yet. The store files are 0600 from B1 on (test_store.mjs). |
+| R-LABEL-1 | B1 | test_messages.mjs (caller labels on a post) |
+| R-LABEL-2 | B1 | test_messages.mjs (caller labels on a post) |
+| R-LABEL-3 | B2 | Not served yet. |
+| R-LABEL-4 | B2 | Not served yet. |
+| R-LABEL-5 | B2 | Not served yet. |
+| R-LABEL-6 | B1 | test_events.mjs (events; `threads` comes with B2) |
+| R-LABEL-7 | B2 | Not served yet. |
+| R-SCHEMA-1 | B2 | Not served yet. |
+| R-SCHEMA-2 | B2 | Not served yet. |
+| R-SCHEMA-3 | B1 | test_messages.mjs (a `rookery-*` block on a post; schema create comes with B2) |
+| R-SCHEMA-4 | B2 | Not served yet. |
+| R-SCHEMA-5 | B1 | test_messages.mjs (B1 holds no schema, so every block gets `schema_not_found`; validation comes with B2) |
+| R-SCHEMA-6 | B2 | Not served yet. |
+| R-SCHEMA-7 | B2 | Not served yet. |
+| R-TASK-1 | B3 | Not served yet. |
+| R-TASK-2 | B3 | Not served yet. |
+| R-TASK-3 | B3 | Not served yet. |
+| R-TASK-4 | B3 | Not served yet. |
+| R-TASK-5 | B3 | Not served yet. |
+| R-TASK-6 | B3 | Not served yet. |
+| R-TASK-7 | B3 | Not served yet. |
+| R-TASK-8 | B3 | Not served yet. |
+| R-PREC-1 | B1 | test_handshake.mjs |
+| R-PREC-2 | B3 | Not served yet. |
+| R-PREC-3 | B2 | Not served yet. |
+| R-PREC-4 | B2 | Not served yet. |
+| R-PREC-5 | B3 | Not served yet. |
+| R-PREC-6 | B1 | test_idempotency.mjs |
+| R-CLAIM-1 | B3 | Not served yet. |
+| R-CLAIM-2 | B3 | Not served yet. |
+| R-CLAIM-3 | B3 | Not served yet. |
+| R-CLAIM-4 | B3 | Not served yet. |
+| R-CLAIM-5 | B3 | Not served yet. |
+| R-CLAIM-6 | B3 | Not served yet. |
+| R-CLAIM-7 | B3 | Not served yet. |
+| R-CLAIM-8 | B3 | Not served yet. |
+| R-LEASE-1 | B3 | Not served yet. |
+| R-LEASE-2 | B3 | Not served yet. |
+| R-LEASE-3 | B3 | Not served yet. |
+| R-LEASE-4 | B3 | Not served yet. |
+| R-LEASE-5 | B3 | Not served yet. |
+| R-LEASE-6 | B3 | Not served yet. |
+| R-LEASE-7 | B3 | Not served yet. |
+| R-LEASE-8 | B1 | test_events.mjs (the long-poll wait is real time under a frozen clock); lease times come with B3 |
+| R-NEEDS-1 | B3 | Not served yet. |
+| R-NEEDS-2 | B3 | Not served yet. |
+| R-NEEDS-3 | B3 | Not served yet. |
+| R-NEEDS-4 | B3 | Not served yet. |
+| R-NEEDS-5 | B3 | Not served yet. |
+| R-NEEDS-6 | B3 | Not served yet. |
+| R-PROOF-1 | B3 | Not served yet. |
+| R-PROOF-2 | B3 | Not served yet. |
+| R-PROOF-3 | B3 | Not served yet. |
+| R-PROOF-4 | B3 | Not served yet. |
+| R-PROOF-5 | B3 | Not served yet. |
+| R-PROOF-6 | B3 | Not served yet. |
+| R-PROOF-7 | B3 | Not served yet. |
+| R-PROOF-8 | B3 | Not served yet. |
+| R-PROOF-9 | B3 | Not served yet. |
+| R-PROOF-10 | B3 | Not served yet. |
+| R-PROOF-11 | B3 | Not served yet. |
+| R-CARD-1 | B3 | Not served yet. |
+| R-CARD-2 | B3 | Not served yet. |
+| R-CARD-3 | B3 | Not served yet. |
+| R-CARD-4 | B3 | Not served yet. |
+| R-CARD-5 | B3 | Not served yet. |
+| R-CARD-6 | B3 | Not served yet. |
+| R-CARD-7 | B3 | Not served yet. |
+| R-INBOX-1 | B3 | Not served yet. |
+| R-INBOX-2 | B3 | Not served yet. |
+| R-INBOX-3 | B3 | Not served yet. |
+| R-INBOX-4 | B3 | Not served yet. |
+| R-INBOX-5 | B3 | Not served yet. |
+| R-INBOX-6 | B3 | Not served yet. |
+| R-INBOX-7 | B3 | Not served yet. |
+| R-INBOX-8 | B3 | Not served yet. |
+| R-INBOX-9 | B3 | Not served yet. |
+| R-INBOX-10 | B3 | Not served yet. |
+| R-SOURCE-1 | B3 | Not served yet. |
+| R-SOURCE-2 | B3 | Not served yet. |
+| R-SOURCE-3 | B3 | Not served yet. |
+| R-SOURCE-4 | B3 | Not served yet. |
+| R-SOURCE-5 | B3 | Not served yet. |
+| R-SOURCE-6 | B3 | Not served yet. |
+| R-SOURCE-7 | B3 | Not served yet. |
+| R-LINK-1 | B4 | Not served yet. |
+| R-LINK-2 | B4 | Not served yet. |
+| R-LINK-3 | B4 | Not served yet. |
+| R-LINK-4 | B4 | Not served yet. |
+| R-LINK-5 | B4 | Not served yet. |
+| R-LINK-6 | B1 | test_events.mjs (`ids` pulls and their stubs); links themselves come with B4 |
+| R-LINK-7 | B4 | Not served yet. |
+| R-LINK-8 | B4 | Not served yet. |
+| R-LINK-9 | B4 | Not served yet. |
+| R-MOVE-1 | B4 | Not served yet. |
+| R-MOVE-2 | B4 | Not served yet. |
+| R-MOVE-3 | B4 | Not served yet. |
+| R-MOVE-4 | B4 | Not served yet. |
+| R-MOVE-5 | B4 | Not served yet. |
+| R-MOVE-6 | B4 | Not served yet. |
+| R-EVT-1 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
+| R-EVT-2 | B1 | test_events.mjs |
+| R-EVT-3 | B1 | test_races.mjs |
+| R-EVT-4 | B1 | test_events.mjs; fixture `events-page` |
+| R-EVT-5 | B1 | test_events.mjs |
+| R-EVT-6 | B1 | test_events.mjs |
+| R-EVT-7 | B1 | test_events.mjs |
+| R-EVT-8 | B1 | test_events.mjs; fixture `idempotent-replay` |
+| R-EVT-9 | B1 | test_messages.mjs, test_events.mjs; fixture `post` |
+| R-EVT-10 | B1 | test_messages.mjs, test_events.mjs (the thread read); its race reads `threads`, so it comes with B2 |
+| R-EVT-11 | B1 | test_events.mjs (B1 emits `message.posted` only) |
+| R-EVT-12 | B1 | test_events.mjs |
+| R-EVT-13 | B1 | test_events.mjs; fixtures `cursor-expired`, `cursor-pruned` |
+| R-SEARCH-1 | B4 | Not served yet. |
+| R-SEARCH-2 | B4 | Not served yet. |
+| R-SEARCH-3 | B4 | Not served yet. |
+| R-VIEW-1 | B4 | Not served yet. |
+| R-VIEW-2 | B4 | Not served yet. |
+| R-VIEW-3 | B4 | Not served yet. |
+| R-VIEW-4 | B4 | Not served yet. |
+| R-FILE-1 | B2 | Not served yet. |
+| R-FILE-2 | B2 | Not served yet. |
+| R-FILE-3 | B2 | Not served yet. |
+| R-FILE-4 | B1 | test_messages.mjs (B1 holds no file, so every attachment gets `proof_missing_file`; the rest comes with B2) |
+| R-FILE-5 | B2 | Not served yet. |
+| R-FILE-6 | B2 | Not served yet. |
+| R-BATCH-1 | B4 | Not served yet. |
+| R-BATCH-2 | B4 | Not served yet. |
+| R-BATCH-3 | B4 | Not served yet. |
+| R-BATCH-4 | B4 | Not served yet. |
+| R-BATCH-5 | B4 | Not served yet. |
+| R-BATCH-6 | B4 | Not served yet. |
+| R-BATCH-7 | B4 | Not served yet. |
+| R-BATCH-8 | B4 | Not served yet. |
+| R-BATCH-9 | B4 | Not served yet. |
+| R-MCP-1 | B5 | Not served yet. |
+| R-MCP-2 | B5 | Not served yet. |
+| R-MCP-3 | B5 | Not served yet. |
+| R-MCP-4 | B5 | Not served yet. |
+| R-MCP-5 | B5 | Not served yet. |
+| R-MCP-6 | B5 | Not served yet. |
+| R-MCP-7 | B5 | Not served yet. |
+| R-MCP-8 | B5 | Not served yet. |
+| R-MCP-9 | B5 | Not served yet. |
+| R-MCP-10 | B5 | Not served yet. |
+| R-MCP-11 | B5 | Not served yet. |
+| R-MCP-12 | B5 | Not served yet. |
+| R-MCP-13 | B5 | Not served yet. |
+| R-TEST-1 | B1 | test_testmode.mjs; fixture `test-mode-fence` |
+| R-TEST-2 | B1 | test_testmode.mjs; fixture `test-mode-fence` |
+| R-TEST-3 | B1 | test_testmode.mjs; fixtures `control-token-scope`, `test-hold` |
+| R-TEST-4 | B1 | test_testmode.mjs |
+| R-TEST-5 | B1 | test_testmode.mjs |
+| R-TEST-6 | B1 | test_events.mjs |
+| R-TEST-7 | B1 | test_testmode.mjs; README "Test mode and production data" |
+| R-TEST-8 | client | Client rule. |
+| R-TEST-9 | B1 | test_testmode.mjs, test_races.mjs; fixture `test-hold` |
+| R-TEST-10 | B1 | test_testmode.mjs; README "The test marker and the control token" |
+| R-TEST-11 | B1 | test_testmode.mjs; fixture `control-token-scope` |
+| R-TEST-12 | B1 | test_events.mjs; fixture `cursor-pruned` |
