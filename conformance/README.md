@@ -27,8 +27,8 @@ npm run conformance -- --base-url http://127.0.0.1:8080 --production-url http://
 | `--fixtures-only` | Replay the fixtures and skip the other tests. |
 | `--fixture <id>` | Replay only this fixture. Repeat it to select more. |
 | `--area <area>` | Run only the rule tests of this `coverage.json` area (`core`, `messages`, `tasks`, `cross-board`, `mcp`, `shared-tasks`). Repeat it to select more. The run is then not a claim. |
-| `--rule <id>` | Run only the rule tests filed under this rule ID, such as `R-EVT-5`. Repeat it to select more. With `--area` or `--rules-file`, a rule test runs when any of them selects it. An ID with no rule test refuses the run. The run is then not a claim. |
-| `--rules-file <path>` | As `--rule`, for each rule ID in the file: one per line, blank lines ignored, `#` starts a comment. A line that is not one rule ID refuses the run. A server part keeps such a file of the rule tests that its routes fully serve, and its CI runs them. |
+| `--rule <id>` | Run only the rule tests filed under this rule ID, such as `R-EVT-5`. Repeat it to select more. With `--area` or `--rules-file`, a rule test runs when any of them selects it. The IDs of the server checks (R-TEST-1, R-TEST-2, R-TEST-9, R-TEST-10) are accepted; those checks run in every run without `--fixtures-only`. An ID with neither a rule test nor a server check refuses the run, and so does `--fixtures-only` with any rule filter. The run is then not a claim. |
+| `--rules-file <path>` | As `--rule`, for each rule ID in the file: one per line, blank lines ignored, `#` starts a comment. A line that is not one rule ID, or a file that names none, refuses the run. A server part keeps such a file of the rule tests that its routes fully serve, and its CI runs them. |
 | `--timeout <s>` | Seconds to wait for one answer. Default: 30. |
 | `--check-coverage` | Check `coverage.json` against `behavior.md` and exit. |
 | `--self-test [--seed <n>]` | Run the suite's own tests and exit. No server is needed. |

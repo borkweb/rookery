@@ -60,13 +60,22 @@ def idem_2(r):
             r.eq(again.body.get(k), created.body.get(k), f"the replay's {k}, as first returned")
 
     root = mid(r.post(channel="i2r", text="a root"))
-    made = r.need(r.post_json("/boards/alpha/tasks", {"root": root}, key="tr:1"), 201, what="a task from a root")
-    created_cursor = [e.get("cursor") for e in r.all_events()
-                      if e.get("type") == "task.created" and (e.get("message") or {}).get("id") == root]
+    r.need(r.post_json("/boards/alpha/tasks", {"root": root}, key="tr:1"), 201, what="a task from a root")
+    created = task_created_cursor(r, root)
     r.post(channel="elsewhere", text="later")
     again = r.need(r.post_json("/boards/alpha/tasks", {"root": root}, key="tr:1"), 200, what="the repeat of tr:1")
-    r.eq(created_cursor, [made.at("cursor")], "the task.created cursors of the root")
-    r.eq(again.at("cursor"), made.at("cursor"), "the replay's cursor (the task.created cursor)")
+    r.eq(again.at("cursor"), created, "the replay's cursor (the task.created cursor)")
+
+
+def task_created_cursor(r, root):
+    """The cursor of the root's task.created event, read from the events. A create answers with the cursor of its last
+    event (task.ready for a ready task, R-EVT-9); a replay answers with this one (R-IDEM-2)."""
+    found = [e.get("cursor") for e in r.all_events()
+             if e.get("type") == "task.created" and (e.get("message") or {}).get("id") == root]
+    if len(found) != 1:
+        r.fail(f"task.created events of {root}: {len(found)}, expected 1")
+        raise Stop()
+    return found[0]
 
 
 @rule("R-IDEM-3 the key scope is (actor, board, kind)")
@@ -231,11 +240,12 @@ def idem_7(r):
 def idem_8(r):
     r.reset()
     root = mid(r.post(channel="i8"))
-    made = r.need(r.post_json("/boards/alpha/tasks", {"root": root}), 201, what="a task from root R")
+    r.need(r.post_json("/boards/alpha/tasks", {"root": root}), 201, what="a task from root R")
+    created = task_created_cursor(r, root)
     again = r.post_json("/boards/alpha/tasks", {"root": root})
     if r.expect(again, 200, what="a task from R again, with no key"):
         r.eq(again.body.get("replayed"), True, "replayed")
-        r.eq(again.at("cursor"), made.at("cursor"), "the replay's cursor (the task.created cursor)")
+        r.eq(again.at("cursor"), created, "the replay's cursor (the task.created cursor)")
 
 
 @rule("R-IDEM-9 a claim replay after the claim ended returns token: null")

@@ -1,5 +1,5 @@
 """Core rule tests: error precedence and failed requests that change nothing (R-PREC)."""
-from .kit import EVERY, URL_PROOF, board, mid, rule
+from .kit import EVERY, URL_PROOF, Stop, board, mid, rule
 
 STATES = ["waiting", "ready", "claimed", "blocked", "completed", "failed", "canceled"]
 WRONG = {"epoch": 1, "token": "wrong-token-0000000000000000"}
@@ -23,6 +23,14 @@ BODIES = {
     "fail": {"reason": "x", **WRONG}, "block": {"reason": "x", **WRONG}, "unblock": {}, "reopen": {},
     "cancel": {"reason": "x"}, "assign": {"for": "bob"}, "needs": {"needs": []},
 }
+
+
+def status_of(r, reason):
+    """The HTTP status of a reason code, from rules/errors.md."""
+    found = [s for s, reasons in r.spec.error_codes.items() if reason in reasons]
+    if len(found) != 1:
+        raise Stop(f"suite bug: errors.md gives {reason} the statuses {found}")
+    return found[0]
 
 
 def build(r, state):
@@ -106,8 +114,9 @@ def prec_6(r):
                 before = (r.thread("alpha", t).body, r.head())
                 who = "bob" if op == "claim" else "alice"
                 a = r.post_json(f"/boards/alpha/tasks/{t}/{op}", BODIES[op], who=who)
-                # The cell's reason is R-TASK-2's to check; here the request only has to fail.
-                r.true(a.status >= 400, f"{a.label} answered {a.what()}; the table gives {reason}")
+                # The request must fail as the cell says: its status, from the cell's reason (R-TASK-2 checks the
+                # reason itself). A route the server does not serve is not that failure.
+                r.expect(a, status_of(r, reason), None, "the cell's request")
                 after = (r.thread("alpha", t).body, r.head())
                 r.eq(after[1], before[1], "head")
                 r.eq(after[0], before[0], "the thread")

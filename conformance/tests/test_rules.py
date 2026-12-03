@@ -9,6 +9,7 @@ from unittest import mock
 
 from live_double import LiveDouble
 from support import SPEC, cli
+from task_double import TaskDouble
 from test_cli import Servers
 from rookery_conformance.checks import ResponseChecker
 from rookery_conformance.http import Client
@@ -157,3 +158,109 @@ class RuleLoop(unittest.TestCase):
             self.assertEqual(code, 2, out)
             self.assertTrue(out[0].startswith("REFUSED ") and want in out[0], out)
             self.assertEqual(ran, [])
+
+
+class TaskRules(unittest.TestCase):
+    """Rule tests that need tasks, against a transport double: a right answer passes and a wrong one fails."""
+
+    def run_on(self, fn, double):
+        checker = ResponseChecker(SPEC)
+        ctx = {"spec": SPEC, "clients": {"test": double},
+               "args": argparse.Namespace(control_token="test-control-token-0000000000001"),
+               "check": checker.check, "checker": checker}
+        kit.rule("R-DEMO-1 (demo)")(fn)
+        return kit.TESTS.pop().fn(ctx)
+
+    def test_r_idem_8_wants_the_task_created_cursor_on_a_replay(self):
+        from rookery_conformance.rules import core_idem
+
+        self.assertEqual(self.run_on(core_idem.idem_8, TaskDouble()), [])
+        problems = self.run_on(core_idem.idem_8, TaskDouble(replay_stored=True))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("the replay's cursor (the task.created cursor): 'c0000000003', expected "
+                                               "'c0000000002'"), problems)
+
+    def test_r_prec_6_counts_a_route_not_served_as_a_failure_of_its_cell(self):
+        from rookery_conformance.rules import core_prec
+
+        cells = {"claim": {"waiting": "task_waiting"}, "renew": {"ready": "claim_lost"}}
+        with mock.patch.dict(core_prec.ERRORS, cells, clear=True), \
+                mock.patch.object(core_prec, "prec_1_requests", lambda: []):
+            problems = self.run_on(core_prec.prec_6, TaskDouble())
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(problems[0].startswith("claim on a waiting task: route not served: "), problems)
+        self.assertIn("answered 404 route_not_found, expected 409", problems[0])
+        self.assertTrue(problems[1].startswith("renew on a ready task: route not served: "), problems)
+
+
+class Filters(unittest.TestCase):
+    """The rule filters against --fixtures-only, empty files and the server checks' IDs."""
+
+    def rules_file(self, text, folder="rules"):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        os.mkdir(os.path.join(tmp, folder))
+        path = os.path.join(tmp, folder, "rules.txt")
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def demo(self, ran):
+        return [SuiteTest("R-ID-1 (demo) one", "rule", "test", lambda ctx: ran.append("R-ID-1") or [], area="core")]
+
+    def test_fixtures_only_with_a_rule_filter_is_a_usage_error(self):
+        for extra in (["--rule", "R-ID-1"], ["--rules-file", self.rules_file("R-ID-1\n")], ["--area", "core"]):
+            ran = []
+            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo(ran)):
+                code, out = cli(["--base-url", "http://127.0.0.1:9", "--fixtures-only"] + extra)
+            self.assertEqual(code, 2, out)
+            self.assertEqual(out, [f"usage: --fixtures-only runs no rule test, so it cannot take {extra[0]}"])
+            self.assertEqual(ran, [])
+
+    def test_a_rules_file_that_names_no_rule_id_is_refused(self):
+        path = self.rules_file("# nothing yet\n\n")
+        with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo([])):
+            code, out = cli(["--base-url", "http://127.0.0.1:9", "--rules-file", path])
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out[0], f"REFUSED --rules-file {path} names no rule ID")
+
+    def test_the_ids_of_the_server_checks_are_accepted_and_the_path_is_escaped(self):
+        ran = []
+        path = self.rules_file("R-TEST-1\nR-TEST-2\nR-TEST-9\nR-TEST-10\n", folder="a\nb")
+        s = Servers(only=["meta"])
+        try:
+            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo(ran)):
+                code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta",
+                                 "--rules-file", path])
+        finally:
+            s.close()
+        self.assertEqual(code, 0, "\n".join(out))
+        self.assertEqual(ran, [])
+        self.assertTrue(any(line.startswith("PASS R-TEST-2 production start") for line in out))
+        self.assertIn("--rules-file " + path.replace("\n", "\\n") + " selects a subset", out[-2])
+        self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
+
+
+class RunWideDetail(unittest.TestCase):
+    def test_a_passing_run_wide_test_prints_its_counts(self):
+        import io
+        from rookery_conformance.cli import Out, run_check
+
+        double = LiveDouble()
+        try:
+            checker = ResponseChecker(SPEC)
+
+            def post(r):
+                r.reset()
+                r.post()
+            run_rule(post, double, checker=checker)
+            buf = io.StringIO()
+            kit.rule("R-TIME-1 (demo) run-wide")(lambda r: kit.run_wide(r, "R-TIME-1", ["timestamp"], "timestamps"))
+            wide = kit.TESTS.pop()
+            ctx = {"spec": SPEC, "clients": {"test": Client(double.url)},
+                   "args": argparse.Namespace(control_token="test-control-token-0000000000001"),
+                   "check": checker.check, "checker": checker}
+            run_check(Out(buf), wide.name, lambda: wide.fn(ctx))
+        finally:
+            double.close()
+        self.assertEqual(buf.getvalue(), "PASS R-TIME-1 (demo) run-wide: checked {'timestamp': 1}\n")

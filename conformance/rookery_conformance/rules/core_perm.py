@@ -50,6 +50,24 @@ class Fixture:
         self.r.claim("alpha", t, who=who)
         return t
 
+    def blocked_for_a_person(self):
+        """A task of `full`'s, blocked with kind person: an inbox item of kind task."""
+        t = self.task()
+        c = self.r.claim("alpha", t, who="full")
+        self.r.need(self.r.post_json(f"/boards/alpha/tasks/{t}/block", {
+            "reason": "which way?", "kind": "person", "epoch": c.at("epoch"), "token": c.at("token")}, who="full"),
+            200, what="block for a person")
+        return t
+
+    def stuck(self):
+        """A task of `full`'s that waits on a failed need: an inbox item of kind stuck."""
+        need = self.task()
+        waiter = self.task(needs=[need])
+        c = self.r.claim("alpha", need, who="full")
+        self.r.need(self.r.post_json(f"/boards/alpha/tasks/{need}/fail", {
+            "reason": "x", "epoch": c.at("epoch"), "token": c.at("token")}, who="full"), 200, what="fail the need")
+        return waiter
+
     def card(self, **fields):
         body = {"channel": "p3c", "status": "needs-decision", "asked": "pick one", "did": "looked",
                 "question": "which?", "options": [{"label": "A"}, {"label": "B"}], **fields}
@@ -112,6 +130,10 @@ def operations(f):
     rows += [("claim", n, s) for n, s in claims]
     rows += [("read", "resolve a card", lambda p: ("POST", f"/boards/alpha/messages/{f.card(**{'for': p})}/resolve",
                                                    {"answer": "A"})),
+             ("read", "resolve a task", lambda p: ("POST", f"/boards/alpha/messages/{f.blocked_for_a_person()}/resolve",
+                                                   {"answer": "go"})),
+             ("read", "resolve a stuck item", lambda p: ("POST", f"/boards/alpha/messages/{f.stuck()}/resolve",
+                                                         {"answer": "go"})),
              ("read", "resolve a link notice", lambda p: ("POST", "/boards/alpha/links/{1}/resolve".format(*f.link()),
                                                           {})),
              ("manage", "break a lease", lambda p: ("POST", f"/boards/alpha/tasks/{f.claimed('full')}/break",

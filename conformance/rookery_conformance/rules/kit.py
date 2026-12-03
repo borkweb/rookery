@@ -82,6 +82,7 @@ class Run:
         self.version = self.spec.version
         self.problems = []
         self.tokens = {}
+        self.detail = None  # what a passing test prints after its name
 
     # --- requests ---
 
@@ -305,8 +306,9 @@ def mid(a):
 
 def run_wide(r, rule_id, schemas, what):
     """A run-wide test: the checks of checks.py ran on every response of this run, and none found a problem of rule_id.
-    It fails when the run checked none of what it is about, and it prints what it checked."""
+    It fails when the run checked none of what it is about, and it prints what it checked, on a PASS line too."""
     seen = {s: r.checker.seen[s] for s in schemas}
+    r.detail = f"checked {seen}"
     if not any(seen.values()):
         r.fail(f"this run checked no {what}: {seen}")
     found = r.checker.found[rule_id]
@@ -314,6 +316,14 @@ def run_wide(r, rule_id, schemas, what):
 
 
 TESTS = []
+
+
+class Problems(list):
+    """A rule test's problems, with the detail that its PASS line prints."""
+
+    def __init__(self, problems, detail=None):
+        super().__init__(problems)
+        self.detail = detail
 
 
 def rule(name, area="core", race=False, last=False, capability=None):
@@ -329,7 +339,7 @@ def rule(name, area="core", race=False, last=False, capability=None):
                     r.problems.append(e.args[0])
                 if not r.problems:
                     r.problems.append("the test stopped early")
-            return r.problems
+            return Problems(r.problems, r.detail)
 
         TESTS.append(SuiteTest(name, "rule", "test", run, capability=capability, area=area, race=race, last=last))
         return fn

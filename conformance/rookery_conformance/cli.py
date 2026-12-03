@@ -89,7 +89,8 @@ def run_check(out, name, fn):
     if not isinstance(problems, list):
         # A check returns its problems as a list; one that forgets to return them must not pass.
         problems = [f"the check returned {problems!r}, not a list of problems"]
-    out.line("FAIL" if problems else "PASS", name)
+    # A test may say what it checked: a run-wide test prints its counts on its PASS line too.
+    out.line("FAIL" if problems else "PASS", name, None if problems else getattr(problems, "detail", None))
     out.issues(problems)
 
 
@@ -100,29 +101,44 @@ def probes(out, client, control_token, before=None):
                   lambda fn=fn: fn(client, control_token))
 
 
+def printable(text):
+    """Text for one output line: control characters, backslashes and quotes escaped as in JSON."""
+    return json.dumps(text, ensure_ascii=False)[1:-1]
+
+
 def rule_id(test):
     """The rule ID a rule test is filed under: the first word of its name."""
     return test.name.split(" ", 1)[0]
 
 
+def server_check_ids(args):
+    """The rule IDs of the start-up checks, the fence checks and the probes, which every run without --fixtures-only
+    runs: R-TEST-1, R-TEST-2, R-TEST-9 and R-TEST-10."""
+    every = STARTUP_NAMES + [n for n, _ in fence_checks(args.control_token, args.probe_token)] + PROBE_NAMES
+    return {n.split(" ", 1)[0] for n in every}
+
+
 def chosen_rules(args):
-    """The rule IDs of --rule and every --rules-file. Refuses an unreadable file, a line that is not one rule ID, and an
-    ID that no rule test has."""
+    """The rule IDs of --rule and every --rules-file. Refuses an unreadable file, a file that names no rule ID, a line
+    that is not one rule ID, and an ID that neither a rule test nor a server check has."""
     ids = list(args.rule)
     for path in args.rules_file:
+        named = len(ids)
         try:
             with open(path, encoding="utf-8") as f:
                 lines = f.read().splitlines()
         except OSError as e:
-            raise Refused(f"cannot read --rules-file {path}: {e.strerror}") from None
+            raise Refused(f"cannot read --rules-file {printable(path)}: {e.strerror}") from None
         for n, line in enumerate(lines, 1):
             text = line.split("#", 1)[0].strip()
             if not text:
                 continue
             if not RULE_ID.match(text):
-                raise Refused(f"--rules-file {path}: line {n} is not one rule ID: {text!r}")
+                raise Refused(f"--rules-file {printable(path)}: line {n} is not one rule ID: {text!r}")
             ids.append(text)
-    unknown = sorted(set(ids) - {rule_id(t) for t in RULE_TESTS})
+        if len(ids) == named:
+            raise Refused(f"--rules-file {printable(path)} names no rule ID")
+    unknown = sorted(set(ids) - {rule_id(t) for t in RULE_TESTS} - server_check_ids(args))
     if unknown:
         raise Refused(f"no rule test for {unknown}")
     return set(ids)
@@ -260,7 +276,7 @@ def run(args, out):
     if args.rule:
         reasons.append("--rule selects a subset of the rule tests")
     for path in args.rules_file:
-        reasons.append(f"--rules-file {path} selects a subset of the rule tests")
+        reasons.append(f"--rules-file {printable(path)} selects a subset of the rule tests")
     if clients["production"] is None:
         reasons.append("no --production-url")
     if counts["pending"]:
@@ -297,6 +313,12 @@ def main(argv=None, stream=None):
     if not args.base_url:
         out.say("usage: --base-url is required (see --help)")
         return 2
+    if args.fixtures_only:
+        filters = (("--area", args.area), ("--rule", args.rule), ("--rules-file", args.rules_file))
+        given = [flag for flag, value in filters if value]
+        if given:
+            out.say(f"usage: --fixtures-only runs no rule test, so it cannot take {', '.join(given)}")
+            return 2
     try:
         return run(args, out)
     except Refused as e:
