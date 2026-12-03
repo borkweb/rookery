@@ -1,0 +1,24 @@
+{
+  "serverName": "test",
+  "store": "production.db",
+  "host": "127.0.0.1",
+  "port": 0,
+  "testMode": false,
+  "contract": {
+    "minimum": "0.2.0"
+  },
+  "proofPolicy": {
+    "origins": [
+      "server"
+    ]
+  },
+  "persons": [
+    {
+      "person": "probe",
+      "tokenHashes": [
+        "f8a36787a5d0318967ababbf17352d4149c7e7c5f8e1ef8d574f6777554da313"
+      ]
+    }
+  ],
+  "boards": []
+}

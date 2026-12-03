@@ -1,0 +1,21 @@
+{
+  "serverName": "test",
+  "store": "test-mode.db",
+  "host": "127.0.0.1",
+  "port": 0,
+  "testMode": true,
+  "contract": {
+    "minimum": "0.2.0"
+  },
+  "proofPolicy": {
+    "origins": [
+      "server"
+    ]
+  },
+  "persons": [],
+  "boards": [],
+  "controlToken": {
+    "sha256": "cf5d74b65150fa1379d2307f0abfb25d385be798ca9c8063232fba096df585d8",
+    "chars": 32
+  }
+}
