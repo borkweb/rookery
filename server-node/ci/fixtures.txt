@@ -1,0 +1,14 @@
+# The fixtures that server-node serves, one per line: the parts that have landed (S-25). conformance.sh replays these.
+# B1
+meta
+upgrade-required
+deprecation-warning
+range-rules
+control-token-scope
+test-hold
+test-mode-fence
+post
+idempotent-replay
+events-page
+cursor-expired
+cursor-pruned

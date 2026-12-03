@@ -38,7 +38,8 @@ node server-node/server.mjs --config server-node/ci/production.json --store /tmp
 ```
 
 `server-node/ci/conformance.sh` starts both on port 0, each on a new store, and runs the conformance suite against
-them with `--fixtures-only --without-capability shared-tasks`. Set `CONFORMANCE_DIR` to run the suite from another
+them with `--fixtures-only --without-capability shared-tasks`, on the fixtures listed in `server-node/ci/fixtures.txt`:
+the fixtures of the parts that have landed. Each part adds its own. Set `CONFORMANCE_DIR` to run the suite from another
 checkout.
 
 The Node tests are smoke and unit tests: `npm run test:server`. The acceptance gate is the conformance suite.

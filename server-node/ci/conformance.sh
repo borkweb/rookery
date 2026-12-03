@@ -8,6 +8,7 @@
 # probe-token-000000000001). Both listen on port 0; the script reads each URL from the server's first line.
 # CONFORMANCE_DIR names the checkout whose `npm run conformance` runs (default: this repo).
 # The suite runs with --fixtures-only and --without-capability shared-tasks: server-node does not serve shared tasks yet.
+# It replays only the fixtures in ci/fixtures.txt, the ones of the parts that have landed; each part adds its own.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -44,5 +45,9 @@ TEST_URL="$(url_of test)"
 PRODUCTION_URL="$(url_of production)"
 echo "test-mode start: $TEST_URL"
 echo "production start: $PRODUCTION_URL"
+FIXTURES=()
+while read -r f; do
+  case "$f" in "" | "#"*) ;; *) FIXTURES+=(--fixture "$f") ;; esac
+done < "$HERE/fixtures.txt"
 cd "$SUITE"
-npm run conformance -- --base-url "$TEST_URL" --production-url "$PRODUCTION_URL" --fixtures-only --without-capability shared-tasks "$@"
+npm run conformance -- --base-url "$TEST_URL" --production-url "$PRODUCTION_URL" --fixtures-only --without-capability shared-tasks "${FIXTURES[@]}" "$@"
