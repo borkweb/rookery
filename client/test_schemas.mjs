@@ -299,47 +299,74 @@ function rng(seed) {
   };
 }
 
+// Each pattern of the corpus comes with its ECMA-262 form, written by the generator itself, not by the module: RFC 9485
+// section 5.3 maps P to ^(?:P)$ with the u flag, . to [^\n\r], and a group to (?:...). So a mistake of the parser shows as
+// a difference instead of appearing on both sides.
 function corpus() {
   const r = rng(20261202);
   const pick = (xs) => xs[Math.floor(r() * xs.length)];
-  const ATOMS = ['a', 'b', 'é', '\u{1F600}', '\\.', '.', '[ab]', '[^a]', '[a-c]', '[\u{1F600}-\u{1F602}]', '\\p{L}', '\\P{L}', '\\p{Nd}', '[\\p{Lu}x]', '[^\\p{L}a]', '\\n', ' ', '-', '[\\-a]'];
+  // [I-Regexp atom, ECMA-262 atom]
+  const ATOMS = [
+    ['a', 'a'], ['b', 'b'], ['é', 'é'], ['\u{1F600}', '\u{1F600}'], ['\\.', '\\.'], ['.', '[^\\n\\r]'], ['[ab]', '[ab]'], ['[^a]', '[^a]'],
+    ['[a-c]', '[a-c]'], ['[\u{1F600}-\u{1F602}]', '[\u{1F600}-\u{1F602}]'], ['\\p{L}', '\\p{L}'], ['\\P{L}', '\\P{L}'], ['\\p{Nd}', '\\p{Nd}'],
+    ['[\\p{Lu}x]', '[\\p{Lu}x]'], ['[^\\p{L}a]', '[^\\p{L}a]'], ['\\n', '\\n'], [' ', ' '], ['-', '-'], ['[\\-a]', '[\\-a]'],
+  ];
   const QUANTS = ['', '', '', '?', '*', '+', '{2}', '{1,3}', '{0,2}', '{2,}', '{0}'];
+  // Returns [I-Regexp, ECMA-262] for one regexp of at most `depth` nested groups.
   const gen = (depth) => {
-    const branches = [];
+    const ire = [];
+    const ecma = [];
     for (let i = 0, nb = 1 + Math.floor(r() * 2); i < nb; i++) {
       let s = '';
-      for (let j = 0, np = Math.floor(r() * 3) + (i === 0 ? 1 : 0); j < np; j++) s += (depth > 0 && r() < 0.25 ? `(${gen(depth - 1)})` : pick(ATOMS)) + pick(QUANTS);
-      branches.push(s);
+      let e = '';
+      for (let j = 0, np = Math.floor(r() * 3) + (i === 0 ? 1 : 0); j < np; j++) {
+        const [as, ae] = depth > 0 && r() < 0.25 ? (([gs, ge]) => [`(${gs})`, `(?:${ge})`])(gen(depth - 1)) : pick(ATOMS);
+        const q = pick(QUANTS);
+        s += as + q;
+        e += ae + q;
+      }
+      ire.push(s);
+      ecma.push(e);
     }
-    return branches.join('|');
+    return [ire.join('|'), ecma.join('|')];
   };
-  const CHARS = ['a', 'b', 'c', 'é', '\u{1F600}', '\u{1F601}', '.', '1', '\n', '\r', ' ', 'X', '-'];
+  const CHARS = ['a', 'b', 'c', 'é', '\u{1F600}', '\u{1F601}', '.', '1', '\n', '\r', ' ', 'X', '-'];
   const word = () => Array.from({ length: Math.floor(r() * 7) }, () => pick(CHARS)).join('');
-  const pairs = [];
+  const cases = [];
   for (let i = 0; i < 80; i++) {
-    const p = `${r() < 0.4 ? '^' : ''}${gen(2)}${r() < 0.4 ? '$' : ''}`;
-    for (let k = 0; k < 4; k++) pairs.push([p, word()]);
+    const start = r() < 0.4;
+    const [body, ecmaBody] = gen(2);
+    const end = r() < 0.4;
+    const p = `${start ? '^' : ''}${body}${end ? '$' : ''}`;
+    const ecma = `${start ? '^' : ''}(?:${ecmaBody})${end ? '$' : ''}`;
+    for (let k = 0; k < 4; k++) cases.push([p, ecma, word()]);
   }
+  // [I-Regexp, its ECMA-262 form written by hand, values]
   const edges = [
-    ['^[a-z]+$', 'abc'], ['^[a-z]+$', 'A'], ['^[a-z]+$', 'abc\n'], ['[0-9]', 'x1y'], ['^a|b$', 'b'], ['^a|b$', 'xb'], ['^a|b$', 'ax'],
-    ['^a|b$', 'ab'], ['^a|b', 'xb'], ['^.$', '\u{1F600}'], ['^.$', ' '], ['^.$', ' '], ['^.$', '\n'], ['^.$', '\r'], ['^.$', 'ab'],
-    ['^a$b$', 'a$b'], ['', ''], ['', 'x'], ['^', 'x'], ['$', 'x'], ['^$', ''], ['^$', '\n'], ['a{0}', ''], ['^a{0}$', 'a'], ['^(a|)$', ''],
-    ['^()$', ''], ['^a{2,}$', 'aaaa'], ['^a{2,}$', 'a'], ['^a{2,3}$', 'aaaa'], ['^\u{1F600}{2}$', '\u{1F600}\u{1F600}'], ['^\u{1F600}{2}$', '\u{1F600}'],
-    ['^[\u{1F600}-\u{1F602}]$', '\u{1F603}'], ['^\\p{L}+$', '\u{10400}éa'], ['^\\p{L}+$', 'a1'], ['^[\\-a]+$', '-a-'], ['^[a-]$', '-'],
-    ['^\\.$', '.'], ['^\\.$', 'x'], ['^[^\\p{L}a]$', '1'], ['^[^\\p{L}a]$', 'a'], ['\\P{Nd}', '123'], ['^(a|ab)(c|bcd)(d*)$', 'abcd'],
-    ['^(a*)*b$', 'aaab'], ['(a+)+$', 'aaa'], ['^[\\n\\r\\t]$', '\t'], ['^\\{\\}\\(\\)\\[\\]\\|\\*\\+\\?\\^\\\\$', '{}()[]|*+?^\\'],
+    ['^[a-z]+$', '^(?:[a-z]+)$', ['abc', 'A', 'abc\n']], ['[0-9]', '(?:[0-9])', ['x1y']], ['^a|b$', '^(?:a|b)$', ['b', 'xb', 'ax', 'ab']],
+    ['^a|b', '^(?:a|b)', ['xb']], ['^.$', '^(?:[^\\n\\r])$', ['\u{1F600}', ' ', ' ', '\n', '\r', 'ab']], ['^a$b$', '^(?:a\\$b)$', ['a$b']],
+    ['', '(?:)', ['', 'x']], ['^', '^(?:)', ['x']], ['$', '(?:)$', ['x']], ['^$', '^(?:)$', ['', '\n']], ['a{0}', '(?:a{0})', ['']],
+    ['^a{0}$', '^(?:a{0})$', ['a']], ['^(a|)$', '^(?:(?:a|))$', ['']], ['^()$', '^(?:(?:))$', ['']], ['^a{2,}$', '^(?:a{2,})$', ['aaaa', 'a']],
+    ['^a{2,3}$', '^(?:a{2,3})$', ['aaaa']], ['^\u{1F600}{2}$', '^(?:\u{1F600}{2})$', ['\u{1F600}\u{1F600}', '\u{1F600}']],
+    ['^[\u{1F600}-\u{1F602}]$', '^(?:[\u{1F600}-\u{1F602}])$', ['\u{1F603}']], ['^\\p{L}+$', '^(?:\\p{L}+)$', ['\u{10400}éa', 'a1']],
+    ['^[\\-a]+$', '^(?:[\\-a]+)$', ['-a-']], ['^[a-]$', '^(?:[a\\-])$', ['-']], ['^\\.$', '^(?:\\.)$', ['.', 'x']],
+    ['^[^\\p{L}a]$', '^(?:[^\\p{L}a])$', ['1', 'a']], ['\\P{Nd}', '(?:\\P{Nd})', ['123']], ['^(a|ab)(c|bcd)(d*)$', '^(?:(?:a|ab)(?:c|bcd)(?:d*))$', ['abcd']],
+    ['^(a*)*b$', '^(?:(?:a*)*b)$', ['aaab']], ['(a+)+$', '(?:(?:a+)+)$', ['aaa']], ['^[\\n\\r\\t]$', '^(?:[\\n\\r\\t])$', ['\t']],
+    ['^\\{\\}\\(\\)\\[\\]\\|\\*\\+\\?\\^\\\\$', '^(?:\\{\\}\\(\\)\\[\\]\\|\\*\\+\\?\\^\\\\)$', ['{}()[]|*+?^\\']],
+    ['^[zyxa-cb-de]+$', '^(?:[zyxa-cb-de]+)$', ['abcdexyz', 'abf']], ['^[^a-cb-d\\p{Lu}]$', '^(?:[^a-cb-d\\p{Lu}])$', ['e', 'c', 'Q']],
   ];
-  return [...pairs, ...edges];
+  for (const [p, ecma, values] of edges) for (const v of values) cases.push([p, ecma, v]);
+  return cases;
 }
 
-test('the linear matcher agrees with the u-flag RegExp of RFC 9485 section 5.3 on a seeded corpus and the edge cases', () => {
+test('the linear matcher agrees with the u-flag RegExp of RFC 9485 section 5.3, written apart from the module, on a seeded corpus and the edge cases', () => {
   const cases = corpus();
-  assert.ok(cases.length >= 200, `${cases.length} pairs`);
+  assert.ok(cases.length >= 200, `${cases.length} cases`);
   const differ = [];
-  for (const [p, v] of cases) {
+  for (const [p, ecma, v] of cases) {
     iregexp.checkPattern(p);
-    const want = new RegExp(iregexp.ecmaSource(p), 'u').test(v);
-    if (iregexp.patternMatcher(p).test(v) !== want) differ.push({ p, v, want });
+    const want = new RegExp(ecma, 'u').test(v);
+    if (iregexp.patternMatcher(p).test(v) !== want) differ.push({ p, ecma, v, want });
   }
   assert.deepEqual(differ, []);
 });
@@ -352,5 +379,17 @@ test('a schema stored before the size limit with a larger pattern keeps working,
   const post = (v) => codeOf(() => createMessage(h.ctx, { channel: 'c/x', userBlocks: [{ schema: 'wide@1', data: v }] }));
   assert.deepEqual([post('\u{1F600}'.repeat(n)), post('\u{1F600}'.repeat(n - 1))], ['ok', 'invalid_block'], 'an astral code point is still one character');
   assert.equal(codeOf(() => createSchema(h.ctx, 'wide@2', { type: 'string', pattern: `^\u{1F600}{${n}}$` })), 'invalid_schema', 'a new schema cannot have it');
+  h.close();
+});
+
+test('a stored pattern of the subset above the stored size limit keeps its meaning: the engine runs its RFC 9485 form with the u flag', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  // (1,000 x 1 + ...) x 1,001: above MAX_STORED_PROGRAM, so no linear matcher; the meaning must still count code points.
+  h.store.run('INSERT INTO schemas (name, version, definition, description, created_at) VALUES (?, ?, ?, ?, ?)', 'huge', 1, JSON.stringify({ type: 'string', pattern: '^(\u{1F600}{1000}){1001}$' }), '', new Date(0).toISOString());
+  const post = (v) => codeOf(() => createMessage(h.ctx, { channel: 'c/x', userBlocks: [{ schema: 'huge@1', data: v }] }));
+  assert.deepEqual([post('\u{1F600}'.repeat(1001000)), post('\u{1F600}'.repeat(1000999))], ['ok', 'invalid_block'], 'an astral code point is one character');
+  const m = iregexp.patternMatcher('^(\u{1F600}{1000}){1001}$');
+  assert.equal(m.flags, 'u');
   h.close();
 });

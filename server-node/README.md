@@ -246,9 +246,10 @@ budget, and no further pattern runs. Measured on Node 22 on an Apple M4 Max, a s
 block at the budget takes about 120 ms (`\p{L}{0,999}b` and `[^b]{0,999}c` on 10,004 code points; `a{0,999}b` takes
 100 ms). A 2,000,000-code-point value under `a{0,999}b` is refused in a few milliseconds, before any match runs.
 
-The tests are in `client/test_schemas.mjs` (a differential test against the ECMA mapping of RFC 9485 on 366 seeded
-pairs, a time test, size and length tests, the budget) and in `test_schemas.mjs` (every case of the Test line over
-HTTP, the size and length limits, and the budget, with `GET /meta` answered during a refused post).
+The tests are in `client/test_schemas.mjs` (a differential test on 371 seeded and edge cases against the ECMA
+mapping of RFC 9485, written by the test's own generator and not by the module; a time test; size and length tests;
+the budget; a stored pattern above the stored limit) and in `test_schemas.mjs` (every case of the Test line over HTTP,
+the size and length limits, and the budget, with `GET /meta` answered during a refused post).
 
 ## Files (R-FILE-1 to R-FILE-6)
 

@@ -392,16 +392,22 @@ function run(prog, start, end, value) {
   }
 }
 
-// Parses and compiles a pattern, or returns the reason it is refused. limit: the most instructions it may have.
-function compile(pattern, limit = MAX_PROGRAM) {
-  if (typeof pattern !== 'string') return { why: 'a pattern is a string' };
+// Splits off the anchors and parses the rest: { tree, start, end }, or { why, large } when the pattern is refused.
+function treeOf(pattern, limit) {
   let chars = Array.from(pattern);
   const start = chars[0] === '^';
   if (start) chars = chars.slice(1);
   const end = chars.length > 0 && chars.at(-1) === '$';
   if (end) chars = chars.slice(0, -1);
-  let tree;
-  try { tree = parse(chars, start ? 1 : 0, limit); } catch (e) { return { large: e.large === true, why: e.message }; }
+  try { return { tree: parse(chars, start ? 1 : 0, limit), start, end }; } catch (e) { return { large: e.large === true, why: e.message }; }
+}
+
+// Parses and compiles a pattern, or returns the reason it is refused. limit: the most instructions it may have.
+function compile(pattern, limit = MAX_PROGRAM) {
+  if (typeof pattern !== 'string') return { why: 'a pattern is a string' };
+  const parsed = treeOf(pattern, limit);
+  if (!parsed.tree) return parsed;
+  const { tree, start, end } = parsed;
   const c = cost(tree);
   if (!(c <= limit)) return { large: true, tree, start, end, why: `it compiles to more than ${limit} instructions; ${tooLarge(limit)}` };
   const prog = program(tree, size(tree));
@@ -479,12 +485,25 @@ export function chargeMatch(budget, matcher, value) {
 }
 
 // The matcher of a stored pattern, { test(value) }. A schema stored before the size limit keeps a linear matcher up to
-// MAX_STORED_PROGRAM instructions. A schema stored before the subset whose pattern is outside it keeps the meaning it had
-// then, an ECMA-262 pattern without the u flag, so its writes go on as before; a new schema cannot have such a pattern. A
-// stored non-string (the old check let new RegExp() coerce it) is compiled as before and never cached.
+// MAX_STORED_PROGRAM instructions; above that, a pattern of the subset keeps its meaning through the engine, which runs
+// its RFC 9485 form (ecmaOf) with the u flag, and has no cost, so the match budget does not charge it. Its counts are read
+// again without a limit for that; if the engine refuses one of them, the pattern falls back as below. A schema stored
+// before the subset whose pattern is outside it keeps the meaning it had then, an ECMA-262 pattern without the u flag, so
+// its writes go on as before; a new schema cannot have such a pattern. A stored non-string (the old check let new RegExp()
+// coerce it) is compiled as before and never cached.
 export function patternMatcher(pattern) {
   if (typeof pattern !== 'string') return new RegExp(pattern);
-  return cached(`m\0${pattern}`, () => compile(pattern, MAX_STORED_PROGRAM).matcher ?? new RegExp(pattern));
+  return cached(`m\0${pattern}`, () => {
+    const r = compile(pattern, MAX_STORED_PROGRAM);
+    if (r.matcher) return r.matcher;
+    if (r.large) {
+      const t = r.tree ? r : treeOf(pattern, Number.MAX_SAFE_INTEGER);
+      if (t.tree) {
+        try { return new RegExp(ecmaOf(t.tree, t.start, t.end), 'u'); } catch { /* the engine refuses a count; fall back */ }
+      }
+    }
+    return new RegExp(pattern);
+  });
 }
 
 // The ECMA-262 source of RFC 9485 section 5.3 for a pattern of the subset, to compile with the u flag: `^(?:P)$` with the
@@ -492,6 +511,9 @@ export function patternMatcher(pattern) {
 export function ecmaSource(pattern) {
   const r = compile(pattern);
   if (!r.tree) throw new Error(`not a pattern of the subset: ${r.why}`);
+  return ecmaOf(r.tree, r.start, r.end);
+}
+function ecmaOf(tree, start, end) {
   const u = (code) => `\\u{${code.toString(16)}}`;
   const cat = (name, neg) => `\\${neg ? 'P' : 'p'}{${name}}`;
   const set = (s) => {
@@ -506,5 +528,5 @@ export function ecmaSource(pattern) {
     if (n.t === 'alt') return n.items.map(src).join('|');
     return `(?:${src(n.e)}){${n.min},${n.max === null ? '' : n.max}}`;
   };
-  return `${r.start ? '^' : ''}(?:${src(r.tree)})${r.end ? '$' : ''}`;
+  return `${start ? '^' : ''}(?:${src(tree)})${end ? '$' : ''}`;
 }
