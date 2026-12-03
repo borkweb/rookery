@@ -376,8 +376,9 @@ class Replayer:
     def distinct(st, path):
         """Whether the value at `path` of this step's answer names one new thing, so that two different recorded values
         there must be two different live values. IDs, refs and tokens are fresh by rule. A cursor names one event in an
-        event list or in the answer to a write. A reset, a head or a read gives a position instead: two positions with
-        nothing written between them are one live value, however the recording numbers them."""
+        event list or in the answer to a write, and the reset's cursor has no event before it (R-TEST-4), so no event or
+        write may answer it. A head or a read gives a position instead: two positions with nothing written between them
+        are one live value, however the recording numbers them."""
         key = path[-1] if path else None
         if not isinstance(key, str):
             return False
@@ -385,7 +386,8 @@ class Replayer:
             if len(path) >= 3 and path[-3] == "events":
                 return True
             req = st["request"]
-            return req["method"] not in ("GET", "HEAD") and not req["path"].startswith("/test/")
+            return req["path"] == "/test/reset" or (req["method"] not in ("GET", "HEAD")
+                                                    and not req["path"].startswith("/test/"))
         return key in ID_KEYS or key.endswith("Id")
 
     @classmethod

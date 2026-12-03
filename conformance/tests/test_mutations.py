@@ -198,6 +198,8 @@ MUTATIONS = [
      "where the recording has 'msg_0mx5ab0003cccccccccc'; it stood for 'msg_0mx5ab0002bbbbbbbbbb' before"),
     ("a write whose cursor did not move past the first post's", "idempotent-replay", 4,
      alias(["cursor"], "c0000000101"), "where the recording has 'c0000000102'; it stood for 'c0000000101' before"),
+    ("the first write after the reset answers the reset's cursor", "post", 1, alias(["cursor"], "c0000000000"),
+     "where the recording has 'c0000000001'; it stood for 'c0000000000' before"),
     ("two events of one page with one cursor, neither captured", "claim-lost-after-lapse", 6, same_event_cursor,
      "variable /events/1/cursor"),
     ("a second captured message with the first one's ID", "deprecation-warning", 3, WithDouble(capture_twice),
