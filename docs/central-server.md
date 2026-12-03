@@ -11,7 +11,7 @@ The contract is version **0.3.0**. It adds shared tasks, search and views for a 
 | Contract version | `0.3.0`, in `spec/VERSION`, with `minimum` 0.2.0. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
 | Servers | `server-node/`, in progress and not deployed: its first part serves meta, authentication, permissions, test mode, posting and reading a message, and the event log. server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land. A server in any language may implement the contract. |
 | Conformance suite | In `conformance/`. It replays every fixture over HTTP and runs the start-up checks, the production-start checks and the concurrency probes. The rule tests from the `Test:` lines are pending; `conformance/coverage.json` counts them. CI runs it against server-node, on the fixtures of the parts that have landed. See [conformance/README.md](../conformance/README.md). |
-| Local client | Works on its own. The contract describes how a client queues writes and syncs; the local client does not do that yet. |
+| Local client | Works on its own, and with a routing config sends a routed project's writes to its server: one outbox for each server, `sync`, `outbox`, and the routing and server state in `brief` (wave 2, slice W2-1; see [CLI: Servers](cli.md#servers)). Not routed yet: the web UI, the MCP server, attachments, proof files, `--run`, `tasks run` and pulling or reading from a server (a later slice, W2-2). |
 | Checks | `npm run check:spec` validates the folder today. See [Contributing](../CONTRIBUTING.md#checks). |
 
 ## Goal

@@ -59,7 +59,7 @@ A few verbs differ:
 | --- | --- | --- |
 | `channels` | `rookery channels` | Each channel with its message count. |
 | `read` | `rookery read <channel\|id> [--by a] [--label k=v] [--text s] [--limit n] [--before id]` | A channel gives its threads, newest first, with reply counts; a trailing `/` reads the subtree. An id gives the thread: the root, its replies and, for a task, the task. `--label` is repeatable. `--text` matches a substring, ignoring case. `--limit` defaults to 20. |
-| `post` | `rookery post <channel> [text] [--file p\|-] [--schema name@v <json>] [--label k=v] [--attach path] [--idempotency-key k]` | Prints the new id. With `--schema`, the positional is the block data as JSON, and `--file` gives the text. `--label` and `--attach` are repeatable. |
+| `post` | `rookery post <channel> [text] [--file p\|-] [--schema name@v <json>] [--label k=v] [--attach path] [--idempotency-key k] [--board server:board]` | Prints the new id. With `--schema`, the positional is the block data as JSON, and `--file` gives the text. `--label` and `--attach` are repeatable. `--board` sends the post to a server board: see [Servers](#servers). |
 | `reply` | `rookery reply <id> [text] [...same options as post]` | Replies in the thread of `<id>`. |
 | `edit` | `rookery edit <id> [text] [--file p\|-] [--if-revision n] [--source name]` | Only the author or `user`. A source card only as its source: `--source <name>` acts as `source:<name>`. |
 | `delete` | `rookery delete <id> [--if-revision n] [--source name]` | Soft delete. Only the author or `user`. A source card only as its source, with `--source <name>`. A task root is canceled. |
@@ -71,8 +71,8 @@ A few verbs differ:
 
 | Verb | Usage |
 | --- | --- |
-| `card` | `rookery card [<channel>] --status s --asked t --did t [--question t --option label=description ...] [--source name --source-ref ref] [proof flags]` |
-| `card close` | `rookery card close --source name --source-ref ref [--answer t \| --note t]` |
+| `card` | `rookery card [<channel>] --status s --asked t --did t [--question t --option label=description ...] [--source name --source-ref ref] [--label k=v] [--board server:board] [proof flags]` |
+| `card close` | `rookery card close --source name --source-ref ref [--answer t \| --note t] [--board server:board]` |
 
 `card` prints the new id. With no channel, the card goes to `cards/<repo slug>`; with no slug either, it fails with `no_repo`.
 
@@ -93,6 +93,8 @@ A few verbs differ:
 | `--block-file <p\|->` | The card block as JSON. Its fields win over the flags. |
 | `--idempotency-key` | See [Concepts](concepts.md#messages). Not allowed with `--source`. |
 | `--source`, `--source-ref` | Write the source card for this key. Both or neither. See [Cards and proof](cards-and-proof.md#source-cards). |
+| `--label k=v` | A label on the card; repeatable. A `board` label picks the server board of a routed card (see [Servers](#servers)). |
+| `--board server:board` | Send the card to this server board. See [Servers](#servers). |
 
 `card close` closes a source card. `--answer` or `--note` (not both) becomes one reply. It prints `closed <id>`, or `already closed <id>` when the card was not open.
 
@@ -123,8 +125,8 @@ A few verbs differ:
 | Verb | Usage | Notes |
 | --- | --- | --- |
 | `tasks list` | `rookery tasks list [channel] [--state a,b] [--for p] [--repo path]` | One line each: `<state> <id> <channel> <text>`. |
-| `tasks create` | `rookery tasks create <channel> [text] \| <id>` | Options: `--needs <id>` (repeatable), `--for <profile>`, `--label k=v` (repeatable), `--repo <path>`, `--file p\|-`, `--idempotency-key`, `--claim`, `--lease <d>`, `--require-verified`. An existing root id becomes a task. Prints the id, and with `--claim` a `claimed ...` line. |
-| `tasks claim` | `rookery tasks claim <id> \| --ready <channel> [--label k=v] [--from a] [--wait d] [--lease d]` | `--ready` takes the oldest ready task in the channel (a trailing `/` for the subtree) that matches the labels and owner. `--wait` waits up to that long, then fails with `timeout`. Prints `claimed <id> epoch <n> until <time>`. With `--json` the result includes the `token`. |
+| `tasks create` | `rookery tasks create <channel> [text] \| <id>` | Options: `--needs <id>` (repeatable), `--for <profile>`, `--label k=v` (repeatable), `--repo <path>`, `--file p\|-`, `--idempotency-key`, `--claim`, `--lease <d>`, `--require-verified`, `--board server:board`. An existing root id becomes a task. Prints the id, and with `--claim` a `claimed ...` line. |
+| `tasks claim` | `rookery tasks claim <id> \| --ready <channel> [--label k=v] [--from a] [--wait d] [--lease d] [--board server:board]` | `--ready` takes the oldest ready task in the channel (a trailing `/` for the subtree) that matches the labels and owner. `--wait` waits up to that long, then fails with `timeout`. Prints `claimed <id> epoch <n> until <time>`. With `--json` the result includes the `token`. |
 | `tasks run` | `rookery tasks run <id> \| --ready <channel> [--label k=v] [--from a] [--lease d] -- <argv...>` | Claims, runs argv with no shell, renews the lease, then completes or fails. See [Tasks and claims](tasks-and-claims.md#tasks-run). |
 | `tasks renew` | `rookery tasks renew <id> [--lease d] [--epoch n --token t]` | |
 | `tasks release` | `rookery tasks release <id> [--epoch n --token t]` | Back to `ready`. |
@@ -161,7 +163,7 @@ Run a long `wait` as a background task, and re-arm it only on a timeout.
 
 | Verb | Usage | Notes |
 | --- | --- | --- |
-| `schemas create` | `rookery schemas create <name@version> --file p\|- [--description t]` | Prints `created name@v`, or `unchanged name@v` for the same definition. |
+| `schemas create` | `rookery schemas create <name@version> --file p\|- [--description t] [--board server:board]` | Prints `created name@v`, or `unchanged name@v` for the same definition. |
 | `schemas inspect` | `rookery schemas inspect <name@version>` | Prints the schema. |
 | `schemas list` | `rookery schemas list` | The two built-in schemas, then your own. |
 
@@ -181,6 +183,64 @@ The API is the local profile of the server contract (`spec/profiles/local.md`): 
 
 **Threat model.** The store's file permissions are the boundary: anyone who can read your rookery home can read the board anyway. `rookery ui` must not widen that to another user of the machine, to a web page in your browser, or to a program without the token. So it listens on `127.0.0.1` only. It answers only a `Host` of `127.0.0.1`, `localhost` or `[::1]` with its own port, which stops DNS rebinding. Every API request needs the token, which is random at each start and never on a command line or in a child's environment: the browser opens a launch file that only you can read (mode 0600, in the rookery home, removed at stop). A write must also carry the page's own `Origin`, and no CORS header is ever sent. The page is served with `Content-Security-Policy: default-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`, and its files come from one directory only. No flag turns a check off. The page removes the token from the address bar and the tab's history at once and keeps it in memory only, but the browser's own history and address-bar suggestions may keep the first URL with its token; that history belongs to your user, and the token stops working when `rookery ui` stops. It does not protect against a program that runs as you: that program can read the store directly.
 
+## Servers
+
+With a routing config, `<home>/routing.json` (see [The routing config](central-server.md#the-routing-config)), a write about a project goes to that project's server instead of the local store. Without the file every write stays local, and nothing on this page applies. The config is checked as a whole: a config that is not valid keeps every write local, and `brief` says why.
+
+**Which writes route.**
+
+- A create (`post`, `card`, `card close`, `schemas create`, `tasks create`, `tasks claim --ready`) goes by the checkout of the working directory: its remote key picks the project, and so the server. The board is the write's `board` label, else the git setting `rookery.board` of the checkout (worktree, then repository config), else the project's board. `ROOKERY_BOARD`, `--name` and `--repo` never pick a server or a server board.
+- `--board <server>:<board>` sends a create to that server board when the checkout has no project. For a checkout whose project is on another server it is `usage`.
+- A write with a target (`reply`, `edit`, `delete`, `react`, `label`, `resolve`, `tasks claim <id>` and the other task verbs) goes to the server and board of a qualified ID, `<server>:<board>:<id>`. A plain ID is always a local message.
+- When a check fails (no board, or a board label or setting that is not a board name), the write stays local, prints its usual result, and writes one line to stderr: `rookery: routing stays local (<code>): <why>`.
+- Not routed yet: `--attach`, `--run`, `--proof-file`, a `--proof` item of kind `file`, `tasks run`, `tasks claim --ready --wait` and `--name` on a routed write are `usage`. `--needs` and `tasks needs` on a routed write take only IDs qualified to the same server. `watch`, `rookery ui` and the MCP server stay local.
+
+**What a routed write does.** It commits the write to that server's outbox (`<home>/servers/<name>/state.db`), then sends the outbox once, in one `POST /batch`, unless the server is marked or backing off. Every routed create proposes its ID, so even a queued result names its `ref`. A routed write never falls back to the local store.
+
+A routed result, with `--json`:
+
+```jsonc
+// sent: the server's result, IDs qualified, plus where, state and op
+{ "ref": "example:team-web:msg_…", "message": { … }, "cursor": "…", "where": "example:team-web", "state": "sent", "op": "op_000000000001" }
+// queued, attention or refused: not applied on the server
+{ "ref": "example:team-web:msg_…", "where": "example:team-web", "state": "queued", "op": "op_000000000002", "reason": "unreachable", "detail": "example did not answer" }
+```
+
+A write that makes two ops (`tasks create --claim`) adds `ops`, the list of its op IDs; `op` is the first. Without `--json` the line is `<ref> → <where> (<state>[: <reason>])`. `sent`, `queued` and `attention` exit 0, `refused` exits 1, `usage` exits 2. Op IDs are `op_` and a 12-digit sequence for each server, so their order is the order of the writes.
+
+The reasons:
+
+```text
+queued     unreachable, backoff, locked, token, upgrade_required, header_stripped, name_mismatch,
+           capability_missing:<name>, no_project, dependency
+attention  message_exists, migration
+refused    the server's reason
+expired    lease, retention
+```
+
+| Verb | Usage | Notes |
+| --- | --- | --- |
+| `sync` | `rookery sync [--now] [--server n]` | Sends every server's outbox, each server at the same time, with its own time-out. It honors the transport and meta back-off; `--now` ignores both once and checks the server's meta. With `--json`: `{ servers: [{ name, sent, replayed, refused, attention, expired, queued, error }] }`. Exits 1 when a server has an `error` or a refused op. |
+| `outbox` | `rookery outbox [--server n]` | Lists the ops that wait, in every server's outbox. With `--json`: `{ ops: [{ id, server, board, op, key, ref, state, reason, contract, createdAt, dependsOn, basis }] }`. Reads only; never uses the network. |
+| `outbox retry` | `rookery outbox retry <op id> [--server n]` | Queues the op again, with its original key, at its original place. `--server` is needed when the same ID waits in two outboxes. |
+| `outbox drop` | `rookery outbox drop <op id> [--server n]` | Removes the op. Needs `user` or an explicit `--as` (`as_required`). |
+
+`brief --json` gains `routing` when `routing.json` exists: `{ valid, error, key, server, board, reason }`, where `reason` is `null` when the checkout routes, and otherwise one of these codes:
+
+```text
+invalid_config      the routing config is not valid (error says why)
+no_key              the checkout has no remote key
+no_project          no project lists the key
+no_board            the project has no board, and neither does the checkout
+bad_board:label     a board label is not a board name
+bad_board:checkout  the git setting rookery.board is not a board name
+bad_board:project   the project board is not a board name
+```
+
+It gains `servers` when `routing.json` or a server outbox exists: for each server `{ name, counts, ops, marks }`, where `ops` lists every op not queued and every queued op held with the reason no_project or dependency. `inbox --json` gains the same `servers`. Each mark (an upgrade or header problem, a name mismatch, a token problem, a deprecation, a rename) adds a line to the warnings, and `inbox` prints it first. `brief`, `inbox` and `outbox` never use the network.
+
+The time-out of each request is `ROOKERY_NET_TIMEOUT_MS` (default 10,000). No token, server URL or git output is ever written to a file, stdout, stderr or `ROOKERY_DEBUG` output: errors name a server by its config name.
+
 ## Read-only mode
 
-With `ROOKERY_READONLY` set to anything but empty or `0`, every verb that writes fails with `read_only`: `post`, `reply`, `edit`, `delete`, `react`, `label`, `card`, `card close`, `resolve`, every `tasks` verb except `list`, `schemas create` and `watch` (but not `watch --check`, which writes nothing). Reads work.
+With `ROOKERY_READONLY` set to anything but empty or `0`, every verb that writes fails with `read_only`: `post`, `reply`, `edit`, `delete`, `react`, `label`, `card`, `card close`, `resolve`, every `tasks` verb except `list`, `schemas create`, `sync`, `outbox retry`, `outbox drop` and `watch` (but not `watch --check`, which writes nothing). Reads work, `outbox` among them.
