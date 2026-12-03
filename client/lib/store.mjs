@@ -214,3 +214,58 @@ export async function openStore({ env = process.env, board, ensure = false, crea
   }
   return store;
 }
+
+// ---- private stores that are not boards ------------------------------------------------------------------------
+
+// node:sqlite loaded synchronously with process.getBuiltinModule (Node 22.3 and later), for the per-server stores of
+// routing (outbox.mjs), whose opener is synchronous. The same filter drops only the SQLite ExperimentalWarning.
+export function loadSqliteSync() {
+  if (sqlite) return sqlite;
+  const [maj, min] = process.versions.node.split('.').map(Number);
+  if (maj < 22 || (maj === 22 && min < 13)) fail('node_too_old', `Node ${process.versions.node} is too old for rookery`, 'Install Node 22.13 or later');
+  const orig = process.emitWarning;
+  process.emitWarning = function emitWarning(warning, ...rest) {
+    const type = typeof rest[0] === 'string' ? rest[0] : rest[0]?.type;
+    if (type === 'ExperimentalWarning' && /SQLite/.test(String(warning))) return undefined;
+    return orig.call(process, warning, ...rest);
+  };
+  try {
+    sqlite = process.getBuiltinModule('node:sqlite') ?? null;
+    if (!sqlite) throw new Error('no node:sqlite');
+  } catch (e) {
+    fail('sqlite_unavailable', `node:sqlite cannot be loaded (${e.code ?? e.message})`, 'run rookery with a Node that has node:sqlite (22.13 or later) and without --no-experimental-sqlite');
+  } finally {
+    process.emitWarning = orig;
+  }
+  return sqlite;
+}
+
+// Open a private SQLite file that is not a board: its directory 0700, the file 0600, WAL, and `schema` run once (user_version
+// 0 to SCHEMA_VERSION). Returns a Store whose board is `name`. Errors name `name`, never the path's owner data.
+export function openPrivateStore(dir, file, name, schema, { busyMs = 5000 } = {}) {
+  const { DatabaseSync } = loadSqliteSync();
+  let db;
+  try {
+    ensureDir(dir);
+    closeSync(openSync(file, 'a', 0o600));
+    chmodSync(file, 0o600);
+    db = new DatabaseSync(file);
+    db.exec(`PRAGMA busy_timeout=${Math.max(0, Math.floor(busyMs))}`);
+    retryBusy(() => db.exec('PRAGMA journal_mode=WAL'), busyMs);
+  } catch (e) {
+    try { db?.close(); } catch { /* not open */ }
+    if (e.exit) throw e;
+    fail('store_unwritable', `cannot open the store of ${name}: ${e.code ?? 'error'}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home');
+  }
+  const store = new Store(db, file, dir, name);
+  store.busyMs = busyMs;
+  try {
+    store.assertVersion();
+    if (store.userVersion() === 0) store.tx(() => { if (store.userVersion() === 0) { db.exec(schema); db.exec(`PRAGMA user_version=${SCHEMA_VERSION}`); } });
+  } catch (e) {
+    store.close();
+    if (e.exit) throw e;
+    fail('store_unwritable', `cannot write the store of ${name}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home');
+  }
+  return store;
+}

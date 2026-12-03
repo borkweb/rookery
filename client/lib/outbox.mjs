@@ -1,0 +1,704 @@
+// outbox.mjs — one outbox for each server (R-ROUTE-C9), in <ROOKERY_HOME>/servers/<config name>/state.db, and the send of it
+// (R-SYNC-C2 to R-SYNC-C6, R-VER-C1 to R-VER-C5, R-VER-C7 to R-VER-C10, R-AUTH-6, R-ROUTE-C10). The store holds the outbox, the
+// send lock, the marks, the held claims and the SHA-256 of the server's URL; never the URL or a token. An op is committed
+// before any request (durable first), keeps its idempotency key across every resend, and leaves the queue only when the
+// server applied it (or replayed it). Every network error becomes a fixed text that names the server by its config name:
+// a fetch error can hold the URL.
+import { existsSync, readdirSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { usage } from './errors.mjs';
+import { ensureDir, clock, openPrivateStore, rookeryHome } from './store.mjs';
+import { SERVER_NAME_RE, loadRouting, readToken, sha256 } from './routing.mjs';
+import { versions } from './version.mjs';
+import { BOARD_RE, IDEM_RE, jparse } from './util.mjs';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS ops (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, op TEXT NOT NULL, board TEXT NOT NULL, target TEXT,
+  key TEXT NOT NULL, agent TEXT, body TEXT NOT NULL, contract TEXT NOT NULL, created_at INTEGER NOT NULL, age_from INTEGER NOT NULL,
+  state TEXT NOT NULL, reason TEXT, detail TEXT, ref TEXT, basis TEXT NOT NULL, remote_key TEXT, depends_on TEXT NOT NULL DEFAULT '[]',
+  names TEXT NOT NULL DEFAULT '[]', proposes TEXT, retargeted INTEGER NOT NULL DEFAULT 0, lease_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS ops_state ON ops(state, seq);
+CREATE TABLE IF NOT EXISTS marks (kind TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS claims (board TEXT NOT NULL, task TEXT NOT NULL, agent TEXT NOT NULL, epoch INTEGER NOT NULL, token TEXT NOT NULL, until TEXT, PRIMARY KEY (board, task, agent));
+CREATE TABLE IF NOT EXISTS lock (id INTEGER PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, pid INTEGER NOT NULL, until INTEGER NOT NULL);
+`;
+
+export const OP_NAMES = new Set(['message.post', 'message.reply', 'message.edit', 'message.delete', 'message.react', 'message.label', 'message.move', 'message.resolve', 'card.write', 'card.close', 'link.add', 'link.remove', 'link.resolve', 'schema.create', 'task.create', 'task.claim', 'task.claimReady', 'task.join', 'task.renew', 'task.release', 'task.complete', 'task.fail', 'task.block', 'task.unblock', 'task.reopen', 'task.cancel', 'task.assign', 'task.needs', 'task.break', 'task.finish']);
+const CLAIM_OPS = new Set(['task.claim', 'task.claimReady', 'task.renew']);
+const DEFAULT_LEASE_MS = 1_800_000;
+const RETENTION_FLOOR_MS = 604_800_000;
+const LOCK_MS = 60_000;
+const BLOCKING = ['upgrade_required', 'header_stripped', 'name_mismatch'];
+export const HINTS = { client: 'update the rookery client', server: "the server's operator must update it" };
+
+// ---- migrations (R-SYNC-C2) --------------------------------------------------------------------------------------
+
+// { "<from>": { to: "<to>", migrate(op) } }: a step from one contract version to the next. 0.3.0 only added to 0.2.0, so an
+// op written for 0.2.0 is already a 0.3.0 op.
+export const MIGRATIONS = Object.freeze({ '0.2.0': Object.freeze({ to: '0.3.0', migrate: (op) => op }) });
+
+// Chain the steps from `from` to `to`. Returns { op } or { attention: 'migration' }: no step from a version, a loop, a step
+// that throws, or one that returns no op. The idempotency key is the op's own, whatever the step returns.
+export function migrateOp(op, from, to, migrations = MIGRATIONS) {
+  let cur = op;
+  let v = from;
+  const seen = new Set();
+  while (v !== to) {
+    if (seen.has(v)) return { attention: 'migration' };
+    seen.add(v);
+    const step = migrations && Object.hasOwn(migrations, v) ? migrations[v] : null;
+    if (!step || typeof step.migrate !== 'function' || typeof step.to !== 'string') return { attention: 'migration' };
+    let next;
+    try { next = step.migrate(structuredClone(cur)); } catch { return { attention: 'migration' }; }
+    if (next === null || typeof next !== 'object' || Array.isArray(next)) return { attention: 'migration' };
+    cur = next;
+    v = step.to;
+  }
+  return { op: { ...cur, idempotencyKey: op.idempotencyKey } };
+}
+
+// ---- the store ------------------------------------------------------------------------------------------------------
+
+export const serversDir = (home) => join(home, 'servers');
+
+export function openServerStore(home, serverName) {
+  if (typeof serverName !== 'string' || !SERVER_NAME_RE.test(serverName) || serverName === 'local') usage(`invalid server name ${JSON.stringify(String(serverName).slice(0, 80))}`);
+  ensureDir(home);
+  ensureDir(serversDir(home));
+  const dir = join(serversDir(home), serverName);
+  return openPrivateStore(dir, join(dir, 'state.db'), serverName, SCHEMA);
+}
+
+// The names of the server stores under the home.
+export function listServerStores(home) {
+  let names = [];
+  try { names = readdirSync(serversDir(home)); } catch { return []; }
+  return names.filter((n) => SERVER_NAME_RE.test(n) && existsSync(join(serversDir(home), n, 'state.db'))).sort();
+}
+
+export const kvGet = (store, k) => { const r = store.get('SELECT v FROM kv WHERE k = ?', k); return r ? jparse(r.v, null) : null; };
+export const kvSet = (store, k, v) => (v === null || v === undefined ? store.run('DELETE FROM kv WHERE k = ?', k) : store.run('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', k, JSON.stringify(v)));
+
+export const getMarks = (store) => store.all('SELECT kind, data FROM marks ORDER BY kind').map((r) => ({ kind: r.kind, ...jparse(r.data, {}) }));
+const getMark = (store, kind) => { const r = store.get('SELECT data FROM marks WHERE kind = ?', kind); return r ? { kind, ...jparse(r.data, {}) } : null; };
+const setMark = (store, kind, data) => store.run('INSERT INTO marks (kind, data) VALUES (?, ?) ON CONFLICT (kind) DO UPDATE SET data = excluded.data', kind, JSON.stringify(data));
+const clearMark = (store, kind) => store.run('DELETE FROM marks WHERE kind = ?', kind);
+
+// The URL hash, for the rename rule: a store whose name left the config keeps its outbox under the new name of its URL.
+export const urlHash = (url) => sha256(`url\n${url}`);
+const entryHash = (name, url) => sha256(`entry\n${name}\n${url}`);
+
+// A config entry with no store, and a store whose name left the config with the same URL hash: rename the directory and
+// mark the new name `renamed` (brief shows it). A write verb runs this; reads never change the home.
+export function reconcileStores(home, config) {
+  if (!config?.valid) return [];
+  const have = new Set(listServerStores(home));
+  const orphans = [...have].filter((n) => !config.servers.has(n));
+  const done = [];
+  for (const [name, entry] of config.servers) {
+    if (have.has(name) || !orphans.length) continue;
+    const want = urlHash(entry.url);
+    for (const o of orphans) {
+      let hash = null;
+      const s = openServerStore(home, o);
+      try { hash = kvGet(s, 'url_hash'); } finally { s.close(); }
+      if (hash !== want) continue;
+      renameSync(join(serversDir(home), o), join(serversDir(home), name));
+      const n = openServerStore(home, name);
+      try { n.tx(() => { setMark(n, 'renamed', { from: o }); kvSet(n, 'name_checked', null); }); } finally { n.close(); }
+      orphans.splice(orphans.indexOf(o), 1);
+      done.push({ from: o, to: name });
+      break;
+    }
+  }
+  return done;
+}
+
+// ---- ops ------------------------------------------------------------------------------------------------------------
+
+const iso = (ms) => new Date(ms).toISOString();
+
+// One op as `outbox --json` shows it.
+export function opJson(server, r) {
+  return {
+    id: r.id, server, board: r.board, op: r.op, key: r.key, ref: r.ref ?? null, state: r.state, reason: r.reason ?? null,
+    contract: r.contract, createdAt: iso(r.created_at), dependsOn: jparse(r.depends_on, []), basis: r.basis,
+  };
+}
+
+const opRow = (store, id) => store.get('SELECT * FROM ops WHERE id = ?', id);
+
+// Queue one op: `op` is the outbox.schema.json $defs/op object (its dependsOn, batch indexes, is ignored here). Options:
+// contract (the version it is written for), remoteKey (for basis `project`), basis (`project`, `explicit` or `target`),
+// dependsOn (op IDs), ref, names (message IDs the op acts on), proposes (its proposed message ID), leaseMs, env (the clock).
+// Returns the op in the `outbox --json` shape.
+export function enqueue(store, op, { contract = versions().contract, remoteKey = null, basis, dependsOn = [], ref = null, names = [], proposes = null, leaseMs = null, env = process.env } = {}) {
+  if (!op || !OP_NAMES.has(op.op)) usage(`unknown op ${JSON.stringify(String(op?.op).slice(0, 40))}`);
+  if (typeof op.board !== 'string' || !BOARD_RE.test(op.board)) usage('an op needs a board name');
+  if (typeof op.idempotencyKey !== 'string' || !IDEM_RE.test(op.idempotencyKey)) usage('an op needs an idempotency key');
+  const b = basis ?? (remoteKey ? 'project' : 'explicit');
+  const now = clock(env)();
+  return store.tx(() => {
+    const res = store.run(
+      `INSERT INTO ops (id, op, board, target, key, agent, body, contract, created_at, age_from, state, ref, basis, remote_key, depends_on, names, proposes, lease_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`,
+      `tmp_${randomBytes(8).toString('hex')}`, op.op, op.board, op.target ?? null, op.idempotencyKey, op.agent && op.agent !== 'user' ? op.agent : null,
+      JSON.stringify(op.body ?? {}), contract, now, now, ref, b, b === 'project' ? remoteKey : null, JSON.stringify(dependsOn), JSON.stringify(names), proposes, leaseMs,
+    );
+    const seq = Number(res.lastInsertRowid);
+    // Op IDs grow in commit order (C11): the sequence, zero-padded, then a random tail so IDs differ between servers.
+    const id = `op_${String(seq).padStart(10, '0')}${randomBytes(3).toString('hex')}`;
+    store.run('UPDATE ops SET id = ? WHERE seq = ?', id, seq);
+    return opJson(store.board, opRow(store, id));
+  });
+}
+
+// The queued op that proposed this message ID, if any: a later op that names it depends on it (R-SYNC-C6).
+export function proposerOf(store, messageId) {
+  return store.get("SELECT id FROM ops WHERE proposes = ? AND state IN ('queued', 'attention', 'refused', 'expired') ORDER BY seq DESC LIMIT 1", messageId)?.id ?? null;
+}
+
+// The queued claim or claim-ready op for a task, for a holder op that follows it.
+export function claimOpOf(store, board, task, agent) {
+  return store.get("SELECT id FROM ops WHERE state = 'queued' AND board = ? AND op IN ('task.claim', 'task.create') AND (target = ? OR proposes = ?) AND COALESCE(agent, '') = ? ORDER BY seq DESC LIMIT 1", board, task, task, agent ?? '')?.id ?? null;
+}
+
+export function heldClaim(store, board, task, agent) {
+  return store.get('SELECT epoch, token FROM claims WHERE board = ? AND task = ? AND agent = ?', board, task, agent ?? '');
+}
+
+// ---- the lock (R-SYNC "Send lock") ---------------------------------------------------------------------------------
+
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+// A lease row taken with BEGIN IMMEDIATE, on the wall clock (ROOKERY_NOW never sets a timer length). A lease whose holder
+// process is gone is broken, so a killed send never locks the outbox for its 60 s.
+function takeLock(store) {
+  const holder = randomBytes(8).toString('hex');
+  try {
+    return store.tx(() => {
+      const row = store.get('SELECT holder, pid, until FROM lock WHERE id = 1');
+      if (row && row.until > Date.now() && alive(Number(row.pid))) return null;
+      store.run('INSERT INTO lock (id, holder, pid, until) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET holder = excluded.holder, pid = excluded.pid, until = excluded.until', holder, process.pid, Date.now() + LOCK_MS);
+      return holder;
+    });
+  } catch (e) {
+    if (e.code === 'store_unwritable') return null;
+    throw e;
+  }
+}
+const releaseLock = (store, holder) => { try { store.tx(() => store.run('DELETE FROM lock WHERE id = 1 AND holder = ?', holder)); } catch { /* the lease runs out */ } };
+
+// ---- versions -------------------------------------------------------------------------------------------------------
+
+const parts = (v) => (typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : null);
+const cmp = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; };
+
+// R-VER-6 from the client's side: the range accepts `ours` when ours is at or above minimum, and its major is one the
+// server supports (not above the current major). Returns 'ok', 'client' (the client must upgrade) or 'server'.
+export function rangeAccepts(range, ours) {
+  const o = parts(ours);
+  const min = parts(range?.minimum);
+  const cur = parts(range?.current);
+  if (!o || !min || !cur) return 'client';
+  if (o[0] > cur[0]) return 'server';
+  if (cmp(o, min) < 0) return 'client';
+  return 'ok';
+}
+
+// ---- back-off ------------------------------------------------------------------------------------------------------
+
+// R-VER-C4 jitter: up to 20 percent off each interval; ROOKERY_JITTER=0 turns it off.
+const jitter = (env, ms) => (env.ROOKERY_JITTER === '0' ? ms : Math.round(ms * (1 - 0.2 * Math.random())));
+// The meta back-off of a mark: step 1 waits 1 minute, then 2, 4, ... and stops growing at 60 minutes.
+export const metaDelayMs = (step) => Math.min(2 ** (step - 1), 60) * 60_000;
+// Transport back-off: 30 s, doubling, stops growing at 10 minutes.
+export const transportDelayMs = (step) => Math.min(30_000 * 2 ** (step - 1), 600_000);
+
+function retryAfterMs(h, now) {
+  if (!h) return 0;
+  if (/^\d+$/.test(h.trim())) return Number(h.trim()) * 1000;
+  const t = Date.parse(h);
+  return Number.isFinite(t) ? Math.max(0, t - now) : 0;
+}
+
+// ---- the network ---------------------------------------------------------------------------------------------------
+
+export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_MS); return Number.isInteger(n) && n > 0 ? n : 10_000; };
+
+// One request. Never throws, and never returns a message from fetch, which can hold the URL. The URL's user name and
+// password, if any, are dropped. Redirects are errors (an Authorization header never follows one).
+async function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
+  let base;
+  try {
+    const u = new URL(url);
+    base = `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
+  } catch { return { transport: 'bad_url' }; }
+  try {
+    const res = await fetch(`${base}${path}`, { method, headers: { Accept: 'application/json', ...headers }, body, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    const text = await res.text();
+    return { status: res.status, headers: res.headers, json: jparse(text, null) };
+  } catch { return { transport: 'failed' }; }
+}
+
+// ---- the send ------------------------------------------------------------------------------------------------------
+
+// The capability an op needs from GET /meta (R-VER-C8).
+function capabilityOf(row, body, limits) {
+  if (row.op === 'message.move') return 'move';
+  if (row.op.startsWith('link.')) return 'links';
+  const lease = body?.leaseMs;
+  if (typeof lease === 'number' && limits?.maxLeaseMs && lease > limits.maxLeaseMs) return 'checkout';
+  return null;
+}
+
+const QUALIFIED = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63}):(msg_[0-9a-z]{8,64})$/;
+
+// Send one server's outbox. server: its config name (the entry comes from routing.json under `home`) or an entry
+// { name, url, token }. mode: 'write' (the immediate send of a write: a due meta check, a name check and one batch at
+// most), 'sync' (honors both back-offs) or 'now' (sync --now: ignores both, once). Returns one `sync --json` server
+// entry; its non-enumerable `outcomes` maps each op ID this send decided to { state, reason, detail, result }.
+export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync' } = {}) {
+  const e = { ...env, ROOKERY_HOME: home ?? rookeryHome(env) };
+  const config = loadRouting(e);
+  const name = typeof server === 'string' ? server : server?.name;
+  const entry = typeof server === 'string' ? (config?.valid ? config.servers.get(server) ?? null : null) : server;
+  const out = { name, sent: 0, replayed: 0, refused: 0, attention: 0, expired: 0, queued: 0, error: null };
+  const outcomes = new Map();
+  Object.defineProperty(out, 'outcomes', { value: outcomes, enumerable: false });
+  Object.defineProperty(out, 'reason', { value: null, enumerable: false, writable: true });
+  Object.defineProperty(out, 'detail', { value: null, enumerable: false, writable: true });
+  const store = openServerStore(e.ROOKERY_HOME, name);
+  try {
+    const holder = takeLock(store);
+    if (!holder) {
+      out.reason = 'locked';
+      out.detail = `another rookery process is sending to ${name}`;
+    } else {
+      try {
+        await sendLocked({ store, name, entry, config, env: e, migrations, mode, out, outcomes });
+      } finally { releaseLock(store, holder); }
+    }
+    out.queued = Number(store.get("SELECT COUNT(*) AS n FROM ops WHERE state = 'queued'").n);
+  } finally { store.close(); }
+  return out;
+}
+
+async function sendLocked({ store, name, entry, config, env, migrations, mode, out, outcomes }) {
+  const now = clock(env)();
+  const ours = versions().contract;
+  const meta = kvGet(store, 'meta');
+
+  // Housekeeping, before each send: ageing (R-SYNC-C4), migration (R-SYNC-C2) and the no_project hold.
+  store.tx(() => {
+    const lim = meta?.limits ?? {};
+    const retention = Number.isInteger(lim.idempotencyRetentionMs) ? lim.idempotencyRetentionMs : RETENTION_FLOOR_MS;
+    for (const r of store.all(`SELECT * FROM ops WHERE state = 'queued' AND op IN (${[...CLAIM_OPS].map(() => '?').join(',')})`, ...CLAIM_OPS)) {
+      const lease = r.lease_ms ?? (Number.isInteger(lim.defaultLeaseMs) ? lim.defaultLeaseMs : DEFAULT_LEASE_MS);
+      const age = now - r.age_from;
+      const why = age > lease ? 'lease' : age > retention ? 'retention' : null;
+      if (!why) continue;
+      store.run("UPDATE ops SET state = 'expired', reason = ?, detail = NULL WHERE id = ?", why, r.id);
+      outcomes.set(r.id, { state: 'expired', reason: why });
+      out.expired++;
+    }
+    for (const r of store.all("SELECT * FROM ops WHERE state = 'queued' AND contract != ?", ours)) {
+      const op = { op: r.op, board: r.board, ...(r.target ? { target: r.target } : {}), idempotencyKey: r.key, ...(r.agent ? { agent: r.agent } : {}), body: jparse(r.body, {}) };
+      const res = migrateOp(op, r.contract, ours, migrations);
+      if (res.op && OP_NAMES.has(res.op.op) && typeof res.op.board === 'string' && BOARD_RE.test(res.op.board)) {
+        store.run('UPDATE ops SET op = ?, board = ?, target = ?, body = ?, contract = ? WHERE id = ?', res.op.op, res.op.board, res.op.target ?? null, JSON.stringify(res.op.body ?? {}), ours, r.id);
+      } else {
+        store.run("UPDATE ops SET state = 'attention', reason = 'migration', detail = NULL WHERE id = ?", r.id);
+        outcomes.set(r.id, { state: 'attention', reason: 'migration' });
+        out.attention++;
+      }
+    }
+    if (config?.valid) {
+      const gone = !config.servers.has(name);
+      for (const r of store.all("SELECT id, basis, remote_key FROM ops WHERE state = 'queued' AND COALESCE(reason, '') != 'no_project'")) {
+        if (gone || (r.basis === 'project' && config.byKey.get(r.remote_key)?.server !== name)) {
+          store.run("UPDATE ops SET reason = 'no_project', detail = NULL WHERE id = ?", r.id);
+          outcomes.set(r.id, { state: 'queued', reason: 'no_project' });
+        }
+      }
+    }
+  });
+
+  // Mark every op still waiting with one reason for the whole send, and stop.
+  const stop = (reason, detail, error = null) => {
+    store.tx(() => store.run("UPDATE ops SET reason = ?, detail = ? WHERE state = 'queued' AND COALESCE(reason, '') NOT IN ('no_project')", reason, detail));
+    out.reason = reason;
+    out.detail = detail;
+    if (error) out.error = error;
+  };
+
+  if (!entry || !config?.valid || !config.servers.has(name)) { out.reason = 'no_project'; out.detail = `${name} is not in a valid routing config`; return; }
+  if (kvGet(store, 'url_hash') !== urlHash(entry.url)) store.tx(() => kvSet(store, 'url_hash', urlHash(entry.url)));
+  if (!store.get("SELECT 1 AS x FROM ops WHERE state = 'queued' AND COALESCE(reason, '') != 'no_project' LIMIT 1")) return;
+
+  const timeoutMs = netTimeoutMs(env);
+  const backoff = kvGet(store, 'backoff');
+  if (mode !== 'now' && backoff && backoff.until > now) {
+    stop('backoff', `${name} did not answer; the next try is after ${iso(backoff.until)}`);
+    return;
+  }
+  const startBackoff = (min = 0) => {
+    const step = (kvGet(store, 'backoff')?.step ?? 0) + 1;
+    store.tx(() => kvSet(store, 'backoff', { step, until: now + Math.max(jitter(env, transportDelayMs(step)), min) }));
+  };
+
+  // The meta check (R-VER-C4, R-VER-C5, R-VER-C10) and the name check (R-ROUTE-C10): both read GET /meta, so one request
+  // serves both.
+  const eh = entryHash(name, entry.url);
+  const upgrade = getMark(store, 'upgrade_required');
+  const stripped = getMark(store, 'header_stripped');
+  const markDue = (m) => m && (mode === 'now' || Date.parse(m.nextCheckAt) <= now);
+  const nameDue = kvGet(store, 'name_checked') !== eh;
+  let probe = false;
+  if (mode === 'now' || !meta || nameDue || markDue(upgrade) || markDue(stripped)) {
+    const r = await request(entry.url, '/meta', { timeoutMs });
+    const m = r.json;
+    if (r.transport || r.status !== 200 || !m || typeof m.server?.name !== 'string' || !m.contract) {
+      startBackoff();
+      stop('unreachable', `${name} did not answer`, `${name} did not answer GET /meta`);
+      return;
+    }
+    store.tx(() => {
+      kvSet(store, 'meta', { contract: m.contract, capabilities: Array.isArray(m.capabilities) ? m.capabilities : [], limits: m.limits ?? {}, server: m.server.name });
+      kvSet(store, 'name_checked', eh);
+      kvSet(store, 'backoff', null);
+    });
+    if (m.server.name !== name) {
+      store.tx(() => setMark(store, 'name_mismatch', { configName: name, serverName: String(m.server.name).slice(0, 64) }));
+      stop('name_mismatch', `the config names ${name}, but the server reports ${String(m.server.name).slice(0, 64)}`, `${name} reports the name ${String(m.server.name).slice(0, 64)}`);
+      return;
+    }
+    store.tx(() => clearMark(store, 'name_mismatch'));
+    const side = rangeAccepts(m.contract, ours);
+    if (side !== 'ok') {
+      // Still refused, or refused for the first time: keep the mark, one more step (R-VER-C4).
+      const prev = upgrade ?? (stripped ? { step: stripped.step } : null);
+      const step = prev ? (prev.step ?? 0) + 1 : 1;
+      store.tx(() => {
+        setMark(store, 'upgrade_required', { range: { min: m.contract.minimum, current: m.contract.current }, upgrade: side, hint: HINTS[side], nextCheckAt: iso(now + jitter(env, metaDelayMs(step))), step });
+        clearMark(store, 'header_stripped');
+      });
+      stop('upgrade_required', `${name} accepts contract ${m.contract.minimum} to ${m.contract.current}; ${HINTS[side]}`);
+      return;
+    }
+    if (upgrade) store.tx(() => clearMark(store, 'upgrade_required')); // R-VER-C5: the range accepts this client now
+    if (stripped) probe = true; // R-VER-C10: send the first queued op once, as a probe
+  } else {
+    const blocking = getMarks(store).find((k) => BLOCKING.includes(k.kind));
+    if (blocking) {
+      stop(blocking.kind, markText(name, blocking));
+      return;
+    }
+  }
+
+  const known = kvGet(store, 'meta');
+  const caps = new Set(known?.capabilities ?? []);
+  const limits = known?.limits ?? {};
+  if (!caps.has('batch')) {
+    stop('capability_missing:batch', `${name} does not list the batch capability`);
+    return;
+  }
+  const tok = readToken(env, entry.token);
+  if (tok.error) {
+    store.tx(() => setMark(store, 'token', { source: tok.source, blocking: true }));
+    stop('token', `the token of ${name} cannot be read from its ${tok.source} source`);
+    return;
+  }
+  if (getMark(store, 'token')?.blocking) store.tx(() => clearMark(store, 'token'));
+  const maxOps = Number.isInteger(limits.maxBatchOps) && limits.maxBatchOps > 0 ? limits.maxBatchOps : 100;
+
+  for (let round = 0; round < 50; round++) {
+    const max = probe ? 1 : maxOps;
+    const batch = buildBatch(store, { caps, limits, maxOps: max, outcomes });
+    if (!batch.length) return;
+    const res = await request(entry.url, '/batch', {
+      method: 'POST', timeoutMs,
+      headers: { 'Content-Type': 'application/json', 'Rookery-Contract': ours, Authorization: `Bearer ${tok.token}` },
+      body: JSON.stringify({ ops: batch.map((b) => b.wire) }),
+    });
+    const more = handleBatch({ store, name, env, now, res, batch, full: batch.length >= max, out, outcomes, stop, startBackoff, probe, ours, tokenSource: tok.source });
+    if (!more || mode === 'write') return;
+    probe = false;
+  }
+}
+
+// The next batch: queued ops in outbox order, without held ones (no_project), ops whose dependency is refused, in
+// attention, expired or not in this batch (dependency), and ops whose capability the server lacks.
+function buildBatch(store, { caps, limits, maxOps, outcomes }) {
+  const rows = store.all("SELECT * FROM ops WHERE state = 'queued' AND COALESCE(reason, '') != 'no_project' ORDER BY seq");
+  const batch = [];
+  const index = new Map();
+  const hold = [];
+  for (const r of rows) {
+    if (batch.length >= maxOps) break;
+    const body = jparse(r.body, {});
+    const wireDeps = [];
+    let held = null;
+    for (const d of jparse(r.depends_on, [])) {
+      const dep = opRow(store, d);
+      if (dep?.state === 'sent') continue;
+      if (dep?.state === 'queued' && index.has(d)) { wireDeps.push(index.get(d)); continue; }
+      held = d;
+      break;
+    }
+    if (held) { hold.push([r.id, 'dependency']); continue; }
+    const cap = capabilityOf(r, body, limits);
+    if (cap && !caps.has(cap)) { hold.push([r.id, `capability_missing:${cap}`]); continue; }
+    index.set(r.id, batch.length);
+    batch.push({ row: r, wire: { op: r.op, board: r.board, ...(r.target ? { target: r.target } : {}), idempotencyKey: r.key, ...(r.agent ? { agent: r.agent } : {}), ...(wireDeps.length ? { dependsOn: wireDeps } : {}), body } });
+  }
+  if (hold.length || batch.length) {
+    store.tx(() => {
+      for (const [id, why] of hold) { store.run('UPDATE ops SET reason = ?, detail = NULL WHERE id = ?', why, id); outcomes.set(id, { state: 'queued', reason: why }); }
+      for (const b of batch) store.run('UPDATE ops SET reason = NULL, detail = NULL WHERE id = ?', b.row.id);
+    });
+  }
+  return batch;
+}
+
+const isRefusal = (body) => body && (body.reason === 'upgrade_required' || body.reason === 'server_upgrade_required');
+
+// Apply one /batch answer (brief "Outcomes"). Returns true when another batch may follow at once.
+function handleBatch({ store, name, env, now, res, batch, full, out, outcomes, stop, startBackoff, probe, ours, tokenSource }) {
+  if (res.transport) {
+    startBackoff();
+    stop('unreachable', `${name} did not answer`, `${name} did not answer`);
+    return false;
+  }
+  // R-VER-C9: an answer without Rookery-Contract-Supported did not come from the server's code: a transport error.
+  if (!res.headers.get('rookery-contract-supported')) {
+    startBackoff();
+    stop('unreachable', `${name} answered ${res.status} without its contract header`, `${name} answered ${res.status} without its contract header`);
+    return false;
+  }
+  const body = res.json;
+  // R-VER-C7: a deprecation warning, cleared by the first answer without Deprecation.
+  const dep = res.headers.get('deprecation');
+  store.tx(() => {
+    if (dep) {
+      const s = Date.parse(res.headers.get('sunset') ?? '');
+      setMark(store, 'deprecation', { sunset: Number.isFinite(s) ? iso(s) : null });
+    } else clearMark(store, 'deprecation');
+  });
+  if (isRefusal(body)) {
+    const range = body.contract ?? {};
+    const side = rangeAccepts(range, ours);
+    store.tx(() => {
+      if (body.clientVersion === null && side === 'ok') {
+        // R-VER-C10: the client sent Rookery-Contract, the server saw none, and its range accepts the client: something
+        // between strips the header. Keep the mark; check again on the back-off.
+        const step = (getMark(store, 'header_stripped')?.step ?? 0) + 1;
+        setMark(store, 'header_stripped', { nextCheckAt: iso(now + jitter(env, metaDelayMs(step))), step });
+      } else {
+        const up = body.upgrade === 'server' || body.reason === 'server_upgrade_required' ? 'server' : 'client';
+        const step = (getMark(store, 'upgrade_required')?.step ?? 0) + 1;
+        setMark(store, 'upgrade_required', { range: { min: range.minimum ?? null, current: range.current ?? null }, upgrade: up, hint: HINTS[up], nextCheckAt: iso(now + jitter(env, metaDelayMs(step))), step });
+      }
+    });
+    const m = getMarks(store).find((k) => BLOCKING.includes(k.kind));
+    stop(m.kind, markText(name, m));
+    return false;
+  }
+  if (res.status === 401) {
+    store.tx(() => setMark(store, 'token', { source: tokenSource, blocking: false }));
+    stop('token', `${name} refused the token (401)`, `${name} refused the token (401)`);
+    return false;
+  }
+  if (res.status === 429 || res.status >= 500 || res.status !== 200 || !Array.isArray(body?.results)) {
+    startBackoff(res.status === 429 ? retryAfterMs(res.headers.get('retry-after'), now) : 0);
+    const why = body && typeof body.reason === 'string' ? ` ${body.reason.slice(0, 64)}` : '';
+    stop('unreachable', `${name} answered ${res.status}${why}`, `${name} answered ${res.status}${why}`);
+    return false;
+  }
+  // A success clears the transport back-off, a 401 token mark and the header mark of a probe that got through.
+  let retarget = false;
+  let applied = 0;
+  store.tx(() => {
+    kvSet(store, 'backoff', null);
+    clearMark(store, 'token');
+    if (probe) clearMark(store, 'header_stripped');
+    const byIndex = new Map(body.results.filter((x) => x && Number.isInteger(x.index)).map((x) => [x.index, x]));
+    batch.forEach((b, i) => {
+      const r = b.row;
+      const x = byIndex.get(i);
+      // No answer for the op, or an earlier result in this batch already decided it (R-SYNC-C6 attention).
+      if (!x || outcomes.get(r.id)?.state === 'attention') return;
+      const st = Number(x.status);
+      if (st >= 200 && st < 300) {
+        store.run("UPDATE ops SET state = 'sent', reason = NULL, detail = NULL, body = '{}' WHERE id = ?", r.id);
+        const result = x.result ?? {};
+        if (result.replayed === true) out.replayed++; else out.sent++;
+        keepClaim(store, r, result);
+        outcomes.set(r.id, { state: 'sent', result });
+        applied++;
+        return;
+      }
+      const err = x.error ?? {};
+      const reason = typeof err.reason === 'string' ? err.reason.slice(0, 64) : `http_${st}`;
+      const detail = typeof err.message === 'string' ? err.message.slice(0, 300) : null;
+      if (st >= 500 || st === 429) {
+        store.run("UPDATE ops SET reason = 'unreachable', detail = ? WHERE id = ?", `${name} answered ${st} for this op`, r.id);
+        outcomes.set(r.id, { state: 'queued', reason: 'unreachable', detail: `${name} answered ${st} for this op` });
+        return;
+      }
+      if (st === 424) {
+        store.run("UPDATE ops SET reason = 'dependency', detail = NULL WHERE id = ?", r.id);
+        outcomes.set(r.id, { state: 'queued', reason: 'dependency' });
+        return;
+      }
+      if (st === 409 && reason === 'message_moved') {
+        // R-SYNC-C5: retarget once to next[0], with the same key; a second move refuses it.
+        const m = QUALIFIED.exec(Array.isArray(err.next) ? String(err.next[0] ?? '') : '');
+        if (!r.retargeted && m && m[1] === name && r.target) {
+          store.run('UPDATE ops SET board = ?, target = ?, ref = ?, retargeted = 1, reason = NULL, detail = NULL WHERE id = ?', m[2], m[3], `${name}:${m[2]}:${m[3]}`, r.id);
+          outcomes.set(r.id, { state: 'queued', reason: null, retargeted: true });
+          retarget = true;
+          return;
+        }
+      }
+      if (st === 409 && reason === 'message_exists') {
+        // R-SYNC-C6: this op, and every queued op that names its ID or depends on it, needs attention.
+        store.run("UPDATE ops SET state = 'attention', reason = 'message_exists', detail = ? WHERE id = ?", detail, r.id);
+        outcomes.set(r.id, { state: 'attention', reason: 'message_exists', detail });
+        out.attention++;
+        attentionOf(store, r, outcomes, out);
+        return;
+      }
+      store.run("UPDATE ops SET state = 'refused', reason = ?, detail = ? WHERE id = ?", reason, detail, r.id);
+      outcomes.set(r.id, { state: 'refused', reason, detail });
+      out.refused++;
+    });
+  });
+  // Ops beyond a full batch, or a retargeted op, go in the next batch of a sync. An op that stays queued does not.
+  return retarget || (full && applied > 0);
+}
+
+function attentionOf(store, root, outcomes, out) {
+  const id = root.proposes;
+  const todo = [root.id];
+  const seen = new Set(todo);
+  while (todo.length) {
+    const cur = todo.pop();
+    for (const r of store.all("SELECT id, names, depends_on FROM ops WHERE state = 'queued'")) {
+      if (seen.has(r.id)) continue;
+      if (!jparse(r.depends_on, []).includes(cur) && !(id && jparse(r.names, []).includes(id))) continue;
+      seen.add(r.id);
+      todo.push(r.id);
+      store.run("UPDATE ops SET state = 'attention', reason = 'message_exists', detail = NULL WHERE id = ?", r.id);
+      outcomes.set(r.id, { state: 'attention', reason: 'message_exists' });
+      out.attention++;
+    }
+  }
+}
+
+// The claims this client holds, for the holder ops that follow (brief "Claims").
+function keepClaim(store, r, result) {
+  const task = result?.message?.id;
+  const agent = r.agent ?? '';
+  if (!task) return;
+  if (Number.isInteger(result.epoch) && typeof result.token === 'string') {
+    store.run('INSERT INTO claims (board, task, agent, epoch, token, until) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (board, task, agent) DO UPDATE SET epoch = excluded.epoch, token = excluded.token, until = excluded.until', r.board, task, agent, result.epoch, result.token, result.until ?? null);
+  } else if (['task.release', 'task.complete', 'task.fail', 'task.cancel'].includes(r.op)) {
+    store.run('DELETE FROM claims WHERE board = ? AND task = ? AND agent = ?', r.board, task, agent);
+  }
+}
+
+// ---- what brief, inbox and outbox show --------------------------------------------------------------------------
+
+// One mark as brief shows it: the frozen keys only.
+export function markJson(m) {
+  switch (m.kind) {
+    case 'upgrade_required': return { kind: m.kind, range: { min: m.range?.min ?? null, current: m.range?.current ?? null }, upgrade: m.upgrade, hint: m.hint, nextCheckAt: m.nextCheckAt, step: m.step };
+    case 'header_stripped': return { kind: m.kind, nextCheckAt: m.nextCheckAt, step: m.step };
+    case 'name_mismatch': return { kind: m.kind, configName: m.configName, serverName: m.serverName };
+    case 'token': return { kind: m.kind, source: m.source };
+    case 'deprecation': return { kind: m.kind, sunset: m.sunset ?? null };
+    case 'renamed': return { kind: m.kind, from: m.from };
+    default: return { kind: m.kind };
+  }
+}
+
+export function markText(name, m) {
+  switch (m.kind) {
+    case 'upgrade_required': return `${name}: upgrade required: the server accepts contract ${m.range?.min} to ${m.range?.current}; ${m.hint}; next check at ${m.nextCheckAt}`;
+    case 'header_stripped': return `${name}: the Rookery-Contract header does not reach the server (something between strips it); next check at ${m.nextCheckAt}`;
+    case 'name_mismatch': return `${name}: the config names the server ${m.configName}, but it reports ${m.serverName}; nothing is sent until they match`;
+    case 'token': return m.blocking ? `${name}: the token cannot be read from its ${m.source} source; writes stay queued` : `${name}: the server refused the token from its ${m.source} source (401)`;
+    case 'deprecation': return `${name}: the server deprecates this client's contract version${m.sunset ? `, until ${m.sunset.slice(0, 10)}` : ''}; update the rookery client`;
+    case 'renamed': return `${name}: its outbox moved here from ${m.from}, the server's old name in the config`;
+    default: return `${name}: ${m.kind}`;
+  }
+}
+
+// The servers part of brief and inbox: every server in a valid config and every store under the home. Reads only.
+export function serversView(home, config) {
+  const names = new Set(listServerStores(home));
+  if (config?.valid) for (const n of config.servers.keys()) names.add(n);
+  const list = [];
+  for (const name of [...names].sort()) {
+    const view = { name, counts: { queued: 0, refused: 0, attention: 0, expired: 0 }, ops: [], marks: [] };
+    if (existsSync(join(serversDir(home), name, 'state.db'))) {
+      const s = openServerStore(home, name);
+      try {
+        for (const r of s.all('SELECT state, COUNT(*) AS n FROM ops GROUP BY state')) if (r.state in view.counts) view.counts[r.state] = Number(r.n);
+        view.ops = s.all("SELECT * FROM ops WHERE state IN ('refused', 'attention', 'expired') OR (state = 'queued' AND reason IN ('no_project', 'dependency')) ORDER BY seq").map((r) => opJson(name, r));
+        view.marks = getMarks(s);
+      } finally { s.close(); }
+    }
+    Object.defineProperty(view, 'texts', { value: view.marks.map((m) => markText(name, m)), enumerable: false });
+    view.marks = view.marks.map(markJson);
+    list.push(view);
+  }
+  return list;
+}
+
+// Every op of every store (or of one), for `outbox`.
+export function listOps(home, only) {
+  const out = [];
+  for (const name of listServerStores(home)) {
+    if (only && name !== only) continue;
+    const s = openServerStore(home, name);
+    try { for (const r of s.all("SELECT * FROM ops WHERE state != 'sent' ORDER BY seq")) out.push(opJson(name, r)); } finally { s.close(); }
+  }
+  return out;
+}
+
+// Find an op by ID in any store (or in one). Returns { name } or null.
+export function findOp(home, id, only) {
+  for (const name of listServerStores(home)) {
+    if (only && name !== only) continue;
+    const s = openServerStore(home, name);
+    try { if (s.get("SELECT 1 AS x FROM ops WHERE id = ? AND state != 'sent'", id)) return { name }; } finally { s.close(); }
+  }
+  return null;
+}
+
+// outbox retry: queue the op again, with its key, at its position. An expired claim gets a new age. A dependency that
+// was dropped is forgotten.
+export function retryOp(store, id, env) {
+  return store.tx(() => {
+    const r = opRow(store, id);
+    if (!r || r.state === 'sent') return null;
+    const deps = jparse(r.depends_on, []).filter((d) => opRow(store, d));
+    store.run("UPDATE ops SET state = 'queued', reason = NULL, detail = NULL, retargeted = 0, depends_on = ?, age_from = CASE WHEN state = 'expired' THEN ? ELSE age_from END WHERE id = ?", JSON.stringify(deps), clock(env)(), id);
+    return opJson(store.board, opRow(store, id));
+  });
+}
+
+export function dropOp(store, id) {
+  return store.tx(() => {
+    const r = opRow(store, id);
+    if (!r || r.state === 'sent') return null;
+    store.run('DELETE FROM ops WHERE id = ?', id);
+    return opJson(store.board, r);
+  });
+}
