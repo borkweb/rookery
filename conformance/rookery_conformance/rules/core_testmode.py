@@ -20,10 +20,10 @@ def test_4(r):
     r.reset()
     r.post(channel="x")
     start = r.reset().at("cursor")
-    page = r.need(r.get("/boards/alpha/threads?channel=x"), 200, what="read channel x after the reset")
-    r.eq(page.at("threads"), [], "channel x after the reset")
     r.eq(r.head(), start, "head after the reset (the reset's cursor)")
     r.eq(r.events("boards=alpha").at("events"), [], "GET /events with no after, after the reset")
+    page = r.need(r.get("/boards/alpha/threads?channel=x"), 200, what="read channel x after the reset")
+    r.eq(page.at("threads"), [], "channel x after the reset")
 
 
 @rule("R-TEST-5 the test clock freezes, advances and decides createdAt")

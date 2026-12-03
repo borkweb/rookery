@@ -84,14 +84,18 @@ def ver_3(r):
 @rule("R-VER-4 a version refusal changes nothing: no message, no event, no idempotency record, no lease change")
 def ver_4(r):
     r.reset(contract={"minimum": "0.2.0"})
-    t = r.task(channel="q/v").at("message", "id")
+    # The checks that need no task still run on a server without tasks: the version check comes before routing.
+    tasks = []
+    r.part("a ready task in q/v", lambda: tasks.append(r.task(channel="q/v").at("message", "id")))
+    t = tasks[0] if tasks else "msg_00000000notask"
     head = r.head()
     a = r.call("POST", "/boards/alpha/messages", key="k-ver", version="0.0.1", body=POST_BODY)
     r.expect(a, 426, "upgrade_required", "the post with 0.0.1")
     a = r.call("POST", f"/boards/alpha/tasks/{t}/claim", version="0.0.1", body={})
     r.expect(a, 426, "upgrade_required", "the claim with 0.0.1")
     r.eq(r.head(), head, "head after the two refusals")
-    r.eq(r.task_view("alpha", t).get("state"), "ready", "the task's state after the refused claim")
+    if tasks:
+        r.eq(r.task_view("alpha", t).get("state"), "ready", "the task's state after the refused claim")
     a = r.call("POST", "/boards/alpha/messages", key="k-ver", version="0.2.0", body=POST_BODY)
     if r.expect(a, 201, what="the same post with 0.2.0"):
         r.true("replayed" not in a.body, f"the post with 0.2.0 is a replay: replayed is {a.body.get('replayed')!r}")
@@ -152,9 +156,9 @@ def ver_9(r):
             "body": {"channel": "v", "text": f"batch post {i}"}} for i in (1, 2)]
     r.expect(r.call("POST", "/batch", version="0.0.1", body={"ops": ops}), 426, "upgrade_required",
              "a batch of two posts with 0.0.1")
+    r.eq(r.head(), head, "head after the refused batch")
     page = r.need(r.get("/boards/alpha/threads?channel=v"), 200, what="read channel v")
     r.eq(page.at("threads"), [], "the threads of channel v after the refused batch")
-    r.eq(r.head(), head, "head after the refused batch")
 
 
 @rule("R-VER-10 server part: GET /meta reports a contract.minimum of 0.2.0 or above")

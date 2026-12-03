@@ -82,12 +82,14 @@ def msg_1(r):
     post = r.post(channel="m1")
     keys_ok(r, "post", post.body.get("message"))
     p = mid(post)
-    reply = r.need(r.post_json(f"/boards/alpha/messages/{p}/replies", {"text": "a reply"}), 201, what="reply")
-    keys_ok(r, "reply", reply.body.get("message"))
-    card = r.need(r.post_json("/boards/alpha/cards", {"status": "done", "asked": "a", "did": "d"}), 201, what="card")
-    keys_ok(r, "card", card.body.get("message"))
-    task = r.task(channel="q/m1")
-    keys_ok(r, "task create", task.body.get("message"))
+    # Each write runs as its own part, so a write route the server does not serve leaves the other checks running.
+    r.part("reply", lambda: keys_ok(r, "reply", r.need(
+        r.post_json(f"/boards/alpha/messages/{p}/replies", {"text": "a reply"}), 201,
+        what="reply").body.get("message")))
+    r.part("card", lambda: keys_ok(r, "card", r.need(
+        r.post_json("/boards/alpha/cards", {"status": "done", "asked": "a", "did": "d"}), 201,
+        what="card").body.get("message")))
+    r.part("task create", lambda: keys_ok(r, "task create", r.task(channel="q/m1").body.get("message")))
     thread = r.thread("alpha", p)
     keys_ok(r, "read thread", thread.body.get("message"))
     for i, x in enumerate(thread.at("replies")):
