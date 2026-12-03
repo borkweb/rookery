@@ -465,6 +465,37 @@ describe('lapses (R-SHARE-11, R-SHARE-3)', () => {
     assert.equal((await task(w, 'alice', 'beta')).state, 'ready');
   });
 
+  test('R-SHARE-3, R-NEEDS-2: a need check uses the stored state: a waiter of an all task that reads completed after a lapse is created waiting, and readied by the write that records the lapse', async () => {
+    const id = await mk({ completion: 'all' });
+    await op('bob', id, 'join', {}, { agent: 'a' });
+    await op('bob', id, 'join', { leaseMs: 60000 }, { agent: 'b' });
+    await complete('bob', id, { agent: 'a' });
+    await advance(61000);
+    assert.equal((await task(id)).state, 'completed', 'the lazy state');
+    const w = await as('alice', 'POST', '/boards/beta/tasks', { channel: 'w', text: 'waits', needs: [`alpha:${id}`] });
+    assert.deepEqual([w.status, w.body.task.state], [201, 'waiting']);
+    const v = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 'w', text: 'later' })).body.message.id;
+    const set = await op('alice', v, 'needs', { needs: [`alpha:${id}`] }, { board: 'beta' });
+    assert.deepEqual([set.status, set.body.task.state], [200, 'waiting'], 'setting the need on a ready task');
+    await as('alice', 'POST', '/boards/alpha/messages', { channel: 'chat', text: 'hi' });
+    assert.equal((await task(w.body.message.id, 'alice', 'beta')).state, 'ready');
+    assert.equal((await task(v, 'alice', 'beta')).state, 'ready');
+  });
+
+  test('R-SHARE-3, R-INBOX-1: the inbox\'s stuck items use the stored state: a waiter of an all task that reads failed after a lapse is stuck only once a write records it', async () => {
+    const f = await mk({ completion: 'all' });
+    await op('bob', f, 'join');
+    await op('dave', f, 'join', { leaseMs: 60000 });
+    await op('bob', f, 'fail', { reason: 'broke' });
+    const w = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 'w', text: 'waits', needs: [`alpha:${f}`] })).body.message.id;
+    await advance(61000);
+    assert.equal((await task(f)).state, 'failed', 'the lazy state');
+    const stuck = async () => (await as('alice', 'GET', '/inbox')).body.items.filter((i) => i.type === 'stuck').map((i) => i.id.split(':').at(-1));
+    assert.deepEqual(await stuck(), []);
+    await as('alice', 'POST', '/boards/alpha/messages', { channel: 'chat', text: 'hi' });
+    assert.deepEqual(await stuck(), [w]);
+  });
+
   test('R-SHARE-11, R-LEASE-2: a sweep\'s lapse that completes an all task records the lapses of its waiters\' boards first', async () => {
     const id = await mk({ completion: 'all' });
     await op('bob', id, 'join', {}, { agent: 'a' });
