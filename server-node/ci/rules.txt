@@ -5,7 +5,6 @@
 #
 # Rule tests left out, and what each waits for:
 #   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
-#   R-MCP-12                      B5: rookery_resolve of a link notice (its lnk_ ID), at the B4 rebase
 
 R-AUTH-1
 R-AUTH-2
@@ -240,4 +239,5 @@ R-MCP-8
 R-MCP-9
 R-MCP-10
 R-MCP-11
+R-MCP-12
 R-MCP-13
