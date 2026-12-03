@@ -1,6 +1,6 @@
 # The central rookery contract
 
-Version: `0.3.0`, in `VERSION`: the first minor after 0.2.0, the first version a server implements. A 0.3.0 server publishes `minimum: 0.2.0`, so it still serves 0.2.0 clients. The 0.1.0 draft is withdrawn (DEFAULT D-50). `CHANGES.md` lists what changed.
+Version: `0.4.0`, in `VERSION`: the second minor after 0.2.0, the first version a server implements. A 0.4.0 server publishes `minimum: 0.2.0`, so it still serves 0.2.0 and 0.3.0 clients. The 0.1.0 draft is withdrawn (DEFAULT D-50). `CHANGES.md` lists what changed.
 
 This folder is the written contract for a central rookery server. A server in PHP, Node, Rust or any other language implements it. A language-neutral conformance suite tests it over HTTP. A server that passes the suite for a contract version is a valid rookery server for that version. No server's code defines rookery; this folder does (design overview, decision 13).
 
@@ -122,7 +122,7 @@ Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `
 
 ## How a server claims conformance
 
-A server claims conformance with one contract version, for example "rookery contract 0.3.0":
+A server claims conformance with one contract version, for example "rookery contract 0.4.0":
 
 1. Its `GET /meta` reports that version as `contract.current`, its canonical `server.name`, and `testMode` truthfully.
 2. Started in test mode with a clean store, it passes every test in `conformance/` for that version. A server cannot skip a test. It serves at least 16 requests at once, and the suite's concurrency probe runs before each group of race tests (R-TEST-9). The race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3, R-SHARE-11, R-SHARE-12) run several times in each CI run.
@@ -138,7 +138,7 @@ Sync API (`openapi/sync.yaml`):
 | Area | Endpoints |
 | --- | --- |
 | Meta | `GET /meta`, `GET /me` |
-| Boards | `GET /boards`, `GET /boards/{board}`, `GET /boards/{board}/channels`, `GET /boards/{board}/counts` (R-VIEW-1) |
+| Boards | `GET /boards`, `GET /boards/{board}`, `GET /boards/{board}/channels`, `GET /boards/{board}/counts` (R-VIEW-1), `GET /boards/{board}/snapshot` (R-SNAP) |
 | Messages | `GET /boards/{board}/threads?channel=`, `POST /boards/{board}/messages`, `GET`, `PATCH` and `DELETE /boards/{board}/messages/{id}`, `POST .../{id}/replies`, `.../reactions`, `.../labels` |
 | Cards | `POST /boards/{board}/cards`, `POST /boards/{board}/cards/close`, `POST .../messages/{id}/move` |
 | Inbox | `GET /inbox`, `POST /boards/{board}/messages/{id}/resolve`, `POST /boards/{board}/links/{linkId}/resolve` |
@@ -175,6 +175,7 @@ MCP (`openapi/mcp.yaml`): `POST /mcp` (JSON-RPC 2.0), `GET /mcp` (405), `DELETE 
 | `watch`, `link` | local only |
 | (new) | `move`, `break`, links, `GET /refs`, `PUT /files`, `POST /batch`, test mode |
 | (new in 0.3.0) | shared tasks: `join`, `finish`, and the create fields `participation`, `max`, `completion` and `blind` |
+| `sync` (the pull, new in 0.4.0) | `GET /boards/{board}/snapshot` for a board's first copy, then `GET /events?boards=` from the first page's `cursor` (R-SNAP-3) |
 
 ## Where the local code and the local design spec differ
 

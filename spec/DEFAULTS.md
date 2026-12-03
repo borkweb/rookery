@@ -1,6 +1,6 @@
 # Defaults
 
-Contract version 0.3.0. The design overview (`docs/central-server.md`) leaves some questions open. Where this contract needed an answer, it picked a default. Each default has a stable ID. The documents mark each point that rests on a default as `DEFAULT D-n`. A later contract version can change a default; the change then goes in the changelog with the rule IDs it affects.
+Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves some questions open. Where this contract needed an answer, it picked a default. Each default has a stable ID. The documents mark each point that rests on a default as `DEFAULT D-n`. A later contract version can change a default; the change then goes in the changelog with the rule IDs it affects.
 
 "Q<n>" is the question number in the design overview's "Open questions". An entry with no Q number answers a question the overview did not ask but the contract had to answer.
 

@@ -38,7 +38,7 @@
       }
     },
     "capabilities": {
-      "description": "Feature names. The names in $defs/capability other than shared-tasks are the 0.2.0 baseline, and every 0.2.0 server lists them all. 0.3.0 adds shared-tasks, which every server that claims 0.3.0 lists (R-SHARE-1). A later minor adds a name for each optional field, parameter or endpoint whose effect a client depends on (R-VER-13); a client sends such an addition only to a server that lists its name (R-VER-C8), and ignores names it does not know (R-VER-7). `test-mode` means the server can be started in test mode; whether it is in test mode now is `testMode`.",
+      "description": "Feature names. The names in $defs/capability other than shared-tasks and board-snapshot are the 0.2.0 baseline, and every 0.2.0 server lists them all. 0.3.0 adds shared-tasks, which every server that claims 0.3.0 lists (R-SHARE-1). 0.4.0 adds board-snapshot, which every server of the server profile that claims 0.4.0 lists (R-SNAP-5); the local profile does not serve the snapshot and does not list it (R-UI-C6). A later minor adds a name for each optional field, parameter or endpoint whose effect a client depends on (R-VER-13); a client sends such an addition only to a server that lists its name (R-VER-C8), and ignores names it does not know (R-VER-7). `test-mode` means the server can be started in test mode; whether it is in test mode now is `testMode`.",
       "type": "array",
       "uniqueItems": true,
       "items": {
@@ -89,6 +89,7 @@
     "capability": {
       "enum": [
         "batch",
+        "board-snapshot",
         "checkout",
         "events.wait",
         "files",

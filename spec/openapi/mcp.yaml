@@ -1,11 +1,11 @@
-# rookery HTTP MCP endpoint, contract 0.3.0. Rules: ../rules/behavior.md (R-MCP-*, R-VER-11).
+# rookery HTTP MCP endpoint, contract 0.4.0. Rules: ../rules/behavior.md (R-MCP-*, R-VER-11).
 openapi: 3.1.0
 info:
   title: rookery HTTP MCP endpoint
-  version: 0.3.0
+  version: 0.4.0
   summary: The MCP Streamable HTTP endpoint for agents that talk to a rookery server directly.
   description: |-
-    Contract version 0.3.0. One endpoint, `/mcp` under the server's base URL, takes JSON-RPC 2.0 over POST (R-MCP-1). Supported MCP protocol versions: 2025-11-25, 2025-06-18 and 2025-03-26 (R-MCP-2). The eight tools and their input schemas are under `x-rookery-tools` and in `spec/schemas/mcp-tools/`. Each write tool follows the rules of its sync endpoint (R-MCP-12).
+    Contract version 0.4.0. One endpoint, `/mcp` under the server's base URL, takes JSON-RPC 2.0 over POST (R-MCP-1). Supported MCP protocol versions: 2025-11-25, 2025-06-18 and 2025-03-26 (R-MCP-2). The eight tools and their input schemas are under `x-rookery-tools` and in `spec/schemas/mcp-tools/`. Each write tool follows the rules of its sync endpoint (R-MCP-12).
 
     Contract handshake (DEFAULT D-7): an MCP client may not let a person set custom headers, so `Rookery-Contract` is optional here. When present it is checked first, as on the sync API (R-VER-3, R-VER-11). When absent, the client learns the contract from the `initialize` result's `_meta["rookery/contract"]` and `instructions`, and from `tools/list`.
 

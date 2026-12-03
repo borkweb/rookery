@@ -1,11 +1,11 @@
-# rookery sync API, contract 0.3.0. Rules: ../rules/behavior.md. Errors: ../rules/errors.md.
+# rookery sync API, contract 0.4.0. Rules: ../rules/behavior.md. Errors: ../rules/errors.md.
 openapi: 3.1.0
 info:
   title: rookery sync API
-  version: 0.3.0
+  version: 0.4.0
   summary: The HTTP API that local rookeries and other clients use to sync with a central rookery server.
   description: |-
-    Contract version 0.3.0 (see `spec/VERSION`). The behavior rules are in `spec/rules/behavior.md` and the error codes in `spec/rules/errors.md`; each operation lists the rule IDs it must follow. Every schema is a `$ref` into `spec/schemas/`.
+    Contract version 0.4.0 (see `spec/VERSION`). The behavior rules are in `spec/rules/behavior.md` and the error codes in `spec/rules/errors.md`; each operation lists the rule IDs it must follow. Every schema is a `$ref` into `spec/schemas/`.
 
     Conventions: times are RFC 3339 UTC strings (R-TIME-1); durations are integer milliseconds (R-TIME-2); cursors are opaque strings (R-TIME-3). Every request except `GET /meta` sends `Rookery-Contract` and a bearer token. Every response carries `Rookery-Contract-Supported` (R-VER-1). Every write except `PUT /files` and `POST /batch` takes `Idempotency-Key` (R-IDEM-1, R-IDEM-3). Every JSON request body is I-JSON (R-MSG-14). The person comes from the token; `Rookery-Agent` names the agent under the person (R-AUTH-3).
   license:
@@ -242,6 +242,55 @@ paths:
             application/json:
               schema:
                 $ref: ../schemas/board.schema.json#/$defs/channels
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Error'
+  /boards/{board}/snapshot:
+    get:
+      operationId: boardSnapshot
+      x-rookery-profiles: [server]
+      summary: Read a whole board, page by page, to start or rebuild a copy of it
+      description: |-
+        Every message of the board that is not deleted, roots and replies, oldest first in the server's insertion order, with the task views of the task roots and the links from the roots on each page. Each record is what a thread read by the same person shows (R-SNAP-4). A client pages to the end and then pulls `GET /events?boards=<board>` after the first page's `cursor` (R-SNAP-3). New in 0.4.0, behind the capability `board-snapshot`, in the server profile only (R-SNAP-5).
+
+        Rules: R-SNAP-1, R-SNAP-2, R-SNAP-3, R-SNAP-4, R-SNAP-5, R-EVT-10, R-PERM-3, R-MSG-13, R-SHARE-15
+      tags:
+      - Boards
+      parameters:
+      - $ref: '#/components/parameters/Contract'
+      - $ref: '#/components/parameters/Agent'
+      - $ref: '#/components/parameters/Board'
+      - in: query
+        name: after
+        description: The `next` token of the previous page, unchanged. Absent for the first page. Any other value gets 400 usage.
+        schema:
+          $ref: ../schemas/envelopes.schema.json#/$defs/pageToken
+      - in: query
+        name: limit
+        description: At most `maxPageSize`; a larger value is cut to it.
+        schema:
+          type: integer
+          minimum: 1
+          default: 100
+      responses:
+        '200':
+          description: One page of the board.
+          headers:
+            Rookery-Contract-Supported:
+              $ref: '#/components/headers/ContractSupported'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/envelopes.schema.json#/$defs/snapshotPage
         '426':
           $ref: '#/components/responses/UpgradeRequired'
         '401':

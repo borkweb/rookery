@@ -260,7 +260,7 @@
       }
     },
     "pageToken": {
-      "description": "An opaque search page token (R-SEARCH-2). A client passes it back unchanged.",
+      "description": "An opaque page token of search (R-SEARCH-2), backlinks (R-VIEW-3) or a board snapshot (R-SNAP-2). A client passes it back unchanged.",
       "type": "string",
       "pattern": "^[A-Za-z0-9._~-]{1,256}$"
     },
@@ -365,6 +365,94 @@
           "type": "boolean"
         }
       }
+    },
+    "snapshotPage": {
+      "title": "GET /boards/{board}/snapshot result",
+      "description": "One page of a board snapshot (R-SNAP-1 to R-SNAP-4): the board's undeleted messages, roots and replies, oldest first in the server's insertion order, with the task views of the task roots and the links from the roots on this page, each as a thread read by the same person shows it. cursor is the head when the page was read. next is present, and more is true, exactly when more messages follow.",
+      "type": "object",
+      "required": [
+        "board",
+        "cursor",
+        "messages",
+        "tasks",
+        "links",
+        "more"
+      ],
+      "properties": {
+        "board": {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "cursor": {
+          "description": "The head when the page was read, never later than the page (R-EVT-10). A client continues with GET /events from the first page's cursor (R-SNAP-3).",
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "message.schema.json"
+          }
+        },
+        "tasks": {
+          "description": "One entry for each task root among this page's messages.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "task"
+            ],
+            "properties": {
+              "ref": {
+                "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+              },
+              "task": {
+                "$ref": "task.schema.json"
+              }
+            }
+          }
+        },
+        "links": {
+          "description": "Every person's links whose source is a root among this page's messages, with a stub target where the person cannot read the target's board (R-LINK-4).",
+          "type": "array",
+          "items": {
+            "$ref": "link.schema.json"
+          }
+        },
+        "more": {
+          "description": "true exactly when next is present.",
+          "type": "boolean"
+        },
+        "next": {
+          "description": "An opaque page token, present only when more messages follow. Pass it unchanged as after (R-SNAP-2).",
+          "$ref": "#/$defs/pageToken"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "more": {
+                "const": true
+              }
+            },
+            "required": [
+              "more"
+            ]
+          },
+          "then": {
+            "required": [
+              "next"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "next"
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

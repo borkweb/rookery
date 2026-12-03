@@ -1,6 +1,6 @@
 # Error code registry
 
-Contract version 0.3.0. Each error is a response with a non-2xx status and the body in `schemas/error.schema.json`:
+Contract version 0.4.0. Each error is a response with a non-2xx status and the body in `schemas/error.schema.json`:
 
 ```json
 { "reason": "task_claimed", "message": "msg_0mx5... is claimed by alice/claude:1a2b3c4d", "hint": "claim another task, or wait for the lease to lapse", "next": [] }
@@ -42,6 +42,7 @@ The order for each operation family, from the local code:
 | Label | `message_deleted`, `label_conflict`, then the source card guard (`message_not_owned`) | R-PREC-4 |
 | Resolve | `message_deleted`, `source_card`, `invalid_card` (not waiting), `forbidden` (not for you), then the task order for a task item | R-PREC-5 |
 | Post, reply, card | `message_deleted` (reply target, or a source card update), `message_not_owned` (a source card update by another actor), `schema_not_found`, `invalid_block`, `proof_missing_file`, `proof_required`, `proof_failed`, `message_exists` | R-PREC-1, R-SOURCE-2 |
+| Board snapshot | Step 5 and step 6 apply to the path board: `board_not_found`, then `forbidden` without `read`. Then `limit` and `after` at step 7 (`400 usage`, for an `after` token that the server did not issue for a snapshot of this board too). There is no target error: a token whose last message was deleted or moved still gives the next page | R-SNAP-1, R-SNAP-2 |
 | Search | Step 5 does not apply: `boards` is a parameter, not the path, so an unknown `boards` entry gets `403 forbidden` at step 6, as an unreadable one does, before any argument error of step 7 | R-SEARCH-2 |
 | Batch op | `dependency_failed` (424) for an op whose `dependsOn` names an op that failed or was skipped, before the op's own checks | R-BATCH-9 |
 | Card close | `message_not_found` (unknown key), `message_deleted`, `message_not_owned`, then a replay when the card is already closed | R-SOURCE-5 |
@@ -75,7 +76,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
 | `board_not_found` | 404 | No board with this name on this server. A server never creates a board through the API (DEFAULT D-19). | R-PERM-1 |
-| `forbidden` | 403 | The person lacks the board permission that the operation needs, or tries to resolve an item or a link notice that is not for them. | R-PERM-3, R-PERM-4, R-INBOX-7, R-INBOX-10, R-MOVE-2, R-LEASE-7 |
+| `forbidden` | 403 | The person lacks the board permission that the operation needs, or tries to resolve an item or a link notice that is not for them. | R-PERM-3, R-PERM-4, R-INBOX-7, R-INBOX-10, R-MOVE-2, R-LEASE-7, R-SNAP-1 |
 | `invalid_profile` | 400 | A `Rookery-Agent` value, an MCP `as` value, a `for` value or a `from` filter that breaks its grammar, a `Rookery-Agent` value `source:<name>` whose name breaks the source grammar, or an MCP `as` that names a source. Local: a `--as`, a profile or an MCP `as` that starts with `source:`. | R-AUTH-3, R-CLAIM-5, R-MCP-7, R-SOURCE-3 |
 | `as_required` | 403 | An agent tried to resolve an item. Only the person acting directly may resolve (DEFAULT D-22). Local: a non-`user` actor without an explicit `--as`. | R-INBOX-8 |
 | `cross_server_reference` | 400 | A reference names a different server. Links, needs, moves and replies never cross servers. | R-ID-5, R-LINK-9 |
@@ -84,7 +85,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
-| `usage` | 400 | A malformed request, or a body that is not I-JSON (R-MSG-14) (and, with status 424, the error of a batch op that `stopOnError` skipped): bad JSON, a missing or wrongly typed field, an invalid idempotency key, more than 10 attachments, a message with no text, block or attachment, a `resolve` with neither answer nor dismiss, `source` without `sourceRef` or the reverse, a card close with both `answer` and `note`, `rookery_card` with both `source` and `as`, or an MCP `rookery_tasks` op that lacks arguments (the message names them). | R-MSG-5, R-MSG-14, R-FILE-4, R-IDEM-1, R-MCP-10, R-SOURCE-1, R-SOURCE-3, R-SOURCE-5, R-BATCH-3, R-BATCH-9 |
+| `usage` | 400 | A malformed request, or a body that is not I-JSON (R-MSG-14) (and, with status 424, the error of a batch op that `stopOnError` skipped): bad JSON, a missing or wrongly typed field, an invalid idempotency key, more than 10 attachments, a message with no text, block or attachment, a `resolve` with neither answer nor dismiss, `source` without `sourceRef` or the reverse, a card close with both `answer` and `note`, `rookery_card` with both `source` and `as`, or an MCP `rookery_tasks` op that lacks arguments (the message names them). | R-MSG-5, R-MSG-14, R-FILE-4, R-IDEM-1, R-MCP-10, R-SOURCE-1, R-SOURCE-3, R-SOURCE-5, R-BATCH-3, R-BATCH-9, R-SNAP-2 |
 | `invalid_channel` | 400 | A channel that breaks the segment grammar or has more than 8 segments. | R-MSG-3 |
 | `invalid_label` | 400 | A label key that breaks its grammar, a value over 256 bytes or with a control character, or a source name or source ref that breaks its grammar. | R-LABEL-1, R-SOURCE-1 |
 | `reserved_label` | 400 | A caller label under `board.` or `rookery.`. | R-LABEL-2 |
@@ -121,7 +122,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
-| `cursor_expired` | 410 | The first event after the `after` cursor is older than the server keeps events for (`limits.eventRetentionMs`), or the cursor is before the watermark of deleted events. Read the boards again and continue from the read's cursor (DEFAULT D-63). | R-EVT-13, R-TEST-12, R-SYNC-C1 |
+| `cursor_expired` | 410 | The first event after the `after` cursor is older than the server keeps events for (`limits.eventRetentionMs`), or the cursor is before the watermark of deleted events. Read the boards again by snapshot and continue from each board's first page's cursor (R-SNAP-3, DEFAULT D-63). | R-EVT-13, R-TEST-12, R-SYNC-C1 |
 
 ### Tasks, claims and leases
 

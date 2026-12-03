@@ -2,6 +2,41 @@
 
 Each contract version has a section here: what changed on the wire, which rules and defaults changed, and how each finding of the review before it was resolved. A minor or patch may only make the kinds of change that R-VER-10 allows; the release review checks each one against this list.
 
+## 0.4.0
+
+0.4.0 is a minor under R-VER-10: it only adds. A client or server that uses none of the new features behaves as under 0.3.0. It adds the board snapshot, which a client needs to build its first copy of a board and to rebuild the copy after `410 cursor_expired` (R-SYNC-C1).
+
+### Board snapshot
+
+Wire changes:
+
+- New endpoint `GET /boards/{board}/snapshot` (operationId `boardSnapshot`), with the query parameters `after` and `limit`, in the server profile only. Its response shape is `snapshotPage` in `envelopes.schema.json`: `board`, `cursor`, `messages`, `tasks`, `links`, `more` and, when more messages follow, `next`.
+- New capability `board-snapshot` in `meta.schema.json` `$defs/capability`.
+- No new error code: the endpoint uses `board_not_found`, `forbidden` and `usage`. `errors.md` gains a "Board snapshot" precedence row.
+
+New rules R-SNAP-1 to R-SNAP-5, in their own area after the events. R-EVT-10 names the snapshot page among the reads that carry a cursor. R-VER-13 gives the 0.4.0 example of a name that a later minor added. R-SHARE-15 names the snapshot as a surface that hides a blind result (item 10). The opening of the R-SYNC section and R-SYNC-C1 now name the snapshot and its first page's cursor, and R-SYNC-C1 treats a `400 usage` for the pull's `after` as it treats a `410`; these are client-rule text, not wire changes.
+
+Why an endpoint, and not reads that the client composes: no existing read covers a whole board with one cursor. `threads` needs a channel and has no `more`, a thread read has no paging, and each read returns its own cursor, which a client may not compare (R-TIME-3).
+
+Why a capability: by R-VER-13 a new endpoint that an older server answers with `404 route_not_found` needs no name, and R-VIEW-4 is the precedent. The name is added anyway, because a 404 cannot tell `route_not_found` from `board_not_found`: a client that asks a 0.3.0 server for a snapshot of a board would have to tell a missing endpoint from a missing board by the reason of each 404, and a proxy's 404 has no reason at all. With the name in meta, the client asks only a server that lists it (R-VER-C8). The name is limited to the server profile: the local profile lists only the names whose operations it serves (R-UI-C6), and it does not serve the snapshot.
+
+The consistency rule (R-SNAP-3) promises less than "the pages and the later events give the board's current state", because no server can keep that promise:
+
+- A move changes the board of the root and of every reply, but emits `message.moved` for the root only, and a moved message keeps its place in the order. The replies of a thread moved in while the client pages can therefore fall before the page boundary and be in no page and no event. The rule adds one thread read of each root that a `message.moved` to the board names.
+- Events carry no task view and no link, and a link's target status changes on the target's board. The rule adds one thread read of each root that a `task.*` or `link.*` event names, and says that task views and links are as of the last page or thread read that showed them.
+- A claim that lapses emits no event unless a waiting pull or a write records it (R-LEASE-5), so a lapse that no event records is not shown.
+
+Hidden content (R-SNAP-4): each message, task view and link in a page is exactly what a thread read by the same person shows, so a snapshot carries no claim token (R-CLAIM-4), hides a blind result as every other read surface does (R-SHARE-15), and shows a link target on an unreadable board as a stub (R-LINK-6). A server that built the page from the board's rows alone would leak all three.
+
+Edge cases, settled in R-SNAP-2: `limit` above `maxPageSize` is cut to it, as `GET /events` does; a `limit` below 1 or not an integer gets `400 usage`; the `next` token names a position in the order, not a message, so it stays valid when the last message of its page is deleted or moved; a token from a snapshot of another board, or one the server never issued, gets `400 usage`. An unknown board gets `404 board_not_found` here, because the board is in the path (R-PREC-1 step 5), while `GET /events?boards=` answers `403` for it (R-EVT-6); a client keeps whichever status it got last.
+
+What a 0.3.0 client or server sees: a 0.3.0 client never asks for a snapshot. A 0.3.0 server answers the path with `404 route_not_found` and does not list `board-snapshot`, so a 0.4.0 client does not ask it (R-SNAP-5).
+
+### Version and fixtures
+
+- `VERSION` is `0.4.0`. A 0.4.0 server publishes `minimum: 0.2.0, current: 0.4.0`, so it serves 0.2.0 and 0.3.0 clients, which see none of the additions.
+- Every fixture now sends `Rookery-Contract: 0.4.0` and expects `current=0.4.0`, the MCP `instructions` name 0.4.0, and the `426` `Upgrade` header names `rookery-contract/0.4.0`. `deprecation-warning` and `range-rules` keep their `0.2.0` requests and their `deprecatedBelow` and `nextMinimum` of `0.3.0`, because they test a deprecated client. The meta in `meta`, `control-token-scope` and `deprecation-warning` lists `board-snapshot`.
+
 ## 0.3.0
 
 0.3.0 is the first minor under R-VER-10: it only adds. A client or server that uses none of the new features behaves as under 0.2.0. It adds shared tasks, search and views for the web UI, the local profile, and the client's routing rules.
