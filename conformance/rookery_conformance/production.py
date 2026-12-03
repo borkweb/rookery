@@ -89,11 +89,13 @@ def meta_checks(spec):
             problems.append(f"GET /meta: status {r.status}")
         if not isinstance(m, dict):
             return problems + ["GET /meta: not an object"]
-        if (m.get("contract") or {}).get("current") != spec.version:
-            problems.append(f"contract.current is {(m.get('contract') or {}).get('current')!r}, not {spec.version}")
+        contract = m.get("contract") if isinstance(m.get("contract"), dict) else {}
+        if contract.get("current") != spec.version:
+            problems.append(f"contract.current is {contract.get('current')!r} (contract is {m.get('contract')!r}), "
+                            f"not {spec.version}")
         if m.get("testMode") is not test_mode:
             problems.append(f"testMode is {m.get('testMode')!r}, expected {test_mode}")
-        name = (m.get("server") or {}).get("name")
+        name = (m.get("server") if isinstance(m.get("server"), dict) else {}).get("name")
         if not isinstance(name, str) or not name:
             problems.append(f"server.name is {name!r}")
         return problems

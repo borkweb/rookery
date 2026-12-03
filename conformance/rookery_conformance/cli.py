@@ -14,7 +14,7 @@ from .http import Client, HttpError, JsonError
 from .production import fence_checks, meta_checks
 from .probes import long_poll_probe, write_probe
 from .registry import PROBE_NAMES, STARTUP_NAMES, names
-from .replay import CONTROL_LITERAL, PROBE_LITERAL, SHARED, FixtureError, Replayer, is_shared, vet
+from .replay import CONTROL_LITERAL, PROBE_LITERAL, SHARED, FixtureError, Replayer, is_race, is_shared, vet
 from .rules import RULE_TESTS
 from .spec import Spec
 
@@ -67,6 +67,24 @@ class Out:
     def say(self, text):
         self.stream.write(text + "\n")
         self.stream.flush()
+
+
+def run_check(out, name, fn):
+    """Run one server check. A check that cannot finish, because the server's answer has a shape the check did not
+    expect, fails with the reason; the run goes on to the summary."""
+    try:
+        problems = fn()
+    except Exception as e:  # noqa: BLE001  one check's failure must not stop the run
+        problems = [f"the check could not finish: {type(e).__name__}: {e}"]
+    out.line("FAIL" if problems else "PASS", name)
+    out.issues(problems)
+
+
+def probes(out, client, control_token, before=None):
+    """Both probes of R-TEST-9, named for the fixture they run before, if any."""
+    for name, fn in ((PROBE_NAMES[0], write_probe), (PROBE_NAMES[1], long_poll_probe)):
+        run_check(out, name + (f", before fixture {before}" if before else ""),
+                  lambda fn=fn: fn(client, control_token))
 
 
 def check_coverage(args, spec, out):
@@ -133,6 +151,9 @@ def run(args, out):
         if SHARED in without and is_shared(fx):
             out.line(SKIP_SHARED, label)
             continue
+        if is_race(fx):
+            # R-TEST-9: both probes run before each group of race tests, in every mode.
+            probes(out, clients["test"], args.control_token, before=fx["id"])
         try:
             status, issues, notes = replayer.run(fx)
         except FixtureError as e:
@@ -154,27 +175,19 @@ def run(args, out):
             if client is None:
                 out.line("FAIL", name, "needs --production-url")
                 continue
-            problems = check_meta(client, mode)
-            out.line("FAIL" if problems else "PASS", name)
-            out.issues(problems)
+            run_check(out, name, lambda client=client, mode=mode: check_meta(client, mode))
         for name, fn in fence_checks(args.control_token, args.probe_token):
             if prod is None:
                 out.line("FAIL", name, "needs --production-url")
                 continue
-            problems = fn(prod)
-            out.line("FAIL" if problems else "PASS", name)
-            out.issues(problems)
-        for name, fn in ((PROBE_NAMES[0], write_probe), (PROBE_NAMES[1], long_poll_probe)):
-            problems = fn(clients["test"], args.control_token)
-            out.line("FAIL" if problems else "PASS", name)
-            out.issues(problems)
+            run_check(out, name, lambda fn=fn: fn(prod))
+        probes(out, clients["test"], args.control_token)
         for t in RULE_TESTS:
             if t.capability in without:
                 out.line(SKIP_SHARED, t.name)
                 continue
-            problems = t.fn({"spec": spec, "clients": clients, "args": args, "check": checker.check})
-            out.line("FAIL" if problems else "PASS", t.name)
-            out.issues(problems)
+            ctx = {"spec": spec, "clients": clients, "args": args, "check": checker.check}
+            run_check(out, t.name, lambda t=t, ctx=ctx: t.fn(ctx))
 
     for p in cov_problems:
         out.line("FAIL", "coverage", p)

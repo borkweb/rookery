@@ -108,6 +108,15 @@ def vet(spec, fx, name):
     return problems
 
 
+# R-TEST-9: the race groups. The suite runs both probes before each fixture that races requests for one of them.
+RACE_RULES = {"R-CLAIM-2", "R-CLAIM-7", "R-IDEM-6", "R-EVT-3", "R-LEASE-2", "R-EVT-10", "R-SHARE-11", "R-SHARE-12"}
+
+
+def is_race(fx):
+    """A fixture is a race test when it has a parallel step and cites a rule of a race group."""
+    return any("parallel" in st for st in fx.get("steps", [])) and bool(RACE_RULES & set(fx.get("rules", [])))
+
+
 def is_shared(fx):
     """A fixture shows shared tasks when it cites an R-SHARE rule."""
     return any(r.startswith("R-SHARE-") for r in fx.get("rules", []))

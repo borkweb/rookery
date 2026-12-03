@@ -447,14 +447,9 @@ class ReplayDouble:
             self.requests += 1
             while self.queue and self.queue[0][1] >= len(self.queue[0][0].steps):
                 self.queue.pop(0)
-            if self.fallback:
-                if self.queue and method == "POST" and path.endswith("/test/reset"):
-                    self.armed = True
-                if not self.queue or not self.armed:
-                    return None
-            if not self.queue:
-                return 598, {}, json.dumps({"reason": "no_step", "message": f"no step left for {method} {path}"}).encode()
-            if method == "POST" and path.endswith("/test/reset"):
+                self.armed = False  # between fixtures, the fallback answers (the probes, for one)
+            is_reset = method == "POST" and path.endswith("/test/reset")
+            if is_reset:
                 # A reset that the current step does not expect starts the next fixture: drop the rest of one that the
                 # replayer stopped part way.
                 while len(self.queue) > 1 and self.queue[0][1] > 0:
@@ -462,6 +457,16 @@ class ReplayDouble:
                     if (exp["method"], exp["path"]) == (method, path):
                         break
                     self.queue.pop(0)
+                    self.armed = False
+            if self.fallback:
+                if is_reset and self.queue and not self.armed:
+                    # Only the fixture's own reset starts its script; another reset (a probe's) goes to the fallback.
+                    self.armed = self.check_request(self.queue[0][0], self.queue[0][1], method, path, headers,
+                                                    data) is None
+                if not self.queue or not self.armed:
+                    return None
+            if not self.queue:
+                return 598, {}, json.dumps({"reason": "no_step", "message": f"no step left for {method} {path}"}).encode()
             entry = self.queue[0]
             script, i = entry[0], entry[1]
             if self.not_found and urllib.parse.urlsplit(path).path.startswith(self.not_found):

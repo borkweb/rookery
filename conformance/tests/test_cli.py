@@ -6,9 +6,9 @@ import tempfile
 import unittest
 
 from double import ReplayDouble
-from live_double import CAPABILITIES, LiveDouble
+from live_double import CAPABILITIES, LiveDouble, meta
 from support import SEED, SPEC, cli, fixtures
-from rookery_conformance.replay import is_shared
+from rookery_conformance.replay import is_race, is_shared
 
 BASELINE = [c for c in CAPABILITIES if c != "shared-tasks"]
 
@@ -17,10 +17,10 @@ class Servers:
     """A test start and a production start. Each replays its fixtures in the CLI's order, from the first reset on, and
     a live double answers before and after them (the start-up checks, item 1, the fence and the probes)."""
 
-    def __init__(self, without_shared=False, meta_lists_shared=False, only=None):
+    def __init__(self, without_shared=False, meta_lists_shared=False, only=None, live_test=None, live_prod=None):
         caps = CAPABILITIES if meta_lists_shared or not without_shared else BASELINE
-        self.live_test = LiveDouble(capabilities=caps)
-        self.live_prod = LiveDouble(test_mode=False, capabilities=caps)
+        self.live_test = LiveDouble(capabilities=caps, **(live_test or {}))
+        self.live_prod = LiveDouble(test_mode=False, capabilities=caps, **(live_prod or {}))
         drop = () if meta_lists_shared or not without_shared else ("shared-tasks",)
         self.test = ReplayDouble(SPEC, SEED, fallback=self.live_test, drop_capabilities=drop)
         self.prod = ReplayDouble(SPEC, SEED + 1, fallback=self.live_prod)
@@ -45,7 +45,8 @@ class Cli(unittest.TestCase):
         self.assertEqual([line for line in out if line.startswith("FAIL")], [])
         self.assertEqual(sum(line.startswith("PASS fixture ") for line in out), 37)
         self.assertEqual(sum(line.startswith("PASS R-TEST-2 production start") for line in out), 18)
-        self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 2)
+        races = [fx["id"] for fx in fixtures() if is_race(fx)]
+        self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 2 + 2 * len(races))
         self.assertEqual(sum(line.startswith("PASS R-TEST-1") or line.startswith("PASS R-TEST-10") for line in out), 3)
         self.assertFalse(any(line.startswith("SKIP") for line in out))
         self.assertTrue(out[-3].startswith("coverage: 285 Test lines"), out[-3])
@@ -171,3 +172,70 @@ class Cli(unittest.TestCase):
         self.assertTrue(out[-4].startswith("SUMMARY "), out[-4])
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
         print("\n    " + "\n    ".join(line for line in out if not line.startswith("PASS")))
+
+    def test_both_probes_run_before_each_race_fixture_even_with_fixtures_only(self):
+        races = [fx["id"] for fx in fixtures() if is_race(fx)]
+        self.assertEqual(races, ["claim-and-lose", "same-key-claims"])
+        s = Servers()
+        try:
+            code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixtures-only"])
+        finally:
+            s.close()
+        self.assertEqual(code, 0, "\n".join(out))
+        for fid in races:
+            at = out.index(f"PASS fixture {fid}")
+            self.assertEqual(out[at - 2:at], [
+                f"PASS R-TEST-9 write probe: 16 holds of 2000 ms at once, the last answer within 3 s, before fixture {fid}",
+                f"PASS R-TEST-9 long-poll probe: 15 long-polls and a post, each poll woken within 1 s, before fixture {fid}"])
+        self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 4)
+        print("\n    " + "\n    ".join(line for line in out if "R-TEST-9" in line))
+
+    def test_a_failing_probe_fails_the_run_and_the_fixtures_still_run(self):
+        s = Servers(live_test={"fake_hold": True})
+        try:
+            code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixtures-only"])
+        finally:
+            s.close()
+        self.assertEqual(code, 1, "\n".join(out))
+        fails = [line for line in out if line.startswith("FAIL")]
+        self.assertEqual(fails, [f"FAIL R-TEST-9 write probe: 16 holds of 2000 ms at once, the last answer within 3 s, "
+                                 f"before fixture {fid}" for fid in ("claim-and-lose", "same-key-claims")])
+        self.assertEqual(sum(line.startswith("PASS fixture ") for line in out), 37)
+        self.assertTrue(out[-4].startswith("SUMMARY "), out[-4])
+        self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
+
+    def test_a_malformed_meta_fails_its_check_and_the_run_reaches_the_summary(self):
+        bad = dict(meta(False, CAPABILITIES), contract="0.3.0", server="test")
+        s = Servers(only=["meta"], live_prod={"meta_override": bad})
+        try:
+            code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta"])
+        finally:
+            s.close()
+        self.assertEqual(code, 1, "\n".join(out))
+        at = out.index("FAIL item 1: GET /meta on the production start claims the contract version, a server name and "
+                       "testMode")
+        self.assertIn("contract.current is None (contract is '0.3.0'), not 0.3.0", "\n".join(out[at:at + 6]))
+        self.assertEqual(sum(line.startswith("PASS R-TEST-2 production start") for line in out), 18)
+        self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 2)
+        self.assertTrue(out[-4].startswith("SUMMARY "), out[-4])
+        self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
+        print("\n    " + "\n    ".join(out[at:at + 4]))
+
+    def test_a_check_that_raises_fails_alone(self):
+        from unittest import mock
+        from rookery_conformance.registry import SuiteTest
+
+        def boom(ctx):
+            raise TypeError("'str' object has no attribute 'get'")
+
+        rule = SuiteTest("R-MSG-3 (demo) a rule test that meets an answer it did not expect", "rule", "test", boom)
+        s = Servers(only=["meta"])
+        try:
+            with mock.patch("rookery_conformance.cli.RULE_TESTS", [rule]):
+                code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta"])
+        finally:
+            s.close()
+        self.assertEqual(code, 1, "\n".join(out))
+        at = out.index(f"FAIL {rule.name}")
+        self.assertEqual(out[at + 1], "    the check could not finish: TypeError: 'str' object has no attribute 'get'")
+        self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
