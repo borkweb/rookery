@@ -123,3 +123,27 @@ class Cli(unittest.TestCase):
         self.assertEqual(out, ["FAIL coverage: R-TEST-99: Test line 1 has no entry in coverage.json",
                                out[1], "RESULT FAIL"])
         print("\n    " + "\n    ".join(out))
+
+    def test_a_rule_test_that_needs_shared_tasks_is_skipped_only_under_the_switch(self):
+        from unittest import mock
+        from rookery_conformance.registry import SuiteTest
+
+        ran = []
+        demo = SuiteTest("R-SHARE-4 (demo) a shared rule test", "rule", "test", lambda ctx: ran.append(1) or [],
+                         capability="shared-tasks")
+        plain = SuiteTest("R-MSG-3 (demo) a plain rule test", "rule", "test", lambda ctx: ran.append(2) or [])
+        outs = {}
+        for switch in (False, True):
+            s = Servers(without_shared=switch, only=["meta"])
+            try:
+                with mock.patch("rookery_conformance.cli.RULE_TESTS", [demo, plain]):
+                    argv = ["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta"]
+                    code, outs[switch] = cli(argv + (["--without-capability", "shared-tasks"] if switch else []))
+            finally:
+                s.close()
+            self.assertEqual(code, 0, "\n".join(outs[switch]))
+        self.assertIn("PASS R-SHARE-4 (demo) a shared rule test", outs[False])
+        self.assertIn("SKIP (capability shared-tasks off) R-SHARE-4 (demo) a shared rule test", outs[True])
+        self.assertIn("PASS R-MSG-3 (demo) a plain rule test", outs[True])
+        self.assertEqual(ran, [1, 2, 2])
+        self.assertEqual(outs[True][-1], "NOT A CONFORMANCE CLAIM")
