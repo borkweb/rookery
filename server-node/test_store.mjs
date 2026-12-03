@@ -80,6 +80,20 @@ describe('the store', () => {
     }
   }));
 
+  test('B1R-5: the lock holds after a test-mode restart, which writes nothing at start', () => withDir(async (dir) => {
+    const cfg = testModeConfig(dir);
+    await (await spawnServer(cfg, join(dir, 'a.json'))).stop();
+    const again = await spawnServer(cfg, join(dir, 'b.json'));
+    try {
+      const e = await spawnServer(cfg, join(dir, 'c.json')).then(async (srv) => { await srv.stop(); return null; }, (x) => x);
+      assert.ok(e, 'the second server started');
+      assert.notEqual(e.code, 0);
+      assert.match(e.stderr, /in use by another process/);
+    } finally {
+      await again.stop();
+    }
+  }));
+
   test('B1R-15: a config with the reserved proof origins ci or runner is refused', () => {
     for (const origins of [['server', 'ci'], ['server', 'runner']]) {
       assert.throws(() => checkConfig({ serverName: 'x', proofPolicy: { origins } }), /reserved for later contract versions/);

@@ -40,13 +40,15 @@ test('R-EVT-4, R-EVT-5: one pull scans at most MAX_SCAN positions, and resumes f
   assert.deepEqual([p2.body.events.map((e) => e.cursor), p2.body.more, p2.body.cursor], [[hit.body.cursor], false, hit.body.cursor]);
 });
 
-test(`R-EVT-7: ${WAITERS} waiting pulls with a channel filter over ${EVENTS} events do not stall a request sent after a post`, async () => {
+test(`R-EVT-7: ${WAITERS} waiting pulls with a channel filter over ${EVENTS} events do not stall a request sent after a post`, async (t) => {
   const start = (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
   const first = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'busy', text: 'noise' } });
   seed(first.body.cursor);
   const ac = new AbortController();
   const waits = Array.from({ length: WAITERS }, () => s.req('GET', `/events?boards=alpha&channel=nomatch&after=${start}&wait=20000`, { person: 'bob', signal: ac.signal }).catch(() => null));
-  await new Promise((r) => setTimeout(r, 1500));
+  // Start once every waiter has made its first read and waits for a commit.
+  for (let i = 0; i < 300 && s.app.notifier.waiters.size < WAITERS; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(s.app.notifier.waiters.size, WAITERS);
   const times = [];
   try {
     for (let i = 0; i < 5; i++) {
@@ -65,5 +67,6 @@ test(`R-EVT-7: ${WAITERS} waiting pulls with a channel filter over ${EVENTS} eve
     ac.abort();
     await Promise.all(waits);
   }
+  t.diagnostic(`the slower of each post and its GET /meta: ${times.join(', ')} ms`);
   assert.ok(Math.max(...times) < BOUND_MS, `the slower of each post and its GET /meta took ${times.join(', ')} ms`);
 });
