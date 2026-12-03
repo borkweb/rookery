@@ -1,6 +1,6 @@
-# The rule tests that ci/conformance.sh runs against server-node: every core rule test that passes in full on the parts
-# that have landed (B1, B2). Each part adds the rule IDs it makes pass. A run without --fixtures-only always runs the
-# start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9, R-TEST-10) as well.
+# The rule tests that ci/conformance.sh runs against server-node: every core and messages rule test that passes in full
+# on the parts that have landed (B1, B2). Each part adds the rule IDs it makes pass. A run without --fixtures-only
+# always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9, R-TEST-10) as well.
 #
 # Core rule tests left out, and what each waits for:
 #   R-AUTH-4, R-AUTH-7            B3: task create (POST /tasks)
@@ -16,10 +16,14 @@
 #   R-PREC-6                      B3: task create, claims
 #   R-TIME-2, R-TIME-4, R-TIME-5  B3: task create
 #   R-VER-4                       B3: task create
-#   R-VER-12                      parked: suite bug on main, where the record walk reads the `task` property of the
-#                                 built-in handoff@1 schema in GET /schemas as a task record. The conformance branch
-#                                 already skips a schema's definition (USER_DATA in checks.py); list R-VER-12 when that
-#                                 lands.
+#
+# Messages rule tests left out:
+#   R-FILE-4                      B3: task create (a file proof item on beta)
+#   R-LABEL-5                     B3: cards (a label condition on a done card)
+#   R-MSG-8                       B3: task create (deleting a task root)
+#   R-OWN-2                       B3: task create (owner operations)
+#   R-REV-3                       B4: move (POST /messages/{id}/move)
+#   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
 
 R-AUTH-1
 R-AUTH-2
@@ -65,6 +69,43 @@ R-VER-7
 R-VER-8
 R-VER-9
 R-VER-10
+R-VER-12
 # R-VER-13: its shared-tasks half skips under --without-capability shared-tasks.
 R-VER-13
 R-VER-14
+
+R-FILE-1
+R-FILE-2
+R-FILE-3
+R-FILE-5
+R-FILE-6
+
+R-LABEL-1
+R-LABEL-2
+R-LABEL-3
+R-LABEL-4
+R-LABEL-6
+
+R-MSG-3
+R-MSG-4
+R-MSG-5
+R-MSG-6
+R-MSG-7
+R-MSG-9
+R-MSG-10
+R-MSG-11
+R-MSG-12
+
+R-OWN-1
+R-OWN-3
+
+R-REV-1
+R-REV-2
+R-REV-4
+
+R-SCHEMA-1
+R-SCHEMA-2
+R-SCHEMA-3
+R-SCHEMA-5
+R-SCHEMA-6
+R-SCHEMA-7
