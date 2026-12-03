@@ -32,6 +32,15 @@ FAULTS = {
     "R-FILE-3": [("file_first_name", "bob's name and type: [\"report.txt\", \"text/markdown\"]")],
     "R-FILE-4": LEAKS,
     "R-FILE-5": LEAKS,
+    "R-TASK-1": [("label_lags", "board.task after claim: 'ready', expected 'claimed'")],
+    "R-TASK-2": [("cancel_completed", "cancel on a completed task: the operation: POST")],
+    "R-TASK-3": [("task_from_reply", "a task from a reply: POST /boards/alpha/tasks answered 201, expected 422")],
+    "R-TASK-4": [("claim_create_waiting", "the threads of channel q/t4: [{")],
+    "R-TASK-5": [("empty_reason", "fail with reason \"\": POST")],
+    "R-TASK-6": [("proof_no_block", "the result reply's blocks: [], expected [[\"rookery-proof\", 1]]")],
+    "R-TASK-7": [("list_stored_state", "the ready tasks after the lease lapsed: [")],
+    "R-TASK-8": [("release_no_ready", "release: the event types after the operation: [\"task.released\"]")],
+    "R-PREC-2": [("owner_before_state", "answered 403 task_not_owned, expected 409 task_finished")],
 }
 # rule ID -> faults that the contract allows, so the test must still pass (D-42: the hash, values derived from it,
 # and per-request noise)

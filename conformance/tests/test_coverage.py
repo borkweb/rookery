@@ -13,6 +13,9 @@ from rookery_conformance.registry import names
 FIXTURES = [os.path.basename(p)[:-5] for p in SPEC.fixture_paths()]
 
 
+TASKS_LANDED = {"R-TASK-1", "R-TASK-2", "R-TASK-3", "R-TASK-4", "R-TASK-5", "R-TASK-6", "R-TASK-7", "R-TASK-8",
+                "R-PREC-2"}
+
 class Coverage(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -42,13 +45,17 @@ class Coverage(unittest.TestCase):
         self.assertGreater(counts["pending"], 0)
         print("\n    " + coverage.describe(counts))
 
-    def test_every_core_and_messages_entry_is_tested_and_no_entry_of_another_area(self):
+    def test_every_landed_entry_is_tested_and_no_other(self):
+        # core and messages have landed whole; tasks lands family by family.
         http = [e for e in coverage.entries() if e.get("category") == "http"]
-        done = ("core", "messages")
-        self.assertEqual([e["rule"] for e in http if e["area"] in done and e["status"] != "tested"], [])
-        self.assertEqual([e["rule"] for e in http if e["area"] not in done and e["status"] != "pending"], [])
+
+        def landed(e):
+            return e["area"] in ("core", "messages") or e["rule"] in TASKS_LANDED
+
+        self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
+        self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (102, 126))
+                         (111, 117))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-CLAIM-2")))

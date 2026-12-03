@@ -559,49 +559,49 @@
   {
    "rule": "R-TASK-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-TASK-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-TASK-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-TASK-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-TASK-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-TASK-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-TASK-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
    "rule": "R-TASK-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {
@@ -613,7 +613,7 @@
   {
    "rule": "R-PREC-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "tasks"
   },
   {

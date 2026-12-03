@@ -60,6 +60,15 @@ BUGS = {
     "suffixleak": "a non-reader's 404 for a stored file names the hash, then says that the file exists (R-FILE-5)",
     "nanoid": "every error message ends in a random 8-character request ID; the one in a non-reader's 404 for a stored "
               "file holds a '-', as a nanoid may, the others do not, as the contract allows",
+    "label_lags": "a claimed task's board.task label still says ready (R-TASK-1)",
+    "cancel_completed": "cancel succeeds on a completed task (R-TASK-2)",
+    "task_from_reply": "a task can be made from a reply (R-TASK-3)",
+    "claim_create_waiting": "a create with claim: true on a waiting task answers 409 but keeps the task (R-TASK-4)",
+    "empty_reason": "fail, block and cancel take an empty reason (R-TASK-5)",
+    "proof_no_block": "the result reply of complete carries no proof blocks (R-TASK-6)",
+    "list_stored_state": "GET /tasks filters by the stored state, so a lapsed claim still counts as claimed (R-TASK-7)",
+    "release_no_ready": "release emits task.released but no task.ready (R-TASK-8)",
+    "owner_before_state": "an owner operation checks the owner before the state (R-PREC-2)",
 }
 
 
@@ -531,7 +540,8 @@ class TaskDouble:
     def view_message(self, rec):
         msg = copy.deepcopy(rec["m"])
         if rec["task"]:
-            msg["labels"]["board.task"] = self.state_of(rec)
+            state = self.state_of(rec)
+            msg["labels"]["board.task"] = "ready" if state == "claimed" and "label_lags" in self.bugs else state
         return msg
 
     def view_task(self, rec):
@@ -572,7 +582,8 @@ class TaskDouble:
                 continue
             if not self.in_channel(rec["m"]["channel"], q.get("channel")):
                 continue
-            if states and self.state_of(rec) not in states:
+            shown = rec["task"]["state"] if "list_stored_state" in self.bugs else self.state_of(rec)
+            if states and shown not in states:
                 continue
             if q.get("for") and rec["task"]["for"] != q["for"]:
                 continue
@@ -738,7 +749,7 @@ class TaskDouble:
                 if "replay_stored" in self.bugs:
                     out["cursor"] = root["task"]["answer_cursor"]
                 return 200, out
-            if root["m"]["re"] or root["deleted"]:
+            if (root["m"]["re"] and "task_from_reply" not in self.bugs) or root["deleted"]:
                 raise Err(422, "invalid_needs")
             if root["m"]["labels"].get("rookery.card"):
                 raise Err(422, "invalid_card")
@@ -747,6 +758,11 @@ class TaskDouble:
         needs = self.check_needs(b, body.get("needs") or [])
         state = "ready" if self.needs_done(needs) else "waiting"
         if body.get("claim") and state == "waiting":
+            if "claim_create_waiting" in self.bugs and root is None:
+                kept = self.add_message(b, actor, body["channel"], body["text"], labels=body.get("labels"))
+                kept["task"] = {"state": state, "owner": actor, "for": body.get("for"), "needs": needs,
+                                "claim": None, "leaseMs": DEFAULT_LEASE, "result": None, "reason": None,
+                                "blockKind": None, "requireVerified": False, "epoch": 0}
             raise Err(409, "task_waiting")
         rec = root or self.add_message(b, actor, body["channel"], body["text"], labels=body.get("labels"))
         task = {"state": state, "owner": actor, "for": body.get("for"), "needs": needs, "claim": None,
@@ -861,7 +877,8 @@ class TaskDouble:
         if op not in ("claim", "break", *HOLDER, *OWNER):
             raise Err(404, "route_not_found")
         self.need_perm(actor, b, {"claim": "claim", "break": "manage", **{o: "claim" for o in HOLDER}}.get(op, "write"))
-        if op in ("fail", "block", "cancel", "break") and not body.get("reason"):
+        if op in ("fail", "block", "cancel", "break") and not body.get("reason") and \
+                not ("empty_reason" in self.bugs and body.get("reason") == "" and op != "break"):
             raise Err(400, "usage")
         if op == "block" and body.get("kind", "person") not in ("person", "external"):
             raise Err(400, "usage")
@@ -871,6 +888,10 @@ class TaskDouble:
         if op == "claim":
             self.claim_guard(actor, rec)
             return self.do_claim(actor, rec, body)
+        if op == "cancel" and t["state"] == "completed" and "cancel_completed" in self.bugs:
+            return self.op_cancel(actor, rec, body)
+        if op in OWNER and "owner_before_state" in self.bugs:
+            self.owner_check(actor, rec)
         self.guard(rec, op)
         if op == "break":
             if t["state"] != "claimed":
@@ -905,8 +926,10 @@ class TaskDouble:
     def op_release(self, actor, rec, c, body, h):
         self.end_claim(rec)
         self.set_state(rec, "ready")
-        self.emit(rec["board"], "task.released", actor, {}, rec)
-        return self.write_result(rec, self.emit(rec["board"], "task.ready", actor, {}, rec), task=True)
+        cursor = self.emit(rec["board"], "task.released", actor, {}, rec)
+        if "release_no_ready" not in self.bugs:
+            cursor = self.emit(rec["board"], "task.ready", actor, {}, rec)
+        return self.write_result(rec, cursor, task=True)
 
     def op_complete(self, actor, rec, c, body, h):
         t = rec["task"]
@@ -925,7 +948,8 @@ class TaskDouble:
         labels = {"rookery.origin": machine} if any(i["kind"] == "command" and i["verified"] for i in items) else {}
         reply = self.add_message(rec["board"], actor, rec["m"]["channel"], body.get("result") or "Completed.",
                                  re_=rec["id"], labels=labels, attachments=attachments,
-                                 blocks=[{"schema": "rookery-proof", "version": 1, "data": i} for i in items])
+                                 blocks=[] if "proof_no_block" in self.bugs else
+                                 [{"schema": "rookery-proof", "version": 1, "data": i} for i in items])
         self.emit(rec["board"], "message.posted", actor, {}, reply)
         self.end_claim(rec)
         self.set_state(rec, "completed", result=reply["id"])
