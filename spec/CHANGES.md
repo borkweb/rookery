@@ -35,6 +35,7 @@ What a 0.3.0 client or server sees: a 0.3.0 client never asks for a snapshot. A 
 ### Version and fixtures
 
 - `VERSION` is `0.4.0`. A 0.4.0 server publishes `minimum: 0.2.0, current: 0.4.0`, so it serves 0.2.0 and 0.3.0 clients, which see none of the additions.
+- Wording: the header of `rules/behavior.md` names contract version 0.4.0, and its test setup says every request sends `Rookery-Contract: 0.4.0` and the reset's range is `minimum: 0.2.0`, `current: 0.4.0` unless a test says otherwise. No rule changes.
 - Every fixture now sends `Rookery-Contract: 0.4.0` and expects `current=0.4.0`, the MCP `instructions` name 0.4.0, and the `426` `Upgrade` header names `rookery-contract/0.4.0`. `deprecation-warning` and `range-rules` keep their `0.2.0` requests and their `deprecatedBelow` and `nextMinimum` of `0.3.0`, because they test a deprecated client. The meta in `meta`, `control-token-scope` and `deprecation-warning` lists `board-snapshot`.
 
 ## 0.3.0
