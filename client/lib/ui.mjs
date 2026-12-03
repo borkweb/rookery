@@ -37,7 +37,7 @@ const STATUS = {
   message_deleted: 409, message_exists: 409, message_moved: 409, revision_conflict: 409, label_conflict: 409, schema_immutable: 409, source_card: 409,
   nothing_ready: 409, task_claimed: 409, task_waiting: 409, task_blocked: 409, task_finished: 409, task_state: 409, claim_not_held: 409, claim_lost: 409,
   proof_too_large: 413, request_too_large: 413, schema_not_found: 422, invalid_block: 422, invalid_card: 422, invalid_needs: 422,
-  proof_required: 422, proof_failed: 422, proof_unverified: 422, proof_missing_file: 422, upgrade_required: 426, store_unwritable: 503,
+  proof_required: 422, proof_failed: 422, proof_unverified: 422, proof_missing_file: 422, upgrade_required: 426, store_unwritable: 503, unavailable: 503,
 };
 
 // ---- the checks --------------------------------------------------------------------------------------------------
@@ -83,7 +83,8 @@ function sendJson(res, status, body, headers = {}) {
 }
 
 // The status, body and headers of an error. A client-only code never reaches the HTTP surface (spec/rules/errors.md): the
-// store's store_unwritable is the server code unavailable, with Retry-After. read_only is the one R-UI-C9 names.
+// store's store_unwritable is the server code unavailable, with Retry-After, as is unavailable itself: a request that waited
+// 10 seconds on another with its idempotency key (R-IDEM-6). read_only is the one R-UI-C9 names.
 export function errorReply(e) {
   if (!(e instanceof RookeryError)) {
     return { status: 500, headers: {}, body: { reason: 'internal', message: 'an unexpected error; nothing was written', hint: 'run rookery ui with ROOKERY_DEBUG=1 and report the output', next: [] } };
@@ -91,7 +92,7 @@ export function errorReply(e) {
   const headers = {};
   if (e.code === 'upgrade_required') headers.Upgrade = `rookery-contract/${RANGE.current}`;
   if (e.code === 'unauthenticated') headers['WWW-Authenticate'] = 'Rookery-UI-Token';
-  if (e.code === 'store_unwritable') headers['Retry-After'] = '1';
+  if (e.code === 'store_unwritable' || e.code === 'unavailable') headers['Retry-After'] = '1';
   const reason = e.code === 'store_unwritable' ? 'unavailable' : e.code;
   return { status: STATUS[e.code] ?? 500, headers, body: { reason, message: e.message, hint: e.hint ?? null, next: e.hint ? [e.hint] : [], ...(e.extra ?? {}) } };
 }
