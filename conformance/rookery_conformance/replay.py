@@ -30,6 +30,9 @@ CONTROL_LITERAL = "test-control-token-0000000000001"
 PROBE_LITERAL = "probe-token-000000000001"
 TEST_CLOCK = "2030-01-01T00:00:00.000Z"
 SHARED = "shared-tasks"
+# The keys whose values are server-made IDs, cursors or tokens: two different recorded values there must stay different.
+ID_KEYS = {"id", "cursor", "ref", "token"}
+MIN_ALIAS = 8  # a bound live value shorter than this is not searched for inside other values
 
 
 class FixtureError(Exception):
@@ -116,6 +119,7 @@ class Substitution:
 
     def __init__(self, mapping=None):
         self.map = dict(mapping or {})
+        self.ids = {}  # live ID or cursor seen at a variable pointer -> the recorded value there
         self._rx = None
 
     def add(self, recorded, live):
@@ -306,6 +310,8 @@ class Replayer:
                     issues.append(f"{label}raw body {short(text)}, expected {short(exp_body)}")
             elif live_body is not None:
                 self.compare_body(st, exp_body, live_body, issues, label, open_error=resp.status >= 400)
+        if has_body and isinstance(live_body, (dict, list)) and isinstance(rec_body, (dict, list)):
+            self.check_aliases(st, rec_body, live_body, subst, issues, label)
         same = st.get("sameAs")
         if same is not None:
             self.check_same_as(same, resp, live_body, lives.get(same["step"]), issues, label)
@@ -356,9 +362,37 @@ class Replayer:
             self._bind(name, rv, lv, subst, recorded, issues, label)
 
     @staticmethod
+    def check_aliases(st, rec_body, live, subst, issues, label):
+        """Different recorded values stay different live values (captures must be injective). At each `variable`
+        pointer, a live value may not carry a captured live value whose recorded literal is not there in the recording,
+        and an ID, cursor, ref or token may not repeat a live value that stood for a different recorded value."""
+        bound = [(x, v) for x, v in subst.map.items() if len(v) >= MIN_ALIAS and x != v]
+        for ptr in st.get("variable", []):
+            recs = {tuple(path): v for path, v in P.expand(rec_body, ptr)}
+            for path, lv in P.expand(live, ptr):
+                rv = recs.get(tuple(path))
+                if not isinstance(lv, str) or not isinstance(rv, str):
+                    continue
+                for x, v in bound:
+                    if v in lv and x not in rv:
+                        issues.append(f"{label}variable {P.show(path)}: {short(lv)} carries {v!r}, which stands for "
+                                      f"{x!r} in the recording, but the recording has {short(rv)} here")
+                key = path[-1] if path else None
+                if isinstance(key, str) and (key in ID_KEYS or key.endswith("Id")) and len(lv) >= MIN_ALIAS:
+                    prev = subst.ids.setdefault(lv, rv)
+                    if prev != rv:
+                        issues.append(f"{label}variable {P.show(path)}: {short(lv)} again, where the recording has "
+                                      f"{short(rv)}; it stood for {short(prev)} before")
+
+    @staticmethod
     def _bind(name, rec_value, live_value, subst, recorded, issues, label):
         if not isinstance(rec_value, str) or not isinstance(live_value, str):
             issues.append(f"{label}capture {name}: a captured value must be a string, got {short(live_value)}")
+            return
+        other = next((x for x, v in subst.map.items() if v == live_value and x != rec_value), None)
+        if other is not None:
+            issues.append(f"{label}capture {name}: the live value {live_value!r} stands for both {other!r} and "
+                          f"{rec_value!r}, which the recording keeps apart")
             return
         if rec_value in subst.map and subst.map[rec_value] != live_value:
             issues.append(f"{label}capture {name}: the recording has {rec_value!r} here and earlier, but the live values "

@@ -83,6 +83,35 @@ def extra_key_in_parallel_error_body(rs):
             r["body"]["extra"] = "a key that error.schema.json allows"
 
 
+class WithDouble:
+    """A mutation built from the double's own fresh values, after the fixture is loaded."""
+
+    def __init__(self, build):
+        self.build = build
+
+
+def alias(pointer, recorded):
+    def build(double):
+        live = double.scripts[0].lit.map[recorded]
+
+        def mutate(r):
+            node = r["body"]
+            for k in pointer[:-1]:
+                node = node[k]
+            node[pointer[-1]] = live
+        return mutate
+    return WithDouble(build)
+
+
+def capture_twice(double):
+    first = double.scripts[0].lit.map["msg_0mx5ab0019ssssssssss"]
+
+    def mutate(r):
+        r["body"]["message"]["id"] = first
+        r["body"]["ref"] = "test:alpha:" + first
+    return mutate
+
+
 def capture_not_carried(fx):
     recorded = fx["steps"][1]["response"]["body"]["message"]["id"]
 
@@ -118,6 +147,12 @@ MUTATIONS = [
      "a body on a response that has none (mcp.yaml POST /mcp 202)"),
     ("a wrong reason on an MCP 401 that the recording gives no body", "control-token-scope", 3,
      wrong_reason_on_mcp_401, "reason 'forbidden' with status 401, expected unauthenticated"),
+    ("another person's new message with the first message's ID", "idempotent-replay", 4,
+     alias(["message", "id"], "msg_0mx5ab0002bbbbbbbbbb"), "which stands for 'msg_0mx5ab0002bbbbbbbbbb'"),
+    ("a write whose cursor did not move past the first post's", "idempotent-replay", 4,
+     alias(["cursor"], "c0000000101"), "which stands for 'c0000000101'"),
+    ("a second captured message with the first one's ID", "deprecation-warning", 3, WithDouble(capture_twice),
+     "stands for both 'msg_0mx5ab0019ssssssssss' and 'msg_0mx5ab0020tttttttttt'"),
 ]
 
 # Answers that the contract allows and the recording does not show: each must still pass.
@@ -137,11 +172,13 @@ class Mutations(unittest.TestCase):
                 if mutate is None:
                     mutate = capture_not_carried(fx)
                 clean = ReplayDouble(SPEC, SEED)
-                bad = ReplayDouble(SPEC, SEED, mutations={(fid, step): mutate})
+                bad = ReplayDouble(SPEC, SEED, mutations={} if isinstance(mutate, WithDouble) else {(fid, step): mutate})
                 try:
                     clean.load(fx)
                     self.assertEqual(replay(clean, fx)[0], "PASS", f"{fid} without the mutation")
                     bad.load(fx)
+                    if isinstance(mutate, WithDouble):
+                        bad.mutations[(fid, step)] = mutate.build(bad)
                     status, issues, _ = replay(bad, fx)
                 finally:
                     clean.close()
