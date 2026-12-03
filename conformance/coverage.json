@@ -477,37 +477,37 @@
   {
    "rule": "R-LABEL-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-LABEL-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-LABEL-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-LABEL-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-LABEL-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
    "rule": "R-LABEL-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "messages"
   },
   {
