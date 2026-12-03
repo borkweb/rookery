@@ -353,6 +353,7 @@ within 250 ms):
 | Labels of a message | no count: R-LABEL-1 limits a key to 64 characters and a value to 256 bytes, and the body to 16 MiB limits the rest | | see "Labels of a message" |
 | Lease values | clamped to `minLeaseMs` and `maxLeaseMs` (a checkout to `maxCheckoutLeaseMs`) (R-LEASE-4) | clamped | |
 | Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
+| Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 296 to 314 ms, `GET /meta` beside it 244 to 261 ms (3 runs), so over the 250 ms of the other rows; a read of that thread: 93 ms. The test holds these to 1 s, the cost of a body near 16 MiB on any route (see "Schema patterns") |
 
 How each is kept bounded:
 
@@ -407,6 +408,7 @@ change.
 | How far the cycle check of R-NEEDS-2 may walk. | More than 10,000 need links behind the new needs gets `422 invalid_needs`, with a message that names the limit. |
 | How many tasks may wait on one task. R-NEEDS-3 readies them all in the completion's step. | At most 1,000 waiting tasks on one open task; the next gets `422 invalid_needs`, with a message that names the limit. A completed need has no limit: nothing waits on it. |
 | The proof items of a complete. R-CARD-2 limits a card to 20; complete has no limit. | More than 20 gets `400 usage`. |
+| The length of a proof item's `command` and `url`. `proof-item.schema.json` sets `maxLength` only on `summary` (500) and `output` (4,000), and R-PROOF-8 cuts only those two. | No limit below the 16 MiB body; both are stored whole, in the result reply or the card's block. A complete whose two strings fill the body takes about 300 ms, and a `GET /meta` beside it about 250 ms (see "Resource bounds"). Open for a ruling: a server limit, such as 10,000 characters for a command and 8,192 for a url, would refuse what another server accepts. |
 | The label conditions of a claim-ready. | More than 64 gets `400 usage`. |
 | How many label rows a claim-ready may check. When every condition holds for most ready tasks and none holds for all, the scan checks each ready task. | No cap: 880 ms over 100,000 ready tasks with 64 such conditions (see "Resource bounds"). Open for a ruling: a cap on the candidates a scan reads would answer `nothing_ready` for a match it did not reach. |
 | How many labels a message may have. R-LABEL-1 limits each key and value, not their number, and R-EVT-12 stores the message, its labels included, with each event. | No limit. A fan-out of 1,000 tasks with about 1 MB of labels each takes about 7 s (see "Resource bounds"). Open for a ruling: a cap on labels per message, or events that store a message's labels once and refer to them. |

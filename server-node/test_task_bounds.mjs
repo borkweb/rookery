@@ -19,6 +19,9 @@ const value = (i) => `${i}`.padEnd(256, 'v');
 const CONDITIONS = Object.fromEntries(Array.from({ length: MAX_CONDITIONS }, (_, i) => [`k${i}`, value(i)]));
 const SCAN_LABELS = Object.fromEntries(Object.entries(CONDITIONS).slice(0, -1));
 const LIMIT_MS = 250; // the answer and the GET /meta beside it
+// A request whose body is near the 16 MiB limit: parsing and storing it takes 0.2 to 0.5 s on any route (see the
+// README, "Schema patterns"), so the GET /meta beside it waits as long.
+const BODY_LIMIT_MS = 1000;
 const URL_PROOF = [{ kind: 'url', url: 'https://ci.example.test/1' }];
 const T0 = Date.parse('2030-01-01T00:00:00.000Z'); // the reset clock
 
@@ -138,7 +141,7 @@ after(async () => {
 
 // Sends the request, then a GET /meta 20 ms later; returns both answers with their times from when each was sent, and
 // prints both times.
-async function beside(send, what = 'request') {
+async function beside(send, what = 'request', limit = LIMIT_MS) {
   const t = Date.now();
   const main = send().then((r) => ({ ...r, ms: Date.now() - t }));
   await sleep(20);
@@ -147,7 +150,7 @@ async function beside(send, what = 'request') {
   const r = await main;
   process.stdout.write(`${what}: ${r.status} in ${r.ms} ms; GET /meta ${meta.ms} ms\n`);
   assert.equal(meta.status, 200);
-  assert.ok(meta.ms < LIMIT_MS, `GET /meta took ${meta.ms} ms`);
+  assert.ok(meta.ms < limit, `GET /meta took ${meta.ms} ms`);
   return r;
 }
 const reason = (r) => [r.status, r.body?.reason];
@@ -199,6 +202,21 @@ describe('the bounds of one request', () => {
     const id = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'proof/x', text: 't', claim: true })).body;
     const items = Array.from({ length: MAX_PROOF_ITEMS + 1 }, () => URL_PROOF[0]);
     assert.deepEqual(reason(await beside(() => as('alice', 'POST', `/boards/alpha/tasks/${id.message.id}/complete`, { epoch: id.epoch, token: id.token, proof: items }), `complete with ${MAX_PROOF_ITEMS + 1} proof items`)), [400, 'usage']);
+  });
+
+  test('proof strings: a command and a url that fill the 16 MiB body are stored whole; the complete costs what any 16 MiB body costs', async () => {
+    const t = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'proof/big', text: 't', claim: true })).body;
+    const command = 'c'.repeat(8000000);
+    const url = `https://ci.example.test/${'u'.repeat(8000000)}`;
+    const body = { epoch: t.epoch, token: t.token, proof: [{ kind: 'command', command, exitCode: 0 }, { kind: 'url', url }] };
+    assert.ok(Buffer.byteLength(JSON.stringify(body)) < 16 * 1024 * 1024);
+    const r = await beside(() => as('alice', 'POST', `/boards/alpha/tasks/${t.message.id}/complete`, body), 'complete with an 8 MB command and an 8 MB url', BODY_LIMIT_MS);
+    assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+    assert.ok(r.ms < BODY_LIMIT_MS, `${r.ms} ms`);
+    const read = await beside(() => as('alice', 'GET', `/boards/alpha/messages/${t.message.id}`), 'read the thread with that result', BODY_LIMIT_MS);
+    const items = read.body.replies.at(-1).blocks.map((b) => b.data);
+    assert.deepEqual([items[0].command.length, items[1].url.length], [command.length, url.length]);
+    assert.ok(read.ms < BODY_LIMIT_MS, `${read.ms} ms`);
   });
 
   test(`claim-ready: ${MAX_CONDITIONS + 1} conditions is 400 usage; ${MAX_CONDITIONS} that ${N} ready tasks match all but the last of answer quickly`, async () => {
