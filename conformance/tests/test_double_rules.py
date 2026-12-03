@@ -145,7 +145,9 @@ FAULTS = {
                   ("batch_undo_on_error", "the post again: the batch's status and result against the single"),
                   ("batch_link_remove_leaks", "carol's link.remove results: [[0, 404, \"message_not_found\"], "
                                               "[1, 409, \"message_moved\"]")],
-    "R-BATCH-6": [("batch_keys_store_errors", "a failed op runs again: the second send, at revision 2: ")],
+    "R-BATCH-6": [("batch_keys_store_errors", "a failed op runs again: the second send, at revision 2: "),
+                  ("source_update_replay_broken", "a source card's create and update: the second send: [[0, 200, null], "
+                                                  "[1, 500, \"internal\"]]")],
     "R-BATCH-7": [("batch_limit_after", "the posts after the refused batch: [{")],
     "R-BATCH-8": [("batch_board_whole", "the batch: POST /batch answered 404 board_not_found"),
                   ("batch_no_version", "a batch with an old version: POST /batch answered 200")],
@@ -214,7 +216,9 @@ FAULTS = {
     "R-SOURCE-1": [("source_key_global", "the same key on beta: POST /boards/beta/cards answered 200, expected 201")],
     "R-SOURCE-2": [("source_same_edits", "replayed and the ID: [null, "),
                    ("source_moves_channel", "\"open\", \"other/place\"], expected"),
-                   ("source_update_ignores_links", "links on an update: replayed with a new link: true, expected")],
+                   ("source_update_ignores_links", "links on an update: replayed with a new link: true, expected"),
+                   ("source_update_replay_broken", "key replays of an update: the update of T-K with a new link, again "
+                                                   "with its key: POST /boards/alpha/cards answered 500 internal")],
     "R-SOURCE-3": [("source_any_actor", "alice/claude:x writes a tracker card: POST"),
                    ("mcp_card_any_actor", "MCP rookery_card: rookery_card's isError ('invalid_card: ")],
     "R-SOURCE-4": [("source_guard_person", "alice sets team=x: POST")],

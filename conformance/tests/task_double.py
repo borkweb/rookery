@@ -105,6 +105,8 @@ BUGS = {
     "claim_ready_ignores_for": "claim-ready picks a task assigned to someone else (R-CLAIM-7)",
     "idem_kind_by_route": "the key scope's kind is the route with its IDs masked, so claims of two tasks, or "
                           "claim-ready in two channels, share one scope (R-IDEM-3)",
+    "source_update_replay_broken": "a key replay of a source card's update answers 500 internal (R-SOURCE-2, "
+                                   "R-BATCH-6)",
     "source_update_ignores_links": "a source card's update ignores its links, so a new link replays the card "
                                    "(R-SOURCE-2, SQ-2)",
     "card_cursor_first_event": "a card with links answers the cursor of its message.posted, not of its last link.added "
@@ -608,13 +610,18 @@ class TaskDouble(McpMixin):
             if "batch_keys_store_errors" in self.bugs and h.get("x-batch-op"):
                 self.keys[scope] = {"error": e}
             raise
+        # A source card's update (200) is no create: its replay answers the stored response (R-IDEM-4).
+        update = m == "POST" and rest == ["cards"] and status == 200
         self.keys[scope] = {"status": status, "out": copy.deepcopy(out), "create": m == "POST" and rest in (
-            ["messages"], ["tasks"], ["cards"]) and "token" not in out, "task": m == "POST" and rest == ["tasks"]}
+            ["messages"], ["tasks"], ["cards"]) and "token" not in out and not update,
+            "task": m == "POST" and rest == ["tasks"], "update": update}
         return status, out
 
     def replay(self, stored):
         """R-IDEM-2: a create returns the object as stored now with its first cursor; R-IDEM-4: any other write returns
         its stored response; R-IDEM-9: a claim result whose claim ended carries token: null."""
+        if stored.get("update") and "source_update_replay_broken" in self.bugs:
+            raise Err(500, "internal")
         out = copy.deepcopy(stored["out"])
         if stored["create"] and out.get("ref"):
             rec = self.msgs[out["ref"].rsplit(":", 1)[1]]

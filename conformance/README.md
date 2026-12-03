@@ -101,7 +101,7 @@ its rule, a server can break the rest of the rule and still pass. These are foll
 | R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |
 | R-PERM-5 | `link.added` and `link.removed` go to every reader of the source board, so their target is the stub even when the actor may read the target's board, as server-node sends it. The line pulls only `ids=`. The suite tests it in a part past the line: carol's link events on `beta` carry the stub of an `alpha` target. |
 | R-SCHEMA-7 | The pattern grammar refuses flags, `\w`, `\s` and `\b`. The line tries none of them. |
-| R-SOURCE-2 | A source card's links count as content (spec question SQ-2, as ruled; R-CARD-7 does not say). The suite tests it in a part past the line: the same card with a new link is no replay, emits `link.added` and answers its cursor; with the same links again it replays and emits nothing. |
+| R-SOURCE-2 | A source card's links count as content (spec question SQ-2, as ruled; R-CARD-7 does not say). The suite tests it in a part past the line: the same card with a new link is no replay, emits `link.added` and answers its cursor; with the same links again it replays and emits nothing. A second part replays updates by key (R-IDEM-4): an update with a new link and one without, each sent again with its key, answer `replayed: true` and the update's cursor; the same content with a new key, and that key again, answer `replayed: true` and the head. |
 
 The cross-board tests also check parts of their rules that the lines leave out, each as its own part or check, so a
 failure there names the clause:
@@ -126,7 +126,7 @@ failure there names the clause:
 | R-BATCH-9 | An op that depends on a skipped op is skipped, also when `stopOnError` skipped it, a reply that depends on a post that succeeded is applied, and a `dependsOn` that names a later op refuses the batch. |
 | R-BATCH-4 | The batch's own `Rookery-Agent` is ignored. |
 | R-BATCH-5 | An op's error and a replayed op are compared too, beside the line's post. A `link.remove` names only a link, and the single endpoint needs its source too, so the suite reads the rule as: a link whose source is not on the op's board now, because carol cannot read its board or it moved there, answers `404 link_not_found` as an unknown link does. Under D-42, carol's answers for both are compared with those for unknown links, IDs masked. |
-| R-BATCH-6 | An op that failed runs again, so it succeeds once its condition holds. |
+| R-BATCH-6 | An op that failed runs again, so it succeeds once its condition holds. A batch with a source card's `card.write` create and update, by `alice/source:tracker` with keys, sent twice, replays both ops and emits nothing. |
 | R-BATCH-8 | A permission error fails only its op; an old version and no token refuse the whole batch. |
 | R-MOVE-1 | Links move with the root, earlier events stay on the old board, and a blocked task keeps its state. |
 | R-MOVE-2 | A move to the same board gets `400 usage`. |

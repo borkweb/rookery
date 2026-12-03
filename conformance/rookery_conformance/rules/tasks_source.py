@@ -9,11 +9,11 @@ TRACKER = "source:tracker"
 CARDS = "/boards/alpha/cards"
 
 
-def source_card(r, ref="T-1", agent=TRACKER, board="alpha", check_request=True, **fields):
+def source_card(r, ref="T-1", agent=TRACKER, board="alpha", check_request=True, key=None, **fields):
     body = {"status": "in-progress", "asked": "a", "did": "d", "channel": "s", "source": "tracker", "sourceRef": ref,
             **fields}
     return r.call("POST", f"/boards/{board}/cards", agent=agent, body={k: v for k, v in body.items() if v is not None},
-                  check_request=check_request)
+                  check_request=check_request, key=key)
 
 
 def decision(r, ref="T-1", **fields):
@@ -99,6 +99,28 @@ def source_2(r):
             r.eq(again.body.get("replayed"), True, "replayed with the same link")
         r.eq(r.head(), head, "the head after the same card and link")
     r.part("links on an update", links)
+
+    def key_replays():
+        # R-IDEM-4: an update sent again with its key answers its stored response: replayed, with the update's cursor,
+        # its link.added included. An update that was itself a replay answers the head of its time again.
+        to = f"beta:{mid(r.post(board='beta', channel='s2k'))}"
+        r.need(source_card(r, "T-K", key="s2k:1"), 201, what="the card T-K with key s2k:1")
+        blocked = {"status": "blocked", "question": "which?"}
+        for what, key, fields in (("with a new link", "s2k:2", {"links": [to]}), ("without a link", "s2k:3", blocked)):
+            r.need(source_card(r, "T-K", key=key, **fields), 200, what=f"the update of T-K {what}")
+            cursor = r.head()
+            again = source_card(r, "T-K", key=key, **fields)
+            if r.expect(again, 200, what=f"the update of T-K {what}, again with its key"):
+                r.eq((again.body.get("replayed"), again.at("cursor")), (True, cursor),
+                     f"the replay of the update {what}: replayed and the cursor (the update's last event)")
+            r.eq(r.head(), cursor, f"the head after the replay of the update {what}")
+        head = r.head()
+        for what in ("the same content with a new key", "that key again"):
+            a = source_card(r, "T-K", key="s2k:4", **blocked)
+            if r.expect(a, 200, what=what):
+                r.eq((a.body.get("replayed"), a.at("cursor")), (True, head), f"{what}: replayed and the cursor (the head)")
+        r.eq(r.head(), head, "the head after the same content twice")
+    r.part("key replays of an update", key_replays)
 
 
 @rule("R-SOURCE-3 a source card is written only by the actor <person>/source:<source>", area=AREA)

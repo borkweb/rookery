@@ -183,6 +183,21 @@ def batch_6(r):
         r.eq(outcomes(send(r, again)), [(0, 200, None), (1, 200, None)], "the second send, at revision 2")
     r.part("a failed op runs again", runs_again)
 
+    def source_card():
+        # A source card's create and its update, by alice/source:tracker with keys: the second send replays both.
+        card = {"status": "in-progress", "asked": "a", "did": "d", "channel": "b6s", "source": "tracker",
+                "sourceRef": "T-B6"}
+        ops = [op("card.write", "b6s:1", card, agent="source:tracker"),
+               op("card.write", "b6s:2", {**card, "status": "blocked", "question": "which?"}, agent="source:tracker")]
+        r.eq(outcomes(send(r, ops)), [(0, 201, None), (1, 200, None)], "the first send")
+        head = r.head()
+        a = send(r, ops, what="the same batch again")
+        r.eq(outcomes(a), [(0, 200, None), (1, 200, None)], "the second send")
+        r.eq([(x.get("result") or {}).get("replayed") for x in a.at("results") or []], [True, True],
+             "the replayed of each result of the second send")
+        r.eq(r.head(), head, "the head after the second send")
+    r.part("a source card's create and update", source_card)
+
 
 @rule("R-BATCH-7 a batch of more than maxBatchOps ops is refused whole", area=AREA)
 def batch_7(r):
