@@ -143,6 +143,41 @@ def share_3(r):
              and (e.get("message") or {}).get("id") == w]
     r.eq(len(ready), 1, "the waiter's task.ready in the recording step")
 
+    def reason_surfaces():
+        # A result's reason is in the thread read's task view and the snapshot's task record only; the task's own
+        # reason is in every view.
+        t = new(r, channel="q/s3-reason", completion="owner")
+        f = done(r, t, "fail", {"reason": "no luck", **cred(join(r, t, "bob"))}, who="bob")
+
+        def entries(v):
+            return [(x.get("by"), x.get("outcome"), x.get("result"), x.get("reason", "(no key)"))
+                    for x in (v or {}).get("results") or []]
+
+        def by_id(items):
+            return next((x.get("task") for x in items or [] if (x.get("message") or {}).get("id") == t), None)
+
+        with_reason, without = [("bob", "failed", None, "no luck")], [("bob", "failed", None, "(no key)")]
+        r.eq(entries(view(r, t)), with_reason, "the thread read's entry for bob")
+        if has_snapshot(r):
+            r.eq(entries(snapshot_task(r, t)), with_reason, "the snapshot task record's entry for bob")
+        r.eq(entries(f.at("task")), without, "bob's fail result's entry")
+        listed = r.need(r.get("/boards/alpha/tasks?channel=q/s3-reason"), 200, what="the task list").at("tasks")
+        r.eq(entries(by_id(listed)), without, "the task list's entry for bob")
+        refs = r.need(r.get(f"/refs?ids={qid('alpha', t)}"), 200, what="GET /refs").at("refs") or [{}]
+        r.eq(entries(refs[0].get("task")), without, "GET /refs's entry for bob")
+        fin = done(r, t, "finish", {"outcome": "failed", "reason": "done"})
+        views = [("the finish result", fin.at("task")), ("the thread read", view(r, t)),
+                 ("the task list", by_id(r.need(r.get("/boards/alpha/tasks?channel=q/s3-reason"), 200,
+                                                what="the task list").at("tasks"))),
+                 ("GET /refs", (r.need(r.get(f"/refs?ids={qid('alpha', t)}"), 200, what="GET /refs").at("refs")
+                                or [{}])[0].get("task"))]
+        if has_snapshot(r):
+            views.append(("the snapshot task record", snapshot_task(r, t)))
+        for what, v in views:
+            r.eq(((v or {}).get("state"), (v or {}).get("reason")), ("failed", "done"), f"{what}: the task's reason")
+
+    r.part("where a result's reason shows", reason_surfaces)
+
 
 @shared_rule("R-SHARE-11 the next write records each participation's lapse once, as the participant, before its own "
              "events; a lapse that finishes an all task does all a result would")
