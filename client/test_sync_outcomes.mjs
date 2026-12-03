@@ -281,6 +281,27 @@ test('R-ROUTE-C9 outbox retry releases a no_project hold (ruling 18)', async () 
   } finally { await f.close(); }
 });
 
+test('R-ROUTE-C9 outbox retry releases a no_project hold that only the view shows (ruling 18)', async () => {
+  const b = newRook();
+  const f = await startFake({ name: 'example' });
+  try {
+    const r = routedRepo(b, { url: f.url });
+    f.answer = unavailable;
+    const w = await writeAsync(b, ['post', 'o', 'orphaned'], {}, r);
+    assert.strictEqual(w.result?.state, 'queued', w.err);
+    // The project moves away, and no send runs before the retry: the stored reason is still the 503's, and only brief
+    // and outbox show the hold.
+    writeRouting(b, { servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/elsewhere'], server: 'example', board: 'team-web' }] });
+    assert.deepStrictEqual(outboxOps(b, {}, r).map((o) => [o.state, o.reason]), [['queued', 'no_project']], 'the view shows the hold');
+    assert.strictEqual((await rkAsync(b, ['outbox', 'retry', w.result.op], tokenEnv(), { cwd: r })).code, 0);
+    f.answer = null;
+    f.clear();
+    await syncAsync(b, ['--now'], {}, r);
+    assert.deepStrictEqual(sentOps(f, 'message.post').map((o) => o.body?.text), ['orphaned'], 'the retry released it, so the next sync sends it');
+    assert.deepStrictEqual(outboxOps(b, {}, r), []);
+  } finally { await f.close(); }
+});
+
 test('R-ROUTE-C9 staggered writers send each op in exactly one batch', async () => {
   const { b, f, r } = await box();
   try {
