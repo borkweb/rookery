@@ -7,6 +7,7 @@ it, and `last=True` when it reads what the whole run checked. Every answer goes 
 against the OpenAPI documents and the checks of `checks.py`. When a test lands, its coverage.json entry changes from
 `pending` to `tested` in the same commit.
 """
+from . import core_version  # noqa: F401
 from .kit import TESTS
 
 RULE_TESTS = list(TESTS)

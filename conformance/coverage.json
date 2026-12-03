@@ -4,7 +4,7 @@
   {
    "rule": "R-VER-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -14,25 +14,25 @@
   {
    "rule": "R-VER-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-VER-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-VER-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-VER-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -44,19 +44,19 @@
    "rule": "R-VER-7",
    "part": "server: every message has exactly the 14 keys",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-VER-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-VER-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -68,7 +68,7 @@
    "rule": "R-VER-10",
    "part": "server: GET /meta reports contract.minimum 0.2.0 or above",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -81,7 +81,7 @@
    "rule": "R-VER-12",
    "part": "server: every record validates against its closed schema",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -93,7 +93,7 @@
    "rule": "R-VER-13",
    "part": "GET /meta lists every capability of the version",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core",
    "capability": "shared-tasks"
   },
@@ -106,7 +106,7 @@
    "rule": "R-VER-14",
    "part": "range shapes at POST /test/reset and the deprecation headers",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {

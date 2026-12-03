@@ -42,9 +42,14 @@ class Coverage(unittest.TestCase):
         self.assertGreater(counts["pending"], 0)
         print("\n    " + coverage.describe(counts))
 
-    def test_only_the_startup_production_and_probe_checks_are_tested(self):
-        tested = sorted({e["rule"] for e in coverage.entries() if e.get("status") == "tested"})
-        self.assertEqual(tested, ["R-TEST-1", "R-TEST-10", "R-TEST-2", "R-TEST-9"])
+    def test_the_startup_checks_and_the_landed_core_families_are_tested(self):
+        # The core rule tests land one family at a time; no entry of another area is tested yet.
+        landed = ("R-VER-",)
+        es = coverage.entries()
+        tested = {e["rule"] for e in es if e.get("status") == "tested"}
+        want = {"R-TEST-1", "R-TEST-10", "R-TEST-2", "R-TEST-9"} | {
+            e["rule"] for e in es if e.get("area") == "core" and e["rule"].startswith(landed)}
+        self.assertEqual(sorted(tested), sorted(want))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-CLAIM-2")))
