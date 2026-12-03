@@ -11,6 +11,7 @@
 // deleted, so a removed value does not stay in the store.
 //
 // Every function that writes runs inside the caller's write transaction.
+import { fail } from './errors.mjs';
 
 // Sets a property, including one named __proto__, as JSON.parse would.
 export function defineLabel(obj, k, v) {
@@ -79,3 +80,25 @@ export function replaceLabels(store, msg, labels) {
 // SQL that holds when the message whose seq is `col` carries a pair; its parameters are the key and the value. The
 // pair's id is read once; the rest is one probe of message_labels_kv for each row.
 export const labelSql = (col) => `EXISTS (SELECT 1 FROM message_labels lc WHERE lc.kv = (SELECT id FROM label_values WHERE key = ? AND value = ?) AND lc.msg = ${col})`;
+
+// The label cap of a message (not in the contract; see "Spec questions" in README.md). R-EVT-12 stores a full copy of
+// the message, its labels included, in each event, so the labels of one message bound what each event of it costs.
+// All labels count against the bytes; board.* and rookery.* labels, which only the server writes, do not count against
+// the 64. Only a write that sets caller labels is checked, so a change the server makes alone (a task's state, a card's
+// close) never fails on the cap, and may take a message a few bytes past it.
+export const MAX_LABELS = 64;
+export const MAX_LABEL_BYTES = 16 * 1024;
+const RESERVED_KEY = /^(board|rookery)\./;
+
+// Refuses labels, the whole set a message would have after a write, past either limit.
+export function checkLabelCap(labels) {
+  let n = 0;
+  let bytes = 0;
+  for (const [k, v] of Object.entries(labels ?? {})) {
+    bytes += Buffer.byteLength(k, 'utf8') + Buffer.byteLength(v, 'utf8');
+    if (!RESERVED_KEY.test(k)) n++;
+  }
+  if (n > MAX_LABELS) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and rookery. labels do not count`);
+  if (bytes > MAX_LABEL_BYTES) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and rookery. labels count here`);
+  return labels;
+}

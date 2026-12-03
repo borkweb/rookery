@@ -2,7 +2,7 @@
 // runs its checks and its changes in one BEGIN IMMEDIATE transaction (ops.mjs), so claim, claim-ready and complete are
 // each one atomic step (R-CLAIM-2, R-CLAIM-7, R-PROOF-10). Shared tasks (R-SHARE) are not served: participation:
 // shared gets 400 usage, and join and finish have no route (S-1).
-import { hasLabel, labelSql, pairId, setLabels } from '../labels.mjs';
+import { checkLabelCap, hasLabel, labelSql, pairId, setLabels } from '../labels.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
 import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
@@ -154,6 +154,7 @@ function createTask(ctx, a) {
   if (root) {
     id = root.id;
     const set = { ...a.labels, 'board.task': state };
+    if (Object.keys(a.labels).length) checkLabelCap({ ...root.labels, ...set });
     setLabels(ctx.store, root.seq, set);
     emit(ctx, { type: 'labels.changed', board: ctx.board, row: messageRow(ctx.store, id), payload: { set, unset: [] } });
   } else {

@@ -269,6 +269,79 @@ describe('reactions and labels', () => {
   });
 });
 
+// The label cap of a message (see "Spec questions" in README.md): at most 64 caller labels, and 16 KiB of label bytes
+// (keys plus values, UTF-8). board.* and rookery.* labels count against the bytes, not against the 64.
+describe('the label cap of a message', () => {
+  // n labels l000, l001, ... (4-byte keys), each value `size` bytes.
+  const fill = (n, size = 1, from = 0) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`l${String(from + i).padStart(3, '0')}`, 'v'.repeat(size)]));
+  const capped = (r, limit) => { assert.deepEqual([r.status, r.body.reason], [400, 'invalid_label']); assert.match(`${r.body.message} ${r.body.hint}`, limit); };
+  const COUNT = /64 caller labels/;
+  const BYTES = /16 KiB/;
+  const task = (body) => s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel: 'q/cap', text: 't', ...body } });
+  const fromRoot = (root, labels) => s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { root, labels } });
+  const card = (body) => s.req('POST', '/boards/alpha/cards', { person: 'alice', body: { status: 'in-progress', asked: 'a', did: 'd', channel: 'c/cap', ...body } });
+
+  test('a post with 64 KiB of labels is refused, and nothing is written', async () => {
+    const h = await head();
+    // 256 labels of 4 + 256 bytes: 66,560 bytes.
+    capped(await post({ channel: 'cap', labels: fill(256, 256) }), COUNT);
+    capped(await post({ channel: 'cap', labels: fill(64, 256) }), BYTES);
+    assert.equal(await head(), h);
+  });
+
+  test('a post, a reply, a task and a card take 64 caller labels and 16 KiB, and refuse one more label or byte', async () => {
+    const id = await idOf({ channel: 'cap', labels: fill(64) });
+    assert.equal(Object.keys((await msg(id)).body.message.labels).length, 64);
+    capped(await post({ channel: 'cap', labels: fill(65) }), COUNT);
+    // 64 labels of 4 + 252 bytes: 16,384 bytes.
+    assert.equal((await post({ channel: 'cap', labels: fill(64, 252) })).status, 201);
+    capped(await post({ channel: 'cap', labels: { ...fill(64, 252), l000: 'v'.repeat(253) } }), BYTES);
+    assert.equal((await reply(id, { text: 'r', labels: fill(64, 252) })).status, 201);
+    capped(await reply(id, { text: 'r', labels: fill(65) }), COUNT);
+    // board.task and a card's rookery.* labels count against the bytes, not against the 64; a card's repo label counts
+    // against both.
+    const t = await task({ labels: fill(64) });
+    assert.equal(t.status, 201);
+    assert.equal(Object.keys(t.body.message.labels).length, 65);
+    capped(await task({ labels: fill(65) }), COUNT);
+    // board.task=ready is 15 bytes: with it, 63 labels of 256 bytes and one of 241 fill 16,384.
+    const full = { ...fill(64, 252), l063: 'v'.repeat(237) };
+    assert.equal((await task({ labels: full })).status, 201);
+    capped(await task({ labels: { ...full, l063: 'v'.repeat(238) } }), BYTES);
+    assert.equal((await card({ labels: fill(64) })).status, 201);
+    capped(await card({ labels: fill(64, 252) }), BYTES);
+    assert.equal((await card({ labels: fill(63), repo: 'demo' })).status, 201);
+    capped(await card({ labels: fill(64), repo: 'demo' }), COUNT);
+    // A source card's update keeps its labels, and still refuses a request past a limit.
+    const src = (labels) => s.req('POST', '/boards/alpha/cards', { person: 'alice', agent: 'source:tracker', body: { status: 'in-progress', asked: 'a', did: 'd', channel: 'c/cap', source: 'tracker', sourceRef: 'CAP-1', labels } });
+    assert.equal((await src(fill(1))).status, 201);
+    capped(await src(fill(65)), COUNT);
+    capped(await src(fill(64, 256)), BYTES);
+  });
+
+  test('a label set or a task from a root that would pass a limit is refused; one that stays within them is not', async () => {
+    const id = await idOf({ channel: 'cap', labels: fill(60, 252) });
+    const h = await head();
+    capped(await label(id, { set: fill(5, 1, 60) }), COUNT);
+    capped(await label(id, { set: fill(4, 253, 60) }), BYTES);
+    assert.equal(await head(), h);
+    assert.equal(Object.keys((await msg(id)).body.message.labels).length, 60);
+    // A changed value replaces the old value's bytes, and an unset frees its label.
+    assert.equal((await label(id, { set: fill(4, 252, 60) })).status, 200);
+    assert.equal((await label(id, { set: { l000: 'w'.repeat(252) } })).status, 200);
+    capped(await label(id, { set: { l000: 'w'.repeat(253) } }), BYTES);
+    assert.equal((await label(id, { set: { l064: 'x' }, unset: ['l001'] })).status, 200);
+    capped(await fromRoot(id, { l999: 'x' }), COUNT);
+    const t = await fromRoot(id, { l000: 'y' });
+    assert.equal(t.status, 201);
+    assert.equal(t.body.message.labels['board.task'], 'ready');
+    // A task from a root with no labels sets only board.task, which the server writes alone: it may take the root a
+    // few bytes past 16 KiB, and never fails on the cap.
+    const full = await idOf({ channel: 'cap', labels: fill(64, 252) });
+    assert.equal((await fromRoot(full, undefined)).status, 201);
+  });
+});
+
 describe('channel reads', () => {
   test('R-MSG-10, R-EVT-10: threads lists roots newest first, with replyCount and lastReplyAt; a trailing / matches the subtree only', async () => {
     const a = await idOf({ channel: 'ci/a', text: 'a' });

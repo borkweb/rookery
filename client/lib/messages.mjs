@@ -4,7 +4,7 @@ import { fail, usage } from './errors.mjs';
 import { applyLabels, cancelTaskRow, emit, iso, lastCursor, messageOf, messageRow, needMessage, rootOf, taskRow, taskView, write } from './model.mjs';
 import { matchBudget } from './iregexp.mjs';
 import { checkBlockData, isReservedName, needSchema } from './schemas.mjs';
-import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
+import { checkChannel, checkIdemKey, checkLabelCap, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
 
 export const MESSAGE_ID_RE = /^msg_[0-9a-z]{8,64}$/;
 
@@ -33,6 +33,7 @@ export function userBlocks(store, raw, budget = matchBudget()) {
 
 // Insert one message and its event. Callers hold the transaction. Returns the stored row.
 export function insertMessage(ctx, { id: proposed = null, channel, text, re = null, replyTo = null, labels = {}, blocks = [], attachments = [], idem = null }) {
+  checkLabelCap(labels);
   const id = proposed ?? newId(ctx.now());
   ctx.store.run(
     'INSERT INTO messages (id, channel, text, re, reply_to, by, labels, blocks, attachments, created_at, idem_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',

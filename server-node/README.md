@@ -350,14 +350,14 @@ within 250 ms):
 | --- | --- | --- | --- |
 | Needs of one task | 100 (`MAX_NEEDS`) | `400 usage` | create with 100 needs: 12 ms |
 | Need links the cycle check reads (R-NEEDS-2) | 10,000 (`MAX_NEEDS_WALK`) | `422 invalid_needs` | 10,001 links: 20 ms |
-| Waiting tasks on one open task (R-NEEDS-3) | 1,000 (`MAX_WAITERS`) | `422 invalid_needs` | a completion that readies 1,000: 43 ms, `GET /meta` 21 ms; with about 1 MB of labels on each waiter, 6.7 s (see "Labels of a message") |
+| Waiting tasks on one open task (R-NEEDS-3) | 1,000 (`MAX_WAITERS`) | `422 invalid_needs` | a completion that readies 1,000: 43 ms, `GET /meta` 21 ms; with 16 KiB of labels on each waiter (the label cap of a message): 156 to 167 ms, `GET /meta` beside it 135 to 146 ms (6 runs) |
 | Proof items of a complete or a card | 20 (`MAX_PROOF_ITEMS`; R-CARD-2's card limit) | complete: `400 usage`; card: `422 invalid_card` | at once |
 | Attachments of a result reply, files of proof items included | 10 (R-FILE-4, R-PROOF-9) | `400 usage` | |
-| Label conditions of a claim-ready | 64 (`MAX_CONDITIONS`) | `400 usage` | 64 conditions with 256-byte values, where every ready task matches all but the last: 8 ms over 10,000 ready tasks, 2 ms over 100,000; over 100,000, where the newest matches all, 7 ms. The shape that is not bounded: where every condition holds for most ready tasks and none holds for all, 88 ms over 10,000 and 880 ms over 100,000 (a probe, not a test; see "Spec questions") |
+| Label conditions of a claim-ready | 64 (`MAX_CONDITIONS`) | `400 usage` | 64 conditions of a 3-byte key and a 252-byte value each (so that a task that matches all 64 stays within the label cap of a message), where every ready task matches all but the last: 6 to 8 ms over 10,000 ready tasks, 1 to 3 ms over 100,000; over 100,000, where the newest matches all, 6 to 12 ms (6 runs). The shape that is not bounded: where every condition holds for most ready tasks and none holds for all, 88 ms over 10,000 and 880 ms over 100,000 (a probe, not a test; see "Spec questions") |
 | The task list | `limit` at most `maxPageSize`; filters on indexed columns or one label row | | four filters that match nothing over 10,000 tasks: at most 7 ms |
 | Inbox items | none: every open item (the contract has no inbox page) | | 30,001 open items (cards, blocked, stuck): 171 ms, `GET /meta` 129 ms |
-| Lapsed claims that one write records | all of them, in transactions of 500 (`SWEEP_CHUNK`), with a turn of the event loop between | | 10,000 lapses before one post: the post in 521 ms, `GET /meta` meanwhile in 28 ms; with about 1 MB of labels on each task, one transaction of 500 takes 6.8 s (see "Labels of a message") |
-| Labels of a message | no count: R-LABEL-1 limits a key to 64 characters and a value to 256 bytes, and the body to 16 MiB limits the rest | | see "Labels of a message" |
+| Lapsed claims that one write records | all of them, in transactions of 500 (`SWEEP_CHUNK`), with a turn of the event loop between | | 10,000 lapses before one post: the post in 521 ms, `GET /meta` meanwhile in 28 ms; one transaction of 500 lapses with 16 KiB of labels on each task (the label cap of a message): the post in 151 to 155 ms, `GET /meta` beside it 128 to 134 ms (5 of 6 runs; the sixth, in a slowdown of the whole machine that also took the inbox row to 263 ms, took 310 ms with `GET /meta` at 288 ms, and failed) |
+| Labels of a message | 64 caller labels (`MAX_LABELS`; `board.*` and `rookery.*` labels do not count), and 16 KiB (16,384 bytes) of label keys and values in UTF-8, all labels included (`MAX_LABEL_BYTES`) (see "Spec questions") | `400 invalid_label`, with a message that names the limit | the waiter and lapse rows above, and "Labels of a message" below |
 | Lease values | clamped to `minLeaseMs` and `maxLeaseMs` (a checkout to `maxCheckoutLeaseMs`) (R-LEASE-4) | clamped | |
 | Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
 | Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 296 to 314 ms, `GET /meta` beside it 244 to 261 ms (3 runs), so over the 250 ms of the other rows; a read of that thread: 93 ms. The test holds these two to 1 s, a departure from the 250 ms of the other rows that waits for a ruling. For comparison, a post with one block holding the same two strings under a user schema takes 481 to 1,106 ms, with `GET /meta` beside it at 416 to 1,034 ms (3 runs of a probe), so the complete costs no more than such a body on the post route |
@@ -378,11 +378,18 @@ How each is kept bounded:
   tasks times the conditions it checks: 880 ms over 100,000 ready tasks.
 - **Labels of a message.** A state change rewrites one label row (`board.task`), and a label write one row per key,
   whatever the size of the other labels. But each task event stores the message as it is right after the event, all
-  of its labels included (R-EVT-12), and a fan-out writes one or two events for each task it changes. With about 1 MB
-  of labels on each task (4,000 labels of 256 bytes), a completion that readies 1,000 waiters takes 6.7 s, and one
-  transaction of 500 lapses takes 6.8 s; a `GET /meta` sent meanwhile has its connection reset. Without the message
-  in those events, the same two writes take 86 ms and 39 ms (an experiment, not committed), so the stored message is
-  the whole cost. Both are measured by a probe, not a test; the label count is open (see "Spec questions").
+  of its labels included (R-EVT-12), and a fan-out writes one or two events for each task it changes. So the labels
+  of one message are capped, for the whole set the message would have after a write that sets caller labels: at most
+  64 caller labels (`board.*` and `rookery.*` labels do not count), and at most 16 KiB of label keys and values in
+  UTF-8, all labels included. A post, a reply, a task create (from a root too), a card and a label set past either
+  limit get `400 invalid_label`, and nothing is written, as does a request whose own labels pass either limit (a
+  source card's update, which keeps the card's labels, too); the client refuses the same writes with the same code.
+  A change that sets no caller label (a task's state, a card's close, a task from a root with no labels) is not
+  checked: it never fails on the cap, and may take a message a few bytes past 16 KiB. At
+  the cap, a completion that readies 1,000 waiters takes about 160 ms and one transaction of 500 lapses about 155 ms,
+  each with a `GET /meta` beside it under 150 ms (`test_task_bounds.mjs`, which holds both to 250 ms). Before the cap, with about 1 MB of labels
+  on each task (4,000 labels of 256 bytes, a probe), the same two writes took 6.7 s and 6.8 s, and a `GET /meta` sent
+  meanwhile had its connection reset.
 - **The inbox.** Open cards are an index range (`messages.inbox_for`). Person-blocked tasks are an index range of the
   owner's tasks. A stuck task is found by a count the server keeps (`tasks.bad_needs`, the waiting task's needs that
   are failed or canceled), and its failed needs by a mark on those need links (`task_needs.bad`), so the inbox reads
@@ -418,7 +425,7 @@ change.
 | The length of a proof item's `command` and `url`. `proof-item.schema.json` sets `maxLength` only on `summary` (500) and `output` (4,000), and R-PROOF-8 cuts only those two. | No limit below the 16 MiB body; both are stored whole, in the result reply or the card's block. A complete whose two strings fill the body takes about 300 ms, and a `GET /meta` beside it about 250 ms (see "Resource bounds"). Open for a ruling: a server limit, such as 10,000 characters for a command and 8,192 for a url, would refuse what another server accepts. |
 | The label conditions of a claim-ready. | More than 64 gets `400 usage`. |
 | How many label rows a claim-ready may check. When every condition holds for most ready tasks and none holds for all, the scan checks each ready task. | No cap: 880 ms over 100,000 ready tasks with 64 such conditions (see "Resource bounds"). Open for a ruling: a cap on the candidates a scan reads would answer `nothing_ready` for a match it did not reach. |
-| How many labels a message may have. R-LABEL-1 limits each key and value, not their number, and R-EVT-12 stores the message, its labels included, with each event. | No limit. A fan-out of 1,000 tasks with about 1 MB of labels each takes about 7 s (see "Resource bounds"). Open for a ruling: a cap on labels per message, or events that store a message's labels once and refer to them. |
+| How many labels a message may have. The contract names no per-message label limit: R-LABEL-1 limits each key and value, not their number or their sum, and R-EVT-12 stores the message, its labels included, with each event. | At most 64 caller labels for each message, where `board.*` and `rookery.*` labels do not count, and at most 16 KiB of label keys and values (UTF-8), where all labels count. A write that sets caller labels and would pass either limit gets `400 invalid_label`, with a message that names the limit, and the client refuses the same writes. Another server may accept a message that server-node refuses. Events keep their full copy of the message (R-EVT-12): events that referred to shared labels would show a later change to them. At the cap, a fan-out of 1,000 waiters or 500 lapses takes about 160 ms; before it, with about 1 MB of labels on each task, about 7 s (see "Resource bounds"). |
 | `GET /inbox` has no page and no sign of a cut. | Every open item, oldest first: server-node leaves nothing out. 30,001 items answer in about 150 ms (see "Resource bounds"). |
 | R-LEASE-2 records every lapse of a board "first", and "the expiry is its own atomic step". | server-node reads "its own atomic step" as: each expiry is atomic, and apart from the write's own step. Each expiry's state change, `task.expired` and `task.ready` commit together, in a transaction of up to 500 expiries, with a turn of the event loop between transactions, so 10,000 lapses do not stop the server for half a second. Every lapse on the board is recorded before the write's idempotency lookup and its own events, and stays recorded when the write fails. Each transaction reads the lapsed claims again inside itself, so a lapse is recorded exactly once, even when another write runs between two transactions and records lapses too. |
 | A card's `links` (R-CARD-7) need links, which B4 serves. | A card with a non-empty `links` gets `400 usage` until B4. |
@@ -518,7 +525,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-IDEM-7 | B1 | test_idempotency.mjs |
 | R-IDEM-8 | B3 | test_tasks.mjs |
 | R-IDEM-9 | B3 | test_tasks.mjs; fixture `claim-replay-after-end`. The store files are 0600 (test_store.mjs) |
-| R-LABEL-1 | B1 | test_messages.mjs (caller labels on a post) |
+| R-LABEL-1 | B1 | test_messages.mjs (caller labels on a post); test_writes.mjs (the label cap of a message, which the contract does not set: see "Spec questions") |
 | R-LABEL-2 | B1 | test_messages.mjs (caller labels on a post) |
 | R-LABEL-3 | B2 | test_writes.mjs |
 | R-LABEL-4 | B2 | test_writes.mjs |

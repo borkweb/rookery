@@ -2,7 +2,7 @@
 // The claim token never leaves a task row through these mappers (C3c): only the claim result and the holder check read it.
 import { fail } from './errors.mjs';
 import { clock } from './store.mjs';
-import { jparse } from './util.mjs';
+import { checkLabelCap, jparse } from './util.mjs';
 
 export function makeCtx({ store, env = process.env, actor, step = null, explicit = false, surface = 'cli' }) {
   return { store, env, actor, step, explicit, surface, now: clock(env), cursor: 0 };
@@ -81,6 +81,7 @@ export function applyLabels(ctx, id, set = {}, unset = [], { event = false } = {
   for (const [k, v] of Object.entries(set)) { if (labels[k] !== v) { labels[k] = v; changedSet[k] = v; } }
   for (const k of unset) { if (k in labels) { delete labels[k]; changedUnset.push(k); } }
   if (!Object.keys(changedSet).length && !changedUnset.length) return row;
+  if ([...Object.keys(changedSet), ...changedUnset].some((k) => !RESERVED.test(k))) checkLabelCap(labels);
   ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(labels), id);
   const next = messageRow(ctx.store, id);
   if (event) emit(ctx, 'labels.changed', { row: next, payload: { set: changedSet, unset: changedUnset } });

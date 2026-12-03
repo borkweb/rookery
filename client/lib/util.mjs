@@ -41,6 +41,25 @@ export function checkLabels(obj, opts) {
   return out;
 }
 
+// The server's label cap of a message: at most 64 caller labels, and 16 KiB of label keys and values in UTF-8. All
+// labels count against the bytes; board.* and rookery.* labels, which only rookery writes, do not count against the 64.
+// labels: the whole set a message would have after a write that sets caller labels. insertMessage and applyLabels
+// check it, so a change rookery makes alone (a task's state, a card's close) never fails on the cap.
+export const MAX_LABELS = 64;
+export const MAX_LABEL_BYTES = 16 * 1024;
+const RESERVED_KEY = /^(board|rookery)\./;
+export function checkLabelCap(labels) {
+  let n = 0;
+  let bytes = 0;
+  for (const [k, v] of Object.entries(labels ?? {})) {
+    bytes += Buffer.byteLength(k, 'utf8') + Buffer.byteLength(v, 'utf8');
+    if (!RESERVED_KEY.test(k)) n++;
+  }
+  if (n > MAX_LABELS) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and rookery. labels do not count`);
+  if (bytes > MAX_LABEL_BYTES) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and rookery. labels count here`);
+  return labels;
+}
+
 export function checkProfile(p) {
   if (typeof p !== 'string' || !PROFILE_RE.test(p)) fail('invalid_profile', `invalid profile ${JSON.stringify(String(p).slice(0, 80))}`, 'a profile matches ^[a-z][a-z0-9:._-]{0,63}$');
   return p;

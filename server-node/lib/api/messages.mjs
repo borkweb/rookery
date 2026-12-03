@@ -6,7 +6,7 @@
 import { simpleFold } from '../../../client/lib/casefold.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
-import { defineLabel, hasLabel, labelSql, setLabels, unsetLabel } from '../labels.mjs';
+import { checkLabelCap, defineLabel, hasLabel, labelSql, setLabels, unsetLabel } from '../labels.mjs';
 import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, messageRows, newMessageId, permissionsOf, qualify, SEGMENT_RE } from '../model.mjs';
 import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
@@ -56,7 +56,7 @@ export function checkCallerLabels(labels) {
     if (typeof v !== 'string' || Buffer.byteLength(v, 'utf8') > 256 || CONTROL.test(v)) fail('invalid_label', `invalid value for label ${k}`, 'a value is at most 256 bytes of UTF-8 with no control characters');
     Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
   }
-  return out;
+  return checkLabelCap(out);
 }
 
 // The shape of each block (R-SCHEMA-3: a rookery-* schema is reserved). Whether the schema exists is checked later.
@@ -113,6 +113,7 @@ export function blockSummary(b) {
 }
 
 export function insertMessage(ctx, m) {
+  checkLabelCap(m.labels);
   let id = m.id;
   if (!id) do id = newMessageId(ctx.now); while (idTaken(ctx.store, id));
   const seq = ctx.store.run(
@@ -434,6 +435,9 @@ export const routes = [
       // R-SOURCE-4, R-PREC-4: last, a caller label on a source card changes only through its exact source actor.
       if ((Object.keys(a.set).length || a.unset.length) && Object.hasOwn(labels, 'rookery.source') && row.by !== ctx.actor) notSourceActor(row);
       if (!Object.keys(set).length && !unset.length) return writeResult(ctx, row);
+      const after = { ...labels, ...set };
+      for (const k of unset) delete after[k];
+      checkLabelCap(after);
       setLabels(ctx.store, row.seq, set);
       for (const k of unset) unsetLabel(ctx.store, row.seq, k);
       const next = messageRow(ctx.store, row.id);

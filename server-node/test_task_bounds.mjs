@@ -6,18 +6,22 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { MAX_CONDITIONS } from './lib/api/tasks.mjs';
-import { setLabel } from './lib/labels.mjs';
+import { MAX_LABEL_BYTES, MAX_LABELS, setLabel } from './lib/labels.mjs';
 import { MAX_PROOF_ITEMS } from './lib/proof.mjs';
 import { MAX_NEEDS, MAX_NEEDS_WALK, MAX_WAITERS, SWEEP_CHUNK } from './lib/tasks.mjs';
 import { client, CONTROL, scratchDir, sleep, spawnServer, start, testModeConfig } from './testkit.mjs';
 
 const N = 10000; // tasks on the board for the scans
 const BIG = 100000; // ready tasks on beta for the claim-ready scan at its largest
-// The labels of the scanned tasks: 63 of the 64 conditions, each with a 256-byte value. The 64th pair (k63) is on one
-// plain message only, so no ready task matches it.
-const value = (i) => `${i}`.padEnd(256, 'v');
-const CONDITIONS = Object.fromEntries(Array.from({ length: MAX_CONDITIONS }, (_, i) => [`k${i}`, value(i)]));
+// The labels of the scanned tasks: 63 of the 64 conditions. The 64th pair (k63) is on one plain message only, so no
+// ready task matches it. Each pair has a 3-byte key and a 252-byte value, so that a task that matches all 64 stays
+// within the label cap of a message (16 KiB, its board.task label included).
+const value = (i) => `${i}`.padEnd(252, 'v');
+const CONDITIONS = Object.fromEntries(Array.from({ length: MAX_CONDITIONS }, (_, i) => [`k${String(i).padStart(2, '0')}`, value(i)]));
 const SCAN_LABELS = Object.fromEntries(Object.entries(CONDITIONS).slice(0, -1));
+// Labels at the label cap of a message: 64 caller labels of 3 + 253 bytes, the last 17 bytes shorter, so that with
+// board.task=waiting (17 bytes) a task has 16 KiB of labels. R-EVT-12 copies them into each event of the task.
+const FAT_LABELS = Object.fromEntries(Array.from({ length: MAX_LABELS }, (_, i) => [`f${String(i).padStart(2, '0')}`, 'v'.repeat(i === MAX_LABELS - 1 ? 236 : 253)]));
 const LIMIT_MS = 250; // the answer and the GET /meta beside it
 // A request whose body is near the 16 MiB limit. A complete with two 8 MB proof strings takes about 300 ms, and the
 // GET /meta beside it about 250 ms, over LIMIT_MS: this looser limit is a departure that waits for a ruling (see the
@@ -86,6 +90,11 @@ before(async () => {
     // A second open need with MAX_WAITERS waiting tasks, to fail and reopen.
     const failNeed = await task({ channel: 'stuck/need' });
     const failFirst = await task({ channel: 'stuck/w', needs: [failNeed] });
+    // A third open need with MAX_WAITERS waiting tasks, each at the label cap; and SWEEP_CHUNK claims at the label cap
+    // that lapse at T0 + 1 s, on alpha.
+    const fatNeed = await task({ channel: 'fat/need' });
+    const fatFirst = await task({ channel: 'fat/w', needs: [fatNeed], labels: FAT_LABELS });
+    const fatLapsing = await task({ channel: 'fat/lapse', labels: FAT_LABELS });
     // N ready tasks in scan/ on alpha, and BIG in scan/ on beta, each with the first 63 of the 64 conditions; the 64th
     // pair is on one plain message.
     const scan = await task({ channel: 'scan/x', labels: SCAN_LABELS });
@@ -106,6 +115,10 @@ before(async () => {
       for (let i = 1; i < chain.length; i++) st.run('INSERT INTO task_needs (task, pos, need) VALUES (?, 0, ?)', chain[i - 1], chain[i]);
     clone(st, failFirst, MAX_WAITERS - 1, { state: 'waiting' }).forEach((w) => st.run('INSERT INTO task_needs (task, pos, need) VALUES (?, 0, ?)', w, failNeed));
     clone(st, scan, N - 1);
+      clone(st, fatFirst, MAX_WAITERS - 1, { state: 'waiting' }).forEach((w) => st.run('INSERT INTO task_needs (task, pos, need) VALUES (?, 0, ?)', w, fatNeed));
+      clone(st, fatLapsing, SWEEP_CHUNK - 1, { state: 'claimed', claim_by: 'bob', epoch: 1, claim_until: T0 + 1000, claim_lease_ms: 1000, token_hash: '0'.repeat(64) });
+      st.run("UPDATE tasks SET state = 'claimed', claim_by = 'bob', epoch = 1, claim_until = ?, claim_lease_ms = 1000, token_hash = ? WHERE id = ?", T0 + 1000, '0'.repeat(64), fatLapsing);
+      setLabel(st, Number(st.get('SELECT seq FROM messages WHERE id = ?', fatLapsing).seq), 'board.task', 'claimed');
       clone(st, blocked, N, { state: 'blocked', block_kind: 'person', reason: 'q' });
       const opens = clone(st, blocked, 99, { state: 'ready' }, 'inbox/n');
       const failed = clone(st, blocked, 1, { state: 'failed', reason: 'x' }, 'inbox/f');
@@ -119,7 +132,7 @@ before(async () => {
       }
     });
     st.write(() => { seeded.bigLast = bulkClone(st, bigScan, BIG - 1, 'big'); });
-    Object.assign(seeded, { need, chainHead, pointer, lapsing, failNeed });
+    Object.assign(seeded, { need, chainHead, pointer, lapsing, failNeed, fatNeed });
   } finally {
     await s.close();
   }
@@ -184,6 +197,16 @@ describe('the bounds of one request', () => {
     assert.ok(r.ms < LIMIT_MS, `${r.ms} ms`);
     const ready = await as('alice', 'GET', '/boards/alpha/tasks?channel=waiters/w&state=ready&limit=500');
     assert.deepEqual([ready.body.tasks.length, ready.body.more], [500, true]);
+  });
+
+  test(`waiters at the label cap: completing a need readies ${MAX_WAITERS} waiting tasks with ${MAX_LABEL_BYTES} bytes of labels each, and GET /meta answers meanwhile`, async () => {
+    const c = (await as('bob', 'POST', `/boards/alpha/tasks/${seeded.fatNeed}/claim`, {})).body;
+    const r = await beside(() => as('bob', 'POST', `/boards/alpha/tasks/${seeded.fatNeed}/complete`, { epoch: c.epoch, token: c.token, proof: URL_PROOF }), `complete readying ${MAX_WAITERS} waiters with ${MAX_LABEL_BYTES} bytes of labels each`);
+    assert.equal(r.status, 200);
+    assert.ok(r.ms < LIMIT_MS, `${r.ms} ms`);
+    const ready = await as('alice', 'GET', '/boards/alpha/tasks?channel=fat/w&state=ready&limit=500');
+    assert.deepEqual([ready.body.tasks.length, ready.body.more], [500, true]);
+    assert.deepEqual(ready.body.tasks[0].message.labels.f63, FAT_LABELS.f63);
   });
 
   test(`a need with ${MAX_WAITERS} waiting tasks fails and reopens quickly, and its waiters are stuck in between`, async () => {
@@ -269,5 +292,16 @@ describe('the bounds of one request', () => {
       if (!p.body.more) break;
     }
     assert.equal(expired, N);
+  });
+
+  // After the clock moved: the next write on alpha records its SWEEP_CHUNK lapsed claims, all at the label cap.
+  test(`lapses at the label cap: one chunk of ${SWEEP_CHUNK} lapsed claims with ${MAX_LABEL_BYTES} bytes of labels each is recorded by the next write, and GET /meta answers meanwhile`, async () => {
+    const h = (await as('alice', 'GET', '/events/head')).body.cursor;
+    const r = await beside(() => as('alice', 'POST', '/boards/alpha/messages', { channel: 'fat/post', text: 'after' }), `a post recording ${SWEEP_CHUNK} lapses with ${MAX_LABEL_BYTES} bytes of labels each`);
+    assert.equal(r.status, 201);
+    assert.ok(r.ms < LIMIT_MS, `${r.ms} ms`);
+    const events = (await as('alice', 'GET', `/events?boards=alpha&types=task.expired&after=${h}&limit=500`)).body.events;
+    assert.equal(events.length, SWEEP_CHUNK);
+    assert.equal(events[0].message.labels.f63, FAT_LABELS.f63);
   });
 });

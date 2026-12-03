@@ -3,11 +3,12 @@ import assert from 'node:assert';
 import { truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { cardData } from './lib/cards.mjs';
+import { cardData, writeCard, writeSourceCard } from './lib/cards.mjs';
 import { simpleFold } from './lib/casefold.mjs';
-import { blockSummary, createMessage } from './lib/messages.mjs';
+import { blockSummary, createMessage, labelMessage } from './lib/messages.mjs';
 import { prepareProof } from './lib/proof.mjs';
 import { createSchema } from './lib/schemas.mjs';
+import { createTask } from './lib/tasks.mjs';
 import { cut, tailChars } from './lib/util.mjs';
 import { call, INIT, inproc, mcpSession, newRook, rk, rkAsync, toolJson } from './testkit.mjs';
 
@@ -117,6 +118,67 @@ test('every input rule rejects its nearest bad value with its code', async () =>
   assert.equal(cli(['whoami', '--as', 'Bad Profile']), 'invalid_profile');
   assert.equal(cli(['read', 'c/x', '--name', 'Bad Board']), 'usage');
   assert.equal(rk(b, ['post', 'c/x', 'ok', ...files.slice(0, 10).flatMap((f) => ['--attach', f])]).code, 0, 'ten attachments pass');
+  h.close();
+});
+
+// The server's label cap of a message: at most 64 caller labels, and 16 KiB of label bytes (keys plus values, UTF-8);
+// board.* and rookery.* labels count against the bytes, not against the 64. The client refuses the same writes with
+// the same code.
+test('a write that would give a message more than 64 caller labels or 16 KiB of them is invalid_label', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  const { ctx } = h;
+  // n labels l000, l001, ... (4-byte keys), each value `size` bytes.
+  const fill = (n, size = 1, from = 0) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`l${String(from + i).padStart(3, '0')}`, 'v'.repeat(size)]));
+  const refused = (fn, limit, name) => {
+    let got = null;
+    try { fn(); } catch (e) { got = e; }
+    assert.equal(got?.code, 'invalid_label', name);
+    assert.match(`${got.message} ${got.hint}`, limit, name);
+  };
+  const COUNT = /64 caller labels/;
+  const BYTES = /16 KiB/;
+  const post = (labels, o = {}) => createMessage(ctx, { channel: 'cap', text: 'x', labels, ...o });
+  const card = (o) => writeCard(ctx, { channel: 'c/cap', status: 'in-progress', asked: 'a', did: 'd', ...o });
+  // 256 labels of 4 + 256 bytes: 66,560 bytes.
+  refused(() => post(fill(256, 256)), COUNT, '64 KiB of labels');
+  refused(() => post(fill(64, 256)), BYTES, '64 labels of 260 bytes');
+  refused(() => post(fill(65)), COUNT, '65 labels');
+  // 64 labels of 4 + 252 bytes: 16,384 bytes.
+  const id = post(fill(64, 252)).message.id;
+  refused(() => post({ ...fill(64, 252), l000: 'v'.repeat(253) }), BYTES, '16,385 bytes');
+  refused(() => post(fill(65), { replyTo: id }), COUNT, 'a reply of 65 labels');
+  assert.ok(post(fill(64, 252), { replyTo: id }).message.id);
+  // board.task and a card's rookery.* labels count against the bytes, not against the 64; a card's repo label counts
+  // against both.
+  assert.equal(Object.keys(createTask(ctx, { channel: 'q/cap', text: 't', labels: fill(64) }).message.labels).length, 65);
+  refused(() => createTask(ctx, { channel: 'q/cap', text: 't', labels: fill(65) }), COUNT, 'a task of 65 labels');
+  // board.task=ready is 15 bytes: with it, 63 labels of 256 bytes and one of 241 fill 16,384.
+  const full = { ...fill(64, 252), l063: 'v'.repeat(237) };
+  assert.ok(createTask(ctx, { channel: 'q/cap', text: 't', labels: full }).message.id);
+  refused(() => createTask(ctx, { channel: 'q/cap', text: 't', labels: { ...full, l063: 'v'.repeat(238) } }), BYTES, 'a task of 16,385 bytes with board.task');
+  assert.ok(card({ labels: fill(64) }).message.id);
+  refused(() => card({ labels: fill(64, 252) }), BYTES, 'a card of 16,384 caller bytes and its rookery labels');
+  assert.ok(card({ labels: fill(63), repo: 'demo' }).message.id);
+  refused(() => card({ labels: fill(64), repo: 'demo' }), COUNT, 'a card of 64 labels and a repo');
+  // A label set or a task from a root counts the labels the message would have.
+  const m = post(fill(60, 252)).message.id;
+  refused(() => labelMessage(ctx, m, { set: fill(5, 1, 60) }), COUNT, 'a label set to 65 labels');
+  refused(() => labelMessage(ctx, m, { set: fill(4, 253, 60) }), BYTES, 'a label set to 16,388 bytes');
+  assert.equal(labelMessage(ctx, m, { set: fill(4, 252, 60) }).message.labels.l063, 'v'.repeat(252));
+  refused(() => labelMessage(ctx, m, { set: { l000: 'w'.repeat(253) } }), BYTES, 'a changed value one byte longer');
+  assert.ok(labelMessage(ctx, m, { set: { l064: 'x' }, unset: ['l001'] }));
+  refused(() => createTask(ctx, { id: m, labels: { l999: 'x' } }), COUNT, 'a task from a root of 64 labels');
+  assert.equal(createTask(ctx, { id: m, labels: { l000: 'y' } }).message.labels['board.task'], 'ready');
+  // A task from a root with no labels sets only board.task, which rookery writes alone: it may take the root a few
+  // bytes past 16 KiB, and never fails on the cap.
+  assert.equal(createTask(ctx, { id: post(fill(64, 252)).message.id }).message.labels['board.task'], 'ready');
+  // A source card's update refuses a request past a limit.
+  const src = { ...ctx, actor: 'source:tracker' };
+  const sourceCard = (labels) => writeSourceCard(src, { source: 'tracker', sourceRef: 'CAP-1', channel: 'c/cap', status: 'in-progress', asked: 'a', did: 'd', labels });
+  assert.ok(sourceCard(fill(1)).created);
+  refused(() => sourceCard(fill(65)), COUNT, 'a source card update of 65 labels');
+  refused(() => sourceCard(fill(64, 256)), BYTES, 'a source card update of 64 labels of 260 bytes');
   h.close();
 });
 
