@@ -57,6 +57,18 @@ def replayed_off_by_one(rs):
     r["body"].pop("replayed")
 
 
+def wrong_header_value(r):
+    r["headers"]["Rookery-Contract-Supported"] = "min=0.2.0, current=9.9.9"
+
+
+def parallel_body_missing_a_field(rs):
+    rs[4]["body"].pop("leaseMs")
+
+
+def extra_key_in_message(r):
+    r["body"]["message"]["extra"] = 1
+
+
 def malformed_winner(rs):
     next(r for r in rs if r["status"] == 200)["body"] = {"totally": "wrong"}
 
@@ -139,6 +151,10 @@ MUTATIONS = [
     ("a replayed count off by one in a parallel step", "same-key-claims", 2, replayed_off_by_one,
      '"replayed": false}: 2 responses, expected 1'),
     ("a captured value that is not carried into a later step", "post", 2, None, "body /message/id"),
+    ("a wrong header value", "post", 1, wrong_header_value,
+     "header Rookery-Contract-Supported: 'min=0.2.0, current=9.9.9', expected 'min=0.2.0, current=0.3.0'"),
+    ("a parallel response that only its schema catches", "same-key-claims", 2, parallel_body_missing_a_field,
+     "body vs claim.schema.json#/$defs/result: /: 'leaseMs' is a required property"),
     ("a malformed body on a status the recording does not show (the winning claim)", "claim-and-lose", 5,
      malformed_winner, "body vs sync.yaml POST /boards/{board}/tasks/{id}/claim 200: /: 'ref' is a required property"),
     ("no body on a status the recording does not show (the winning claim)", "claim-and-lose", 5, winner_without_body,
@@ -199,3 +215,24 @@ class Mutations(unittest.TestCase):
                 finally:
                     d.close()
                 self.assertEqual((status, issues), ("PASS", []), name)
+
+    def test_the_record_checks_run_on_a_plain_step(self):
+        # A step whose message sits under a variable pointer and that names no response schema: only the checks on
+        # every response body (R-MSG-1, R-VER-12) can see an extra key in the message.
+        fx = copy.deepcopy(fixture("post"))
+        st = fx["steps"][1]
+        st.pop("responseSchema")
+        st["variable"] = ["/message", "/cursor"]
+        bad = ReplayDouble(SPEC, SEED, mutations={("post", 1): extra_key_in_message})
+        clean = ReplayDouble(SPEC, SEED)
+        try:
+            clean.load(fx)
+            self.assertEqual(replay(clean, fx)[:2], ("PASS", []))
+            bad.load(fx)
+            status, issues, _ = replay(bad, fx)
+        finally:
+            clean.close()
+            bad.close()
+        self.assertEqual(status, "FAIL")
+        self.assertTrue(any("R-MSG-1: /message has extra keys ['extra']" in i for i in issues), issues)
+        print("\n    " + "\n    ".join(issues))
