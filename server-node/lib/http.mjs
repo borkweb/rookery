@@ -11,6 +11,7 @@
 // Every response carries Rookery-Contract-Supported (R-VER-1), and every response to an accepted version inside the
 // deprecation window carries Deprecation, Link and Sunset (R-VER-8). Both use the range in force when the response is
 // sent, so a reset answers under the range it sets (R-TEST-4).
+import { matchBudget } from '../../client/lib/iregexp.mjs';
 import { hashToken, sameHash } from './config.mjs';
 import { ApiError } from './errors.mjs';
 import { runOp } from './ops.mjs';
@@ -168,6 +169,7 @@ export function createHandler(app, routes) {
       const closed = new AbortController();
       res.on('close', () => closed.abort());
       const out = await runOp(app, route, {
+        budget: matchBudget(),
         params,
         query: url.searchParams,
         body,

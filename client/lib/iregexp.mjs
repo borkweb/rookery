@@ -449,12 +449,14 @@ export function checkPattern(pattern, path = '$') {
   return cached(key, () => r.matcher);
 }
 
-// The most matching work that one block's data may ask for, in steps: the sum, over every string matched against a
-// pattern, of (its code points + 1) x (the cost of the pattern). A step is one instruction for one code point (about 5 ns
-// on the reference machine; see the README of server-node), so the budget bounds the matching of one block whatever the
-// length of its strings. Each match is charged before it runs, so client and server refuse the same blocks.
+// The most matching work that one request may ask for, in steps: the sum, over every string matched against a pattern
+// in every block of the request, of (its code points + 1) x (the cost of the pattern). A request is one HTTP request or
+// MCP tool call on a server, every op of a batch included, and one write on the client. A step is one instruction for one
+// code point (about 5 ns on the reference machine; see the README of server-node), so the budget bounds the matching of a
+// request whatever the length or the number of its strings and blocks. Each match is charged before it runs, so client
+// and server refuse the same posts.
 export const MATCH_BUDGET = 20000000;
-export const BUDGET_MESSAGE = `matching its patterns needs more than the match budget of ${MATCH_BUDGET.toLocaleString('en-US')} steps (code points times pattern size, summed over the block)`;
+export const BUDGET_MESSAGE = `matching its patterns needs more than the match budget of ${MATCH_BUDGET.toLocaleString('en-US')} steps (code points times pattern size, summed over the request)`;
 export const matchBudget = () => ({ left: MATCH_BUDGET });
 
 // Charges one match of value to budget. Returns false, and spends the budget, when the match does not fit, and from then

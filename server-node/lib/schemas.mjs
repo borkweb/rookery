@@ -80,15 +80,17 @@ function matcherOf(pattern, path = '$') {
   return m;
 }
 
-// Returns a list of error strings, empty when the data is valid. Every pattern match is charged to one match budget for the
-// whole call (one block), as in the client: past it, the data is refused with a message that names the budget, and no
-// further pattern runs, so no block can hold the event loop for long.
-export function validate(def, data, path = '$', budget = undefined) {
-  if (budget === undefined) {
-    const b = matchBudget();
-    const errs = validate(def, data, path, b);
-    return b.left < 0 ? [`${path}: ${BUDGET_MESSAGE}`, ...errs] : errs;
-  }
+// Returns a list of error strings, empty when the data is valid. Every pattern match is charged to budget, the match
+// budget of the whole request (iregexp.mjs): the caller makes one for each request or write and passes it to every
+// validate() of that request, so every block of a message, and every message of a batch, share it. With no budget, the
+// call gets a new one. Once the budget is spent, the data is refused with a message that names it, and no further
+// pattern runs.
+export function validate(def, data, path = '$', budget = matchBudget()) {
+  const errs = check(def, data, path, budget);
+  return budget.left < 0 ? [`${path}: ${BUDGET_MESSAGE}`, ...errs] : errs;
+}
+
+function check(def, data, path, budget) {
   const errs = [];
   if (own(def, 'type')) {
     const list = Array.isArray(def.type) ? def.type : [def.type];
@@ -112,12 +114,12 @@ export function validate(def, data, path = '$', budget = undefined) {
   if (Array.isArray(data)) {
     if (own(def, 'minItems') && data.length < def.minItems) errs.push(`${path}: fewer than ${def.minItems} items`);
     if (own(def, 'maxItems') && data.length > def.maxItems) errs.push(`${path}: more than ${def.maxItems} items`);
-    if (own(def, 'items')) data.forEach((x, i) => errs.push(...validate(def.items, x, `${path}[${i}]`, budget)));
+    if (own(def, 'items')) data.forEach((x, i) => errs.push(...check(def.items, x, `${path}[${i}]`, budget)));
   }
   if (isObject(data)) {
     const props = own(def, 'properties') ? def.properties : {};
     for (const r of own(def, 'required') ? def.required : []) if (!own(data, r)) errs.push(`${path}: missing ${r}`);
-    for (const [p, sub] of Object.entries(props)) if (own(data, p)) errs.push(...validate(sub, data[p], `${path}.${p}`, budget));
+    for (const [p, sub] of Object.entries(props)) if (own(data, p)) errs.push(...check(sub, data[p], `${path}.${p}`, budget));
     if (def.additionalProperties === false) for (const k of Object.keys(data)) if (!own(props, k)) errs.push(`${path}: unexpected ${k}`);
   }
   return errs;

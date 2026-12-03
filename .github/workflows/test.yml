@@ -21,6 +21,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      # test:server checks the B2 events against the contract schemas with uv and Python jsonschema; with CI=true, a
+      # missing uv fails that test instead of skipping it.
+      - uses: astral-sh/setup-uv@v5
       - run: node --version
       - run: npm test
       - run: npm run test:server

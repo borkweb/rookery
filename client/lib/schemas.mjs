@@ -31,14 +31,17 @@ export function checkDefinition(def, path = '$') {
   }
 }
 
-// Returns a list of error strings, empty when the data is valid. Every pattern match is charged to one match budget for the
-// whole call; past it, the data is refused with a message that names the budget, and no further pattern runs.
-export function validate(def, data, path = '$', budget = undefined) {
-  if (budget === undefined) {
-    const b = matchBudget();
-    const errs = validate(def, data, path, b);
-    return b.left < 0 ? [`${path}: ${BUDGET_MESSAGE}`, ...errs] : errs;
-  }
+// Returns a list of error strings, empty when the data is valid. Every pattern match is charged to budget, the match
+// budget of the whole request (iregexp.mjs): the caller makes one for each request or write and passes it to every
+// validate() of that request, so every block of a message, and every message of a batch, share it. With no budget, the
+// call gets a new one. Once the budget is spent, the data is refused with a message that names it, and no further
+// pattern runs.
+export function validate(def, data, path = '$', budget = matchBudget()) {
+  const errs = check(def, data, path, budget);
+  return budget.left < 0 ? [`${path}: ${BUDGET_MESSAGE}`, ...errs] : errs;
+}
+
+function check(def, data, path, budget) {
   const errs = [];
   if (def.type !== undefined) {
     const list = Array.isArray(def.type) ? def.type : [def.type];
@@ -62,11 +65,11 @@ export function validate(def, data, path = '$', budget = undefined) {
   if (Array.isArray(data)) {
     if (def.minItems !== undefined && data.length < def.minItems) errs.push(`${path}: fewer than ${def.minItems} items`);
     if (def.maxItems !== undefined && data.length > def.maxItems) errs.push(`${path}: more than ${def.maxItems} items`);
-    if (def.items) data.forEach((x, i) => errs.push(...validate(def.items, x, `${path}[${i}]`, budget)));
+    if (def.items) data.forEach((x, i) => errs.push(...check(def.items, x, `${path}[${i}]`, budget)));
   }
   if (data && typeof data === 'object' && !Array.isArray(data)) {
     for (const r of def.required ?? []) if (!(r in data)) errs.push(`${path}: missing ${r}`);
-    for (const [p, sub] of Object.entries(def.properties ?? {})) if (p in data) errs.push(...validate(sub, data[p], `${path}.${p}`, budget));
+    for (const [p, sub] of Object.entries(def.properties ?? {})) if (p in data) errs.push(...check(sub, data[p], `${path}.${p}`, budget));
     if (def.additionalProperties === false) for (const k of Object.keys(data)) if (!(k in (def.properties ?? {}))) errs.push(`${path}: unexpected ${k}`);
   }
   return errs;
@@ -120,9 +123,10 @@ export function needSchema(store, ref) {
   return s;
 }
 
-// Check block data against its schema; the block is { schema, version, data }.
-export function checkBlockData(schema, data) {
-  const errs = validate(schema.definition, data);
+// Check block data against its schema; the block is { schema, version, data }. budget: the match budget of the write
+// (iregexp.mjs), shared by its blocks; a new one when none is given.
+export function checkBlockData(schema, data, budget = matchBudget()) {
+  const errs = validate(schema.definition, data, '$', budget);
   if (errs.length) fail('invalid_block', `data does not match ${schema.name}@${schema.version}: ${errs.slice(0, 3).join('; ')}`, `see rookery schemas inspect ${schema.name}@${schema.version}`);
 }
 

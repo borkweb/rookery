@@ -340,10 +340,14 @@ describe('channel reads', () => {
 });
 
 // Validates [schema file, instance] pairs against spec/schemas with ci/check_shapes.py (Python jsonschema, as the
-// conformance suite uses). Returns the errors of each pair, or null when uv is not installed.
+// conformance suite uses). Returns the errors of each pair, or null when uv is not installed. In CI (CI=true) a missing
+// uv fails instead, so the check never skips there unseen.
 function checkShapes(cases) {
   const r = spawnSync('uv', ['run', '--quiet', '--with', 'jsonschema>=4.23,<5', 'python', '-B', '-I', join(HERE, 'ci', 'check_shapes.py'), join(ROOT, 'spec', 'schemas')], { input: JSON.stringify(cases), encoding: 'utf8', timeout: 120000 });
-  if (r.error?.code === 'ENOENT') return null;
+  if (r.error?.code === 'ENOENT') {
+    assert.notEqual(process.env.CI, 'true', 'uv is not installed, and CI must run the contract schema check: set up uv in the job');
+    return null;
+  }
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }

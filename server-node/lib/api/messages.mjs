@@ -92,7 +92,7 @@ export function resolveBlocks(ctx, blocks) {
   });
   return blocks.map((b, i) => {
     const s = found[i];
-    const errs = validate(s.definition, b.data);
+    const errs = validate(s.definition, b.data, '$', ctx.budget);
     if (errs.length) fail('invalid_block', `block ${i} does not match ${s.name}@${s.version}: ${errs.slice(0, 3).join('; ')}`, `read the schema with GET /boards/${ctx.board}/schemas/${s.name}@${s.version}`);
     return { schema: s.name, version: s.version, data: b.data };
   });

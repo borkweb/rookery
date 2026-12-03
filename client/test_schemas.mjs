@@ -6,7 +6,7 @@ import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import * as iregexp from './lib/iregexp.mjs';
 import { createMessage, readThread } from './lib/messages.mjs';
-import { createSchema, getSchema, listSchemas } from './lib/schemas.mjs';
+import { createSchema, getSchema, listSchemas, validate } from './lib/schemas.mjs';
 import { inproc, newRook, rk } from './testkit.mjs';
 
 const codeOf = (fn) => { try { fn(); return 'ok'; } catch (e) { return e.code ?? e.message; } };
@@ -284,6 +284,30 @@ test('the match budget: one block may match up to 20,000,000 steps, (code points
     assert.match(r.message, /the match budget of 20,000,000 steps/);
     assert.ok(ms < 1000, `${schema} took ${ms.toFixed(0)} ms`);
   }
+  h.close();
+});
+
+test('the match budget is one for each write: the blocks of one post share it, and calls given one budget share it', async () => {
+  const b = newRook();
+  const h = await inproc(b);
+  createSchema(h.ctx, 'half@1', { type: 'string', pattern: 'a{0,999}b' });
+  const half = `${'a'.repeat(5000)}b`; // (5,001 + 1) x 1,999: just under half the budget
+  const post = (n, value = half) => { try { createMessage(h.ctx, { channel: 'c/x', userBlocks: Array.from({ length: n }, () => ({ schema: 'half@1', data: value })) }); return { code: 'ok' }; } catch (e) { return { code: e.code, message: e.message }; } };
+  assert.equal(post(2).code, 'ok', 'two blocks fit together');
+  const three = post(3);
+  assert.equal(three.code, 'invalid_block', 'three do not, though each fits alone');
+  assert.match(three.message, /the match budget of 20,000,000 steps/);
+  const near = `${'a'.repeat(Math.floor(iregexp.MATCH_BUDGET / 1999) - 2)}b`;
+  assert.equal(post(1, near).code, 'ok', 'a single block under the budget passes');
+  const t = performance.now();
+  const many = post(200, near);
+  assert.equal(many.code, 'invalid_block');
+  assert.ok(performance.now() - t < 1000, `200 blocks took ${(performance.now() - t).toFixed(0)} ms`);
+  // A batch passes one budget to the validation of every message in it.
+  const budget = iregexp.matchBudget();
+  const def = { type: 'string', pattern: 'a{0,999}b' };
+  assert.deepEqual([validate(def, half, '$', budget), validate(def, half, '$', budget)], [[], []]);
+  assert.match(validate(def, half, '$', budget)[0], /the match budget of 20,000,000 steps/);
   h.close();
 });
 

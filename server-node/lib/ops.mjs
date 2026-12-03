@@ -27,6 +27,7 @@
 //   run         (ctx, args) => {status, body, raw?, headers?, created?}; raw is a Buffer sent in place of a JSON body;
 //               created is {objectId, cursor} for a create's record
 //   replay      (ctx, record) => {status, body}, for a create (R-IDEM-2)
+import { matchBudget } from '../../client/lib/iregexp.mjs';
 import { ApiError, fail, usage } from './errors.mjs';
 import { IJsonError, parseIJson } from './ijson.mjs';
 import { boardRow, permissionsOf } from './model.mjs';
@@ -69,6 +70,9 @@ export async function runOp(app, op, input, identity) {
     now: app.clock.now(),
     signal: input.signal,
     emitted: false,
+    // The match budget of the request (R-SCHEMA-7): the HTTP layer makes one for each request, and a batch or an MCP
+    // call passes the same one to each of its ops; an op run with none gets its own.
+    budget: input.budget ?? matchBudget(),
   };
   // Step 5: the board.
   if (op.board) {

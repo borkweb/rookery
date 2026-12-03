@@ -2,6 +2,7 @@
 import { simpleFold } from './casefold.mjs';
 import { fail, usage } from './errors.mjs';
 import { applyLabels, cancelTaskRow, emit, iso, lastCursor, messageOf, messageRow, needMessage, rootOf, taskRow, taskView, write } from './model.mjs';
+import { matchBudget } from './iregexp.mjs';
 import { checkBlockData, isReservedName, needSchema } from './schemas.mjs';
 import { checkChannel, checkIdemKey, checkLabelKey, checkLabelValue, checkLabels, checkText, headChars, jparse, MAX_ATTACHMENTS, newId, parseSchemaRef } from './util.mjs';
 
@@ -18,13 +19,14 @@ const notDeleted = (row) => { if (row.deleted) fail('message_deleted', `${row.id
 
 export const blockSummary = (b) => `${b.schema}@${b.version}: ${headChars(JSON.stringify(b.data), 160)}`;
 
-// Raw blocks from a caller: [{ schema: 'name@v', data }]. A rookery-* schema is reserved (C6e).
-export function userBlocks(store, raw) {
+// Raw blocks from a caller: [{ schema: 'name@v', data }]. A rookery-* schema is reserved (C6e). The blocks of one write
+// share one match budget, as on a server (R-SCHEMA-7; see iregexp.mjs).
+export function userBlocks(store, raw, budget = matchBudget()) {
   return (raw ?? []).map((b) => {
     const { name, version } = parseSchemaRef(b.schema);
     if (isReservedName(name)) fail('reserved_schema', `${name} is reserved`, 'only card and tasks complete write rookery- blocks');
     const schema = needSchema(store, b.schema);
-    checkBlockData(schema, b.data);
+    checkBlockData(schema, b.data, budget);
     return { schema: name, version, data: b.data };
   });
 }

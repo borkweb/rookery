@@ -3,8 +3,10 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
-import { MATCH_BUDGET, MAX_PATTERN, MAX_PROGRAM } from '../client/lib/iregexp.mjs';
+import { MATCH_BUDGET, matchBudget, MAX_PATTERN, MAX_PROGRAM } from '../client/lib/iregexp.mjs';
 import { BUILTIN } from '../client/lib/schemas.mjs';
+import { routes as messageRoutes } from './lib/api/messages.mjs';
+import { runOp } from './lib/ops.mjs';
 import { client, CONTROL, RESET, scratchDir, sleep, spawnServer, testModeConfig, testServer } from './testkit.mjs';
 
 let s;
@@ -227,6 +229,33 @@ describe('R-SCHEMA-7 over HTTP', () => {
     assert.match(many.body.message, /the match budget of 20,000,000 steps/);
     assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
   });
+
+  test('the match budget is one for each request: the blocks of one post share it', async () => {
+    assert.equal((await create('half@1', { type: 'string', pattern: 'a{0,999}b' })).status, 201);
+    const half = `${'a'.repeat(5000)}b`; // (5,001 + 1) x 1,999: just under half the budget
+    const blocks = (n) => s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'blocks', blocks: Array.from({ length: n }, () => ({ schema: 'half@1', data: half })) } });
+    assert.equal((await blocks(2)).status, 201, 'two blocks fit together');
+    const three = await blocks(3);
+    assert.deepEqual([three.status, three.body.reason], [422, 'invalid_block'], 'three do not, though each fits alone');
+    assert.match(three.body.message, /^block 2 does not match half@1: \$: matching its patterns needs more than the match budget of 20,000,000 steps/);
+  });
+
+  test('the ops of one request share one budget: a batch of posts that together pass it is refused at the op that does (the B4 batch and B5 MCP paths pass one budget to every op)', async () => {
+    assert.equal((await create('one@1', { type: 'string', pattern: 'a{0,999}b' })).status, 201);
+    const op = messageRoutes.find((r) => r.name === 'postMessage');
+    const budget = matchBudget();
+    const value = `${'a'.repeat(3999)}b`; // (4,000 + 1) x 1,999: two fit in the budget, three do not
+    const results = [];
+    const t = Date.now();
+    for (let i = 0; i < 4; i++) {
+      const input = { params: { board: 'alpha' }, query: new URLSearchParams(), headers: {}, body: Buffer.from(JSON.stringify({ channel: 'batch', blocks: [{ schema: 'one@1', data: value }] })), budget };
+      try { results.push((await runOp(s.app, op, input, { person: 'alice' })).status); } catch (e) { results.push(`${e.status} ${e.reason}`); }
+    }
+    assert.deepEqual(results, [201, 201, '422 invalid_block', '422 invalid_block']);
+    assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+    const alone = { params: { board: 'alpha' }, query: new URLSearchParams(), headers: {}, body: Buffer.from(JSON.stringify({ channel: 'batch', blocks: [{ schema: 'one@1', data: value }] })) };
+    assert.equal((await runOp(s.app, op, alone, { person: 'alice' })).status, 201, 'an op with no budget of its own gets a new one');
+  });
 });
 
 // A server in its own process, so a request that holds its event loop shows in the answer time of another request.
@@ -259,6 +288,24 @@ describe('the match budget in a server process', () => {
     const r = await post;
     assert.deepEqual([r.status, r.body.reason], [422, 'invalid_block']);
     assert.match(r.body.message, /the match budget of 20,000,000 steps/);
+    assert.ok(r.ms < 1000, `the post took ${r.ms} ms`);
+    assert.equal(meta.status, 200);
+    assert.ok(meta.ms < 1000, `GET /meta took ${meta.ms} ms`);
+  });
+
+  test('200 blocks, each just inside the budget, answer 422 in under 1 s, and GET /meta answers meanwhile', async () => {
+    assert.equal((await srv.req('POST', '/boards/alpha/schemas', { person: 'alice', body: { schema: 'near@1', definition: { type: 'string', pattern: 'a{0,999}b' } } })).status, 201);
+    const value = `${'a'.repeat(Math.floor(MATCH_BUDGET / 1999) - 2)}b`; // alone, exactly inside the budget
+    const one = await srv.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'x', blocks: [{ schema: 'near@1', data: value }] } });
+    assert.equal(one.status, 201, 'a single block under the budget passes');
+    const t = Date.now();
+    const post = srv.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'x', blocks: Array.from({ length: 200 }, () => ({ schema: 'near@1', data: value })) } }).then((r) => ({ ...r, ms: Date.now() - t }));
+    await sleep(50);
+    const m = Date.now();
+    const meta = await srv.req('GET', '/meta', { version: null, signal: AbortSignal.timeout(30000) }).then((r) => ({ status: r.status, ms: Date.now() - m }), (e) => ({ status: e.name, ms: Date.now() - m }));
+    const r = await post;
+    assert.deepEqual([r.status, r.body.reason], [422, 'invalid_block']);
+    assert.match(r.body.message, /^block 1 does not match near@1: .*the match budget of 20,000,000 steps/);
     assert.ok(r.ms < 1000, `the post took ${r.ms} ms`);
     assert.equal(meta.status, 200);
     assert.ok(meta.ms < 1000, `GET /meta took ${meta.ms} ms`);
