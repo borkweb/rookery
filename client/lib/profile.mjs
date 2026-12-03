@@ -13,6 +13,7 @@ import { inboxOf, resolveItem } from './inbox.mjs';
 import { createMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { iso, makeCtx, messageOf, messageRow, sweepExpired, taskRow, taskView } from './model.mjs';
 import { callerItem } from './proof.mjs';
+import { createReplays, MAX_REPLAYS, REPLAY_MS } from './replays.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { openStore, rookeryHome } from './store.mjs';
 import { cancelTask, completeTask, listTasks, releaseTask } from './tasks.mjs';
@@ -35,8 +36,6 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 const FILE_ID_RE = /^file_[0-9a-f]{64}$/;
 const LINK_ID_RE = /^lnk_[0-9a-z]{8,64}$/;
 const FILE_KINDS = ['diff', 'screenshot', 'log', 'report'];
-export const REPLAY_MS = 3_600_000;
-export const MAX_REPLAYS = 5000;
 const PROOF = BUILTIN['rookery-proof@1'];
 
 // A response with a status other than 200.
@@ -150,10 +149,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
   const home = rookeryHome(env);
   const stores = new Map();
   const waits = new Set();
-  const pending = new Map(); // idempotency scope -> the promise of the request that runs with it (R-IDEM-6)
-  // idempotency scope -> { at, out } of its first success (R-IDEM-4), oldest first. A record lives replayMs (an hour), and
-  // the map keeps at most maxReplays (5,000), so a long run cannot grow it without bound.
-  const replays = new Map();
+  const replays = createReplays({ replayMs, maxReplays }); // the writes other than a reply (R-IDEM-4 to R-IDEM-6)
   const pageKey = randomBytes(32); // signs page tokens, so a token this start did not issue is refused (R-SEARCH-2)
 
   // A page token: where the last page ended, bound to its query by an HMAC. Only this start of rookery ui can make one.
@@ -792,29 +788,10 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     // A reply keeps its key in the store (R-IDEM-2). Every other write replays from this process's own record (R-IDEM-4).
     if (!r.idem || rt.op === 'replyMessage') return apply();
     const scope = [r.profile, r.board, rt.op, rt.params.id ?? rt.params.linkId, r.idem].join('\0');
-    while (pending.has(scope)) await pending.get(scope);
-    const prior = replayOf(scope);
-    if (prior) return withStatus(prior.httpStatus, { ...prior.body, replayed: true });
-    let done;
-    pending.set(scope, new Promise((res) => { done = res; }));
-    try {
-      const out = apply();
-      remember(scope, out?.httpStatus ? out : withStatus(200, out));
-      return out;
-    } finally { pending.delete(scope); done(); }
-  }
-
-  function prune(now) {
-    for (const [k, v] of replays) { if (now - v.at < replayMs && replays.size <= maxReplays) break; replays.delete(k); }
-  }
-  function replayOf(scope) {
-    prune(Date.now());
-    return replays.get(scope)?.out ?? null;
-  }
-  function remember(scope, out) {
-    replays.delete(scope);
-    replays.set(scope, { at: Date.now(), out });
-    prune(Date.now());
+    return replays.once(scope, apply, {
+      keep: (out) => (out?.httpStatus ? out : withStatus(200, out)),
+      replay: ({ out }) => withStatus(out.httpStatus, { ...out.body, replayed: true }),
+    });
   }
 
   async function close() {
