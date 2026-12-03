@@ -217,7 +217,8 @@ test('the browser opens through a 0600 launch file: the token is never in the op
   const bin = join(b.root, 'opener-bin');
   mkdirSync(bin, { recursive: true });
   const log = join(b.root, 'opener.json');
-  const opener = `#!${NODE}\nconst fs = require('node:fs');\nconst f = process.argv[2];\nfs.writeFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env, mode: fs.statSync(f).mode & 0o777, body: fs.readFileSync(f, 'utf8') }));\n`;
+  // The stub opener writes its log to a temp file and renames it, so the poll below never reads a log half written.
+  const opener = `#!${NODE}\nconst fs = require('node:fs');\nconst f = process.argv[2];\nfs.writeFileSync(${JSON.stringify(log + '.tmp')}, JSON.stringify({ argv: process.argv.slice(2), env: process.env, mode: fs.statSync(f).mode & 0o777, body: fs.readFileSync(f, 'utf8') }));\nfs.renameSync(${JSON.stringify(log + '.tmp')}, ${JSON.stringify(log)});\n`;
   for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), opener, { mode: 0o755 });
   let launch;
   const r = await withCommand({ PATH: `${bin}:${env(b).PATH}`, SECRET_ELSEWHERE: 'not passed on' }, [], async (v) => {
