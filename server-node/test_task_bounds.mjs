@@ -56,6 +56,9 @@ before(async () => {
     // A chain of MAX_NEEDS_WALK + 1 links behind its first task, and one task to point at it.
     const chainHead = await task({ channel: 'chain/x' });
     const pointer = await task({ channel: 'chain/p' });
+    // A second open need with MAX_WAITERS waiting tasks, to fail and reopen.
+    const failNeed = await task({ channel: 'stuck/need' });
+    const failFirst = await task({ channel: 'stuck/w', needs: [failNeed] });
     // N ready tasks in scan/ that no condition matches.
     const scan = await task({ channel: 'scan/x', labels: { team: 'a' } });
     // For carol's inbox on beta: N cards, N person-blocked tasks, and N stuck tasks with 100 needs, the last of which
@@ -70,7 +73,8 @@ before(async () => {
       const chain = clone(st, chainHead, MAX_NEEDS_WALK + 1, { state: 'ready' }, 'chain/x');
       st.run('INSERT INTO task_needs (task, pos, need) VALUES (?, 0, ?)', chainHead, chain[0]);
       for (let i = 1; i < chain.length; i++) st.run('INSERT INTO task_needs (task, pos, need) VALUES (?, 0, ?)', chain[i - 1], chain[i]);
-      clone(st, scan, N - 1);
+    clone(st, failFirst, MAX_WAITERS - 1, { state: 'waiting' }).forEach((w) => st.run('INSERT INTO task_needs (task, pos, need) VALUES (?, 0, ?)', w, failNeed));
+    clone(st, scan, N - 1);
       clone(st, blocked, N, { state: 'blocked', block_kind: 'person', reason: 'q' });
       const opens = clone(st, blocked, 99, { state: 'ready' }, 'inbox/n');
       const failed = clone(st, blocked, 1, { state: 'failed', reason: 'x' }, 'inbox/f');
@@ -82,7 +86,7 @@ before(async () => {
           `msg_card${i.toString(36).padStart(8, '0')}`, m.board, m.channel, m.text, m.by, m.labels, m.blocks, m.created_at, 'carol');
       }
     });
-    Object.assign(seeded, { need, chainHead, pointer, lapsing });
+    Object.assign(seeded, { need, chainHead, pointer, lapsing, failNeed });
   } finally {
     await s.close();
   }
@@ -147,6 +151,19 @@ describe('the bounds of one request', () => {
     assert.ok(r.ms < LIMIT_MS, `${r.ms} ms`);
     const ready = await as('alice', 'GET', '/boards/alpha/tasks?channel=waiters/w&state=ready&limit=500');
     assert.deepEqual([ready.body.tasks.length, ready.body.more], [500, true]);
+  });
+
+  test(`a need with ${MAX_WAITERS} waiting tasks fails and reopens quickly, and its waiters are stuck in between`, async () => {
+    const c = (await as('bob', 'POST', `/boards/alpha/tasks/${seeded.failNeed}/claim`, {})).body;
+    const failed = await beside(() => as('bob', 'POST', `/boards/alpha/tasks/${seeded.failNeed}/fail`, { epoch: c.epoch, token: c.token, reason: 'broke' }), `fail a need of ${MAX_WAITERS} waiting tasks`);
+    assert.equal(failed.status, 200);
+    assert.ok(failed.ms < LIMIT_MS, `${failed.ms} ms`);
+    const stuck = (await as('alice', 'GET', '/inbox?boards=alpha')).body.items.filter((i) => i.type === 'stuck');
+    assert.equal(stuck.length, MAX_WAITERS);
+    const reopened = await beside(() => as('alice', 'POST', `/boards/alpha/tasks/${seeded.failNeed}/reopen`, {}), `reopen a need of ${MAX_WAITERS} waiting tasks`);
+    assert.equal(reopened.status, 200);
+    assert.ok(reopened.ms < LIMIT_MS, `${reopened.ms} ms`);
+    assert.equal((await as('alice', 'GET', '/inbox?boards=alpha')).body.items.filter((i) => i.type === 'stuck').length, 0);
   });
 
   test(`proof: ${MAX_PROOF_ITEMS + 1} items on complete is 400 usage`, async () => {

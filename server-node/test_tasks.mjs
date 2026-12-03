@@ -386,6 +386,19 @@ describe('leases (R-LEASE)', () => {
     await reset();
   });
 
+  test('R-LEASE-5 on the real clock: a lapse that matches no filter does not end the wait, and is recorded', async () => {
+    await reset({ clock: null });
+    const id = await idOf({});
+    await op(id, 'claim', { leaseMs: 1000 }, { person: 'bob' });
+    const h = await head();
+    const t0 = Date.now();
+    const w = await s.req('GET', `/events?boards=alpha&after=${h}&types=message.posted&wait=2500`, { person: 'alice' });
+    assert.deepEqual(w.body.events, []);
+    assert.ok(Date.now() - t0 >= 2400, 'the lapse ended the wait');
+    assert.deepEqual((await events(h)).map((e) => e.type), ['task.expired', 'task.ready']);
+    await reset();
+  });
+
   test('R-LEASE-7: break needs manage; it clears the claim and the holder gets claim_lost', async () => {
     const id = await idOf({});
     const c = (await op(id, 'claim', { checkout: true }, { person: 'alice' })).body;
