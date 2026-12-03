@@ -1,7 +1,7 @@
 """Core rule tests: the board snapshot (R-SNAP-1 to R-SNAP-7), new in 0.4.0 behind the capability board-snapshot."""
 import urllib.parse
 
-from .kit import EVERY, board, mid, rule, sha256
+from .kit import EVERY, Stop, board, mid, rule, sha256
 
 CAP = "board-snapshot"
 STUB_KEYS = ["board", "id", "ref", "status", "stub"]
@@ -301,3 +301,53 @@ def snap_7(r):
     r.true(len(first.get("messages", [])) < 100 and first.get("more") is True,
            f"the first page holds {len(first.get('messages', []))} messages with more {first.get('more')}")
     r.eq(ids_of(pages), roots, "the roots of the pages, in order, none twice")
+    snap_7_edge(r)
+
+
+def snap_7_edge(r):
+    """R-SNAP-7 at the byte: a page that would be 1 byte over the bound with message T, the next field, every comma and
+    a task root just before T counted, must end before T. The sizes come from edits of two messages, measured on the
+    page itself."""
+    r.reset()
+    labels = {f"k{i}": "v" * 256 for i in range(16)}
+    full = dict(channel="s7e", text="\U0001F600" * 10000, labels=labels)
+    ids = [mid(r.post(**full)) for _ in range(3)]
+    p1, p2 = (len(snap(r, limit=n).resp.body) for n in (1, 2))
+    step = p2 - p1
+    count = (MAX_BODY - (p1 - step) - 7500) // step
+    if not r.true(0 < count <= 96, f"{count} full messages fill the page, with {step} bytes each"):
+        raise Stop()
+    ids += [mid(r.post(**full)) for _ in range(count - 3)]
+    grow = mid(r.post(channel="s7e", text="x"))
+    ids += [grow, mid(r.task(channel="q/s7e", text="a task root near the bound"))]
+    t = mid(r.post(channel="s7e", text="x" * 1000, labels=labels))
+    ids += [t, mid(r.post(channel="s7e", text="the tail"))]
+    k = len(ids) - 1
+
+    def edit(m, text):
+        r.need(r.call("PATCH", f"/boards/alpha/messages/{m}", body={"text": text}), 200, what=f"edit {m}")
+
+    def size():
+        raw = snap(r, limit=k)
+        r.eq(ids_of([raw.body]), ids[:k], f"the page of {k} messages, before T is sized")
+        return len(raw.resp.body)
+
+    # Grow message `grow` to leave about 8000 bytes, then size T to the byte.
+    edit(grow, "x")
+    s0 = size()
+    edit(grow, "\U0001F600" * 1000)
+    per = (size() - s0) / 1000
+    edit(grow, "\U0001F600" * max(0, int((MAX_BODY - s0 - 8000) // per)))
+    edit(t, "x" * 1000)
+    s1 = size()
+    edit(t, "x" * 1100)
+    r.eq(size() - s1, 100, "the page's growth for 100 more characters of T")
+    need = MAX_BODY + 1 - s1
+    if not r.true(0 < need <= 9000, f"T needs {need} more bytes"):
+        raise Stop()
+    edit(t, "x" * (1000 + need))
+    raw = snap(r, limit=k)
+    body = len(raw.resp.body)
+    r.true(body <= MAX_BODY, f"a page whose body with T would be {MAX_BODY + 1} bytes has {body} bytes")
+    r.eq(ids_of([raw.body]), ids[:k - 1], "that page ends before T")
+    r.eq(ids_of(paging(r, limit=k)), ids, "the pages, in order, none twice")
