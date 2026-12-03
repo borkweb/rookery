@@ -844,7 +844,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-MCP-9 | B5 | test_mcp.mjs; bounds_mcp.mjs (the card read) |
 | R-MCP-10 | B5 | test_mcp.mjs |
 | R-MCP-11 | B5 | test_mcp.mjs |
-| R-MCP-12 | B5 | test_mcp.mjs; fixtures `mcp-initialize-and-call`, `mcp-idempotency-key` |
+| R-MCP-12 | B5 | test_mcp.mjs; fixtures `mcp-initialize-and-call`, `mcp-idempotency-key`. Its rule test is left out of `ci/rules.txt` until B4: its link notice part needs links. |
 | R-MCP-13 | B5 | test_mcp.mjs; fixture `mcp-session-lifetime` |
 | R-TEST-1 | B1 | test_testmode.mjs; fixture `test-mode-fence` |
 | R-TEST-2 | B1 | test_testmode.mjs; fixture `test-mode-fence` |

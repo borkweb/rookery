@@ -1,10 +1,11 @@
-# The rule tests that ci/conformance.sh runs against server-node: every core, messages, tasks and cross-board rule test
-# that passes in full on the parts that have landed (B1 to B5). Each part adds the rule IDs it makes pass. A run without
-# --fixtures-only always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9,
-# R-TEST-10) as well.
+# The rule tests that ci/conformance.sh runs against server-node: every core, messages, tasks, cross-board and mcp
+# rule test that passes in full on the parts that have landed (B1 to B5). Each part adds the rule IDs it makes pass. A
+# run without --fixtures-only always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2,
+# R-TEST-9, R-TEST-10) as well.
 #
 # Rule tests left out, and what each waits for:
 #   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
+#   R-MCP-12                      B5: rookery_resolve of a link notice (its lnk_ ID), at the B4 rebase
 
 R-AUTH-1
 R-AUTH-2
@@ -72,6 +73,7 @@ R-VER-7
 R-VER-8
 R-VER-9
 R-VER-10
+R-VER-11
 R-VER-12
 # R-VER-13: its shared-tasks half skips under --without-capability shared-tasks.
 R-VER-13
@@ -225,3 +227,17 @@ R-SEARCH-3
 R-VIEW-1
 R-VIEW-2
 R-VIEW-3
+
+# MCP (B5).
+R-MCP-1
+R-MCP-2
+R-MCP-3
+R-MCP-4
+R-MCP-5
+R-MCP-6
+R-MCP-7
+R-MCP-8
+R-MCP-9
+R-MCP-10
+R-MCP-11
+R-MCP-13
