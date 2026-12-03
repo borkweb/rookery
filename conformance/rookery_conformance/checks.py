@@ -32,9 +32,12 @@ RECORDS = {
     "events": "event.schema.json",
 }
 TIMESTAMP_REF = "ids.schema.json#/$defs/timestamp"
-# Where the person's own JSON sits: (key, a pattern of the path of the object that holds it).
+# Where JSON that holds no records sits: the person's own JSON, and the input schemas of an MCP tools/list, whose
+# properties are named after the arguments, such as task or blocks. (key, a pattern of the path of the object that
+# holds it).
 USER_DATA = [("data", re.compile(r"/blocks/\d+$")), ("data", re.compile(r"(^|/)error$")),
-             ("definition", re.compile(r"^$|(^|/)schema$|/schemas/\d+$"))]
+             ("definition", re.compile(r"^$|(^|/)schema$|/schemas/\d+$")),
+             ("inputSchema", re.compile(r"^/result/tools/\d+$"))]
 
 
 def user_data(path, key):
