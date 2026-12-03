@@ -12,9 +12,10 @@ Wire changes:
 
 - New endpoint `GET /boards/{board}/snapshot` (operationId `boardSnapshot`), with the query parameters `after` and `limit`, in the server profile only. Its response shape is `snapshotPage` in `envelopes.schema.json`: `board`, `cursor`, `messages`, `tasks`, `links`, `more` and, when more messages follow, `next`.
 - New capability `board-snapshot` in `meta.schema.json` `$defs/capability`.
+- `snapshotPage` lists its links as `snapshotLink`, whose target is `snapshotTarget` (a full target's keys without `message` and `task`) or the stub of `link.schema.json`. `link.schema.json` does not change: its full target requires `message`, so the slim target is its own shape.
 - No new error code: the endpoint uses `board_not_found`, `forbidden` and `usage`. `errors.md` gains a "Board snapshot" precedence row.
 
-New rules R-SNAP-1 to R-SNAP-5, in their own area after the events. R-EVT-10 names the snapshot page among the reads that carry a cursor. R-VER-13 gives the 0.4.0 example of a name that a later minor added. R-SHARE-15 names the snapshot as a surface that hides a blind result (item 10). The opening of the R-SYNC section and R-SYNC-C1 now name the snapshot and its first page's cursor, and R-SYNC-C1 treats a `400 usage` for the pull's `after` as it treats a `410`; these are client-rule text, not wire changes.
+New rules R-SNAP-1 to R-SNAP-7, in their own area after the events. R-EVT-10 names the snapshot page among the reads that carry a cursor. R-VER-13 gives the 0.4.0 example of a name that a later minor added. R-SHARE-15 names the snapshot as a surface that hides a blind result (item 10). The opening of the R-SYNC section and R-SYNC-C1 now name the snapshot and its first page's cursor, and R-SYNC-C1 treats a `400 usage` for the pull's `after` as it treats a `410`; these are client-rule text, not wire changes.
 
 Why an endpoint, and not reads that the client composes: no existing read covers a whole board with one cursor. `threads` needs a channel and has no `more`, a thread read has no paging, and each read returns its own cursor, which a client may not compare (R-TIME-3).
 
@@ -26,9 +27,14 @@ The consistency rule (R-SNAP-3) promises less than "the pages and the later even
 - Events carry no task view and no link, and a link's target status changes on the target's board. The rule adds one thread read of each root that a `task.*` or `link.*` event names, and says that task views and links are as of the last page or thread read that showed them.
 - A claim that lapses emits no event unless a waiting pull or a write records it (R-LEASE-5), so a lapse that no event records is not shown.
 
-Hidden content (R-SNAP-4): each message, task view and link in a page is exactly what a thread read by the same person shows, so a snapshot carries no claim token (R-CLAIM-4), hides a blind result as every other read surface does (R-SHARE-15), and shows a link target on an unreadable board as a stub (R-LINK-6). A server that built the page from the board's rows alone would leak all three.
+Hidden content (R-SNAP-4): each message, task view and link in a page is exactly what a thread read by the same person shows, except link targets (R-SNAP-6), so a snapshot carries no claim token (R-CLAIM-4), hides a blind result as every other read surface does (R-SHARE-15), and shows a link target on an unreadable board as a stub (R-LINK-6). A server that built the page from the board's rows alone would leak all three.
 
 Edge cases, settled in R-SNAP-2: `limit` above `maxPageSize` is cut to it, as `GET /events` does; a `limit` below 1 or not an integer gets `400 usage`; the `next` token names a position in the order, not a message, so it stays valid when the last message of its page is deleted or moved; a token from a snapshot of another board, or one the server never issued, gets `400 usage`. An unknown board gets `404 board_not_found` here, because the board is in the path (R-PREC-1 step 5), while `GET /events?boards=` answers `403` for it (R-EVT-6); a client keeps whichever status it got last.
+
+Page size (R-SNAP-6, R-SNAP-7, DEFAULT D-111), added after the 0.4.0 review and before the release. A page held up to `limit` roots, each with up to 1,000 links, and each full link target embedded the target's message and task view, so one member could make every snapshot of a board build gigabytes of JSON: enough to stall a server or run it out of memory, and more than any client takes in one response. Two bounds close it:
+
+- A link target in a snapshot page is slim: `ref`, `board`, `id`, `status`, `stub` and `kind`, with no `message` and no `task`. A client reads a target when it needs one. R-SNAP-4's "exactly what a thread read shows" now excepts link targets. Thread reads and the other reads keep the full target.
+- A page body is at most 4 MiB. The server ends the page early, with `next`, before the next message's records would pass the bound, and a page always holds at least one message. R-SNAP-2's `more` and `next` cover a page that ends at the bound as well as one that ends at `limit`.
 
 What a 0.3.0 client or server sees: a 0.3.0 client never asks for a snapshot. A 0.3.0 server answers the path with `404 route_not_found` and does not list `board-snapshot`, so a 0.4.0 client does not ask it (R-SNAP-5).
 

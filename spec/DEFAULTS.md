@@ -698,6 +698,15 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 - **Alternative:** Derive a key from a local path, or match a pin on any path inside it, including other worktrees.
 - **Why:** A local path differs between machines, so a key made from it would not identify the repo anywhere else. One pin for one checkout keeps a pin from catching a nested repo or a worktree that a person meant to keep personal.
 
+## Defaults added in 0.4.0
+
+### D-111 A snapshot page stops at 4 MiB, and its link targets are slim
+
+- **Question:** The 0.4.0 review: a snapshot page holds up to `limit` roots, each with up to its links, and each full link target embeds a message and a task view. What bounds the size of one page?
+- **Default:** Two bounds. A link target in a snapshot page carries `ref`, `board`, `id`, `status`, `stub` and `kind`, with no `message` and no `task` (R-SNAP-6). A page body is at most 4 MiB (4,194,304 bytes of UTF-8 JSON): the server ends the page early, with `next`, before the next message's records would pass it, and a page always holds at least one message (R-SNAP-7).
+- **Alternative:** A count of links for each page, or a limit published in `GET /meta`.
+- **Why:** With full targets, one member who links 100 roots to 1,000 large messages each makes every snapshot of the board build gigabytes of JSON, which stalls a server and can run it out of memory, and no client could take the page whole. A slim target keeps a link to a few hundred bytes, and the client reads a target when it needs one. A byte bound covers every source of size at once (text, labels, links), where a count covers one. 4 MiB is half of the 8 MiB that the local client in this repo accepts for one response, so a page that keeps the bound always fits. A fixed figure needs no new meta field, and a later minor can publish one.
+
 ## Open questions outside the contract
 
 These open questions do not change the wire contract. They belong to deployment or to the local client. The routing questions Q4, Q5, Q6 and Q8, listed here before 0.3.0, are answered by D-105 to D-109.

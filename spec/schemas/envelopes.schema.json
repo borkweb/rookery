@@ -368,7 +368,7 @@
     },
     "snapshotPage": {
       "title": "GET /boards/{board}/snapshot result",
-      "description": "One page of a board snapshot (R-SNAP-1 to R-SNAP-4): the board's undeleted messages, roots and replies, oldest first in the server's insertion order, with the task views of the task roots and the links from the roots on this page, each as a thread read by the same person shows it. cursor is the head when the page was read. next is present, and more is true, exactly when more messages follow.",
+      "description": "One page of a board snapshot (R-SNAP-1 to R-SNAP-7): the board's undeleted messages, roots and replies, oldest first in the server's insertion order, with the task views of the task roots and the links from the roots on this page. Messages and task views are as a thread read by the same person shows them; link targets are slim (R-SNAP-6). cursor is the head when the page was read. next is present, and more is true, exactly when more messages follow. The body is at most 4 MiB unless its one message alone is larger (R-SNAP-7).",
       "type": "object",
       "required": [
         "board",
@@ -412,10 +412,10 @@
           }
         },
         "links": {
-          "description": "Every person's links whose source is a root among this page's messages, with a stub target where the person cannot read the target's board (R-LINK-4).",
+          "description": "Every person's links whose source is a root among this page's messages. A target carries no message and no task (R-SNAP-6), and is a stub where the person cannot read the target's board (R-LINK-4).",
           "type": "array",
           "items": {
-            "$ref": "link.schema.json"
+            "$ref": "#/$defs/snapshotLink"
           }
         },
         "more": {
@@ -453,6 +453,84 @@
           }
         }
       ]
+    },
+    "snapshotLink": {
+      "title": "Link in a board snapshot",
+      "description": "A link as link.schema.json gives it, with a slim target: the full target's keys without message and task, or the stub (R-SNAP-6).",
+      "type": "object",
+      "required": [
+        "id",
+        "ref",
+        "from",
+        "to",
+        "by",
+        "createdAt",
+        "target"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "link.schema.json#/properties/id"
+        },
+        "ref": {
+          "$ref": "link.schema.json#/properties/ref"
+        },
+        "from": {
+          "$ref": "link.schema.json#/properties/from"
+        },
+        "to": {
+          "$ref": "link.schema.json#/properties/to"
+        },
+        "by": {
+          "$ref": "link.schema.json#/properties/by"
+        },
+        "createdAt": {
+          "$ref": "link.schema.json#/properties/createdAt"
+        },
+        "target": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/snapshotTarget"
+            },
+            {
+              "$ref": "link.schema.json#/$defs/stub"
+            }
+          ]
+        }
+      }
+    },
+    "snapshotTarget": {
+      "title": "Link target in a board snapshot",
+      "description": "For a board the caller can read: the target's ref, board, ID, status and kind, with no message and no task (R-SNAP-6). A client reads the target when it needs one.",
+      "type": "object",
+      "required": [
+        "ref",
+        "board",
+        "id",
+        "status",
+        "stub",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "board": {
+          "$ref": "ids.schema.json#/$defs/boardName"
+        },
+        "id": {
+          "$ref": "ids.schema.json#/$defs/messageId"
+        },
+        "status": {
+          "$ref": "link.schema.json#/$defs/status"
+        },
+        "stub": {
+          "const": false
+        },
+        "kind": {
+          "$ref": "link.schema.json#/$defs/full/properties/kind"
+        }
+      }
     }
   }
 }
