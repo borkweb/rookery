@@ -9,11 +9,13 @@ import { createHandler } from './lib/http.mjs';
 import { Notifier } from './lib/notify.mjs';
 import { StartError, Store } from './lib/store.mjs';
 import { routes as eventRoutes } from './lib/api/events.mjs';
+import { routes as fileRoutes } from './lib/api/files.mjs';
 import { routes as messageRoutes } from './lib/api/messages.mjs';
 import { routes as metaRoutes } from './lib/api/meta.mjs';
+import { routes as schemaRoutes } from './lib/api/schemas.mjs';
 import { routes as testRoutes } from './lib/api/testmode.mjs';
 
-export const ROUTES = [...metaRoutes, ...messageRoutes, ...eventRoutes, ...testRoutes];
+export const ROUTES = [...metaRoutes, ...messageRoutes, ...schemaRoutes, ...fileRoutes, ...eventRoutes, ...testRoutes];
 
 // A production start takes its persons, token hashes, boards and grants from the configuration. A test-mode start
 // ignores them: its persons and boards come only from POST /test/reset (R-TEST-7).
@@ -30,7 +32,7 @@ function syncConfig(store, config) {
     const dropped = store.all('SELECT name FROM boards').map((r) => r.name).filter((n) => !keep.has(n));
     const full = dropped.filter((n) => store.boardHoldsData(n));
     if (full.length) {
-      throw new StartError(`refusing to start: the config drops ${full.length === 1 ? 'board' : 'boards'} ${full.join(', ')}, which still ${full.length === 1 ? 'holds' : 'hold'} messages or events; put ${full.length === 1 ? 'it' : 'them'} back in the config, or delete ${full.length === 1 ? 'its' : 'their'} data with: node server-node/admin.mjs remove-board <name> --config <file> --purge`);
+      throw new StartError(`refusing to start: the config drops ${full.length === 1 ? 'board' : 'boards'} ${full.join(', ')}, which still ${full.length === 1 ? 'holds' : 'hold'} messages, events or schemas; put ${full.length === 1 ? 'it' : 'them'} back in the config, or delete ${full.length === 1 ? 'its' : 'their'} data with: node server-node/admin.mjs remove-board <name> --config <file> --purge`);
     }
     for (const n of dropped) store.run('DELETE FROM boards WHERE name = ?', n);
     for (const b of config.boards) {

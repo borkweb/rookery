@@ -1,9 +1,10 @@
-// messages.mjs — POST /boards/{board}/messages and GET /boards/{board}/messages/{id}.
-// B1 serves the post and the thread read. The other message endpoints, schemas and files come with B2; until then a
-// block names a schema the board does not have and an attachment names a file the server does not hold, and each gets
-// the contract's own refusal, never a wrong 2xx.
+// messages.mjs — POST /boards/{board}/messages and GET /boards/{board}/messages/{id}. Blocks name the board's schemas
+// (R-SCHEMA-5); attachments name files the person may read (R-FILE-4). The other message endpoints come next in B2.
 import { fail, usage } from '../errors.mjs';
 import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, newMessageId, qualify, SEGMENT_RE } from '../model.mjs';
+import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
+import { addFileRefs, resolveAttachments } from './files.mjs';
+import { findSchema } from './schemas.mjs';
 
 export const LABEL_KEY_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const SCHEMA_REF_RE = /^[a-z][a-z0-9._-]{0,63}@[0-9]{1,6}$/;
@@ -53,6 +54,7 @@ export function checkBlocks(blocks) {
   return blocks.map((b, i) => {
     if (!isObject(b) || typeof b.schema !== 'string' || !SCHEMA_REF_RE.test(b.schema) || !('data' in b)) usage(`block ${i} needs schema (name@version) and data`, 'send {"schema": "name@1", "data": {...}}');
     if (b.schema.startsWith('rookery-')) fail('reserved_schema', `${b.schema} is a reserved schema`, 'rookery-* blocks are written only by the card paths and complete');
+    if (depthOf(b.data) > MAX_DEPTH) usage(`block ${i}: the data nests deeper than ${MAX_DEPTH} levels`);
     return { schema: b.schema, data: b.data };
   });
 }
@@ -71,17 +73,31 @@ export function checkAttachments(atts) {
   });
 }
 
-// R-SCHEMA-5: the blocks' schemas and data. The board has no user schema until B2 adds schema create, so every block
-// names a schema the board does not have.
-export function resolveBlocks(ctx, board, blocks) {
-  for (const b of blocks) fail('schema_not_found', `board ${board} has no schema ${b.schema}`, 'create the schema first');
-  return [];
+// R-SCHEMA-5: every block names a schema of this board (schema_not_found), then every block's data matches its schema
+// (invalid_block), in the order of errors.md. Stored as {schema, version, data}.
+export function resolveBlocks(ctx, blocks) {
+  const found = blocks.map((b) => {
+    const at = b.schema.lastIndexOf('@');
+    const s = findSchema(ctx.store, ctx.board, b.schema.slice(0, at), Number(b.schema.slice(at + 1)));
+    if (!s) fail('schema_not_found', `board ${ctx.board} has no schema ${b.schema}`, `create it first with POST /boards/${ctx.board}/schemas`);
+    return s;
+  });
+  return blocks.map((b, i) => {
+    const s = found[i];
+    const errs = validate(s.definition, b.data);
+    if (errs.length) fail('invalid_block', `block ${i} does not match ${s.name}@${s.version}: ${errs.slice(0, 3).join('; ')}`, `read the schema with GET /boards/${ctx.board}/schemas/${s.name}@${s.version}`);
+    return { schema: s.name, version: s.version, data: b.data };
+  });
 }
 
-// R-FILE-4: the attachments name readable uploaded files. The server holds no file until B2 adds PUT /files.
-export function resolveAttachments(ctx, atts) {
-  for (const a of atts) fail('proof_missing_file', `no readable file ${a.id}`, 'upload the file first with PUT /files/{sha256}');
-  return [];
+// R-MSG-5: the text of a post with no text and a block. JSON.stringify of the data as JSON.parse read it, so the key
+// order and the number forms are ECMA-262's; then the first 160 code points.
+export function blockSummary(b) {
+  const json = JSON.stringify(b.data);
+  let head = '';
+  let n = 0;
+  for (const c of json) { if (n++ === 160) break; head += c; }
+  return `${b.schema}@${b.version}: ${head}`;
 }
 
 export function insertMessage(ctx, m) {
@@ -92,6 +108,30 @@ export function insertMessage(ctx, m) {
     id, ctx.board, m.channel, m.text, m.re ?? null, m.replyTo ?? null, ctx.actor, JSON.stringify(m.labels ?? {}), JSON.stringify(m.attachments ?? []), JSON.stringify(m.blocks ?? []), ctx.now,
   );
   return messageRow(ctx.store, id);
+}
+
+// A post or a reply, after its target checks: schema_not_found, invalid_block, proof_missing_file, message_exists, in
+// the order of errors.md. Returns the run result of a create.
+function createMessage(ctx, a, where) {
+  const blocks = resolveBlocks(ctx, a.blocks);
+  const attachments = resolveAttachments(ctx, a.attachments);
+  if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
+  const text = a.text || (blocks.length ? blockSummary(blocks[0]) : '');
+  const row = insertMessage(ctx, { id: a.id, ...where, text, labels: a.labels, blocks, attachments });
+  addFileRefs(ctx, row.id, attachments);
+  const pos = emit(ctx, { type: 'message.posted', board: ctx.board, row });
+  return { status: 201, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(pos) }, created: { objectId: row.id, cursor: pos } };
+}
+
+// The body of a post or a reply, checked at step 7.
+function createArgs(body, channel) {
+  const text = checkText(body.text);
+  if (body.id !== undefined && body.id !== null && (typeof body.id !== 'string' || !MESSAGE_ID_RE.test(body.id))) usage('a proposed id matches ^msg_[0-9a-z]{8,64}$');
+  const labels = checkCallerLabels(body.labels);
+  const blocks = checkBlocks(body.blocks);
+  const attachments = checkAttachments(body.attachments);
+  if (!text && !blocks.length && !attachments.length) usage('a message needs text, a block or an attachment', 'send text');
+  return { channel, text, id: body.id ?? null, labels, blocks, attachments };
 }
 
 // A create replays the object as it is stored now, with the cursor of its first event (R-IDEM-2).
@@ -122,25 +162,8 @@ export const routes = [
     idempotent: true,
     write: true,
     idem: () => ({ kind: 'message', target: '', create: true }),
-    args(ctx, { body }) {
-      const channel = checkChannel(body.channel);
-      const text = checkText(body.text);
-      if (body.id !== undefined && body.id !== null && (typeof body.id !== 'string' || !MESSAGE_ID_RE.test(body.id))) usage('a proposed id matches ^msg_[0-9a-z]{8,64}$');
-      const labels = checkCallerLabels(body.labels);
-      const blocks = checkBlocks(body.blocks);
-      const attachments = checkAttachments(body.attachments);
-      if (!text && !blocks.length && !attachments.length) usage('a message needs text, a block or an attachment', 'send text');
-      return { channel, text, id: body.id ?? null, labels, blocks, attachments };
-    },
-    run(ctx, a) {
-      // The post order of errors.md: schema_not_found, invalid_block, proof_missing_file, ..., message_exists.
-      const blocks = resolveBlocks(ctx, ctx.board, a.blocks);
-      const attachments = resolveAttachments(ctx, a.attachments);
-      if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
-      const row = insertMessage(ctx, { id: a.id, channel: a.channel, text: a.text, labels: a.labels, blocks, attachments });
-      const pos = emit(ctx, { type: 'message.posted', board: ctx.board, row });
-      return { status: 201, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(pos) }, created: { objectId: row.id, cursor: pos } };
-    },
+    args: (ctx, { body }) => createArgs(body, checkChannel(body.channel)),
+    run: (ctx, a) => createMessage(ctx, a, { channel: a.channel }),
     replay: replayMessage,
   },
   {

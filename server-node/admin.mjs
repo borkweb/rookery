@@ -13,7 +13,7 @@
 // SHA-256 hash. A token is never written to the file. `--token -` reads the token from standard input, so it stays out
 // of the process list and the shell history. A literal `--token <token>` works too, for fixed test tokens only.
 //
-// remove-board takes a board out of the config. A board that still holds messages or events needs --purge, which
+// remove-board takes a board out of the config. A board that still holds messages, events or schemas needs --purge, which
 // deletes them from the store with the board's idempotency records and grants. The server must be stopped: it holds
 // the store's lock.
 import { randomBytes } from 'node:crypto';
@@ -144,9 +144,9 @@ export function run(argv, out = (s) => process.stdout.write(s), { stdin = () => 
         try {
           if (o.purge) {
             const n = store.purgeBoard(name);
-            out(`purged board ${name}: ${n.messages} messages, ${n.events} events, ${n.idem} idempotency records, ${n.grants} grants\n`);
+            out(`purged board ${name}: ${n.messages} messages, ${n.events} events, ${n.idem} idempotency records, ${n.grants} grants, ${n.schemas} schemas\n`);
           } else if (store.boardHoldsData(name)) {
-            throw new ConfigError(`board ${name} still holds messages or events; pass --purge to delete them with the board`);
+            throw new ConfigError(`board ${name} still holds messages, events or schemas; pass --purge to delete them with the board`);
           }
         } finally {
           store.close();

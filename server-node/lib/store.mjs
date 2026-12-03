@@ -85,7 +85,34 @@ const MIGRATIONS = [
   `
   CREATE TABLE purged_ids (id TEXT PRIMARY KEY, board TEXT NOT NULL);
   `,
+  // 3: B2. Each board's user schemas (R-SCHEMA-6), and files: the bytes under their SHA-256 (R-FILE-1), each person's
+  // own upload of them (R-FILE-3), and the messages that attach them (R-FILE-5). A reference grants read only while its
+  // message is on a board the person reads and is not deleted, so the read check joins messages.
+  `
+  CREATE TABLE schemas (
+    board TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    description TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (board, name, version)
+  );
+  CREATE TABLE files (sha256 TEXT PRIMARY KEY, size INTEGER NOT NULL, bytes BLOB NOT NULL, created_at INTEGER NOT NULL);
+  CREATE TABLE file_uploads (
+    sha256 TEXT NOT NULL,
+    person TEXT NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (sha256, person)
+  );
+  CREATE TABLE file_refs (sha256 TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (sha256, message_id));
+  `,
 ];
+
+// The user_version of a store with every migration applied.
+export const STORE_VERSION = MIGRATIONS.length;
 
 export class StartError extends Error {}
 
@@ -239,9 +266,9 @@ export class Store {
     return out;
   }
 
-  // Whether a board still has rows: messages, events or idempotency records.
+  // Whether a board still has rows: messages, events, idempotency records or schemas.
   boardHoldsData(name) {
-    return ['messages', 'events', 'idem'].some((t) => this.get(`SELECT 1 FROM ${t} WHERE board = ? LIMIT 1`, name) !== undefined);
+    return ['messages', 'events', 'idem', 'schemas'].some((t) => this.get(`SELECT 1 FROM ${t} WHERE board = ? LIMIT 1`, name) !== undefined);
   }
 
   // admin.mjs remove-board --purge: delete a board and everything on it, in one transaction (B1R-4). The deleted
@@ -254,7 +281,8 @@ export class Store {
       const top = this.get('SELECT MAX(pos) AS top FROM events WHERE board = ?', name)?.top;
       if (top !== null && top !== undefined) this.setMeta('watermark', Math.max(Number(this.meta('watermark', '0')), Number(top)));
       this.run('INSERT OR IGNORE INTO purged_ids (id, board) SELECT id, board FROM messages WHERE board = ?', name);
-      for (const t of ['messages', 'events', 'idem', 'grants']) counts[t] = Number(this.run(`DELETE FROM ${t} WHERE board = ?`, name).changes);
+      this.run('DELETE FROM file_refs WHERE message_id IN (SELECT id FROM messages WHERE board = ?)', name);
+      for (const t of ['messages', 'events', 'idem', 'schemas', 'grants']) counts[t] = Number(this.run(`DELETE FROM ${t} WHERE board = ?`, name).changes);
       counts.boards = Number(this.run('DELETE FROM boards WHERE name = ?', name).changes);
       return counts;
     });

@@ -1,5 +1,5 @@
 // test_messages.mjs — POST /boards/{b}/messages and GET /boards/{b}/messages/{id}: identity, the message object,
-// the argument rules a post has in B1, permissions and I-JSON (R-MSG-14).
+// the argument rules of a post, blocks and attachments, permissions and I-JSON (R-MSG-14).
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { testServer } from './testkit.mjs';
@@ -114,7 +114,7 @@ describe('a post', () => {
     assert.equal((await s.req('GET', '/events/head', { person: 'alice' })).body.cursor, head);
   });
 
-  test('R-SCHEMA-5, R-FILE-4: B1 holds no user schema or file, so a block or an attachment is refused, never stored', async () => {
+  test('R-SCHEMA-5, R-FILE-4: a block naming a schema the board lacks, or an attachment naming a file nobody uploaded, is refused, never stored', async () => {
     const block = await post({ body: { channel: 'b', blocks: [{ schema: 'nope@1', data: { n: 1 } }] } });
     assert.deepEqual([block.status, block.body.reason], [422, 'schema_not_found']);
     const file = await post({ body: { channel: 'b', attachments: [{ id: `file_${'0'.repeat(64)}` }] } });

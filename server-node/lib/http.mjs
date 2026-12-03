@@ -5,7 +5,7 @@
 //   2 auth        the bearer token (R-AUTH-1); the test control token works only under /test/ in test mode
 //                 (R-TEST-3, R-TEST-11), and a person's token never works there
 //   3 route       an unknown path, or a /test/ path on a server not in test mode, is 404 route_not_found (R-TEST-2)
-//   4 transport   a body over the limit is 413 request_too_large; a long-poll over the person's limit of open waits
+//   4 transport   a body over the limit is 413 request_too_large (proof_too_large on PUT /files); a long-poll over the person's limit of open waits
 //                 is 429 rate_limited with Retry-After (R2-2)
 //
 // Every response carries Rookery-Contract-Supported (R-VER-1), and every response to an accepted version inside the
@@ -25,10 +25,14 @@ export const WAIT_RETRY_AFTER_S = 1;
 
 const unauthenticated = (message, hint) => new ApiError('unauthenticated', message, hint);
 
-function readBody(req, limit) {
+const jsonTooLarge = (limit) => (size) => new ApiError('request_too_large', size === null ? `the body is over ${limit} bytes` : `the body is ${size} bytes; the limit is ${limit}`, 'send a smaller body');
+
+// Reads the body up to limit bytes. Past the limit it stops keeping bytes and refuses with tooLarge(size), size null
+// when only the bytes so far show it. PUT /files has its own limit and refusal (R-FILE-2).
+function readBody(req, limit, tooLarge = jsonTooLarge(limit)) {
   return new Promise((resolve, reject) => {
     const declared = Number(req.headers['content-length']);
-    if (declared > limit) return reject(new ApiError('request_too_large', `the body is ${declared} bytes; the limit is ${limit}`, 'send a smaller body'));
+    if (declared > limit) return reject(tooLarge(declared));
     const chunks = [];
     let size = 0;
     let over = false;
@@ -36,7 +40,7 @@ function readBody(req, limit) {
       size += c.length;
       if (size > limit) over = true;
       else chunks.push(c);
-      if (over) reject(new ApiError('request_too_large', `the body is over ${limit} bytes`, 'send a smaller body'));
+      if (over) reject(tooLarge(null));
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));
     // A client that hangs up mid-body ends the request silently; it is not a server error (B1R-9).
@@ -45,6 +49,30 @@ function readBody(req, limit) {
 }
 
 class ClientGone extends Error {}
+
+// A refusal is sent after the rest of the request body has been read and dropped, up to DRAIN_MAX_BYTES, so that a
+// client still sending a body too large for its route reads the 413 instead of a broken pipe. Past that, the refusal
+// goes at once and the connection closes.
+export const DRAIN_MAX_BYTES = 64 * 1024 * 1024;
+function drain(req) {
+  return new Promise((resolve) => {
+    if (Number(req.headers['content-length']) > DRAIN_MAX_BYTES) return resolve();
+    let size = 0;
+    const done = () => {
+      req.off('data', count);
+      resolve();
+    };
+    const count = (c) => {
+      size += c.length;
+      if (size > DRAIN_MAX_BYTES) done();
+    };
+    req.on('data', count);
+    req.once('end', done);
+    req.once('close', done);
+    req.once('error', done);
+    req.resume();
+  });
+}
 
 export function createHandler(app, routes) {
   const { state } = app;
@@ -82,12 +110,13 @@ export function createHandler(app, routes) {
     return { person: row.person };
   }
 
+  // body is a JSON value, or raw bytes (a Buffer) for GET /files.
   function send(res, version, status, body, headers = {}) {
     const h = { 'Content-Type': 'application/json', 'Rookery-Contract-Supported': supportedHeader(state.range), ...headers };
     if (version) Object.assign(h, deprecationHeaders(version, state.range, `${app.config.basePath}/meta`));
     if (!res.headersSent) {
       res.writeHead(status, h);
-      res.end(JSON.stringify(body));
+      res.end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
     }
   }
 
@@ -99,7 +128,7 @@ export function createHandler(app, routes) {
     }
     const headers = { ...err.headers };
     if (err.status === 401) headers['WWW-Authenticate'] = 'Bearer';
-    if (err.reason === 'request_too_large') headers.Connection = 'close';
+    if (err.reason === 'request_too_large' || err.reason === 'proof_too_large') headers.Connection = 'close';
     send(res, version, err.status, err.body(), headers);
   }
 
@@ -134,7 +163,7 @@ export function createHandler(app, routes) {
         try { params[k] = decodeURIComponent(v); } catch { params[k] = v; }
       }
       // Step 4: transport limits.
-      const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req, MAX_JSON_BYTES) : (req.resume(), null);
+      const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req, route.bodyLimit ?? MAX_JSON_BYTES, route.tooLarge) : (req.resume(), null);
       if (identity.person && route.waits?.(url.searchParams)) release = holdWait(identity.person);
       const closed = new AbortController();
       res.on('close', () => closed.abort());
@@ -142,14 +171,15 @@ export function createHandler(app, routes) {
         params,
         query: url.searchParams,
         body,
+        headers: req.headers,
         agent: req.headers['rookery-agent'],
         idempotencyKey: req.headers['idempotency-key'],
         signal: closed.signal,
       }, identity);
-      send(res, version, out.status, out.body, out.headers);
+      send(res, version, out.status, out.raw ?? out.body, out.headers);
     } catch (e) {
       if (e instanceof ClientGone) return void res.destroy();
-      if (!req.readableEnded) req.resume();
+      if (!req.readableEnded) await drain(req);
       sendError(res, version, e, req);
     } finally {
       release?.();

@@ -17,14 +17,15 @@
 // An op is { name, board?, perm?, body?, actor?, idempotent?, write?, idem?, args, run, replay? }:
 //   board       the name of the input param that holds the path board
 //   perm        the permission step 6 needs
-//   body        'json' when the op reads a JSON body; 'json?' when the body may be empty
+//   body        'json' when the op reads a JSON body; 'json?' when the body may be empty; 'raw' for the bytes as sent
 //   access      (ctx, input) => void, step 6 for boards named in parameters
 //   actor       false when the op names no actor (the test endpoints)
 //   idempotent  true when the op accepts Idempotency-Key
 //   write       true for a write
 //   idem        (ctx, args) => {kind, target, create}: the key's scope (R-IDEM-3)
 //   args        (ctx, input) => args, the argument checks of step 7
-//   run         (ctx, args) => {status, body, created?}; created is {objectId, cursor} for a create's record
+//   run         (ctx, args) => {status, body, raw?, headers?, created?}; raw is a Buffer sent in place of a JSON body;
+//               created is {objectId, cursor} for a create's record
 //   replay      (ctx, record) => {status, body}, for a create (R-IDEM-2)
 import { ApiError, fail, usage } from './errors.mjs';
 import { IJsonError, parseIJson } from './ijson.mjs';
@@ -55,7 +56,7 @@ export function parseBody(bytes) {
   return value;
 }
 
-// input: { params, query, body (bytes or a parsed object), agent, idempotencyKey, signal }
+// input: { params, query, body (bytes or a parsed object), headers, agent, idempotencyKey, signal }
 export async function runOp(app, op, input, identity) {
   const ctx = {
     app,
@@ -89,6 +90,7 @@ export async function runOp(app, op, input, identity) {
   let body;
   if (op.body === 'json') body = isBytes ? parseBody(raw) : raw;
   else if (op.body === 'json?') body = isBytes ? (raw && raw.length ? parseBody(raw) : {}) : raw;
+  else if (op.body === 'raw') body = raw ?? Buffer.alloc(0);
   let key = null;
   if (op.idempotent && input.idempotencyKey !== undefined && input.idempotencyKey !== null) {
     if (typeof input.idempotencyKey !== 'string' || !IDEM_RE.test(input.idempotencyKey)) usage('invalid idempotency key', 'a key matches ^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$');

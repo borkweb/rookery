@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 import { hashToken } from './lib/config.mjs';
+import { STORE_VERSION } from './lib/store.mjs';
 import { CONTROL, PROBE, productionConfig, RESET, scratchDir, spawnServer, start, testModeConfig, testServer } from './testkit.mjs';
 
 // A refused start resolves to its error; a start that should have been refused is stopped and resolves to null.
@@ -238,7 +239,7 @@ describe('start-up refusals (R-TEST-10), each a non-zero exit', () => {
     await b.stop();
     const db = new DatabaseSync(cfg.store);
     try {
-      assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 2);
+      assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), STORE_VERSION);
       assert.equal(db.prepare("SELECT value FROM store_meta WHERE key = 'test_marker'").get().value, 'rookery-server-node test store');
     } finally {
       db.close();
