@@ -24,8 +24,15 @@ function syncConfig(store, config) {
       store.run('INSERT INTO persons (person, display_name) VALUES (?, ?)', p.person, p.displayName);
       for (const h of p.tokenHashes) store.run('INSERT INTO tokens (hash, person) VALUES (?, ?)', h, p.person);
     }
+    // A board that leaves the config while it still holds data would hand that data to whoever gets the name next, so
+    // the start is refused (B1R-4). An empty board just goes.
     const keep = new Set(config.boards.map((b) => b.name));
-    for (const r of store.all('SELECT name FROM boards')) if (!keep.has(r.name)) store.run('DELETE FROM boards WHERE name = ?', r.name);
+    const dropped = store.all('SELECT name FROM boards').map((r) => r.name).filter((n) => !keep.has(n));
+    const full = dropped.filter((n) => store.boardHoldsData(n));
+    if (full.length) {
+      throw new StartError(`refusing to start: the config drops ${full.length === 1 ? 'board' : 'boards'} ${full.join(', ')}, which still ${full.length === 1 ? 'holds' : 'hold'} messages or events; put ${full.length === 1 ? 'it' : 'them'} back in the config, or delete ${full.length === 1 ? 'its' : 'their'} data with: node server-node/admin.mjs remove-board <name> --config <file> --purge`);
+    }
+    for (const n of dropped) store.run('DELETE FROM boards WHERE name = ?', n);
     for (const b of config.boards) {
       store.run(
         'INSERT INTO boards (name, title, team, description) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET title = excluded.title, team = excluded.team, description = excluded.description',
@@ -47,7 +54,12 @@ export function createApp(config) {
   }
   if (!config.store) throw new StartError('the config names no store; set store, or pass --store <path>');
   const store = new Store(config.store, { testMode: config.testMode });
-  if (!config.testMode) syncConfig(store, config);
+  try {
+    if (!config.testMode) syncConfig(store, config);
+  } catch (e) {
+    store.close();
+    throw e;
+  }
   const state = {
     testMode: config.testMode,
     serverName: config.serverName,
@@ -95,8 +107,6 @@ function parseArgs(argv) {
 }
 
 async function main() {
-  // The store and the files beside it are readable by this user only (R-IDEM-9 at rest).
-  process.umask(0o077);
   try {
     const args = parseArgs(process.argv.slice(2));
     const config = loadConfig(args.config);

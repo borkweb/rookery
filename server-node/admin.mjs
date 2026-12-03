@@ -6,14 +6,22 @@
 //   node server-node/admin.mjs add-token --config <file> --person <person> [--token <token>]
 //   node server-node/admin.mjs add-board --config <file> --board <name> --team <team> [--title <text>] [--description <text>]
 //   node server-node/admin.mjs grant --config <file> --board <name> --person <person|*> --perms <read,write,...>
-//   node server-node/admin.mjs set-control-token --config <file> [--token <token>]
+//   node server-node/admin.mjs set-control-token --config <file> [--token -]
+//   node server-node/admin.mjs remove-board <name> --config <file> [--store <path>] [--purge]
 //
 // add-token and set-control-token make a random token when --token is not given, print it once, and store only its
-// SHA-256 hash. A token is never written to the file.
+// SHA-256 hash. A token is never written to the file. `--token -` reads the token from standard input, so it stays out
+// of the process list and the shell history. A literal `--token <token>` works too, for fixed test tokens only.
+//
+// remove-board takes a board out of the config. A board that still holds messages or events needs --purge, which
+// deletes them from the store with the board's idempotency records and grants. The server must be stopped: it holds
+// the store's lock.
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BOARD_RE, checkConfig, ConfigError, hashToken, MIN_CONTROL_TOKEN_CHARS, PERMS, PERSON_RE, SERVER_RE } from './lib/config.mjs';
+import { StartError, Store } from './lib/store.mjs';
 
 const MIN_TOKEN_CHARS = 16;
 const newToken = () => randomBytes(32).toString('base64url');
@@ -24,6 +32,8 @@ function parse(argv) {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === '--test-mode') o.testMode = true;
+    else if (a === '--purge') o.purge = true;
+    else if (!a.startsWith('--') && cmd === 'remove-board' && o.board === undefined) o.board = a;
     else if (a.startsWith('--') && i + 1 < rest.length) o[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = rest[++i];
     else throw new ConfigError(`unknown argument ${a}`);
   }
@@ -49,7 +59,13 @@ const need = (o, k) => {
   return o[k];
 };
 
-export function run(argv, out = (s) => process.stdout.write(s)) {
+// The token of --token: `-` reads it from standard input, without its final line break.
+function tokenOf(o, stdin) {
+  if (o.token !== '-') return o.token;
+  return stdin().replace(/\r?\n$/, '');
+}
+
+export function run(argv, out = (s) => process.stdout.write(s), { stdin = () => readFileSync(0, 'utf8') } = {}) {
   const o = parse(argv);
   if (o.cmd === 'init') {
     if (existsSync(o.config)) throw new ConfigError(`${o.config} exists`);
@@ -76,7 +92,7 @@ export function run(argv, out = (s) => process.stdout.write(s)) {
     case 'add-token': {
       const p = person(need(o, 'person'));
       if (!p) throw new ConfigError(`no person ${o.person}; run add-person first`);
-      const token = o.token ?? newToken();
+      const token = tokenOf(o, stdin) ?? newToken();
       if ([...token].length < MIN_TOKEN_CHARS || /\s/.test(token)) throw new ConfigError(`a token needs at least ${MIN_TOKEN_CHARS} characters and no whitespace`);
       const hash = hashToken(token);
       if (cfg.persons.some((x) => (x.tokenHashes ?? []).includes(hash))) throw new ConfigError('that token is already in use');
@@ -107,15 +123,42 @@ export function run(argv, out = (s) => process.stdout.write(s)) {
       return;
     }
     case 'set-control-token': {
-      const token = o.token ?? newToken();
+      const token = tokenOf(o, stdin) ?? newToken();
       if ([...token].length < MIN_CONTROL_TOKEN_CHARS || /\s/.test(token)) throw new ConfigError(`the control token needs at least ${MIN_CONTROL_TOKEN_CHARS} characters and no whitespace (R-TEST-10)`);
       cfg.controlToken = { sha256: hashToken(token), chars: [...token].length };
       write(o.config, cfg);
       out(o.token ? 'set the control token\n' : `set the control token; it is shown once:\n${token}\n`);
       return;
     }
+    case 'remove-board': {
+      const name = need(o, 'board');
+      const path = o.store ?? checkConfig(cfg, dirname(o.config)).store;
+      if (path && existsSync(path)) {
+        let store;
+        try {
+          store = new Store(path, { testMode: !!cfg.testMode });
+        } catch (e) {
+          if (e instanceof StartError) throw new ConfigError(e.message.replace('refusing to start', 'cannot open the store'));
+          throw e;
+        }
+        try {
+          if (o.purge) {
+            const n = store.purgeBoard(name);
+            out(`purged board ${name}: ${n.messages} messages, ${n.events} events, ${n.idem} idempotency records, ${n.grants} grants\n`);
+          } else if (store.boardHoldsData(name)) {
+            throw new ConfigError(`board ${name} still holds messages or events; pass --purge to delete them with the board`);
+          }
+        } finally {
+          store.close();
+        }
+      }
+      cfg.boards = cfg.boards.filter((b) => b.name !== name);
+      write(o.config, cfg);
+      out(`removed board ${name} from ${o.config}\n`);
+      return;
+    }
     default:
-      throw new ConfigError(`unknown command ${o.cmd}; use init, add-person, add-token, add-board, grant or set-control-token`);
+      throw new ConfigError(`unknown command ${o.cmd}; use init, add-person, add-token, add-board, grant, set-control-token or remove-board`);
   }
 }
 

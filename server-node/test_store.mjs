@@ -1,23 +1,29 @@
 // test_store.mjs — tokens at rest (S-4, R-CLAIM-4, R-IDEM-9), the store's file modes, the migrations, and the
 // admin command that writes the configuration (S-5).
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { run as admin } from './admin.mjs';
-import { loadConfig } from './lib/config.mjs';
-import { CONTROL, PROBE, scratchDir, spawnServer, start, testModeConfig, TOKENS } from './testkit.mjs';
-import { client } from './testkit.mjs';
+import { checkConfig, loadConfig } from './lib/config.mjs';
+import { client, CONTROL, PROBE, productionConfig, scratchDir, spawnServer, start, testModeConfig, TOKENS } from './testkit.mjs';
 
 const files = (db) => [db, `${db}-wal`, `${db}-shm`].filter((f) => existsSync(f));
 
+// Runs fn with a scratch folder, and removes the folder however fn ends (B1R-13).
+async function withDir(fn) {
+  const { dir, cleanup } = scratchDir();
+  try {
+    return await fn(dir);
+  } finally {
+    cleanup();
+  }
+}
+
 describe('tokens at rest', () => {
-  test('S-4: the store holds no raw bearer or control token, and its files are readable by the owner only', async () => {
-    const { dir, cleanup } = scratchDir();
+  test('S-4: the store holds no raw bearer or control token, and its files are readable by the owner only', () => withDir(async (dir) => {
     const cfg = testModeConfig(dir);
     const s = await start(cfg);
-    await s.reset();
-    await s.req('POST', '/boards/alpha/messages', { person: 'alice', key: 'k', body: { channel: 'x', text: 'hello' } });
     const check = () => {
       const found = files(cfg.store);
       assert.ok(found.length >= 1);
@@ -27,22 +33,126 @@ describe('tokens at rest', () => {
         assert.equal(statSync(f).mode & 0o077, 0, `${f} mode ${(statSync(f).mode & 0o777).toString(8)}`);
       }
     };
-    check(); // while the server runs, with the WAL in place
-    await s.close();
+    try {
+      await s.reset();
+      await s.req('POST', '/boards/alpha/messages', { person: 'alice', key: 'k', body: { channel: 'x', text: 'hello' } });
+      check(); // while the server runs, with the WAL in place
+    } finally {
+      await s.close();
+    }
     check();
-    cleanup();
+  }));
+});
+
+describe('the store', () => {
+  test('B1R-15: the umask covers only the store file; the process umask is unchanged after a start', () => withDir(async (dir) => {
+    const before = process.umask(0o022);
+    const s = await start(testModeConfig(dir));
+    try {
+      assert.equal(process.umask(), 0o022);
+      assert.equal(statSync(join(dir, 'test.db')).mode & 0o077, 0);
+    } finally {
+      await s.close();
+      process.umask(before);
+    }
+  }));
+
+  test('B1R-6: commits are synchronous = FULL', () => withDir(async (dir) => {
+    const s = await start(testModeConfig(dir));
+    try {
+      assert.equal(Number(s.app.store.get('PRAGMA synchronous').synchronous), 2);
+    } finally {
+      await s.close();
+    }
+  }));
+
+  test('B1R-5: a second server on the same store exits non-zero and says the store is in use', () => withDir(async (dir) => {
+    const cfg = productionConfig(dir);
+    const first = await spawnServer(cfg, join(dir, 'a.json'));
+    try {
+      const e = await spawnServer(cfg, join(dir, 'b.json')).then(async (srv) => { await srv.stop(); return null; }, (x) => x);
+      assert.ok(e, 'the second server started');
+      assert.notEqual(e.code, 0);
+      assert.match(e.stderr, /in use by another process/);
+      assert.equal((await client(first.url)('GET', '/boards', { token: PROBE })).status, 200);
+    } finally {
+      await first.stop();
+    }
+  }));
+
+  test('B1R-15: a config with the reserved proof origins ci or runner is refused', () => {
+    for (const origins of [['server', 'ci'], ['server', 'runner']]) {
+      assert.throws(() => checkConfig({ serverName: 'x', proofPolicy: { origins } }), /reserved for later contract versions/);
+    }
+    assert.equal(checkConfig({ serverName: 'x', proofPolicy: { origins: ['server', 'client'] } }).proofPolicy.origins.length, 2);
   });
 });
 
+describe('a board that leaves the config (B1R-4)', () => {
+  test('B1R-4: dropping a board that holds messages stops the start; remove-board --purge deletes them, so a new grantee sees nothing', () => withDir(async (dir) => {
+    const file = join(dir, 'server.json');
+    const say = () => {};
+    const tokens = { alice: 'alice-token-000000000001', bob: 'bob-token-000000000001' };
+    admin(['init', '--config', file, '--server-name', 'acme', '--store', 'acme.db'], say);
+    for (const [person, token] of Object.entries(tokens)) {
+      admin(['add-person', '--config', file, '--person', person], say);
+      admin(['add-token', '--config', file, '--person', person, '--token', '-'], say, { stdin: () => `${token}\n` });
+    }
+    admin(['add-board', '--config', file, '--board', 'x', '--team', 'x'], say);
+    admin(['grant', '--config', file, '--board', 'x', '--person', 'alice', '--perms', 'read,write'], say);
+    const cfg = () => JSON.parse(readFileSync(file, 'utf8'));
+    const srv = async () => spawnServer({ ...cfg(), store: join(dir, 'acme.db') }, join(dir, 'start.json'));
+    // 1. alice posts to x.
+    let s = await srv();
+    let id;
+    try {
+      const p = await client(s.url)('POST', '/boards/x/messages', { token: tokens.alice, body: { channel: 'notes', text: 'alice private note' } });
+      assert.equal(p.status, 201);
+      id = p.body.message.id;
+    } finally {
+      await s.stop();
+    }
+    // 2. A config without x is refused, and the error names the board.
+    const without = cfg();
+    without.boards = [];
+    writeFileSync(file, JSON.stringify(without));
+    const e = await srv().then(async (x) => { await x.stop(); return null; }, (x) => x);
+    assert.ok(e, 'the server started without board x');
+    assert.notEqual(e.code, 0);
+    assert.match(e.stderr, /drops board x, which still holds messages/);
+    // remove-board without --purge refuses too; with --purge it deletes the board's rows.
+    assert.throws(() => admin(['remove-board', 'x', '--config', file], say), /--purge/);
+    const out = [];
+    admin(['remove-board', 'x', '--config', file, '--purge'], (l) => out.push(l));
+    // The refused start changed nothing, so alice's two grants on x are still in the store.
+    assert.match(out.join(''), /purged board x: 1 messages, 1 events, 0 idempotency records, 2 grants/);
+    // 3. The start without x now works; 4. x comes back with bob only, and holds nothing.
+    s = await srv();
+    await s.stop();
+    admin(['add-board', '--config', file, '--board', 'x', '--team', 'x'], say);
+    admin(['grant', '--config', file, '--board', 'x', '--person', 'bob', '--perms', 'read'], say);
+    s = await srv();
+    try {
+      const req = client(s.url);
+      const read = await req('GET', `/boards/x/messages/${id}`, { token: tokens.bob });
+      assert.deepEqual([read.status, read.body.reason], [404, 'message_not_found']);
+      const evs = await req('GET', '/events?boards=x', { token: tokens.bob });
+      assert.deepEqual([evs.status, evs.body.events], [200, []]);
+    } finally {
+      await s.stop();
+    }
+  }));
+});
+
 describe('admin.mjs', () => {
-  test('S-5, R-AUTH-5, R-PERM-1: init, add-person, add-token, add-board, grant and set-control-token write a config the server starts with', async () => {
-    const { dir, cleanup } = scratchDir();
+  test('S-5, R-AUTH-5, R-PERM-1, B1R-11: init, add-person, add-token, add-board, grant and set-control-token write a config the server starts with', () => withDir(async (dir) => {
     const file = join(dir, 'server.json');
     const out = [];
     const say = (s) => out.push(s);
     admin(['init', '--config', file, '--server-name', 'acme', '--store', 'acme.db'], say);
     admin(['add-person', '--config', file, '--person', 'probe', '--display-name', 'The Probe'], say);
-    admin(['add-token', '--config', file, '--person', 'probe', '--token', PROBE], say);
+    // B1R-11: --token - reads the token from standard input, without its line break.
+    admin(['add-token', '--config', file, '--person', 'probe', '--token', '-'], say, { stdin: () => `${PROBE}\n` });
     admin(['add-person', '--config', file, '--person', 'erin'], say);
     admin(['add-token', '--config', file, '--person', 'erin'], say);
     const erinToken = out.at(-1).trim().split('\n').at(-1);
@@ -66,15 +176,13 @@ describe('admin.mjs', () => {
       assert.deepEqual(boards.body, { server: 'acme', boards: [{ name: 'ops', ref: 'acme:ops', title: 'Ops', team: 'ops', permissions: { read: true, write: true, claim: true, resolve: false, manage: false } }] });
     } finally {
       await srv.stop();
-      cleanup();
     }
-  });
+  }));
 
-  test('S-5: set-control-token stores the hash and the length; a test-mode start accepts that token under /test/', async () => {
-    const { dir, cleanup } = scratchDir();
+  test('S-5, B1R-11: set-control-token reads the token from standard input, stores the hash and the length; a test-mode start accepts that token under /test/', () => withDir(async (dir) => {
     const file = join(dir, 'tm.json');
     admin(['init', '--config', file, '--server-name', 'test', '--test-mode'], () => {});
-    admin(['set-control-token', '--config', file, '--token', CONTROL], () => {});
+    admin(['set-control-token', '--config', file, '--token', '-'], () => {}, { stdin: () => `${CONTROL}\n` });
     assert.ok(!readFileSync(file, 'utf8').includes(CONTROL));
     const srv = await spawnServer(JSON.parse(readFileSync(file, 'utf8')), join(dir, 'copy.json'));
     try {
@@ -82,7 +190,6 @@ describe('admin.mjs', () => {
       assert.equal(r.status, 200);
     } finally {
       await srv.stop();
-      cleanup();
     }
-  });
+  }));
 });

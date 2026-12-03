@@ -60,6 +60,9 @@ export function checkLimits(limits) {
   return null;
 }
 
+// The origins that meta.schema.json reserves for later versions. A config may not set them (B1R-15).
+export const RESERVED_ORIGINS = ['ci', 'runner'];
+
 // Returns an error string, or null when the proof policy is valid (meta.schema.json#/$defs/proofPolicy).
 export function checkProofPolicy(p) {
   if (!p || typeof p !== 'object' || !Array.isArray(p.origins)) return 'proofPolicy.origins must be a list';
@@ -126,7 +129,7 @@ export function checkConfig(raw, baseDir = process.cwd()) {
   const range = checkRange(raw.contract);
   if (typeof range === 'string') bad(`contract: ${range}`);
   const proofPolicy = raw.proofPolicy ?? { origins: ['server'] };
-  const pp = checkProofPolicy(proofPolicy);
+  const pp = checkProofPolicy(proofPolicy) ?? (proofPolicy.origins.some((o) => RESERVED_ORIGINS.includes(o)) ? `proofPolicy.origins: ${RESERVED_ORIGINS.join(' and ')} are reserved for later contract versions; use server and client` : null);
   if (pp) bad(pp);
   const limits = raw.limits ?? {};
   if (typeof limits !== 'object' || Array.isArray(limits)) bad('limits must be an object');

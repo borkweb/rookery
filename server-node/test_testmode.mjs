@@ -1,8 +1,8 @@
 // test_testmode.mjs — test mode and both starts: the reset, the range rules, the clock, the write probe, the control
 // token's scope, the production fence and the start-up refusals.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 import { hashToken } from './lib/config.mjs';
 import { CONTROL, PROBE, productionConfig, RESET, scratchDir, spawnServer, start, testModeConfig, testServer } from './testkit.mjs';
@@ -193,47 +193,55 @@ describe('a production start', () => {
   });
 });
 
+// Runs fn with a scratch folder, and removes the folder however fn ends (B1R-13).
+async function withDir(fn) {
+  const { dir, cleanup } = scratchDir();
+  try {
+    return await fn(dir);
+  } finally {
+    cleanup();
+  }
+}
+
 describe('start-up refusals (R-TEST-10), each a non-zero exit', () => {
-  test('R-TEST-10: test mode with a control token shorter than 32 characters', async () => {
-    const { dir, cleanup } = scratchDir();
+  test('R-TEST-10: test mode with a control token shorter than 32 characters', () => withDir(async (dir) => {
     const cfg = testModeConfig(dir, { controlToken: { sha256: hashToken('short-control-token'), chars: 19 } });
     const e = await spawnServer(cfg, join(dir, 'c.json')).then(stopped, (x) => x);
-    cleanup();
     assert.ok(e, 'the server started');
     assert.notEqual(e.code, 0);
     assert.match(e.stderr, /at least 32 characters/);
-  });
+  }));
 
-  test('R-TEST-10: test mode on a store that holds data and has no marker', async () => {
-    const { dir, cleanup } = scratchDir();
+  test('R-TEST-10: test mode on a store that holds data and has no marker', () => withDir(async (dir) => {
     const prod = await spawnServer(productionConfig(dir, { store: join(dir, 'shared.db') }), join(dir, 'p.json'));
     await prod.stop();
     const e = await spawnServer(testModeConfig(dir, { store: join(dir, 'shared.db') }), join(dir, 't.json')).then(stopped, (x) => x);
-    cleanup();
     assert.ok(e, 'the server started');
     assert.notEqual(e.code, 0);
     assert.match(e.stderr, /holds data and has no test marker/);
-  });
+  }));
 
-  test('R-TEST-10: a production start on a store that has the test marker', async () => {
-    const { dir, cleanup } = scratchDir();
+  test('R-TEST-10: a production start on a store that has the test marker', () => withDir(async (dir) => {
     const tm = await spawnServer(testModeConfig(dir, { store: join(dir, 'shared.db') }), join(dir, 't.json'));
     await tm.stop();
     const e = await spawnServer(productionConfig(dir, { store: join(dir, 'shared.db') }), join(dir, 'p.json')).then(stopped, (x) => x);
-    cleanup();
     assert.ok(e, 'the server started');
     assert.notEqual(e.code, 0);
     assert.match(e.stderr, /has the test marker/);
-  });
+  }));
 
-  test('R-TEST-10: a fresh store starts in test mode and gets the marker; it restarts in test mode', async () => {
-    const { dir, cleanup } = scratchDir();
+  test('R-TEST-10: a fresh store starts in test mode and gets the marker with its first migration; it restarts in test mode', () => withDir(async (dir) => {
     const cfg = testModeConfig(dir);
     const a = await spawnServer(cfg, join(dir, 't.json'));
     await a.stop();
     const b = await spawnServer(cfg, join(dir, 't.json'));
     await b.stop();
-    assert.ok(readFileSync(cfg.store).includes('rookery-server-node test store'));
-    cleanup();
-  });
+    const db = new DatabaseSync(cfg.store);
+    try {
+      assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 1);
+      assert.equal(db.prepare("SELECT value FROM store_meta WHERE key = 'test_marker'").get().value, 'rookery-server-node test store');
+    } finally {
+      db.close();
+    }
+  }));
 });

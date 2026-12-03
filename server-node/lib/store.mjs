@@ -1,8 +1,9 @@
 // store.mjs — the server's SQLite store, through node:sqlite. Only this module opens the database.
 //
-// One process holds one connection. Every write runs as one synchronous BEGIN IMMEDIATE transaction with no await
-// inside it, so a write's checks and its changes are one atomic step, and writes commit in the order the event loop
-// runs them. A second process on the same file waits on busy_timeout; past it the request gets 503 unavailable.
+// One process holds one connection, and that connection holds the store's lock from start to exit (locking_mode
+// EXCLUSIVE), so a second process on the same file cannot start (B1R-5). Every write runs as one synchronous
+// BEGIN IMMEDIATE transaction with no await inside it, so a write's checks and its changes are one atomic step, and
+// writes commit in the order the event loop runs them.
 //
 // Migrations are an ordered list keyed by PRAGMA user_version. Later parts add tables with new entries; they never
 // change an applied one.
@@ -84,19 +85,40 @@ const MIGRATIONS = [
 
 export class StartError extends Error {}
 
+// How long a statement waits for a lock that another connection holds. The store's own lock is held from the start,
+// so only a start beside another process waits, and then fails.
+export const BUSY_TIMEOUT_MS = 250;
+
 const isBusy = (e) => e?.code === 'ERR_SQLITE_ERROR' && (e.errcode === 5 || e.errcode === 6 || /locked|busy/i.test(e.message));
 
 export class Store {
   constructor(path, { testMode }) {
     this.path = path;
-    // SQLite creates the -wal and -shm files later, with the process umask; owner-only from the start (R-IDEM-9).
-    process.umask(0o077);
-    this.db = new DatabaseSync(path);
-    this.db.exec('PRAGMA busy_timeout = 5000');
-    this.db.exec('PRAGMA journal_mode = WAL');
-    this.db.exec('PRAGMA synchronous = NORMAL');
     this.statements = new Map();
     this.inTx = false;
+    // The store can hold a raw claim token while its claim lasts (R-IDEM-9), so its file is readable by the server's
+    // user only. The umask covers only the creation of the file; SQLite gives the -wal file the mode of the database.
+    const umask = process.umask(0o077);
+    try {
+      this.db = new DatabaseSync(path);
+    } finally {
+      process.umask(umask);
+    }
+    this.protect();
+    try {
+      this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+      this.db.exec('PRAGMA locking_mode = EXCLUSIVE');
+      this.db.exec('PRAGMA journal_mode = WAL');
+      // FULL: a commit is on disk before its answer, so a power loss cannot drop an acknowledged write (B1R-6).
+      this.db.exec('PRAGMA synchronous = FULL');
+      // Take the lock now and keep it.
+      this.db.exec('BEGIN EXCLUSIVE');
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.close();
+      if (isBusy(e)) throw new StartError(`refusing to start: the store ${path} is in use by another process (another server, or admin.mjs); run one server for each store`);
+      throw e;
+    }
     const tables = this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
     const holdsData = tables.length > 0;
     const marked = tables.includes('store_meta') && this.db.prepare("SELECT 1 FROM store_meta WHERE key = 'test_marker'").get() !== undefined;
@@ -109,8 +131,7 @@ export class Store {
       this.db.close();
       throw new StartError(`refusing to start without test mode: the store ${path} has the test marker`);
     }
-    this.migrate();
-    if (testMode && !marked) this.run("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)", TEST_MARKER);
+    this.migrate({ testMode });
     this.protect();
   }
 
@@ -121,12 +142,15 @@ export class Store {
     for (const f of [this.path, `${this.path}-wal`, `${this.path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
   }
 
-  migrate() {
+  // A test-mode store gets its marker in the transaction of the first migration, so a crash cannot leave the tables
+  // without the marker (B1R-14).
+  migrate({ testMode }) {
     const have = Number(this.db.prepare('PRAGMA user_version').get().user_version);
     for (let v = have; v < MIGRATIONS.length; v++) {
       this.db.exec('BEGIN IMMEDIATE');
       try {
         this.db.exec(MIGRATIONS[v]);
+        if (v === 0 && testMode) this.db.prepare("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)").run(TEST_MARKER);
         this.db.exec(`PRAGMA user_version = ${v + 1}`);
         this.db.exec('COMMIT');
       } catch (e) {
@@ -206,6 +230,22 @@ export class Store {
       this.inTx = false;
     }
     return out;
+  }
+
+  // Whether a board still has rows: messages, events or idempotency records.
+  boardHoldsData(name) {
+    return ['messages', 'events', 'idem'].some((t) => this.get(`SELECT 1 FROM ${t} WHERE board = ? LIMIT 1`, name) !== undefined);
+  }
+
+  // admin.mjs remove-board --purge: delete a board and everything on it, in one transaction (B1R-4). Later parts that
+  // add tables with a board column add them here.
+  purgeBoard(name) {
+    return this.write(() => {
+      const counts = {};
+      for (const t of ['messages', 'events', 'idem', 'grants']) counts[t] = Number(this.run(`DELETE FROM ${t} WHERE board = ?`, name).changes);
+      counts.boards = Number(this.run('DELETE FROM boards WHERE name = ?', name).changes);
+      return counts;
+    });
   }
 
   // POST /test/reset: delete every row of every table except the store's own meta (R-TEST-4).

@@ -59,7 +59,7 @@ The server reads one JSON file at start, and never changes it. `admin.mjs` write
 | `testMode` | Start in test mode (R-TEST-1). Only this key turns test mode on. | `false` |
 | `controlToken` | `{sha256, chars}`: the SHA-256 hex of the test control token and its length in characters. Required in test mode. | none |
 | `contract` | The published range: `minimum`, and optionally the four deprecation fields (R-VER-14). | `{minimum: "0.2.0"}` |
-| `proofPolicy` | `{origins: [...]}`, from `server` and `client`. | `{origins: ["server"]}` |
+| `proofPolicy` | `{origins: [...]}`, from `server` and `client`. `ci` and `runner` are reserved for later contract versions, and a config that names them is refused. | `{origins: ["server"]}` |
 | `limits` | Overrides of the meta limits, inside the bounds of `meta.schema.json`. | the values of the fixtures |
 | `persons` | `[{person, displayName?, tokenHashes: [sha256 hex]}]`. Ignored in test mode. | `[]` |
 | `boards` | `[{name, title, team, description?, grants: {<person or *>: [permissions]}}]`. Ignored in test mode. | `[]` |
@@ -69,22 +69,38 @@ the token has the 32 characters that R-TEST-10 asks for.
 
 In test mode the server accepts only the tokens that `POST /test/reset` creates, plus the control token under
 `/test/`. Without test mode, the persons, tokens, boards and grants in the config replace the ones in the store at
-each start.
+each start. A board that leaves the config goes from the store only while it holds no messages or events. If it still
+holds some, the start is refused, with exit code 2 and the board's name, because a board that comes back under the same
+name would otherwise show its old messages to its new grantees. Put the board back, or delete its data with
+`admin.mjs remove-board <name> --purge`. Test: `test_store.mjs`, "a board that leaves the config".
 
 ## admin.mjs
 
 ```sh
 node server-node/admin.mjs init --config <file> [--server-name <name>] [--store <path>] [--test-mode]
 node server-node/admin.mjs add-person --config <file> --person <person> [--display-name <text>]
-node server-node/admin.mjs add-token --config <file> --person <person> [--token <token>]
+node server-node/admin.mjs add-token --config <file> --person <person> [--token -]
 node server-node/admin.mjs add-board --config <file> --board <name> --team <team> [--title <text>] [--description <text>]
 node server-node/admin.mjs grant --config <file> --board <name> --person <person|*> --perms <read,write,claim,resolve,manage>
-node server-node/admin.mjs set-control-token --config <file> [--token <token>]
+node server-node/admin.mjs set-control-token --config <file> [--token -]
+node server-node/admin.mjs remove-board <name> --config <file> [--store <path>] [--purge]
 ```
 
-`add-token` and `set-control-token` make a random token when `--token` is not given, and print it once. The file
-keeps only the hash. `set-control-token` refuses a token shorter than 32 characters. Every command checks the whole
-config before it writes the file, with mode 0600. Restart the server after a change.
+`add-token` and `set-control-token` make a random token when `--token` is not given, and print it once. `--token -`
+reads the token from standard input instead, so it shows in no process list and no shell history:
+
+```sh
+printf '%s' "$TOKEN" | node server-node/admin.mjs add-token --config <file> --person <person> --token -
+```
+
+The file keeps only the hash. `set-control-token` refuses a token shorter than 32 characters. A literal
+`--token <token>` also works; use it only for fixed test tokens, such as the fixture literals of the CI configs.
+
+`remove-board` takes a board out of the config. A board that still holds messages or events needs `--purge`, which
+deletes them from the store, with the board's idempotency records and grants, in one transaction. Stop the server
+first: it holds the store's lock.
+
+Every command checks the whole config before it writes the file, with mode 0600. Restart the server after a change.
 
 ## The probe person
 
@@ -94,8 +110,11 @@ own store, with one probe person. `server-node/ci/production.json` configures it
 ```sh
 node server-node/admin.mjs init --config server-node/ci/production.json --server-name test --store production.db
 node server-node/admin.mjs add-person --config server-node/ci/production.json --person probe
-node server-node/admin.mjs add-token --config server-node/ci/production.json --person probe --token probe-token-000000000001
+printf '%s' probe-token-000000000001 | node server-node/admin.mjs add-token --config server-node/ci/production.json --person probe --token -
 ```
+
+The token is the literal `probe-token-000000000001` because the fixture `test-mode-fence` sends it; any other server
+takes a random token, or one from standard input.
 
 Test: `test_testmode.mjs`, "a production start".
 
@@ -108,8 +127,8 @@ its config, and accepts only the tokens that a reset creates, so no production t
 
 ## The test marker and the control token (R-TEST-10)
 
-On its first start in test mode, the server writes the row `test_marker` into the table `store_meta`
-(`lib/store.mjs`). It refuses, with exit code 2:
+On its first start in test mode, the server writes the row `test_marker` into the table `store_meta`, in the same
+transaction as the first migration, so a crash cannot leave the tables without the marker (`lib/store.mjs`). It refuses, with exit code 2:
 
 - to start in test mode on a store that has tables and no marker;
 - to start without test mode on a store that has the marker;
@@ -136,14 +155,17 @@ The store and the config hold bearer tokens and the control token only as SHA-25
 `controlToken.sha256`). From B3 on, the claim token of a task is stored only as a hash too, and the raw claim token
 lives only in the claim's idempotency record (`idem.raw_token`) while the claim lasts.
 
-Because the store can hold that raw token, its files get the protection of a bearer token at rest: the server sets
-its umask to 077, so the database and its `-wal` and `-shm` files are mode 0600, readable only by the server's user.
+Because the store can hold that raw token, its files get the protection of a bearer token at rest: the server creates
+the database with mode 0600, readable only by the server's user, and sets that mode again at each start. The umask of
+077 covers only the creation of the database file, not the whole process. SQLite gives the `-wal` file the mode of the
+database.
 `admin.mjs` writes the config with mode 0600 too. Test: `test_store.mjs`, which reads the store files and the config
 and finds no raw token, and checks the file modes.
 
 ## Workers and connections
 
-server-node is one process with one SQLite connection, in WAL mode. Every write is one synchronous
+server-node is one process with one SQLite connection, in WAL mode with `synchronous = FULL`, so a commit is on disk
+before its answer and a power loss cannot drop an acknowledged write. Every write is one synchronous
 `BEGIN IMMEDIATE` transaction with no `await` inside it (`Store.write` refuses an async function). The event loop
 therefore runs writes one after another, and each write's checks and changes are one atomic step:
 
@@ -162,8 +184,10 @@ the events after the head of its last empty page, so 100 waiters over a long log
 (`test_longpoll_load.mjs`). When a pull reaches the 100,000-position cap before the head, it answers with the events it
 found, `more: true`, and a cursor at the position where it stopped, so the client continues without a gap.
 
-A second process on the same store waits up to `busy_timeout` (5 s) for the write lock; past that, the request gets
-`503 unavailable` with `Retry-After: 1`. Run one server process for each store.
+The connection holds the store's lock from start to exit (`locking_mode = EXCLUSIVE`). A second server, or
+`admin.mjs remove-board`, on the same store waits `busy_timeout` (250 ms) and then refuses to start, with exit code 2
+and the message that the store is in use. So no other process can hold a lock that stalls this one. Test:
+`test_store.mjs`, "a second server on the same store".
 
 ## Event retention and pruning
 
@@ -207,7 +231,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VER-13 | expected failure | Expected failure (S-1): server-node does not serve shared tasks, so it does not conform to 0.3.0. |
 | R-VER-14 | B1 | test_testmode.mjs; fixture `range-rules` |
 | R-TIME-1 | B1 | test_messages.mjs |
-| R-TIME-2 | B1 | test_events.mjs |
+| R-TIME-2 | B1 | test_events.mjs (partial: `wait` and `ms`; the rule's own test, `leaseMs: "30m"` on a claim, comes with B3) |
 | R-TIME-3 | client | Client rule. The server issues opaque `c<n>` cursors. |
 | R-TIME-4 | B1 | test_testmode.mjs |
 | R-TIME-5 | B1 | test_events.mjs (the event order); thread and task orders come with B2 and B3 |
