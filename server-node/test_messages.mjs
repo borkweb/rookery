@@ -191,6 +191,20 @@ describe('I-JSON (R-MSG-14), a B1 criterion', () => {
     assert.deepEqual(Object.entries(l.body.message.labels), [['a', '3'], ['b', '2']]);
   });
 
+  test('labels as rows: their order survives a change, an unset and a set again, and a removed value leaves the store', async () => {
+    const id = (await post({ body: { channel: 'l/order', text: 'x', labels: { b: '1', a: 'secret-1', c: 'p', 9: 'n' } } })).body.message.id;
+    const label = (body) => s.req('POST', `/boards/alpha/messages/${id}/labels`, { person: 'alice', body });
+    const entries = async () => Object.entries((await s.req('GET', `/boards/alpha/messages/${id}`, { person: 'alice' })).body.message.labels);
+    assert.deepEqual(await entries(), [['9', 'n'], ['b', '1'], ['a', 'secret-1'], ['c', 'p']]);
+    assert.equal((await label({ set: { a: 'secret-2' } })).status, 200);
+    assert.deepEqual(await entries(), [['9', 'n'], ['b', '1'], ['a', 'secret-2'], ['c', 'p']], 'a changed value keeps its place');
+    assert.equal((await label({ unset: ['b'] })).status, 200);
+    assert.equal((await label({ set: { b: '2' } })).status, 200);
+    assert.deepEqual(await entries(), [['9', 'n'], ['a', 'secret-2'], ['c', 'p'], ['b', '2']], 'a key set again goes last');
+    const stored = (v) => Number(s.app.store.get('SELECT COUNT(*) AS n FROM label_values WHERE value = ?', v).n);
+    assert.deepEqual([stored('secret-1'), stored('secret-2'), stored('1')], [0, 1, 0]);
+  });
+
   test('R-MSG-14: U+2028 and U+2029 are accepted and written back as themselves', async () => {
     const r = await post({ raw: '{"channel":"j","text":"a\\u2028b\\u2029c"}' });
     assert.equal(r.status, 201);

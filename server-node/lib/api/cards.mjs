@@ -4,6 +4,7 @@
 import { iso } from '../clock.mjs';
 import { BOARD_RE } from '../config.mjs';
 import { fail, usage } from '../errors.mjs';
+import { defineLabel, labelOf, labelSql, replaceLabels, setLabels } from '../labels.mjs';
 import { boardRow, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
 import { checkProofList, cut, machineOf, MAX_ATTACHMENTS, MAX_PROOF_ITEMS, prepareProof } from '../proof.mjs';
 import { PERSON_RE, personOf, qualifiedNeeds, taskOf, taskRow } from '../tasks.mjs';
@@ -152,7 +153,7 @@ function writeCard(ctx, a) {
 // R-SOURCE-2: the same content changes nothing; other content replaces the block and the text, and sets rookery.status
 // and rookery.inbox, in one step with one message.edited.
 function updateSourceCard(ctx, old, a, block, text) {
-  const labels = JSON.parse(old.labels);
+  const labels = old.labels;
   const was = labels['rookery.inbox'];
   // A closed card stays closed unless the update asks again.
   const inbox = a.ask ? 'open' : (was === 'done' ? 'done' : undefined);
@@ -162,7 +163,8 @@ function updateSourceCard(ctx, old, a, block, text) {
   if (inbox === undefined) delete labels['rookery.inbox'];
   else labels['rookery.inbox'] = inbox;
   const forPerson = labels['rookery.for'] ?? personOf(old.by);
-  ctx.store.run('UPDATE messages SET text = ?, blocks = ?, labels = ?, revision = revision + 1, inbox_for = ? WHERE id = ?', text, JSON.stringify([block]), JSON.stringify(labels), inbox === 'open' ? forPerson : null, old.id);
+  replaceLabels(ctx.store, old.seq, labels);
+  ctx.store.run('UPDATE messages SET text = ?, blocks = ?, revision = revision + 1, inbox_for = ? WHERE id = ?', text, JSON.stringify([block]), inbox === 'open' ? forPerson : null, old.id);
   const next = messageRow(ctx.store, old.id);
   const pos = emit(ctx, { type: 'message.edited', board: ctx.board, row: next });
   return { status: 200, body: { ref: qualify(ctx, ctx.board, next.id), message: messageOf(next), cursor: cursorOf(pos) } };
@@ -170,12 +172,11 @@ function updateSourceCard(ctx, old, a, block, text) {
 
 // Closes a card: rookery.inbox=done, and rookery.choice when the answer is an option label; one labels.changed.
 function closeCard(ctx, row, answer) {
-  const labels = JSON.parse(row.labels);
   const set = { 'rookery.inbox': 'done' };
   const options = JSON.parse(row.blocks)[0]?.data?.ask?.options ?? [];
   if (answer !== null && options.some((o) => o.label === answer)) set['rookery.choice'] = answer;
-  for (const [k, v] of Object.entries(set)) labels[k] = v;
-  ctx.store.run('UPDATE messages SET labels = ?, inbox_for = NULL WHERE id = ?', JSON.stringify(labels), row.id);
+  setLabels(ctx.store, row.seq, set);
+  ctx.store.run('UPDATE messages SET inbox_for = NULL WHERE id = ?', row.id);
   const next = messageRow(ctx.store, row.id);
   emit(ctx, { type: 'labels.changed', board: row.board, row: next, payload: { set, unset: [] } });
   return next;
@@ -189,13 +190,13 @@ function replyTo(ctx, row, text) {
 }
 
 // Who an item waits on (R-INBOX-2).
-const cardFor = (row) => JSON.parse(row.labels)['rookery.for'] ?? personOf(row.by);
+const cardFor = (row) => row.labels['rookery.for'] ?? personOf(row.by);
 
 function resolveItem(ctx, a) {
   const row = a.id ? messageRow(ctx.store, a.id) : null;
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes');
-  const labels = JSON.parse(row.labels);
+  const labels = row.labels;
   if (Object.hasOwn(labels, 'rookery.source')) fail('source_card', `${row.id} is a source card of ${labels['rookery.source']}`, 'answer it in its source tool, which closes the card');
   const t = row.re ? null : taskRow(ctx.store, row.id);
   const isTask = t && t.state === 'blocked' && t.block_kind === 'person';
@@ -226,7 +227,7 @@ function closeSourceCard(ctx, a) {
   if (!row) fail('message_not_found', `no source card ${a.key.source}:${a.key.ref} on ${ctx.board}`, 'check source and sourceRef');
   if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted card takes no writes');
   if (row.by !== ctx.actor) fail('message_not_owned', `${row.id} was written by ${row.by}`, 'only the card\'s source actor closes it');
-  if (JSON.parse(row.labels)['rookery.inbox'] === 'done') return { status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(ctx.store.head()), replayed: true } };
+  if (labelOf(ctx.store, row.seq, 'rookery.inbox') === 'done') return { status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(ctx.store.head()), replayed: true } };
   const text = a.answer ?? a.note;
   if (text) replyTo(ctx, row, text);
   const next = closeCard(ctx, row, a.answer ?? null);
@@ -241,10 +242,20 @@ function inbox(ctx, a) {
     const boards = a.boards ?? ctx.store.all('SELECT name FROM boards ORDER BY seq').map((r) => r.name).filter((b) => permissionsOf(ctx.store, b, ctx.person).read);
     if (!boards.length) return { status: 200, body: { items: [], cursor } };
     const inB = `IN (${boards.map(() => '?').join(', ')})`;
-    const repo = a.repo ? " AND json_extract(m.labels, '$.repo') = ?" : '';
-    const rp = a.repo ? [a.repo] : [];
+    const repo = a.repo ? ` AND ${labelSql('m.seq')}` : '';
+    const rp = a.repo ? ['repo', a.repo] : [];
+    // The labels of every card, in one read.
+    const cardLabels = new Map();
+    for (const r of ctx.store.all(
+      `SELECT l.msg, l.key, v.value FROM messages m JOIN message_labels l ON l.msg = m.seq JOIN label_values v ON v.id = l.kv
+       WHERE m.inbox_for = ? AND m.board ${inB}${repo} ORDER BY l.msg, l.rowid`,
+      ctx.person, ...boards, ...rp,
+    )) {
+      if (!cardLabels.has(r.msg)) cardLabels.set(r.msg, {});
+      defineLabel(cardLabels.get(r.msg), r.key, r.value);
+    }
     const cards = ctx.store.all(`SELECT m.* FROM messages m WHERE m.inbox_for = ? AND m.board ${inB}${repo} ORDER BY m.seq`, ctx.person, ...boards, ...rp)
-      .map((m) => ({ seq: Number(m.seq), item: cardItem(ctx, m) }));
+      .map((m) => ({ seq: Number(m.seq), item: cardItem(ctx, m, cardLabels.get(m.seq) ?? {}) }));
     const blocked = ctx.store.all(`SELECT m.*, t.owner AS t_owner, t.reason AS t_reason FROM tasks t JOIN messages m ON m.id = t.id WHERE t.owner_person = ? AND t.state = 'blocked' AND t.block_kind = 'person' AND t.board ${inB}${repo} ORDER BY m.seq`, ctx.person, ...boards, ...rp)
       .map((m) => ({ seq: Number(m.seq), item: taskItem(ctx, m, 'task') }));
     const stuckRows = ctx.store.all(
@@ -270,8 +281,7 @@ function inbox(ctx, a) {
   });
 }
 
-function cardItem(ctx, m) {
-  const labels = JSON.parse(m.labels);
+function cardItem(ctx, m, labels) {
   const ask = JSON.parse(m.blocks)[0]?.data?.ask ?? {};
   return {
     id: qualify(ctx, m.board, m.id), type: 'card', board: m.board, channel: m.channel, by: m.by, for: m.inbox_for, createdAt: iso(Number(m.created_at)),

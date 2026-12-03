@@ -7,6 +7,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { iso } from './clock.mjs';
 import { fail } from './errors.mjs';
+import { setLabel } from './labels.mjs';
 import { emit, messageOf, messageRow, qualify } from './model.mjs';
 
 export const FINISHED = new Set(['completed', 'failed', 'canceled']);
@@ -70,13 +71,9 @@ export function rootView(ctx, row, now = ctx.now) {
   return { message: viewMessage(ctx, row, now), task: t ? taskOf(ctx, t, now) : undefined };
 }
 
-// Sets board.task on the root to the stored state, before the event that reports it (R-EVT-12).
-function setLabel(ctx, id, state) {
-  const row = messageRow(ctx.store, id);
-  const labels = JSON.parse(row.labels);
-  labels['board.task'] = state;
-  ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(labels), id);
-  return messageRow(ctx.store, id);
+// Sets board.task on the root to the stored state, before the event that reports it (R-EVT-12): one label row.
+function setTaskLabel(ctx, id, state) {
+  setLabel(ctx.store, Number(ctx.store.get('SELECT seq FROM messages WHERE id = ?', id).seq), 'board.task', state);
 }
 
 // Emits one task event on the task's board with its root as stored now.
@@ -91,7 +88,7 @@ export function setState(ctx, t, state, set = {}) {
   const cols = { state, ...set };
   const keys = Object.keys(cols);
   ctx.store.run(`UPDATE tasks SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => cols[k]), t.id);
-  setLabel(ctx, t.id, state);
+  setTaskLabel(ctx, t.id, state);
   // A need that becomes failed or canceled, or stops being so, moves the count of its waiting tasks (R-NEEDS-4). An open
   // task has at most MAX_WAITERS of them.
   const was = BAD.has(t.state);

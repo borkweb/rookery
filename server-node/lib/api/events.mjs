@@ -3,6 +3,7 @@
 // One server-wide order: an event's position is its cursor `c<pos>` (R-EVT-2, R-TIME-3). A pull reads the head and
 // its page in one snapshot, so the page and its cursor agree (R-EVT-4). A long-poll holds no transaction while it
 // waits; each commit wakes it to read again (R-EVT-7).
+import { labelSql } from '../labels.mjs';
 import { fail, usage } from '../errors.mjs';
 import { BOARD_RE } from '../config.mjs';
 import { boardRow, CURSOR_RE, cursorOf, eventOf, MESSAGE_ID_RE, permissionsOf, posOf } from '../model.mjs';
@@ -59,8 +60,8 @@ function filterSql(ctx, a) {
   // R-LABEL-6: each key equals its value on the message itself (as stored right after the event) or on its root now.
   // Label keys match ^[a-z0-9][a-z0-9_.-]{0,63}$, and the JSON path is a parameter.
   for (const [k, v] of a.labels) {
-    where.push('e.message IS NOT NULL AND (json_extract(e.message, ?) = ? OR json_extract(m.labels, ?) = ?)');
-    params.push(`$.labels."${k}"`, v, `$."${k}"`, v);
+    where.push(`e.message IS NOT NULL AND (json_extract(e.message, ?) = ? OR ${labelSql('m.seq')})`);
+    params.push(`$.labels."${k}"`, v, k, v);
   }
   return { sql: `SELECT e.* FROM events e LEFT JOIN messages m ON m.id = e.root_id WHERE e.pos > ? AND e.pos <= ? AND ${where.join(' AND ')} ORDER BY e.pos LIMIT ?`, params };
 }

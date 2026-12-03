@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 import { run as admin } from './admin.mjs';
 import { checkConfig, loadConfig } from './lib/config.mjs';
-import { STORE_VERSION } from './lib/store.mjs';
+import { labelsOf } from './lib/labels.mjs';
+import { MIGRATIONS, Store, STORE_VERSION, TEST_MARKER } from './lib/store.mjs';
 import { client, CONTROL, PROBE, productionConfig, scratchDir, spawnServer, start, testModeConfig, TOKENS } from './testkit.mjs';
 
 const files = (db) => [db, `${db}-wal`, `${db}-shm`].filter((f) => existsSync(f));
@@ -117,6 +118,31 @@ describe('the store', () => {
     db = new DatabaseSync(cfg.store);
     assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 99);
     db.close();
+  }));
+
+  test('a B2 store (version 3) moves its message labels into label rows, in their order, and drops messages.labels', () => withDir(async (dir) => {
+    const path = join(dir, 'b2.db');
+    const db = new DatabaseSync(path);
+    MIGRATIONS.slice(0, 3).forEach((m) => db.exec(m));
+    db.prepare("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)").run(TEST_MARKER);
+    db.exec('PRAGMA user_version = 3');
+    const add = db.prepare("INSERT INTO messages (id, board, channel, text, by, labels, created_at) VALUES (?, 'alpha', 'c', 't', 'alice', ?, 0)");
+    add.run('msg_00000000000a', JSON.stringify({ b: '2', a: '1', c: 'p', 9: 'n' }));
+    add.run('msg_00000000000b', JSON.stringify({ a: '1' }));
+    add.run('msg_00000000000c', '{}');
+    db.close();
+    const store = new Store(path, { testMode: true });
+    try {
+      assert.equal(Number(store.get('PRAGMA user_version').user_version), STORE_VERSION);
+      const seq = (id) => store.get('SELECT seq FROM messages WHERE id = ?', id).seq;
+      assert.deepEqual(Object.entries(labelsOf(store, seq('msg_00000000000a'))), [['9', 'n'], ['b', '2'], ['a', '1'], ['c', 'p']]);
+      assert.deepEqual(labelsOf(store, seq('msg_00000000000b')), { a: '1' });
+      assert.deepEqual(labelsOf(store, seq('msg_00000000000c')), {});
+      assert.equal(Number(store.get('SELECT COUNT(*) AS n FROM label_values').n), 4, 'a:1 is stored once');
+      assert.equal(store.all('PRAGMA table_info(messages)').some((c) => c.name === 'labels'), false);
+    } finally {
+      store.close();
+    }
   }));
 
   test('a delete or a purge finds the file references of a message through an index, not a scan of file_refs', () => withDir(async (dir) => {

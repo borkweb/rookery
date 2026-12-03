@@ -6,7 +6,8 @@
 import { simpleFold } from '../../../client/lib/casefold.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
-import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, newMessageId, permissionsOf, qualify, SEGMENT_RE } from '../model.mjs';
+import { defineLabel, hasLabel, labelSql, setLabels, unsetLabel } from '../labels.mjs';
+import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, messageRows, newMessageId, permissionsOf, qualify, SEGMENT_RE } from '../model.mjs';
 import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
@@ -114,10 +115,11 @@ export function blockSummary(b) {
 export function insertMessage(ctx, m) {
   let id = m.id;
   if (!id) do id = newMessageId(ctx.now); while (idTaken(ctx.store, id));
-  ctx.store.run(
-    'INSERT INTO messages (id, board, channel, text, re, reply_to, by, labels, attachments, blocks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    id, ctx.board, m.channel, m.text, m.re ?? null, m.replyTo ?? null, ctx.actor, JSON.stringify(m.labels ?? {}), JSON.stringify(m.attachments ?? []), JSON.stringify(m.blocks ?? []), ctx.now,
-  );
+  const seq = ctx.store.run(
+    'INSERT INTO messages (id, board, channel, text, re, reply_to, by, attachments, blocks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, ctx.board, m.channel, m.text, m.re ?? null, m.replyTo ?? null, ctx.actor, JSON.stringify(m.attachments ?? []), JSON.stringify(m.blocks ?? []), ctx.now,
+  ).lastInsertRowid;
+  setLabels(ctx.store, Number(seq), m.labels);
   return messageRow(ctx.store, id);
 }
 
@@ -175,14 +177,14 @@ function notDeleted(row) {
   return row;
 }
 
-const isSourceCard = (row) => Object.hasOwn(JSON.parse(row.labels), 'rookery.source');
+const isSourceCard = (ctx, row) => hasLabel(ctx.store, row.seq, 'rookery.source');
 const notSourceActor = (row) => fail('message_not_owned', `${row.id} is a source card of ${row.by}`, 'only the card\'s source actor changes it');
 
 // R-OWN-1: the author (the exact actor), the author's person acting directly, or a person with manage on the board. A
 // source card: only its exact source actor (R-SOURCE-4).
 function assertOwner(ctx, row) {
   if (row.by === ctx.actor) return;
-  if (isSourceCard(row)) notSourceActor(row);
+  if (isSourceCard(ctx, row)) notSourceActor(row);
   if (ctx.agent === null && row.by.split('/')[0] === ctx.person) return;
   if (permissionsOf(ctx.store, ctx.board, ctx.person).manage) return;
   fail('message_not_owned', `${row.id} was written by ${row.by}`, 'only the author, the author\'s person or a person with manage on the board edits or deletes it');
@@ -265,7 +267,7 @@ export const routes = [
         const cursor = cursorOf(ctx.store.head());
         const row = a.id ? messageRow(ctx.store, a.id) : null;
         if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
-        const replies = row.re ? [] : ctx.store.all('SELECT * FROM messages WHERE re = ? ORDER BY seq', row.id).map(messageOf);
+        const replies = row.re ? [] : messageRows(ctx.store, 'SELECT * FROM messages WHERE re = ? ORDER BY seq', row.id).map(messageOf);
         const v = rootView(ctx, row, ctx.clock.now());
         const body = { ref: qualify(ctx, ctx.board, row.id), message: v.message, replies };
         if (v.task) body.task = v.task;
@@ -343,8 +345,8 @@ export const routes = [
       const row = notDeleted(needMessage(ctx, a));
       assertOwner(ctx, row);
       checkRevision(row, a.ifRevision);
-      const labels = { ...JSON.parse(row.labels), 'rookery.deleted': 'true', 'rookery.inbox': 'done' };
-      ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', labels = ?, revision = revision + 1, deleted = 1, inbox_for = NULL WHERE id = ?", JSON.stringify(labels), row.id);
+      setLabels(ctx.store, row.seq, { 'rookery.deleted': 'true', 'rookery.inbox': 'done' });
+      ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', revision = revision + 1, deleted = 1, inbox_for = NULL WHERE id = ?", row.id);
       // The message no longer attaches its files, so it no longer lets its board's readers read them (R-FILE-5).
       dropFileRefs(ctx, row.id);
       let next = messageRow(ctx.store, row.id);
@@ -417,7 +419,7 @@ export const routes = [
     },
     run(ctx, a) {
       const row = notDeleted(needMessage(ctx, a));
-      const labels = JSON.parse(row.labels);
+      const labels = row.labels;
       for (const [k, v] of Object.entries(a.conds)) {
         if (!Object.hasOwn(labels, k) || labels[k] !== v) fail('label_conflict', `${k} is ${Object.hasOwn(labels, k) ? JSON.stringify(labels[k]) : 'not set'}, not ${JSON.stringify(v)}`, 'read the message and retry');
       }
@@ -426,14 +428,14 @@ export const routes = [
       const unset = [];
       for (const [k, v] of Object.entries(a.set)) {
         if (Object.hasOwn(labels, k) && labels[k] === v) continue;
-        Object.defineProperty(labels, k, { value: v, enumerable: true, writable: true, configurable: true });
-        Object.defineProperty(set, k, { value: v, enumerable: true, writable: true, configurable: true });
+        defineLabel(set, k, v);
       }
-      for (const k of a.unset) if (Object.hasOwn(labels, k)) { delete labels[k]; unset.push(k); }
+      for (const k of a.unset) if (Object.hasOwn(labels, k)) unset.push(k);
       // R-SOURCE-4, R-PREC-4: last, a caller label on a source card changes only through its exact source actor.
       if ((Object.keys(a.set).length || a.unset.length) && Object.hasOwn(labels, 'rookery.source') && row.by !== ctx.actor) notSourceActor(row);
       if (!Object.keys(set).length && !unset.length) return writeResult(ctx, row);
-      ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(labels), row.id);
+      setLabels(ctx.store, row.seq, set);
+      for (const k of unset) unsetLabel(ctx.store, row.seq, k);
       const next = messageRow(ctx.store, row.id);
       return writeResult(ctx, next, emit(ctx, { type: 'labels.changed', board: ctx.board, row: next, payload: { set, unset } }));
     },
@@ -477,14 +479,14 @@ export const routes = [
         // R-AUTH-7: a person matches that person and every actor of that person; an actor matches only itself.
         if (a.by && a.by.includes('/')) { where.push('by = ?'); params.push(a.by); }
         else if (a.by) { where.push('(by = ? OR substr(by, 1, ?) = ?)'); params.push(a.by, a.by.length + 1, `${a.by}/`); }
-        // R-LABEL-6 on a root: the root's own labels. Keys match LABEL_KEY_RE, so the JSON path needs no escaping.
-        for (const [k, v] of a.labels) { where.push('json_extract(labels, ?) = ?'); params.push(`$."${k}"`, v); }
+        // R-LABEL-6 on a root: the root's own labels, one index probe each.
+        for (const [k, v] of a.labels) { where.push(labelSql('messages.seq')); params.push(k, v); }
         let below = Number.MAX_SAFE_INTEGER;
         if (a.before) below = Number(needMessage(ctx, a.before).seq);
         const sql = `SELECT * FROM messages WHERE ${where.join(' AND ')} AND seq < ? ORDER BY seq DESC LIMIT ?`;
         const threads = [];
         for (;;) {
-          const rows = ctx.store.all(sql, ...params, below, a.text === null ? a.limit : THREAD_WINDOW);
+          const rows = messageRows(ctx.store, sql, ...params, below, a.text === null ? a.limit : THREAD_WINDOW);
           for (const r of rows) {
             if (a.text !== null && !simpleFold(r.text).includes(a.text)) continue;
             threads.push(summaryOf(ctx, r, now));

@@ -6,11 +6,18 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { MAX_CONDITIONS } from './lib/api/tasks.mjs';
+import { setLabel } from './lib/labels.mjs';
 import { MAX_PROOF_ITEMS } from './lib/proof.mjs';
 import { MAX_NEEDS, MAX_NEEDS_WALK, MAX_WAITERS, SWEEP_CHUNK } from './lib/tasks.mjs';
 import { client, CONTROL, scratchDir, sleep, spawnServer, start, testModeConfig } from './testkit.mjs';
 
 const N = 10000; // tasks on the board for the scans
+const BIG = 100000; // ready tasks on beta for the claim-ready scan at its largest
+// The labels of the scanned tasks: 63 of the 64 conditions, each with a 256-byte value. The 64th pair (k63) is on one
+// plain message only, so no ready task matches it.
+const value = (i) => `${i}`.padEnd(256, 'v');
+const CONDITIONS = Object.fromEntries(Array.from({ length: MAX_CONDITIONS }, (_, i) => [`k${i}`, value(i)]));
+const SCAN_LABELS = Object.fromEntries(Object.entries(CONDITIONS).slice(0, -1));
 const LIMIT_MS = 250; // the answer and the GET /meta beside it
 const URL_PROOF = [{ kind: 'url', url: 'https://ci.example.test/1' }];
 const T0 = Date.parse('2030-01-01T00:00:00.000Z'); // the reset clock
@@ -20,16 +27,16 @@ let srv;
 const seeded = {};
 
 let serial = 0;
-// Copies the task `src` (message and task rows) n times with the task columns in `set`. Returns the new IDs.
+// Copies the task `src` (message, labels and task rows) n times with the task columns in `set`. Returns the new IDs.
 function clone(store, src, n, set = {}, channel = null) {
   const m = store.get('SELECT * FROM messages WHERE id = ?', src);
   const t = store.get('SELECT * FROM tasks WHERE id = ?', src);
   const ids = [];
   for (let i = 0; i < n; i++) {
     const id = `msg_seed${(serial++).toString(36).padStart(8, '0')}`;
-    const labels = JSON.parse(m.labels);
-    if (set.state) labels['board.task'] = set.state;
-    store.run('INSERT INTO messages (id, board, channel, text, by, labels, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, m.board, channel ?? m.channel, m.text, m.by, JSON.stringify(labels), m.created_at);
+    const seq = store.run('INSERT INTO messages (id, board, channel, text, by, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, m.board, channel ?? m.channel, m.text, m.by, m.created_at).lastInsertRowid;
+    store.run('INSERT INTO message_labels (msg, key, kv) SELECT ?, key, kv FROM message_labels WHERE msg = ? ORDER BY rowid', seq, m.seq);
+    if (set.state) setLabel(store, Number(seq), 'board.task', set.state);
     const row = { ...t, ...set, id };
     delete row.seq;
     const cols = Object.keys(row);
@@ -37,6 +44,23 @@ function clone(store, src, n, set = {}, channel = null) {
     ids.push(id);
   }
   return ids;
+}
+
+// Copies the ready task `src` n times in three statements: its message, its labels and its task row. For the scan at
+// its largest, where clone() would take minutes. Returns the ID of the last copy.
+function bulkClone(store, src, n, prefix) {
+  const top = Number(store.get('SELECT MAX(seq) AS s FROM messages').s);
+  store.run(
+    `WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ?)
+     INSERT INTO messages (id, board, channel, text, by, created_at) SELECT printf('msg_%s%08d', ?, i), m.board, m.channel, m.text, m.by, m.created_at FROM c, messages m WHERE m.id = ? ORDER BY i`,
+    n, prefix, src,
+  );
+  const m = store.get('SELECT seq FROM messages WHERE id = ?', src);
+  store.run('INSERT INTO message_labels (msg, key, kv) SELECT n.seq, l.key, l.kv FROM messages n, message_labels l WHERE n.seq > ? AND l.msg = ? ORDER BY n.seq, l.rowid', top, m.seq);
+  const t = store.get('SELECT * FROM tasks WHERE id = ?', src);
+  const cols = Object.keys(t).filter((c) => c !== 'seq' && c !== 'id');
+  store.run(`INSERT INTO tasks (id, ${cols.join(', ')}) SELECT n.id, ${cols.map((c) => `t.${c}`).join(', ')} FROM messages n, tasks t WHERE n.seq > ? AND t.id = ? ORDER BY n.seq`, top, src);
+  return store.get('SELECT id FROM messages ORDER BY seq DESC LIMIT 1').id;
 }
 
 before(async () => {
@@ -58,8 +82,11 @@ before(async () => {
     // A second open need with MAX_WAITERS waiting tasks, to fail and reopen.
     const failNeed = await task({ channel: 'stuck/need' });
     const failFirst = await task({ channel: 'stuck/w', needs: [failNeed] });
-    // N ready tasks in scan/ that no condition matches.
-    const scan = await task({ channel: 'scan/x', labels: { team: 'a' } });
+    // N ready tasks in scan/ on alpha, and BIG in scan/ on beta, each with the first 63 of the 64 conditions; the 64th
+    // pair is on one plain message.
+    const scan = await task({ channel: 'scan/x', labels: SCAN_LABELS });
+    const bigScan = (await s.req('POST', '/boards/beta/tasks', { person: 'carol', body: { channel: 'scan/x', text: 't', labels: SCAN_LABELS } })).body.message.id;
+    assert.equal((await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'carrier', text: 'x', labels: { k63: value(63) } } })).status, 201);
     // For carol's inbox on beta: N cards, N person-blocked tasks, and N stuck tasks with 100 needs, the last of which
     // failed. Seeded in SQL, each stuck task gets the marks that the server keeps: its count of failed needs
     // (tasks.bad_needs) and the failed need's link (task_needs.bad).
@@ -82,10 +109,12 @@ before(async () => {
       for (const id of stuck) [...opens, ...failed].forEach((x, i) => st.run('INSERT INTO task_needs (task, pos, need, bad) VALUES (?, ?, ?, ?)', id, i, x, i === 99 ? 1 : 0));
       const m = st.get('SELECT * FROM messages WHERE id = ?', card);
       for (let i = 0; i < N; i++) {
-        st.run('INSERT INTO messages (id, board, channel, text, by, labels, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          `msg_card${i.toString(36).padStart(8, '0')}`, m.board, m.channel, m.text, m.by, m.labels, m.blocks, m.created_at, 'carol');
+        const seq = st.run('INSERT INTO messages (id, board, channel, text, by, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          `msg_card${i.toString(36).padStart(8, '0')}`, m.board, m.channel, m.text, m.by, m.blocks, m.created_at, 'carol').lastInsertRowid;
+        st.run('INSERT INTO message_labels (msg, key, kv) SELECT ?, key, kv FROM message_labels WHERE msg = ? ORDER BY rowid', seq, m.seq);
       }
     });
+    st.write(() => { seeded.bigLast = bulkClone(st, bigScan, BIG - 1, 'big'); });
     Object.assign(seeded, { need, chainHead, pointer, lapsing, failNeed });
   } finally {
     await s.close();
@@ -172,12 +201,22 @@ describe('the bounds of one request', () => {
     assert.deepEqual(reason(await beside(() => as('alice', 'POST', `/boards/alpha/tasks/${id.message.id}/complete`, { epoch: id.epoch, token: id.token, proof: items }), `complete with ${MAX_PROOF_ITEMS + 1} proof items`)), [400, 'usage']);
   });
 
-  test(`claim-ready: ${MAX_CONDITIONS + 1} conditions is 400 usage; ${MAX_CONDITIONS} over ${N} ready tasks that do not match answer quickly`, async () => {
-    const labels = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 'v']));
-    assert.deepEqual(reason(await as('bob', 'POST', '/boards/alpha/tasks/claim-ready', { channel: 'scan/', labels: labels(MAX_CONDITIONS + 1) })), [400, 'usage']);
-    const r = await beside(() => as('bob', 'POST', '/boards/alpha/tasks/claim-ready', { channel: 'scan/', labels: labels(MAX_CONDITIONS) }), `claim-ready with ${MAX_CONDITIONS} conditions over ${N} tasks`);
+  test(`claim-ready: ${MAX_CONDITIONS + 1} conditions is 400 usage; ${MAX_CONDITIONS} that ${N} ready tasks match all but the last of answer quickly`, async () => {
+    assert.deepEqual(reason(await as('bob', 'POST', '/boards/alpha/tasks/claim-ready', { channel: 'scan/', labels: { ...CONDITIONS, k64: 'v' } })), [400, 'usage']);
+    const r = await beside(() => as('bob', 'POST', '/boards/alpha/tasks/claim-ready', { channel: 'scan/', labels: CONDITIONS }), `claim-ready with ${MAX_CONDITIONS} conditions, all but the last matched, over ${N} tasks`);
     assert.deepEqual(reason(r), [409, 'nothing_ready']);
     assert.ok(r.ms < LIMIT_MS, `${r.ms} ms`);
+  });
+
+  test(`claim-ready: ${MAX_CONDITIONS} conditions that ${BIG} ready tasks match all but the last of answer quickly, and find the one task that matches all`, async () => {
+    const claim = () => as('carol', 'POST', '/boards/beta/tasks/claim-ready', { channel: 'scan/', labels: CONDITIONS });
+    const r = await beside(claim, `claim-ready with ${MAX_CONDITIONS} conditions, all but the last matched, over ${BIG} tasks`);
+    assert.deepEqual(reason(r), [409, 'nothing_ready']);
+    assert.ok(r.ms < LIMIT_MS, `${r.ms} ms`);
+    assert.equal((await as('carol', 'POST', `/boards/beta/messages/${seeded.bigLast}/labels`, { set: { k63: value(63) } })).status, 200);
+    const won = await beside(claim, `claim-ready with ${MAX_CONDITIONS} conditions over ${BIG} tasks, the newest of which matches all`);
+    assert.deepEqual([won.status, won.body.message.id], [200, seeded.bigLast]);
+    assert.ok(won.ms < LIMIT_MS, `${won.ms} ms`);
   });
 
   test(`the task list: filters that match nothing over ${N} tasks answer quickly`, async () => {

@@ -177,8 +177,9 @@ describe('the inbox and resolve (R-INBOX)', () => {
     st.write(() => {
       const m = st.get('SELECT * FROM messages WHERE id = ?', first);
       for (let i = 0; i < 1000; i++) {
-        st.run('INSERT INTO messages (id, board, channel, text, by, labels, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          `msg_many${i.toString(36).padStart(8, '0')}`, m.board, m.channel, m.text, m.by, m.labels, m.blocks, m.created_at, 'alice');
+        const seq = st.run('INSERT INTO messages (id, board, channel, text, by, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          `msg_many${i.toString(36).padStart(8, '0')}`, m.board, m.channel, m.text, m.by, m.blocks, m.created_at, 'alice').lastInsertRowid;
+        st.run('INSERT INTO message_labels (msg, key, kv) SELECT ?, key, kv FROM message_labels WHERE msg = ? ORDER BY rowid', seq, m.seq);
       }
     });
     const items = (await inbox()).body.items;

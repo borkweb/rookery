@@ -2,6 +2,7 @@
 // runs its checks and its changes in one BEGIN IMMEDIATE transaction (ops.mjs), so claim, claim-ready and complete are
 // each one atomic step (R-CLAIM-2, R-CLAIM-7, R-PROOF-10). Shared tasks (R-SHARE) are not served: participation:
 // shared gets 400 usage, and join and finish have no route (S-1).
+import { hasLabel, labelSql, pairId, setLabels } from '../labels.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
 import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
@@ -144,7 +145,7 @@ function createTask(ctx, a) {
   }
   if (root && (root.re || root.deleted)) fail('invalid_needs', `${root.id} is ${root.deleted ? 'deleted' : 'a reply'}`, 'a task root is a live thread root');
   checkNeeds(ctx, a.needs, root?.id ?? null);
-  if (root && Object.hasOwn(JSON.parse(root.labels), 'rookery.card')) fail('invalid_card', `${root.id} is a card`, 'a card cannot become a task');
+  if (root && hasLabel(ctx.store, root.seq, 'rookery.card')) fail('invalid_card', `${root.id} is a card`, 'a card cannot become a task');
   if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
   const allDone = a.needs.every((n) => taskRow(ctx.store, n.id)?.state === 'completed');
   const state = allDone ? 'ready' : 'waiting';
@@ -152,10 +153,8 @@ function createTask(ctx, a) {
   let id;
   if (root) {
     id = root.id;
-    const labels = JSON.parse(root.labels);
     const set = { ...a.labels, 'board.task': state };
-    for (const [k, v] of Object.entries(set)) Object.defineProperty(labels, k, { value: v, enumerable: true, writable: true, configurable: true });
-    ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(labels), id);
+    setLabels(ctx.store, root.seq, set);
     emit(ctx, { type: 'labels.changed', board: ctx.board, row: messageRow(ctx.store, id), payload: { set, unset: [] } });
   } else {
     id = insertMessage(ctx, { id: a.id, channel: a.channel, text: a.text, labels: { ...a.labels, 'board.task': state } }).id;
@@ -229,7 +228,7 @@ function listTasks(ctx, a) {
       params.push(now, ...a.states);
     }
     if (a.for) matchSql('t.for_actor', a.for, where, params);
-    if (a.repo) { where.push("json_extract(m.labels, '$.repo') = ?"); params.push(a.repo); }
+    if (a.repo) { where.push(labelSql('m.seq')); params.push('repo', a.repo); }
     if (a.before) {
       const b = a.before.id ? taskRow(ctx.store, a.before.id) : null;
       if (!b || b.board !== ctx.board) fail('message_not_found', `no task ${a.before.raw} on ${ctx.board}`, 'before takes a task id');
@@ -258,18 +257,60 @@ function conditionsArg(v) {
   return out;
 }
 
-// R-CLAIM-7: the oldest ready task that matches, found and claimed in one step. One indexed query.
+// How many rows of an index range a count reads at most, at first; each round reads CANDIDATES_STEP times more.
+const CANDIDATES_FIRST = 256;
+const CANDIDATES_STEP = 8;
+
+// The size of each candidate list, up to a cap: the board's ready tasks (null), and the messages that carry each label
+// condition's pair (its id). Counts each list up to the cap, and raises the cap until one list is shorter than it, so
+// the work is about the number of lists times the shortest list's length. Returns the lists, shortest first, with the
+// shortest's exact length.
+function candidateLists(ctx, kvs) {
+  const lists = [null, ...kvs];
+  for (let cap = CANDIDATES_FIRST; ; cap *= CANDIDATES_STEP) {
+    const sized = lists.map((kv) => ({
+      kv,
+      n: Number((kv === null
+        ? ctx.store.get("SELECT COUNT(*) AS n FROM (SELECT 1 FROM tasks WHERE board = ? AND state = 'ready' LIMIT ?)", ctx.board, cap)
+        : ctx.store.get('SELECT COUNT(*) AS n FROM (SELECT 1 FROM message_labels WHERE kv = ? LIMIT ?)', kv, cap)).n),
+    }));
+    if (sized.some((l) => l.n < cap)) return sized.sort((x, y) => x.n - y.n);
+  }
+}
+
+// R-CLAIM-7: the oldest ready task that matches, found and claimed in one step. Each label condition is a pair of
+// label_values, and its messages are one range of the message_labels_kv index. The query starts from the shortest
+// candidate list, the board's ready tasks or one condition's messages, and checks each candidate against the others
+// with one index probe each, so a scan does not read every ready task when a condition holds for few of them.
 function claimReady(ctx, a) {
   const where = ["t.board = ?", "t.state = 'ready'"];
   const params = [ctx.board];
   channelSql(a.channel, where, params);
-  for (const [k, v] of a.labels) { where.push('json_extract(m.labels, ?) = ?'); params.push(`$."${k}"`, v); }
   if (a.from) matchSql('t.owner', a.from, where, params);
   // R-CLAIM-5: for is empty, this actor, or this actor's person.
   where.push('(t.for_actor IS NULL OR t.for_actor = ? OR t.for_actor = ?)');
   params.push(ctx.actor, ctx.person);
-  const r = ctx.store.get(`SELECT t.id FROM tasks t JOIN messages m ON m.id = t.id WHERE ${where.join(' AND ')} ORDER BY t.seq LIMIT 1`, ...params);
-  if (!r) fail('nothing_ready', `no ready task in ${a.channel} matches`, 'create one, or wait');
+  const none = () => fail('nothing_ready', `no ready task in ${a.channel} matches`, 'create one, or wait');
+  const kvs = [];
+  for (const [k, v] of a.labels) {
+    const kv = pairId(ctx.store, k, v);
+    if (kv === undefined) none();
+    kvs.push(kv);
+  }
+  let r;
+  if (!kvs.length) {
+    r = ctx.store.get(`SELECT t.id FROM tasks t JOIN messages m ON m.id = t.id WHERE ${where.join(' AND ')} ORDER BY t.seq LIMIT 1`, ...params);
+  } else {
+    const [first, ...rest] = candidateLists(ctx, kvs);
+    if (first.n === 0) none();
+    const probes = rest.filter((l) => l.kv !== null).map(() => 'EXISTS (SELECT 1 FROM message_labels p WHERE p.kv = ? AND p.msg = m.seq)');
+    const probeParams = rest.filter((l) => l.kv !== null).map((l) => l.kv);
+    // CROSS JOIN fixes the join order, so the query starts from the shortest list.
+    r = first.kv === null
+      ? ctx.store.get(`SELECT t.id FROM tasks t CROSS JOIN messages m WHERE m.id = t.id AND ${[...where, ...probes].join(' AND ')} ORDER BY t.seq LIMIT 1`, ...params, ...probeParams)
+      : ctx.store.get(`SELECT t.id FROM message_labels d CROSS JOIN messages m CROSS JOIN tasks t WHERE d.kv = ? AND m.seq = d.msg AND t.id = m.id AND ${[...where, ...probes].join(' AND ')} ORDER BY t.seq LIMIT 1`, first.kv, ...params, ...probeParams);
+  }
+  if (!r) none();
   return claimResult(ctx, claimInTx(ctx, taskRow(ctx.store, r.id), a));
 }
 

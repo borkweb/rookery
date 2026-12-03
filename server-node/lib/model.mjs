@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { iso } from './clock.mjs';
 import { PERMS } from './config.mjs';
+import { labelOf, labelsOf } from './labels.mjs';
 
 export const MESSAGE_ID_RE = /^msg_[0-9a-z]{8,64}$/;
 export const SEGMENT_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -27,7 +28,7 @@ export function messageOf(row) {
     re: row.re ?? null,
     replyTo: row.reply_to ?? null,
     by: row.by,
-    labels: JSON.parse(row.labels),
+    labels: row.labels,
     reactions: JSON.parse(row.reactions),
     attachments: JSON.parse(row.attachments),
     blocks: JSON.parse(row.blocks),
@@ -38,7 +39,14 @@ export function messageOf(row) {
   };
 }
 
-export const messageRow = (store, id) => store.get('SELECT * FROM messages WHERE id = ?', id);
+// A messages row with its labels: row.labels reads them from message_labels (labels.mjs) on each use, as a fresh object.
+export function withLabels(store, row) {
+  if (row) Object.defineProperty(row, 'labels', { get: () => labelsOf(store, row.seq), enumerable: true, configurable: true });
+  return row;
+}
+
+export const messageRow = (store, id) => withLabels(store, store.get('SELECT * FROM messages WHERE id = ?', id));
+export const messageRows = (store, sql, ...params) => store.all(sql, ...params).map((r) => withLabels(store, r));
 // A message ID is taken while a message has it, and forever after a purge deleted it (R-ID-1).
 export const idTaken = (store, id) => !!messageRow(store, id) || !!store.get('SELECT 1 FROM purged_ids WHERE id = ?', id);
 
@@ -49,8 +57,7 @@ export function targetStatus(row, store = null) {
   if (row.deleted) return 'deleted';
   const t = store && !row.re ? store.get('SELECT state FROM tasks WHERE id = ?', row.id) : null;
   if (t) return t.state;
-  const labels = JSON.parse(row.labels);
-  return labels['rookery.status'] ?? 'message';
+  return (store ? labelOf(store, row.seq, 'rookery.status') : row.labels['rookery.status']) ?? 'message';
 }
 
 export function boardRow(store, name) {

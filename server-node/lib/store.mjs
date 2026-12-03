@@ -13,7 +13,7 @@ import { ApiError } from './errors.mjs';
 
 export const TEST_MARKER = 'rookery-server-node test store';
 
-const MIGRATIONS = [
+export const MIGRATIONS = [
   // 1: the core. Persons, tokens, boards and grants; messages; the event log; idempotency records.
   `
   CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -152,6 +152,18 @@ const MIGRATIONS = [
   ALTER TABLE messages ADD COLUMN inbox_for TEXT;
   CREATE INDEX messages_inbox ON messages (inbox_for, seq) WHERE inbox_for IS NOT NULL;
   CREATE INDEX idem_object ON idem (object_id) WHERE raw_token IS NOT NULL;
+  -- Labels as rows (labels.mjs): each distinct (key, value) pair once, and one row for each label of each message, in
+  -- the order set, so that a label condition is an index probe and a change to one label rewrites one row. The labels
+  -- of the messages in a B2 store move here, and messages.labels goes.
+  CREATE TABLE label_values (id INTEGER PRIMARY KEY, key TEXT NOT NULL, value TEXT NOT NULL, UNIQUE (key, value));
+  CREATE TABLE message_labels (msg INTEGER NOT NULL, key TEXT NOT NULL, kv INTEGER NOT NULL);
+  CREATE UNIQUE INDEX message_labels_key ON message_labels (msg, key);
+  CREATE INDEX message_labels_kv ON message_labels (kv, msg);
+  INSERT INTO label_values (key, value) SELECT DISTINCT j.key, j.value FROM messages m, json_each(m.labels) j;
+  INSERT INTO message_labels (msg, key, kv)
+    SELECT m.seq, j.key, v.id FROM messages m, json_each(m.labels) j JOIN label_values v ON v.key = j.key AND v.value = j.value
+    ORDER BY m.seq, j.id;
+  ALTER TABLE messages DROP COLUMN labels;
   `,
 ];
 
@@ -352,6 +364,8 @@ export class Store {
       if (top !== null && top !== undefined) this.setMeta('watermark', Math.max(Number(this.meta('watermark', '0')), Number(top)));
       this.run('INSERT OR IGNORE INTO purged_ids (id, board) SELECT id, board FROM messages WHERE board = ?', name);
       this.run('DELETE FROM file_refs WHERE message_id IN (SELECT id FROM messages WHERE board = ?)', name);
+      this.run('DELETE FROM message_labels WHERE msg IN (SELECT seq FROM messages WHERE board = ?)', name);
+      this.run('DELETE FROM label_values WHERE NOT EXISTS (SELECT 1 FROM message_labels WHERE kv = label_values.id)');
       this.run('DELETE FROM held_claims WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
       this.run('DELETE FROM task_needs WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
       for (const t of ['tasks', 'source_cards']) this.run(`DELETE FROM ${t} WHERE board = ?`, name);
