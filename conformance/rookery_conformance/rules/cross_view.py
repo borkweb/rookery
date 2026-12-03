@@ -56,6 +56,17 @@ def view_1(r):
 NO_SUCH = "msg_nosuchmessage0"
 
 
+def same_403(r, theirs, x, ask, what):
+    """D-42: carol's 403 about an ID that exists against her 403s about IDs that do not (two about one, one about
+    another), each masked by its own ID, body and headers."""
+    others = [(ask(y), y) for y in (NO_SUCH, NO_SUCH, "msg_nosuchmessage1")]
+    for a, y in [(theirs, x)] + others:
+        r.expect(a, 403, "forbidden", f"{what} of {y}")
+    found = differences(masked(theirs.body, [x]), *(masked(a.body, [y]) for a, y in others))
+    found += header_differences(theirs, [x], [(a, [y]) for a, y in others])
+    r.true(not found, f"{what} of an ID that exists against IDs that do not, IDs masked: " + "; ".join(found))
+
+
 def history(r, t, query="", expect=200, what="the history", who="alice"):
     a = r.get(f"/boards/alpha/tasks/{t}/history{query}", who=who)
     if expect is not None:
@@ -99,8 +110,10 @@ def view_2(r):
         # R-PREC-1: permission comes before the target, so a missing ID gets the same 403 as a task.
         r.reset(boards=without_carol())
         t = mid(r.task(channel="q/v2"))
-        for what, x in (("a task", t), ("an ID that does not exist", NO_SUCH)):
-            r.expect(history(r, x, expect=None, who="carol"), 403, "forbidden", f"carol's history of {what} on alpha")
+
+        def ask(x):
+            return history(r, x, expect=None, who="carol")
+        same_403(r, ask(t), t, ask, "carol's history")
     r.part("a person who cannot read the board", non_reader)
 
     def older_root():
@@ -210,7 +223,8 @@ def view_3(r):
     def non_reader():
         # R-PREC-1: permission comes before the target, so a missing ID gets the same 403 as a message.
         m = mid(r.post(channel="v3/n"))
-        for what, x in (("a message", m), ("an ID that does not exist", NO_SUCH)):
-            r.expect(backlinks(r, "alpha", x, who="carol", expect=None), 403, "forbidden",
-                     f"carol's backlinks of {what} on alpha")
+
+        def ask(x):
+            return backlinks(r, "alpha", x, who="carol", expect=None)
+        same_403(r, ask(m), m, ask, "carol's backlinks")
     r.part("a person who cannot read the board", non_reader)

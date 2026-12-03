@@ -217,7 +217,10 @@ def batch_9(r):
         r.eq(exists(r, m), False, f"op 0 after the batch whose dependsOn is {what}")
 
     def with_stop():
-        ops = [post_op("b9t:1", taken), post_op("b9t:2", pid("b9"), dependsOn=[0]), post_op("b9t:3", pid("b9"))]
+        # Op 2 is skipped only by the stop; op 3 names it, so dependency_failed wins.
+        ops = [post_op("b9t:1", taken), post_op("b9t:2", pid("b9"), dependsOn=[0]), post_op("b9t:3", pid("b9")),
+               post_op("b9t:4", pid("b9"), dependsOn=[2])]
         r.eq(outcomes(send(r, ops, stop=True)), [(0, 409, "message_exists"), (1, 424, "dependency_failed"),
-                                                (2, 424, "usage")], "the results with stopOnError")
+                                                (2, 424, "usage"), (3, 424, "dependency_failed")],
+             "the results with stopOnError")
     r.part("with stopOnError", with_stop)

@@ -146,7 +146,8 @@ FAULTS = {
                   ("batch_stop_wins", "with stopOnError: the results with stopOnError: "),
                   ("skipped_dep_applies", "op 2's message, which depends on the skipped op 1: true, expected false"),
                   ("always_skip_dependents", "the replies of op 3's post: [], expected [\"a reply to op 3\"]"),
-                  ("forward_dep_allowed", "a batch whose dependsOn is op 0 names op 1: POST /batch answered 200")],
+                  ("forward_dep_allowed", "a batch whose dependsOn is op 0 names op 1: POST /batch answered 200"),
+                  ("stop_skip_forgotten", "with stopOnError: the results with stopOnError: ")],
     "R-MOVE-1": [("move_root_only", "a waiting task with replies and a link: the moved thread's replies: []"),
                  ("move_drops_links", "a waiting task with replies and a link: the moved root's links: []"),
                  ("move_resets_task", "a blocked task: the moved blocked task: {\"state\": \"ready\"")],
@@ -185,7 +186,9 @@ FAULTS = {
     "R-VIEW-2": [("history_never_truncated", "a task whose events were pruned: truncated after the task's events"),
                  ("history_from_task", "a task made from a root whose events were pruned: truncated after the root's"),
                  ("history_no_replies", "a task's whole history: the history's event types: "),
-                 ("history_exists_first", "carol's history of an ID that does not exist on alpha: GET")],
+                 ("history_exists_first", "carol's history of msg_nosuchmessage0: GET"),
+                 ("forbidden_tells_exists", "carol's history of an ID that exists against IDs that do not, IDs "
+                                            "masked: /message: ")],
     "R-VIEW-3": [("backlinks_link_unreadable", "the Test line: the link of carol's backlink: {"),
                  ("backlinks_newest_first", "pages: the first page of two: "),
                  ("backlinks_any_token", "pages: a page token the server never issued: GET"),
@@ -194,7 +197,9 @@ FAULTS = {
                  ("backlinks_thread_header", "whole answers: carol's backlinks of a message that bob's task links to "
                                              "against her backlinks of messages that plain tasks link to, IDs masked: "
                                              "header /x-thread-size: \"1\", expected \"0\""),
-                 ("backlinks_exists_first", "carol's backlinks of an ID that does not exist on alpha: GET")],
+                 ("backlinks_exists_first", "carol's backlinks of msg_nosuchmessage0: GET"),
+                 ("forbidden_tells_exists", "carol's backlinks of an ID that exists against IDs that do not, IDs "
+                                            "masked: /message: ")],
     "R-LINK-8": [("link_remove_author", "alice, the root's author, removes bob's link: DELETE"),
                  ("link_remove_any_actor", "alice/claude:x removes alice's link: DELETE"),
                  ("link_remove_owner_first", "bob removes the removed link: DELETE")],

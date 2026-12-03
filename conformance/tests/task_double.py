@@ -225,6 +225,9 @@ BUGS = {
     "skipped_dep_applies": "an op whose dependency was skipped, not failed, is applied (R-BATCH-9)",
     "always_skip_dependents": "an op with any dependsOn is skipped, even when its dependencies succeeded (R-BATCH-9)",
     "forward_dep_allowed": "dependsOn may name a later op (R-BATCH-9)",
+    "stop_skip_forgotten": "an op that stopOnError skips is not counted as skipped for dependsOn (R-BATCH-9)",
+    "forbidden_tells_exists": "a non-reader's 403 for a task's history or a message's backlinks says the ID exists "
+                              "(R-VIEW-2, R-VIEW-3)",
     "search_total_header": "a search answer has X-Total-Count, the hits before unreadable boards are left out "
                            "(R-SEARCH-3)",
     "links_thread_header": "a link list has X-Thread-Size, the replies of its targets, stubs included (R-LINK-4)",
@@ -478,6 +481,9 @@ class TaskDouble:
         if m == "GET":
             if len(rest) == 3 and rest[0] in ("messages", "tasks") and f"{rest[2]}_exists_first" in self.bugs:
                 self.find(b, rest[1], live=False)
+            if len(rest) == 3 and rest[2] in ("history", "backlinks") and rest[1] in self.msgs and \
+                    "forbidden_tells_exists" in self.bugs and not self.can_read(person_of(actor), b):
+                raise Err(403, "forbidden", message="forbidden (it exists)")
             self.need_perm(actor, b, "read")
             return self.read_route(actor, b, rest, q)
         return self.write_route(m, actor, b, rest, body, h)
@@ -1128,7 +1134,8 @@ class TaskDouble:
                 said = "an earlier op failed" if "batch_skip_no_index" in self.bugs else f"op {first} failed"
                 results[i] = {"index": i, "op": o["op"], "status": 424, "skipped": True, "error": error_body(Err(
                     424, "usage", "fix it and send the batch again", message=f"{said}, and stopOnError is true"))}
-                gone[i] = "was skipped"
+                if "stop_skip_forgotten" not in self.bugs:
+                    gone[i] = "was skipped"
                 continue
             try:
                 status, out = self.batch_op(h, o)

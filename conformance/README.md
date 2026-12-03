@@ -96,7 +96,7 @@ its rule, a server can break the rest of the rule and still pass. These are foll
 | Rule | What the rule says that the Test line does not check |
 | --- | --- |
 | R-CLAIM-7 | Claim-ready takes the oldest matching ready task. The line never has two ready tasks that the actor may claim, so it cannot see the order. The suite tests the rule here: a part past the line makes two ready tasks in `o/` and expects claim-ready to take the older. |
-| R-INBOX-6 | A resolve with neither `answer` nor `dismiss` gets `400 usage`. The line checks only a dismiss. The suite tests the clause on the link notice route in a part past the line: `{}` gets `400 usage` for a notice and for an unknown link, before `link_not_found`, as `errors.md` orders it. |
+| R-INBOX-6 | A resolve with neither `answer` nor `dismiss` gets `400 usage`. The line checks only a dismiss. The suite tests the clause on the link notice route in a part past the line: `{}` gets `400 usage` for a notice and for an unknown link, before `link_not_found`, as `errors.md` orders it. That part needs the link routes (`POST .../links`), so a server that does not serve them fails R-INBOX-6 there with "route not served". |
 | R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |
 | R-SCHEMA-7 | The pattern grammar refuses flags, `\w`, `\s` and `\b`. The line tries none of them. |
 
@@ -114,13 +114,13 @@ failure there names the clause:
 | R-LINK-7 | Resolving an unknown link gets `404 link_not_found`. Each resolve sends `dismiss: true`, which R-INBOX-6 requires. |
 | R-LINK-8 | A remover who may not remove the link gets `404 link_not_found` first, once it is gone. |
 | R-VIEW-1 | A deleted card is not counted. D-42: carol's `403` for a board that holds tasks equals her `403`s for boards that hold nothing, board names masked. |
-| R-VIEW-2 | Pages with `limit` and `after`, the same events as `GET /events?ids=`, `404` for a message that is no task, and `truncated` for a task made from a root whose `message.posted` was pruned. A non-reader gets the same `403` for a missing ID as for a task (R-PREC-1). |
-| R-VIEW-3 | Pages with a link made between them, `400` for a token never issued, `403` without `read`, D-42 among stubs, and D-42 on whole answers, headers included: carol's backlinks of a message that only bob's task links to against her backlinks of messages that only plain tasks link to. A non-reader gets the same `403` for a missing ID as for a message (R-PREC-1). |
+| R-VIEW-2 | Pages with `limit` and `after`, the same events as `GET /events?ids=`, `404` for a message that is no task, and `truncated` for a task made from a root whose `message.posted` was pruned. A non-reader gets the same `403` for a missing ID as for a task (R-PREC-1), and D-42: the same body and headers, IDs masked. |
+| R-VIEW-3 | Pages with a link made between them, `400` for a token never issued, `403` without `read`, D-42 among stubs, and D-42 on whole answers, headers included: carol's backlinks of a message that only bob's task links to against her backlinks of messages that only plain tasks link to. A non-reader gets the same `403` for a missing ID as for a message (R-PREC-1), and D-42: the same body and headers, IDs masked. |
 | R-SEARCH-1 | `strasse` does not find `Straße` (no full folding), a precomposed `é` does not find a decomposed one, a label value and an earlier revision are not searched, a reply is, and `wide=true` still finds an exact match. |
 | R-SEARCH-2 | `channel` narrows to a channel or a subtree, `limit=0` gets `400`, a bad `channel` comes before a bad `page`, and D-42 for `boards`. |
 | R-SEARCH-3 | D-42 for hits, body and headers, with one hit a page, each answer masked by its own `q`, and a search over a lapsed claim writes nothing (R-MSG-13). |
 | R-BATCH-1 | The ops' `message.posted` events come in the order of the ops. |
-| R-BATCH-9 | An op that depends on a skipped op is skipped, a reply that depends on a post that succeeded is applied, and a `dependsOn` that names a later op refuses the batch. |
+| R-BATCH-9 | An op that depends on a skipped op is skipped, also when `stopOnError` skipped it, a reply that depends on a post that succeeded is applied, and a `dependsOn` that names a later op refuses the batch. |
 | R-BATCH-4 | The batch's own `Rookery-Agent` is ignored. |
 | R-BATCH-5 | An op's error and a replayed op are compared too, beside the line's post. |
 | R-BATCH-6 | An op that failed runs again, so it succeeds once its condition holds. |
