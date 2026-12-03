@@ -1,10 +1,20 @@
-"""Core rule tests: the board snapshot (R-SNAP-1 to R-SNAP-5), new in 0.4.0 behind the capability board-snapshot."""
+"""Core rule tests: the board snapshot (R-SNAP-1 to R-SNAP-7), new in 0.4.0 behind the capability board-snapshot."""
 import urllib.parse
 
 from .kit import EVERY, board, mid, rule, sha256
 
 CAP = "board-snapshot"
 STUB_KEYS = ["board", "id", "ref", "status", "stub"]
+SLIM_KEYS = sorted(STUB_KEYS + ["kind"])
+MAX_BODY = 4_194_304
+
+
+def slim(link):
+    """A link as a snapshot page shows it (R-SNAP-6): the thread read's link with no message or task in its target."""
+    out = dict(link)
+    if isinstance(out.get("target"), dict):
+        out["target"] = {k: v for k, v in out["target"].items() if k not in ("message", "task")}
+    return out
 
 
 def no_carol(name):
@@ -61,7 +71,7 @@ def link(r, b, source, to, who="alice"):
       "tasks and links of its roots; 403 for a board the person cannot read, 404 for an unknown board",
       capability=CAP)
 def snap_1(r):
-    r.reset(boards=[no_carol("alpha"), board("beta"), board("gamma")])
+    r.reset(boards=[no_carol("alpha"), board("beta"), board("gamma"), board("delta", {"alice": EVERY, "carol": ["read"]})])
     a, b, c = (mid(r.post(channel="s1", text=t)) for t in ("A", "B", "C"))
     r1 = reply(r, a, text="R1")
     r2 = reply(r, b, text="R2")
@@ -84,6 +94,15 @@ def snap_1(r):
         else:
             r.eq((refs, links), ([], []), f"the tasks and links of a page without T (it holds {here})")
     r.true(any(t in [m.get("id") for m in p.get("messages", [])] for p in pages), "no page holds the task T")
+    # Two linked roots on one page: each one's links are there, with targets in the R-SNAP-6 form.
+    u = mid(r.post(channel="s1", text="U"))
+    lid2 = link(r, "alpha", u, f"alpha:{b}").at("link", "id")
+    page = snap(r).body
+    r.eq(sorted(x.get("id") for x in page.get("links", [])), sorted([lid, lid2]), "the links of one page with two linked roots")
+    for x in page.get("links", []):
+        r.eq(sorted(x.get("target") or {}), SLIM_KEYS, f"the keys of link {x.get('id')}'s target")
+    r.post(board="delta", channel="s1", text="for a reader")
+    r.need(snap(r, "delta", who="carol", expect=None), 200, what="carol's snapshot of delta, where she has read only")
     r.need(snap(r, "alpha", who="carol", expect=None), 403, "forbidden", what="carol's snapshot of alpha")
     r.need(snap(r, "nosuch", expect=None), 404, "board_not_found", what="the snapshot of an unknown board")
 
@@ -218,7 +237,8 @@ def snap_4(r):
             shown = {x["id"]: x for x in [th.get("message")] + list(th.get("replies") or [])}
             r.eq(msg, shown.get(msg.get("id")), f"carol's page record of {msg.get('id')} against her thread read")
             if msg.get("id") == src:
-                r.eq(links, th.get("links"), "the page's links against carol's thread read of the source")
+                r.eq(links, [slim(x) for x in th.get("links") or []],
+                     "the page's links against carol's thread read of the source, with no message or task in a target")
 
 
 @rule("R-SNAP-5 GET /meta lists board-snapshot, and the snapshot answers 200 with a snapshotPage", capability=CAP)
@@ -230,3 +250,54 @@ def snap_5(r):
     page = snap(r).body
     errors = r.spec.errors("envelopes.schema.json#/$defs/snapshotPage", page)
     r.eq(errors, [], "the page against envelopes.schema.json#/$defs/snapshotPage")
+
+
+@rule("R-SNAP-6 a snapshot page's link targets carry ref, board, id, status, stub and kind, with no message or task; "
+      "a stub is unchanged, and a thread read keeps the full target", capability=CAP)
+def snap_6(r):
+    r.reset(boards=[no_carol("alpha"), board("beta")])
+    text = "x" * 500
+    t = mid(r.task(channel="q/s6", text=text))
+    a = mid(r.post(channel="s6", text="A"))
+    lid = link(r, "alpha", a, f"alpha:{t}").at("link", "id")
+    raw = snap(r, "alpha", who="bob")
+    links = [x for x in raw.body.get("links", []) if x.get("id") == lid]
+    r.eq(len(links), 1, "the link A to T in bob's snapshot of alpha")
+    target = (links[0] if links else {}).get("target") or {}
+    r.eq(sorted(target), SLIM_KEYS, "the keys of the link's target")
+    r.eq((target.get("stub"), target.get("kind")), (False, "task"), "the target's stub and kind")
+    th = r.thread("alpha", a, who="bob").body
+    full = next((x for x in th.get("links") or [] if x.get("id") == lid), {})
+    r.eq(target.get("status"), (full.get("target") or {}).get("status"), "the target's status against bob's thread read")
+    r.eq(raw.resp.body.decode("utf-8", "replace").count(text), 1, "the times the raw body holds T's text")
+    r.true({"message", "task"} <= set(full.get("target") or {}), "bob's thread read of A shows the full target")
+    m = mid(r.post(channel="s6", text="target"))
+    src = mid(r.post(board="beta", channel="s6", text="source"))
+    link(r, "beta", src, f"alpha:{m}")
+    stubs = [x.get("target") or {} for p in paging(r, "beta", who="carol") for x in p.get("links", [])]
+    r.eq([sorted(x) for x in stubs], [STUB_KEYS], "the target keys of the link to alpha in carol's snapshot of beta")
+
+
+@rule("R-SNAP-7 a page body is at most 4 MiB, a page that ends early has more and next, and a page always holds at "
+      "least one message", capability=CAP)
+def snap_7(r):
+    r.reset()
+    labels = {f"k{i}": "v" * 256 for i in range(16)}
+    roots = [mid(r.post(channel="s7", text="\U0001F600" * 10000, labels=labels)) for _ in range(100)]
+    pages, after = [], None
+    for n in range(1, 201):
+        q = {"limit": 100, **({"after": after} if after else {})}
+        raw = snap(r, **q)
+        size = len(raw.resp.body)
+        r.true(size <= MAX_BODY, f"page {n} has {size} bytes, more than {MAX_BODY}")
+        page = raw.body
+        r.true(len(page.get("messages", [])) >= 1, f"page {n} holds no message")
+        r.eq(page.get("more"), "next" in page, f"page {n}: more against the presence of next")
+        pages.append(page)
+        if not page.get("more"):
+            break
+        after = page.get("next")
+    first = pages[0] if pages else {}
+    r.true(len(first.get("messages", [])) < 100 and first.get("more") is True,
+           f"the first page holds {len(first.get('messages', []))} messages with more {first.get('more')}")
+    r.eq(ids_of(pages), roots, "the roots of the pages, in order, none twice")

@@ -1316,6 +1316,20 @@
    "capability": "board-snapshot"
   },
   {
+   "rule": "R-SNAP-6",
+   "category": "http",
+   "status": "tested",
+   "area": "core",
+   "capability": "board-snapshot"
+  },
+  {
+   "rule": "R-SNAP-7",
+   "category": "http",
+   "status": "tested",
+   "area": "core",
+   "capability": "board-snapshot"
+  },
+  {
    "rule": "R-SEARCH-1",
    "category": "http",
    "status": "tested",

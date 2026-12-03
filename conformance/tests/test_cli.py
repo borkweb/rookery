@@ -62,7 +62,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 2 + 2 * len(races))
         self.assertEqual(sum(line.startswith("PASS R-TEST-1") or line.startswith("PASS R-TEST-10") for line in out), 3)
         self.assertFalse(any(line.startswith("SKIP") for line in out))
-        self.assertTrue(out[-3].startswith("coverage: 290 Test lines"), out[-3])
+        self.assertTrue(out[-3].startswith("coverage: 292 Test lines"), out[-3])
         self.assertRegex(out[-2], r"^not a claim: \d+ coverage entries are pending$")
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
         print("\n    " + "\n    ".join(out[:4] + ["..."] + out[-6:]))
@@ -131,7 +131,7 @@ class Cli(unittest.TestCase):
             shutil.copy(SPEC.behavior_path(), beh)
             code, out = cli(["--check-coverage", "--behavior", beh])
             self.assertEqual(code, 0, out)
-            self.assertTrue(out[0].startswith("coverage: 290 Test lines"), out)
+            self.assertTrue(out[0].startswith("coverage: 292 Test lines"), out)
             with open(beh, "a") as f:
                 f.write("\n**R-TEST-99** A new rule.\nTest: Something new.\n")
             code, out = cli(["--check-coverage", "--behavior", beh])
