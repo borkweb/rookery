@@ -437,7 +437,7 @@ export const routes = [
       if (!Object.keys(set).length && !unset.length) return writeResult(ctx, row);
       const after = { ...labels, ...set };
       for (const k of unset) delete after[k];
-      checkLabelCap(after);
+      checkLabelCap(after, labels);
       setLabels(ctx.store, row.seq, set);
       for (const k of unset) unsetLabel(ctx.store, row.seq, k);
       const next = messageRow(ctx.store, row.id);

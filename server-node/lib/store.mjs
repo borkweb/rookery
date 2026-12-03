@@ -183,6 +183,8 @@ export class Store {
     this.path = path;
     this.statements = new Map();
     this.inTx = false;
+    // Set when a committed transaction dropped a raw claim token and its checkpoint has not finished yet.
+    this.scrub = false;
     // The store can hold a raw claim token while its claim lasts (R-IDEM-9), so its file is readable by the server's
     // user only. The umask covers only the creation of the file; SQLite gives the -wal file the mode of the database.
     const umask = process.umask(0o077);
@@ -244,6 +246,12 @@ export class Store {
     if (have > MIGRATIONS.length) {
       this.db.close();
       throw new StartError(`refusing to start: the store ${this.path} has store version ${have}, newer than this server's ${MIGRATIONS.length}; run the server that wrote it, or a newer one`);
+    }
+    // Migration 4 gained the label tables during B3, before any release, so a store that an earlier B3 build took to
+    // version 4 has neither the tables nor messages.labels. It is refused, not served with an error on every read.
+    if (have >= 4 && !this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'message_labels'").get()) {
+      this.db.close();
+      throw new StartError(`refusing to start: the store ${this.path} is at store version ${have} but has no message_labels table: an earlier B3 build of server-node wrote it before migration 4 gained the label tables; start a new store`);
     }
     for (let v = have; v < MIGRATIONS.length; v++) {
       this.db.exec('BEGIN IMMEDIATE');
@@ -317,7 +325,8 @@ export class Store {
       throw isBusy(e) ? busyError() : e;
     }
     this.inTx = true;
-    this.scrub = false;
+    // A mark from a transaction that rolls back is undone with it; a mark whose checkpoint did not finish stays.
+    const pending = this.scrub;
     let out;
     try {
       out = fn();
@@ -325,6 +334,7 @@ export class Store {
       this.db.exec('COMMIT');
     } catch (e) {
       try { this.db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+      this.scrub = pending;
       throw isBusy(e) ? busyError() : e;
     } finally {
       this.inTx = false;
@@ -341,11 +351,17 @@ export class Store {
     this.scrub = true;
   }
 
+  // Runs after the commit, so it never fails the write: a checkpoint that does not finish is logged, and the mark stays
+  // for the next write to retry. It cannot be busy while this connection holds the store's only lock.
   checkpoint() {
-    this.scrub = false;
-    if (this.path === ':memory:') return;
-    const r = this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
-    if (Number(r.busy) !== 0) throw new Error(`the checkpoint after a dropped claim token did not finish: ${JSON.stringify(r)}`);
+    if (this.path === ':memory:') { this.scrub = false; return; }
+    const r = this.walCheckpoint();
+    if (Number(r.busy) === 0) { this.scrub = false; return; }
+    process.stderr.write(`server-node: the checkpoint after a dropped claim token did not finish (${JSON.stringify(r)}); the next write retries it\n`);
+  }
+
+  walCheckpoint() {
+    return this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
   }
 
   // Whether a board still has rows: messages, events, idempotency records or schemas.

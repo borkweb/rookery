@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { setLabels } from './lib/labels.mjs';
 import { HERE, ROOT, testServer } from './testkit.mjs';
 
 let s;
@@ -339,6 +340,25 @@ describe('the label cap of a message', () => {
     // few bytes past 16 KiB, and never fails on the cap.
     const full = await idOf({ channel: 'cap', labels: fill(64, 252) });
     assert.equal((await fromRoot(full, undefined)).status, 201);
+  });
+
+  test('a write that does not grow a message already past a limit passes; one that grows it is refused', async () => {
+    // At 16,399 bytes after a task from a root with no labels: a value changed to one of the same size passes.
+    const past = await idOf({ channel: 'cap', labels: fill(64, 252) });
+    assert.equal((await fromRoot(past, undefined)).status, 201);
+    assert.equal((await label(past, { set: { l000: 'w'.repeat(252) } })).status, 200);
+    capped(await label(past, { set: { l000: 'w'.repeat(253) } }), BYTES);
+    // A task from a root whose labels the request leaves as they are sets only board.task.
+    const same = await idOf({ channel: 'cap', labels: fill(64, 252) });
+    assert.equal((await fromRoot(same, { l000: 'v'.repeat(252) })).status, 201);
+    // 100 labels, as a store from before the cap may hold: an unset passes, and so does a value of the same size.
+    const old = await idOf({ channel: 'cap', labels: fill(60) });
+    s.app.store.write(() => setLabels(s.app.store, Number(s.app.store.get('SELECT seq FROM messages WHERE id = ?', old).seq), fill(40, 1, 60)));
+    assert.equal((await label(old, { unset: ['l000'] })).status, 200);
+    assert.equal((await label(old, { set: { l001: 'w' } })).status, 200);
+    capped(await label(old, { set: { l100: 'x' } }), COUNT);
+    capped(await fromRoot(old, { l100: 'x' }), COUNT);
+    assert.equal(Object.keys((await msg(old)).body.message.labels).length, 99);
   });
 });
 

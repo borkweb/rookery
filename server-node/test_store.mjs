@@ -8,7 +8,7 @@ import { describe, test } from 'node:test';
 import { run as admin } from './admin.mjs';
 import { checkConfig, loadConfig } from './lib/config.mjs';
 import { labelsOf } from './lib/labels.mjs';
-import { MIGRATIONS, Store, STORE_VERSION, TEST_MARKER } from './lib/store.mjs';
+import { MIGRATIONS, StartError, Store, STORE_VERSION, TEST_MARKER } from './lib/store.mjs';
 import { client, CONTROL, PROBE, productionConfig, scratchDir, spawnServer, start, testModeConfig, TOKENS } from './testkit.mjs';
 
 const files = (db) => [db, `${db}-wal`, `${db}-shm`].filter((f) => existsSync(f));
@@ -141,6 +141,39 @@ describe('the store', () => {
       assert.equal(Number(store.get('SELECT COUNT(*) AS n FROM label_values').n), 4, 'a:1 is stored once');
       assert.equal(store.all('PRAGMA table_info(messages)').some((c) => c.name === 'labels'), false);
     } finally {
+      store.close();
+    }
+  }));
+
+  test('a store at version 4 without the label tables (written by an earlier B3 build) is refused at start, and the message names the cause', () => withDir(async (dir) => {
+    const path = join(dir, 'early-b3.db');
+    new Store(path, { testMode: true }).close();
+    const db = new DatabaseSync(path);
+    db.exec('DROP TABLE message_labels; DROP TABLE label_values');
+    db.close();
+    assert.throws(() => new Store(path, { testMode: true }), (e) => e instanceof StartError && /store version 4 but has no message_labels table/.test(e.message) && /start a new store/.test(e.message));
+  }));
+
+  test('a checkpoint after a dropped token that does not finish is logged, does not fail the write, and is retried by the next write', () => withDir(async (dir) => {
+    const store = new Store(join(dir, 'ckpt.db'), { testMode: true });
+    const logged = [];
+    const write = process.stderr.write;
+    process.stderr.write = (s) => { logged.push(String(s)); return true; };
+    try {
+      store.walCheckpoint = () => ({ busy: 1, log: 3, checkpointed: 0 });
+      assert.equal(store.write(() => { store.dropsToken(); store.setMeta('k', '1'); return 'done'; }), 'done');
+      assert.equal(store.meta('k'), '1', 'the write took effect');
+      assert.equal(store.scrub, true, 'the mark stays');
+      assert.match(logged.join(''), /server-node: the checkpoint after a dropped claim token did not finish .*the next write retries it/);
+      assert.throws(() => store.write(() => { throw new Error('rolled back'); }), /rolled back/);
+      assert.equal(store.scrub, true, 'a rollback keeps a mark from an earlier commit');
+      delete store.walCheckpoint;
+      store.write(() => store.setMeta('k', '2'));
+      assert.equal(store.scrub, false, 'the next write ran the checkpoint');
+      assert.throws(() => store.write(() => { store.dropsToken(); throw new Error('rolled back'); }), /rolled back/);
+      assert.equal(store.scrub, false, 'a mark from a transaction that rolls back is undone with it');
+    } finally {
+      process.stderr.write = write;
       store.close();
     }
   }));

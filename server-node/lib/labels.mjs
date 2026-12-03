@@ -90,15 +90,24 @@ export const MAX_LABELS = 64;
 export const MAX_LABEL_BYTES = 16 * 1024;
 const RESERVED_KEY = /^(board|rookery)\./;
 
-// Refuses labels, the whole set a message would have after a write, past either limit.
-export function checkLabelCap(labels) {
+// The caller labels of a set, and the bytes of all its labels.
+function labelSize(labels) {
   let n = 0;
   let bytes = 0;
   for (const [k, v] of Object.entries(labels ?? {})) {
     bytes += Buffer.byteLength(k, 'utf8') + Buffer.byteLength(v, 'utf8');
     if (!RESERVED_KEY.test(k)) n++;
   }
-  if (n > MAX_LABELS) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and rookery. labels do not count`);
-  if (bytes > MAX_LABEL_BYTES) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and rookery. labels count here`);
+  return { n, bytes };
+}
+
+// Refuses labels, the whole set a message would have after a write, past either limit, when the write grows the
+// message on that limit. before: the labels the message had, so a write that does not grow a message already past a
+// limit (one stored before the cap, or taken a few bytes past it by a server-set label) passes.
+export function checkLabelCap(labels, before = {}) {
+  const { n, bytes } = labelSize(labels);
+  const had = labelSize(before);
+  if (n > MAX_LABELS && n > had.n) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and rookery. labels do not count`);
+  if (bytes > MAX_LABEL_BYTES && bytes > had.bytes) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and rookery. labels count here`);
   return labels;
 }

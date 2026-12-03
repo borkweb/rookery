@@ -173,6 +173,19 @@ test('a write that would give a message more than 64 caller labels or 16 KiB of 
   // A task from a root with no labels sets only board.task, which rookery writes alone: it may take the root a few
   // bytes past 16 KiB, and never fails on the cap.
   assert.equal(createTask(ctx, { id: post(fill(64, 252)).message.id }).message.labels['board.task'], 'ready');
+  // A write that does not grow a message already past a limit passes; one that grows it is refused.
+  const past = post(fill(64, 252)).message.id;
+  createTask(ctx, { id: past });
+  assert.ok(labelMessage(ctx, past, { set: { l000: 'w'.repeat(252) } }), 'a same-size value at 16,399 bytes');
+  refused(() => labelMessage(ctx, past, { set: { l000: 'w'.repeat(253) } }), BYTES, 'a longer value at 16,399 bytes');
+  const same = post(fill(64, 252)).message.id;
+  assert.ok(createTask(ctx, { id: same, labels: { l000: 'v'.repeat(252) } }), 'a task from a root whose labels stay as they are');
+  const old = post(fill(60)).message.id;
+  ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(fill(100)), old); // as a store from before the cap may hold
+  assert.ok(labelMessage(ctx, old, { unset: ['l000'] }), 'an unset on 100 labels');
+  assert.ok(labelMessage(ctx, old, { set: { l001: 'w' } }), 'a same-size value on 99 labels');
+  refused(() => labelMessage(ctx, old, { set: { l100: 'x' } }), COUNT, 'a new label on 99 labels');
+  refused(() => createTask(ctx, { id: old, labels: { l100: 'x' } }), COUNT, 'a task from a root of 99 labels with a new label');
   // A source card's update refuses a request past a limit.
   const src = { ...ctx, actor: 'source:tracker' };
   const sourceCard = (labels) => writeSourceCard(src, { source: 'tracker', sourceRef: 'CAP-1', channel: 'c/cap', status: 'in-progress', asked: 'a', did: 'd', labels });

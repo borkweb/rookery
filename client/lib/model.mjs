@@ -75,13 +75,14 @@ export function assertLabelWritable(ctx, existing, keys) {
 export function applyLabels(ctx, id, set = {}, unset = [], { event = false } = {}) {
   const row = messageRow(ctx.store, id);
   const labels = jparse(row.labels, {});
+  const before = { ...labels };
   assertLabelWritable(ctx, labels, [...Object.keys(set), ...unset]);
   const changedSet = {};
   const changedUnset = [];
   for (const [k, v] of Object.entries(set)) { if (labels[k] !== v) { labels[k] = v; changedSet[k] = v; } }
   for (const k of unset) { if (k in labels) { delete labels[k]; changedUnset.push(k); } }
   if (!Object.keys(changedSet).length && !changedUnset.length) return row;
-  if ([...Object.keys(changedSet), ...changedUnset].some((k) => !RESERVED.test(k))) checkLabelCap(labels);
+  if ([...Object.keys(changedSet), ...changedUnset].some((k) => !RESERVED.test(k))) checkLabelCap(labels, before);
   ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(labels), id);
   const next = messageRow(ctx.store, id);
   if (event) emit(ctx, 'labels.changed', { row: next, payload: { set: changedSet, unset: changedUnset } });

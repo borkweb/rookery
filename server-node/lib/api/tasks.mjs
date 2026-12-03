@@ -154,7 +154,8 @@ function createTask(ctx, a) {
   if (root) {
     id = root.id;
     const set = { ...a.labels, 'board.task': state };
-    if (Object.keys(a.labels).length) checkLabelCap({ ...root.labels, ...set });
+    const had = root.labels;
+    if (Object.entries(a.labels).some(([k, v]) => had[k] !== v)) checkLabelCap({ ...had, ...set }, had);
     setLabels(ctx.store, root.seq, set);
     emit(ctx, { type: 'labels.changed', board: ctx.board, row: messageRow(ctx.store, id), payload: { set, unset: [] } });
   } else {

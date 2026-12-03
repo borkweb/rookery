@@ -149,6 +149,11 @@ Any start also refuses a store whose `user_version` is above this server's migra
 server: this server does not know its newer tables, so a purge would leave rows behind. Test: `test_store.mjs`, "a store
 written by a newer server".
 
+It also refuses a store at version 4 that has no `message_labels` table, and says so. Migration 4 gained the label
+tables during B3, before any release, so a store that an earlier B3 build took to version 4 has neither those tables
+nor `messages.labels`; served, it would answer every message read with `500 internal`. Such a store is a development
+store only: start a new one. Test: `test_store.mjs`, "a store at version 4 without the label tables".
+
 ## The deprecation window (R-VER-14)
 
 The operator sets the range in `contract`. The server checks it at start, and `POST /test/reset` checks it with the
@@ -183,8 +188,15 @@ steps to leave the disk:
   file and truncates the `-wal` file to zero bytes (`Store.checkpoint` in `lib/store.mjs`). A purge and a test reset
   do the same. It costs about 5 ms for each claim end that drops a token, measured on an Apple M4 Max (a release with
   an Idempotency-Key: median 10.5 ms, against 5.0 ms without a key), and 10 to 16 ms when the `-wal` file has grown
-  to its 4 MB autocheckpoint size. A claim made without an Idempotency-Key has no raw token in the store, and its end
-  runs no checkpoint.
+  to its 4 MB autocheckpoint size. The writes after it pay too: the B3 recheck measured a release with a keyed claim at
+  a median of 10 to 11 ms against 5 ms before the checkpoint, and a post between claim ends at 9 to 10 ms against
+  5 ms; a post with no claim end before it stays at 5 ms. The likely cause, which no probe isolated, is that each
+  commit after a truncation regrows the `-wal` file from zero under `fullfsync`. A claim made without an
+  Idempotency-Key has no raw token in the store, and its end runs no checkpoint.
+- The checkpoint runs after the commit, so it never fails the write. One that does not finish is logged on stderr
+  (`server-node: the checkpoint after a dropped claim token did not finish`), and the store keeps its mark, so the
+  next write runs it again. It cannot be busy while the server holds the store's only lock. Test: `test_store.mjs`, "a
+  checkpoint after a dropped token that does not finish".
 
 A process crash (tested with SIGKILL) while a claim lasts leaves its raw token on disk in the `-wal` file or the
 database file, until a later transaction drops it. A process crash after a write that recorded the claim's end leaves
@@ -288,6 +300,9 @@ than 4,096 code points (`MAX_PATTERN`) gets `400 invalid_schema` before it is pa
 would have more than 2,000 instructions (`MAX_PROGRAM`) gets `400 invalid_schema`, with a message that names the limit.
 A counted repeat copies what it repeats, so `[a-z]{2000}` is at the limit; a class is one instruction, whatever its
 items; a repeated body counts at least one, even when it is empty; and a count above 2,000 is refused as it is read.
+
+One change in `client/` is an authorized exception to C12, which keeps server-node out of the client: commit 5f1db39 changes only the comment above `CATEGORY_WEIGHT` in `client/lib/iregexp.mjs`, to give a new
+measurement and its method (B2 review NIT-16). The client's label cap has its own ruling (see "Spec questions").
 A refused pattern is never cached. So `^[A-Za-z0-9_.-]{0,400}$` (800 instructions), `^[a-zA-Z0-9 ]{0,500}$` and
 `^[\p{L}\p{N}\p{P}\p{Zs}]{1,1000}$` (1,999) are accepted.
 
@@ -385,7 +400,10 @@ How each is kept bounded:
   limit get `400 invalid_label`, and nothing is written, as does a request whose own labels pass either limit (a
   source card's update, which keeps the card's labels, too); the client refuses the same writes with the same code.
   A change that sets no caller label (a task's state, a card's close, a task from a root with no labels) is not
-  checked: it never fails on the cap, and may take a message a few bytes past 16 KiB. At
+  checked: it never fails on the cap, and may take a message a few bytes past 16 KiB. A write is refused only when it
+  grows the message on a limit it would pass, so a message already past a limit stays writable: an unset, or a value
+  of the same size, passes. That covers a message taken past 16 KiB by a server-set label, and a message that a B2
+  store holds with more than 64 labels or 16 KiB, which migration 4 keeps whole. At
   the cap, a completion that readies 1,000 waiters takes about 160 ms and one transaction of 500 lapses about 155 ms,
   each with a `GET /meta` beside it under 150 ms (`test_task_bounds.mjs`, which holds both to 250 ms). Before the cap, with about 1 MB of labels
   on each task (4,000 labels of 256 bytes, a probe), the same two writes took 6.7 s and 6.8 s, and a `GET /meta` sent
@@ -425,7 +443,7 @@ change.
 | The length of a proof item's `command` and `url`. `proof-item.schema.json` sets `maxLength` only on `summary` (500) and `output` (4,000), and R-PROOF-8 cuts only those two. | No limit below the 16 MiB body; both are stored whole, in the result reply or the card's block. A complete whose two strings fill the body takes about 300 ms, and a `GET /meta` beside it about 250 ms (see "Resource bounds"). Ruled: a request near the 16 MiB body cap costs up to about 1 s of parse and validation, and the contract sets the body cap, so server-node adds no limit of its own. |
 | The label conditions of a claim-ready. | More than 64 gets `400 usage`. |
 | How many label rows a claim-ready may check. When every condition holds for most ready tasks and none holds for all, the scan checks each ready task. | No cap: 88 ms over 10,000 ready tasks and 880 ms over 100,000, with 64 such conditions (a probe; see "Resource bounds"). Accepted with this measurement: a cap on the candidates a scan reads would answer `nothing_ready` for a match it did not reach. |
-| How many labels a message may have. The contract names no per-message label limit: R-LABEL-1 limits each key and value, not their number or their sum, and R-EVT-12 stores the message, its labels included, with each event. | At most 64 caller labels for each message, where `board.*` and `rookery.*` labels do not count, and at most 16 KiB of label keys and values (UTF-8), where all labels count. A write that sets caller labels and would pass either limit gets `400 invalid_label`, with a message that names the limit, and the client refuses the same writes. Another server may accept a message that server-node refuses. Events keep their full copy of the message (R-EVT-12): events that referred to shared labels would show a later change to them. At the cap, a fan-out of 1,000 waiters or 500 lapses takes about 160 ms; before it, with about 1 MB of labels on each task, about 7 s (see "Resource bounds"). |
+| How many labels a message may have. The contract names no per-message label limit: R-LABEL-1 limits each key and value, not their number or their sum, and R-EVT-12 stores the message, its labels included, with each event. | At most 64 caller labels for each message, where `board.*` and `rookery.*` labels do not count, and at most 16 KiB of label keys and values (UTF-8), where all labels count. A write that sets caller labels and would take the message past a limit, or further past one, gets `400 invalid_label`, with a message that names the limit, and the client refuses the same writes. Another server may accept a message that server-node refuses. Events keep their full copy of the message (R-EVT-12): events that referred to shared labels would show a later change to them. At the cap, a fan-out of 1,000 waiters or 500 lapses takes about 160 ms; before it, with about 1 MB of labels on each task, about 7 s (see "Resource bounds"). |
 | `GET /inbox` has no page and no sign of a cut. | Every open item, oldest first: server-node leaves nothing out. 30,001 items answer in about 150 ms (see "Resource bounds"). |
 | R-LEASE-2 records every lapse of a board "first", and "the expiry is its own atomic step". | server-node reads "its own atomic step" as: each expiry is atomic, and apart from the write's own step. Each expiry's state change, `task.expired` and `task.ready` commit together, in a transaction of up to 500 expiries, with a turn of the event loop between transactions, so 10,000 lapses do not stop the server for half a second. Every lapse on the board is recorded before the write's idempotency lookup and its own events, and stays recorded when the write fails. Each transaction reads the lapsed claims again inside itself, so a lapse is recorded exactly once, even when another write runs between two transactions and records lapses too. |
 | A card's `links` (R-CARD-7) need links, which B4 serves. | A card with a non-empty `links` gets `400 usage` until B4. |
