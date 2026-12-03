@@ -21,6 +21,7 @@ META_KEYS = ("$schema", "$id", "title", "x-rookery-changed")
 NAME_MAPS = ("properties", "patternProperties", "$defs")
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 AGENT = re.compile(r"^[a-z][a-z0-9:._-]{0,63}$")
+LINK_REF = re.compile(r"^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,63}):)?(lnk_[0-9a-z]{8,64})$")
 IDLE_MS = 86400000
 INLINE_MAX = 1048576
 # The arguments each rookery_tasks op needs, in the order the usage error names them (R-MCP-10).
@@ -92,6 +93,7 @@ MCP_BUGS = {
     "mcp_odd_session_400": "an empty, long or non-ASCII Mcp-Session-Id gets 400, not 404 (R-MCP-3)",
     "mcp_protocol_header_ignored": "an unsupported MCP-Protocol-Version is ignored (R-MCP-3)",
     "mcp_read_not_write": "a tool checks read on the board where its sync op checks write (R-MCP-12)",
+    "mcp_link_resolve_usage": "rookery_resolve answers usage for a link notice's ID (R-MCP-12)",
     "mcp_no_cursor_others": "rookery_resolve and rookery_tasks create, release, fail and block results lose cursor "
                             "(R-MCP-5)",
 }
@@ -557,6 +559,17 @@ class McpMixin:
         return self.op(h, agent, "GET", "/inbox", query=q)
 
     def tool_resolve(self, h, person, agent, step, args, rid):
+        from task_double import Err
+        link = LINK_REF.match(args.get("id") or "") if "mcp_link_resolve_usage" not in self.bugs else None
+        if link:
+            # A link notice, by plain or qualified link ID: its sync link route (R-INBOX-10).
+            server, b, lid = link.groups()
+            if server and server != self.server:
+                raise Err(400, "cross_server_reference")
+            b = b or self.board_arg(args, "rookery_resolve")
+            body = {k: args[k] for k in ("answer", "dismiss", "note") if k in args}
+            key = None if "mcp_resolve_key_ignored" in self.bugs else self.key_of(args, rid, "idempotencyKey")
+            return self.op(h, agent, "POST", f"/boards/{b}/links/{lid}/resolve", body, key)
         b, mid = self.parse_ref(args.get("id") or "", args.get("board"))
         body = {k: args[k] for k in ("answer", "dismiss", "note") if k in args}
         key = None if "mcp_resolve_key_ignored" in self.bugs else self.key_of(args, rid, "idempotencyKey")
@@ -568,8 +581,6 @@ class McpMixin:
                     return self.op(h, agent, "POST", f"/boards/{b}/messages/{mid}/resolve", body, key)
                 finally:
                     rec["source"] = kept
-        if mid.startswith("lnk_"):
-            return self.op(h, agent, "POST", f"/boards/{b}/links/{mid}/resolve", body, key)
         return self.op(h, agent, "POST", f"/boards/{b}/messages/{mid}/resolve", body, key)
 
     def tool_card(self, h, person, agent, step, args, rid):

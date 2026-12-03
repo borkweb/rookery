@@ -75,7 +75,9 @@ def sync_route(name, args):
     if name == "rookery_card":
         return "POST", f"/boards/{b}/cards"
     if name == "rookery_resolve":
-        return "POST", f"/boards/{b}/links/{x}/resolve" if str(args.get("id", "")).startswith("lnk_") else \
+        # A plain or qualified ID: its last part names a link notice or a message.
+        last = str(args.get("id", "")).rsplit(":", 1)[-1]
+        return "POST", f"/boards/{b}/links/{x}/resolve" if last.startswith("lnk_") else \
             f"/boards/{b}/messages/{x}/resolve"
     if name == "rookery_tasks":
         op = args.get("op")

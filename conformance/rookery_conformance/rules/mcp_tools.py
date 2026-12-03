@@ -10,7 +10,7 @@ from .cross_link import qid, without_carol
 from .kit import EVERY, URL_PROOF, board, mid, rule
 from .mcp_session import Mcp, failed, ok
 from .messages_file import differences, header_differences, same_but_id
-from .tasks_inbox import ask_card
+from .tasks_inbox import ask_card, inbox, linked_notice
 from .tasks_task import hold, op
 
 AREA = "mcp"
@@ -317,6 +317,14 @@ def mcp_12(r):
         again = ok(r, s.tool("rookery_resolve", args), "rookery_resolve with idempotencyKey r1 again")
         r.eq(again.get("replayed"), True, "the second rookery_resolve's replayed")
     r.part("rookery_resolve keys on idempotencyKey", resolve_key)
+
+    def link_notice():
+        # rookery_resolve closes a link notice, named by its qualified ID, as its sync link route does (R-INBOX-10).
+        lid = linked_notice(r, "m12l")
+        ok(r, s.tool("rookery_resolve", {"id": qid("alpha", lid), "dismiss": True, "as": "user"}),
+           "rookery_resolve of the link notice")
+        r.eq([x for x in inbox(r) if x.get("type") == "link"], [], "the link items in alice's inbox")
+    r.part("a link notice", link_notice)
 
     def fail_block():
         # A successful fail and block, so their results meet the sync answers' schemas (Mcp.tool checks them).

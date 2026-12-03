@@ -270,6 +270,7 @@ FAULTS = {
                  ("mcp_resolve_key_ignored", "rookery_resolve with idempotencyKey r1 again: an error: invalid_card"),
                  ("mcp_rpc_key_on_ops", "the JSON-RPC id: the second claim's epoch and replayed: [1, true]"),
                  ("mcp_read_not_write", "carol's rookery_post to alpha: a success, expected forbidden"),
+                 ("mcp_link_resolve_usage", "a link notice: rookery_resolve of the link notice: an error: usage"),
                  ("mcp_no_cursor_others", "rookery_tasks's result matches no 2xx answer of its sync route: sync.yaml "
                                           "POST /boards/{board}/tasks/{id}/release 200: /: 'cursor' is a required "
                                           "property")],
