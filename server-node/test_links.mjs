@@ -115,12 +115,18 @@ describe('links (R-LINK-1, R-LINK-8, R-PERM-5)', () => {
     assert.equal(JSON.stringify(ev.payload).includes('"message"'), false, 'no target message in the payload');
   });
 
-  test('R-ID-4: a link target may be a plain ID, <board>:<id> or <server>:<board>:<id>, and GET /refs takes both qualified forms; an empty refs entry is 400 usage', async () => {
+  test('R-ID-4, R-ID-6: a link target may be a plain ID, <board>:<id> or <server>:<board>:<id>, and GET /refs takes both qualified forms; output is qualified; an empty refs entry is 400 usage', async () => {
     const src = await post();
     const [x, y, z] = [await post(), await post(), await post()];
     const tos = [];
     for (const to of [x, `beta:${y}`, `test:beta:${z}`]) tos.push((await link(src, to)).body.link.to);
     assert.deepEqual(tos, [`test:beta:${x}`, `test:beta:${y}`, `test:beta:${z}`]);
+    const t = await task();
+    const lid = (await link(src, `alpha:${t}`)).body.link;
+    assert.equal(lid.from, `test:beta:${src}`);
+    await op(t, 'claim');
+    const item = (await inbox()).find((i) => i.type === 'link' && i.link.id === lid.id);
+    assert.equal(item.id, `test:beta:${lid.id}`, 'a notice item\'s id is qualified');
     const refs = await as('alice', 'GET', `/refs?ids=beta:${x},test:beta:${y}`);
     assert.equal(refs.status, 200);
     assert.deepEqual(reason(await as('alice', 'GET', `/refs?ids=beta:${x},`)), [400, 'usage'], 'as the client refuses parseRef(\'\') (see "Spec questions")');

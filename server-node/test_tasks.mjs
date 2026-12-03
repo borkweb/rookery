@@ -446,7 +446,7 @@ describe('leases (R-LEASE)', () => {
 
 describe('needs (R-NEEDS)', () => {
   before(() => reset());
-  test('R-NEEDS-1, R-ID-4: qualified, without duplicates, in order, across boards', async () => {
+  test('R-NEEDS-1, R-ID-4, R-ID-6: qualified, without duplicates, in order, across boards', async () => {
     const a = await idOf({});
     const b = await idOf({}, { board: 'beta', person: 'bob' });
     const id = await idOf({});

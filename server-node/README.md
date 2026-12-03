@@ -460,8 +460,8 @@ The cross-board routes follow the same two forms, but only the batch is timed.
   statement must use its named index and scan no table, and read the same rows into JavaScript at 10 N as at N.
   Between N and 10 N, what each page pages over grows too: the task's own thread for history, the links to the
   message for backlinks and the matching messages for search, so a page that loses its `LIMIT` reads more rows and
-  fails. A move of 10 N replies must read the same rows as one of N, and no statement of it may run a correlated
-  subquery.
+  fails. A move of 10 N replies must run the same statements and read the same rows as one of N, and each of its
+  statements must have its pinned plan.
 - `bounds_cross.mjs` (`npm run test:bounds`, after `bounds_tasks.mjs`; about 15 s) times the batch over HTTP against
   a server in its own process: the median of 3 runs against the median of 5 baseline runs in the same run, at most 15
   times, with a `GET /meta` beside each batch that must answer in under half its time, and every batch within 5 s.
@@ -492,11 +492,11 @@ The cross-board routes follow the same two forms, but only the batch is timed.
 - **A move.** One update for the root and one for its replies (`messages_re`), plus its task and source card key,
   and two events; links need no update (a link's board is its source's board), and no row comes into JavaScript for
   each reply. A move sets no label, so the label cap does not apply to it; a batch's `message.move` op is the same.
-  The counted test sees a read of each reply into JavaScript, and a correlated subquery run for each reply. What
-  neither it nor any timed test sees is a quadratic step that SQLite runs as one uncorrelated statement, such as a
-  self-join of the replies.
-- **Pages.** History, backlinks and search each read at most `limit` + 1 rows of what they page over, through
-  `LIMIT` in SQL; `test_cross_work.mjs` pins this by growing what they page over.
+  The counted test pins each statement of a move to its exact `EXPLAIN QUERY PLAN` lines, so a statement added for
+  each reply, a correlated subquery or a self-join of the replies fails it. What it cannot see is work that leaves
+  every plan unchanged, such as a slower SQLite under the same plan; no timed test covers a move.
+- **Pages.** History, backlinks and search page through `LIMIT` in SQL. `test_cross_work.mjs` pins that each reads
+  the same rows at N and 10 N while what it pages over grows tenfold; it does not pin the count to `limit` + 1.
 - **Link notices.** A status change opens a notice for each link to the message and its root, through `links_to`.
   `MAX_LINKS` bounds them.
 - **A batch.** Each op is one request's work, through the same runner, with a turn of the event loop before each op,
@@ -612,7 +612,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-ID-3 | B1 | test_messages.mjs; fixture `post` |
 | R-ID-4 | B1 | test_messages.mjs (the path segment), test_links.mjs (links and refs, B4) |
 | R-ID-5 | B1 | test_messages.mjs, test_events.mjs |
-| R-ID-6 | B1 | test_messages.mjs (`ref`; needs, links and inbox IDs come with B3 and B4) |
+| R-ID-6 | B1 | test_messages.mjs (`ref`), test_tasks.mjs (`needs`), test_links.mjs (link `from` and `to`, and a link notice's inbox `id`) |
 | R-MSG-1 | B1 | test_messages.mjs; fixture `post` |
 | R-MSG-2 | B1 | test_messages.mjs; fixture `post` |
 | R-MSG-3 | B1 | test_messages.mjs |

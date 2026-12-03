@@ -95,6 +95,25 @@ describe('cards (R-CARD)', () => {
     assert.equal(await head(), h2, 'a replay emits nothing');
   });
 
+  test('R-IDEM-2, R-SOURCE-2: a key replay of a source card update, with new links or without, and of a same-content write, is 200 replayed with that write\'s cursor', async () => {
+    const target = (await s.req('POST', '/boards/beta/messages', { person: 'alice', body: { channel: 'c7', text: 't' } })).body.message.id;
+    const body = { ...SRC, sourceRef: 'K-1', channel: 'c7/key' };
+    assert.equal((await card(body, { ...AS_SOURCE, key: 'k-create' })).status, 201);
+    const writes = [
+      ['k-links', { ...body, did: 'd2', links: [`beta:${target}`] }],
+      ['k-edit', { ...body, did: 'd3' }],
+      ['k-same', { ...body, did: 'd3' }],
+    ];
+    for (const [key, b] of writes) {
+      const first = await card(b, { ...AS_SOURCE, key });
+      assert.equal(first.status, 200, key);
+      const h = await head();
+      const again = await card(b, { ...AS_SOURCE, key });
+      assert.deepEqual([again.status, again.body.replayed, again.body.cursor], [200, true, first.body.cursor], key);
+      assert.equal(await head(), h, `${key}: the replay emits nothing`);
+    }
+  });
+
   test('R-PREC-2: a card checks invalid_block, proof_missing_file, proof_required, proof_failed, then message_exists', async () => {
     const missing = `file_${'0'.repeat(64)}`;
     assert.deepEqual(reason(await card({ proof: [{ kind: 'file', fileId: missing }, { kind: 'video' }] })), [422, 'invalid_block']);

@@ -21,11 +21,14 @@ async function work(send) {
   const trace = st.trace;
   st.trace = null;
   const plans = [];
+  const statements = [];
   for (const [sql, args] of trace) {
     if (/^\s*(BEGIN|COMMIT|ROLLBACK|PRAGMA)\b/i.test(sql)) continue;
-    plans.push(...st.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args).map((p) => p.detail));
+    const plan = st.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args).map((p) => p.detail);
+    plans.push(...plan);
+    statements.push([sql.replace(/\s+/g, ' ').trim(), plan]);
   }
-  return { res, rows: st.rowsRead - rows0, plans };
+  return { res, rows: st.rowsRead - rows0, plans, statements };
 }
 
 const scans = (plans) => plans.filter((d) => /^SCAN /.test(d) && !/^SCAN (\(subquery-\d+\)|CONSTANT ROW|boards)$/.test(d));
@@ -104,6 +107,28 @@ describe('link work (R-LINK-1 to R-LINK-8, R-INBOX-1, R-LINK-5)', () => {
   });
 });
 
+// Every statement of a move, with its exact plan (EXPLAIN QUERY PLAN), from the token check to the answer.
+const MOVE_PLANS = [
+  ["SELECT person FROM tokens WHERE hash = ?", ["SEARCH tokens USING INDEX sqlite_autoindex_tokens_1 (hash=?)"]],
+  ["SELECT * FROM boards WHERE name = ?", ["SEARCH boards USING INDEX sqlite_autoindex_boards_1 (name=?)"]],
+  ["SELECT perm FROM grants WHERE board = ? AND (person = ? OR person = '*')", ["SEARCH grants USING COVERING INDEX sqlite_autoindex_grants_1 (board=? AND person=?)"]],
+  ["SELECT 1 FROM tasks WHERE board = ? AND claim_by IS NOT NULL AND state = 'claimed' AND claim_until < ? LIMIT 1", ["SEARCH tasks USING INDEX tasks_claims (board=? AND claim_until<?)"]],
+  ["SELECT * FROM messages WHERE id = ?", ["SEARCH messages USING INDEX sqlite_autoindex_messages_1 (id=?)"]],
+  ["SELECT v.value FROM message_labels l JOIN label_values v ON v.id = l.kv WHERE l.msg = ? AND l.key = ?", ["SEARCH l USING INDEX message_labels_key (msg=? AND key=?)", "SEARCH v USING INTEGER PRIMARY KEY (rowid=?)"]],
+  ["SELECT id FROM messages WHERE re = ? AND deleted = 0 AND CASE instr(by, '/') WHEN 0 THEN by ELSE substr(by, 1, instr(by, '/') - 1) END <> ? LIMIT 1", ["SEARCH messages USING INDEX messages_re (re=?)"]],
+  ["SELECT id FROM links WHERE from_id = ? AND person <> ? LIMIT 1", ["SEARCH links USING INDEX links_from (from_id=?)"]],
+  ["SELECT * FROM tasks WHERE id = ?", ["SEARCH tasks USING INDEX sqlite_autoindex_tasks_1 (id=?)"]],
+  ["UPDATE messages SET board = ? WHERE id = ?", ["SEARCH messages USING INDEX sqlite_autoindex_messages_1 (id=?)"]],
+  ["UPDATE messages SET board = ? WHERE re = ?", ["SEARCH messages USING INDEX messages_re (re=?)"]],
+  ["INSERT OR IGNORE INTO moved (id, board) VALUES (?, ?)", []],
+  ["SELECT value FROM store_meta WHERE key = ?", ["SEARCH store_meta USING INDEX sqlite_autoindex_store_meta_1 (key=?)"]],
+  ["INSERT INTO store_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", []],
+  ["SELECT state FROM tasks WHERE id = ?", ["SEARCH tasks USING INDEX sqlite_autoindex_tasks_1 (id=?)"]],
+  ["SELECT l.key, v.value FROM message_labels l JOIN label_values v ON v.id = l.kv WHERE l.msg = ? ORDER BY l.rowid", ["SEARCH l USING INDEX message_labels_key (msg=?)", "SEARCH v USING INTEGER PRIMARY KEY (rowid=?)", "USE TEMP B-TREE FOR ORDER BY"]],
+  ["INSERT INTO events (pos, type, board, actor, created_at, message_id, root_id, root_status, channel, payload, message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", []],
+  ["SELECT id, person, seen FROM links WHERE to_id = ?", ["SEARCH links USING INDEX links_to (to_id=?)"]],
+];
+
 describe('move work (R-MOVE-1)', () => {
   before(() => s.reset());
 
@@ -113,10 +138,10 @@ describe('move work (R-MOVE-1)', () => {
   });
 
   // The rows check sees a read of each reply into JavaScript. A per-reply step inside SQLite reads no row into
-  // JavaScript and shows SEARCH, not SCAN, in its plan; the one form a plan shows is a correlated subquery, run again
-  // for each row, so no statement of a move may have one. What neither check sees is a quadratic step that SQLite runs
-  // as one uncorrelated statement, such as a self-join of the replies (see the README, "Resource bounds (B4)").
-  test('a move reads the same rows for a thread of N replies as for one of 10 N, updates them through messages_re, and runs no correlated subquery', async () => {
+  // JavaScript and shows SEARCH, not SCAN, so each statement is pinned to its exact plan (MOVE_PLANS): a subquery, a
+  // self-join or another statement changes a plan or adds one, whatever the machine (see the README, "Resource bounds
+  // (B4)").
+  test('a move runs the same statements for a thread of N replies as for one of 10 N, each with its pinned plan, and reads the same rows', async () => {
     const small = await post('alpha');
     const big = await post('alpha');
     replies(small, N, 's');
@@ -127,7 +152,10 @@ describe('move work (R-MOVE-1)', () => {
     assert.deepEqual(scans([...a.plans, ...b.plans]), []);
     assert.equal(b.rows, a.rows, 'the replies are not read into JavaScript');
     assert.ok(uses(b.plans, 'messages_re'), b.plans.join(' | '));
-    assert.deepEqual([...a.plans, ...b.plans].filter((d) => /CORRELATED/.test(d)), [], 'no subquery runs once for each reply');
+    assert.deepEqual(b.statements.map(([sql]) => sql), a.statements.map(([sql]) => sql), 'the same statements at 10 N as at N');
+    const pinned = new Map(MOVE_PLANS);
+    for (const [sql, plan] of b.statements) assert.deepEqual([sql, plan], [sql, pinned.get(sql)], 'a statement of a move and its plan');
+    assert.deepEqual([...new Set(b.statements.map(([sql]) => sql))].sort(), [...pinned.keys()].sort(), 'every pinned statement runs');
     assert.equal(Number(st.get("SELECT COUNT(*) AS n FROM messages WHERE re = ? AND board = 'beta'", big).n), 10 * N);
   });
 });
@@ -160,12 +188,12 @@ describe('view work (R-VIEW-1 to R-VIEW-3, R-SEARCH-1)', () => {
     assert.ok(uses(b.plans, 'tasks_claims'), b.plans.join(' | '));
   });
 
-  // Each page below reads at most limit + 1 of the rows it pages over. Between N and 10 N, what it pages over grows
+  // Each page below must read the same rows at N and 10 N. Between N and 10 N, what it pages over grows
   // too (the task's own thread, the links to the message, the matching messages), so a read without its LIMIT reads
   // more rows at 10 N and fails.
   const LIMIT = 5;
 
-  test('a history page reads limit + 1 of its thread\'s events through events_root, however long the thread', async () => {
+  test('a history page reads the same rows through events_root, however long the thread', async () => {
     const t = await task();
     // n events in t's own thread, after the head.
     const thread = (n) => st.write(() => {
@@ -178,7 +206,7 @@ describe('view work (R-VIEW-1 to R-VIEW-3, R-SEARCH-1)', () => {
     assert.deepEqual([b.res.body.events.length, b.res.body.more], [LIMIT, true]);
   });
 
-  test('a backlinks page reads limit + 1 of the message\'s links through links_to, however many link to it', async () => {
+  test('a backlinks page reads the same rows through links_to, however many link to it', async () => {
     const m = await post('alpha');
     // n links to m, each from its own new message on beta.
     let k = 0;
@@ -195,7 +223,7 @@ describe('view work (R-VIEW-1 to R-VIEW-3, R-SEARCH-1)', () => {
     assert.ok(b.res.body.next);
   });
 
-  test('search walks the messages inside SQLite and reads only limit + 1 hits into JavaScript, however many match (see the README, "Resource bounds")', async () => {
+  test('search walks the messages inside SQLite and reads the same rows into JavaScript, however many match (see the README, "Resource bounds")', async () => {
     const one = (await as('alice', 'POST', '/boards/alpha/messages', { channel: 'w', text: 'a quokka' })).body.message.id;
     const matching = (n) => st.write(() => cloneTask(st, one, n, { prefix: 'qkka' }));
     matching(N);

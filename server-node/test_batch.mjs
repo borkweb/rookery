@@ -126,6 +126,23 @@ describe('the batch (R-BATCH)', () => {
     assert.deepEqual(again.body.results.map((x) => x.result?.replayed), [true, undefined, true]);
   });
 
+  test('R-BATCH-6: a resent batch replays a source card\'s create, its updates with and without links, and a same-content write, each with its first cursor', async () => {
+    const target = (await as('alice', 'POST', '/boards/beta/messages', { channel: 'src', text: 't' })).body.message.id;
+    const body = { source: 'tracker', sourceRef: 'B-1', status: 'in-progress', asked: 'a', did: 'd', channel: 'c/src' };
+    const ops = [
+      op('card.write', body, { agent: 'source:tracker' }),
+      op('card.write', { ...body, did: 'd2', links: [`beta:${target}`] }, { agent: 'source:tracker' }),
+      op('card.write', { ...body, did: 'd3' }, { agent: 'source:tracker' }),
+      op('card.write', { ...body, did: 'd3' }, { agent: 'source:tracker' }),
+    ];
+    const first = await batch(ops);
+    assert.deepEqual(outcomes(first), [[201, null], [200, null], [200, null], [200, null]]);
+    const h = await head();
+    const again = await batch(ops);
+    assert.deepEqual(again.body.results.map((x) => [x.status, x.result?.replayed, x.result?.cursor]), first.body.results.map((x) => [200, true, x.result.cursor]));
+    assert.equal(await head(), h, 'the resent batch emits nothing');
+  });
+
   test('R-BATCH-3, R-BATCH-9: a stop-skipped op is 424 usage, and an op that names it is dependency_failed', async () => {
     const r = await batch([
       op('message.edit', { text: 'x' }, { target: 'msg_000000000missing00' }),

@@ -143,6 +143,7 @@ function writeCard(ctx, a) {
     const last = cardLinks(ctx, messageRow(ctx.store, old.id), targets);
     if (last !== null) {
       out.body.cursor = cursorOf(last);
+      out.created.cursor = last;
       delete out.body.replayed;
     }
     return out;
@@ -197,7 +198,8 @@ function updateSourceCard(ctx, old, a, block, text, atts) {
   const inbox = a.ask ? 'open' : undefined;
   const same = JSON.stringify(JSON.parse(old.blocks)) === JSON.stringify([block]) && JSON.stringify(JSON.parse(old.attachments)) === JSON.stringify(atts)
     && old.text === text && labels['rookery.status'] === a.status && was === inbox;
-  if (same) return { status: 200, body: { ref: qualify(ctx, ctx.board, old.id), message: messageOf(old), cursor: cursorOf(ctx.store.head()), replayed: true } };
+  // created: so a key replay of an update replays it as a create's replay does (R-IDEM-2), with this cursor.
+  if (same) return { status: 200, body: { ref: qualify(ctx, ctx.board, old.id), message: messageOf(old), cursor: cursorOf(ctx.store.head()), replayed: true }, created: { objectId: old.id, cursor: ctx.store.head() } };
   labels['rookery.status'] = a.status;
   if (inbox === undefined) delete labels['rookery.inbox'];
   else labels['rookery.inbox'] = inbox;
@@ -208,7 +210,7 @@ function updateSourceCard(ctx, old, a, block, text, atts) {
   addFileRefs(ctx, old.id, atts);
   const next = messageRow(ctx.store, old.id);
   const pos = emit(ctx, { type: 'message.edited', board: ctx.board, row: next });
-  return { status: 200, body: { ref: qualify(ctx, ctx.board, next.id), message: messageOf(next), cursor: cursorOf(pos) } };
+  return { status: 200, body: { ref: qualify(ctx, ctx.board, next.id), message: messageOf(next), cursor: cursorOf(pos) }, created: { objectId: next.id, cursor: pos } };
 }
 
 // Closes a card: rookery.inbox=done, and rookery.choice when the answer is an option label; one labels.changed.
