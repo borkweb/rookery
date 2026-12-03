@@ -63,6 +63,24 @@ class ErrorCodes(unittest.TestCase):
             emitted_codes("raise Err(409, reason)")
 
 
+class PageLimit(unittest.TestCase):
+    """A limit over maxPageSize is clamped, not refused: the contract says "at most maxPageSize" and sync.yaml gives
+    no maximum, as the reference client and server-node read it. A limit of 0 is still refused."""
+
+    def test_over_max_page_size_is_clamped(self):
+        checker = ResponseChecker(SPEC)
+        r = Run({"spec": SPEC, "clients": {"test": TaskDouble()},
+                 "args": argparse.Namespace(control_token="test-control-token-0000000000001"),
+                 "check": checker.check, "checker": checker})
+        r.reset()
+        t = mid(r.task(channel="q/l"))
+        paths = ["/search?q=task&boards=alpha", f"/boards/alpha/tasks/{t}/history",
+                 f"/boards/alpha/messages/{t}/backlinks", "/events?after=c0"]
+        got = [(p, r.get(f"{p}{'&' if '?' in p else '?'}limit=501", check_request=False).status) for p in paths]
+        self.assertEqual(got, [(p, 200) for p in paths])
+        self.assertEqual(r.get("/search?q=task&boards=alpha&limit=0", check_request=False).status, 400)
+
+
 class SharedOps(unittest.TestCase):
     """join and finish, over HTTP and over MCP, which must match its sync route (R-MCP-12)."""
 

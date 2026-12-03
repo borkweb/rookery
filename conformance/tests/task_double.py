@@ -573,7 +573,7 @@ class TaskDouble(McpMixin):
             after = max(int((q.get("after") or "c0")[1:] or 0), self.pruned)
             key = "_mid" if "history_no_replies" in self.bugs else "_root"
             evs = [self.public(e) for e in self.events[after:] if e.get(key) == rec["id"]]
-            limit = int(q.get("limit") or 100)
+            limit = min(int(q.get("limit") or 100), MAX_PAGE)
             more = len(evs) > limit
             gone = self.events[:self.pruned]
             if "history_from_task" in self.bugs:
@@ -919,9 +919,10 @@ class TaskDouble(McpMixin):
         raw = q.get("limit")
         if raw is None:
             return default
-        if not raw.isdigit() or not 1 <= int(raw) <= MAX_PAGE:
+        if not raw.isdigit() or int(raw) < 1:
             raise Err(400, "usage")
-        return int(raw)
+        # At most maxPageSize: a larger limit is clamped, as the reference client and server-node do.
+        return min(int(raw), MAX_PAGE)
 
     def page_start(self, kind, query, q):
         """The position after which a page starts: from the page token, which must be one this server issued for this
@@ -1217,7 +1218,7 @@ class TaskDouble(McpMixin):
             if q.get("repo") and rec["m"]["labels"].get("repo") != q["repo"]:
                 continue
             out.append({"ref": self.qid(b, i), "message": self.view_message(rec), "task": self.view_task(rec)})
-        return {"tasks": out[:int(q.get("limit") or 100)], "cursor": self.head(), "more": False}
+        return {"tasks": out[:min(int(q.get("limit") or 100), MAX_PAGE)], "cursor": self.head(), "more": False}
 
     def channel_page(self, b, q):
         out = []
@@ -1279,7 +1280,7 @@ class TaskDouble(McpMixin):
         if after < self.pruned:
             raise Err(410, "cursor_expired", "read the boards again")
         types = set(q["types"].split(",")) if q.get("types") else None
-        limit = int(q.get("limit") or 100)
+        limit = min(int(q.get("limit") or 100), MAX_PAGE)
         found = []
         for e in self.events[after:]:
             if types and e["type"] not in types:

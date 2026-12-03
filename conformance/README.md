@@ -153,6 +153,10 @@ The MCP tests check these parts past their lines, each as its own part or check:
   recorded status, and R-LINK-7 tests that. The suite reads this for the whole `link.target`: its `status`, its
   `task.state` and anything else derived from the task show the recorded state. The description is a wording issue
   only, for a later contract pass.
+- A `limit` over `maxPageSize` on a paged read (search, backlinks, history and the others) is not refused. The
+  contract says "at most `maxPageSize`" and `sync.yaml` gives no `maximum`, so the suite reads it as a clamp, as the
+  reference client and server-node do: the page has at most `maxPageSize` items. No rule test sends such a limit; the double's self-test checks
+  that it clamps.
 
 - The per-request match budget is a server-node bound that the contract does not state, so the suite does not check
   whether an MCP call or a batch shares one budget. server-node's own tests cover it.
