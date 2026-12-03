@@ -234,9 +234,14 @@ describe('reactions and labels', () => {
     const d = await idOf({});
     await del(d);
     assert.equal((await label(d, { set: { x: 'y' }, if: { 'rookery.deleted': 'true' } })).body.reason, 'message_deleted');
-    // Not a card, so it has no rookery.status and the condition fails; the Test line's done card comes with B3.
-    const card = await idOf({});
-    assert.equal((await label(card, { set: { x: 'y' }, if: { 'rookery.status': 'done' } })).body.reason, 'label_conflict');
+    // Not a card, so it has no rookery.status and the condition fails.
+    const plain = await idOf({});
+    assert.equal((await label(plain, { set: { x: 'y' }, if: { 'rookery.status': 'done' } })).body.reason, 'label_conflict');
+    // The Test line: a done card (with the repo that R-CARD-3 asks for, and the proof that R-PROOF-1 asks for).
+    const done = await s.req('POST', '/boards/alpha/cards', { person: 'alice', body: { status: 'done', asked: 'a', did: 'd', repo: 'demo', proof: [{ kind: 'url', url: 'https://ci.example.test/1' }] } });
+    assert.equal(done.status, 201, JSON.stringify(done.body));
+    const r2 = await label(done.body.message.id, { set: { x: 'y' }, if: { 'rookery.status': 'done' } });
+    assert.deepEqual([r2.status, r2.body.message.labels.x], [200, 'y']);
   });
 
   test('R-LABEL-1, R-LABEL-2, R-PREC-4: argument errors come first; reserved keys cannot be set or unset', async () => {

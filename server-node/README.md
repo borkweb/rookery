@@ -513,7 +513,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-LABEL-2 | B1 | test_messages.mjs (caller labels on a post) |
 | R-LABEL-3 | B2 | test_writes.mjs |
 | R-LABEL-4 | B2 | test_writes.mjs |
-| R-LABEL-5 | B2 | test_writes.mjs: a reserved key in `ifUnset` passes and in `if` fails on a message that is not a card. The Test line's done card comes with B3. |
+| R-LABEL-5 | B2 | test_writes.mjs: a reserved key in `ifUnset` passes and in `if` fails on a message that is not a card; the Test line's `if: {"rookery.status": "done"}` on a done card passes (the card has the `repo` that R-CARD-3 asks for). The suite's case stays parked in `ci/rules.txt`: its card has no `repo`. |
 | R-LABEL-6 | B2 | test_events.mjs (events), test_writes.mjs (`threads`, on the root) |
 | R-LABEL-7 | B2 | test_writes.mjs (`rookery.deleted` and `rookery.inbox` on delete); the card, source and proof labels come with B3 |
 | R-SCHEMA-1 | B2 | test_schemas.mjs |
