@@ -130,6 +130,7 @@ Deep-review change 6, item by item:
 - `VERSION` is `0.3.0`. A 0.3.0 server publishes `minimum: 0.2.0, current: 0.3.0`, so it serves 0.2.0 clients, which see none of the additions unless they ask for them.
 - Every fixture now sends `Rookery-Contract: 0.3.0` and expects `Rookery-Contract-Supported: min=0.2.0, current=0.3.0`, the MCP `instructions` name 0.3.0, and the `426` `Upgrade` header names `rookery-contract/0.3.0`. `deprecation-warning` and `range-rules` keep their `0.2.0` requests, because they test a deprecated client. The meta in `meta`, `control-token-scope` and `deprecation-warning` lists `shared-tasks`.
 - `rookery version --json` reports `contract: "0.3.0"`. The integration version stays `1.0.0`: the output's shape does not change.
+- Erratum: in `file-attach-needs-read`, step 6 (bob attaches his copy without a name) moved from `beta` to `alpha`. On `beta`, which carol reads, the attachment let carol read the file under R-FILE-5, so steps 7, 9 and 10 contradicted the rule. A new last step has dave, who reads `alpha` and never uploaded the file, fetch it through the reference (R-FILE-5).
 
 ### The release checklist
 

@@ -1,6 +1,6 @@
 {
   "id": "file-attach-needs-read",
-  "title": "An upload answers with this person's own record; a person who cannot read a file can neither attach nor fetch it",
+  "title": "An upload answers with this person's own record; a person who cannot read a file can neither attach nor fetch it, and a reader of a message that attaches it can fetch it",
   "rules": [
     "R-FILE-3",
     "R-FILE-4",
@@ -287,10 +287,10 @@
       "note": "Everything in the answer is bob's: created, createdAt, name and type. Nothing shows that alice uploaded the bytes an hour earlier as report.txt (R-FILE-3)."
     },
     {
-      "name": "bob attaches it on beta without a name",
+      "name": "bob attaches it on alpha without a name",
       "request": {
         "method": "POST",
-        "path": "/boards/beta/messages",
+        "path": "/boards/alpha/messages",
         "headers": {
           "Rookery-Contract": "0.3.0",
           "Authorization": "Bearer bob-token-000000000001"
@@ -312,7 +312,7 @@
           "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         },
         "body": {
-          "ref": "test:beta:msg_0mx5ab0061b1b1b1b1b1",
+          "ref": "test:alpha:msg_0mx5ab0061b1b1b1b1b1",
           "message": {
             "id": "msg_0mx5ab0061b1b1b1b1b1",
             "channel": "copies",
@@ -497,6 +497,27 @@
           "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
         }
       }
+    },
+    {
+      "name": "dave reads alpha and never uploaded it, so the reference lets him fetch it",
+      "request": {
+        "method": "GET",
+        "path": "/files/fc54daf6865cec6354a8ada602faade2a408b3acbe4d2357274d21f7cd0cb9e1",
+        "headers": {
+          "Rookery-Contract": "0.3.0",
+          "Authorization": "Bearer dave-token-000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0",
+          "Content-Type": "application/octet-stream"
+        },
+        "body": "report body"
+      },
+      "responseSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "note": "alice's and bob's messages on alpha attach the file, and dave reads alpha, so he may read it without uploading it (R-FILE-5)."
     }
   ]
 }
