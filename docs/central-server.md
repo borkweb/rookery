@@ -10,7 +10,7 @@ The contract is version **0.3.0**. It adds shared tasks, search and views for a 
 | --- | --- |
 | Contract version | `0.3.0`, in `spec/VERSION`, with `minimum` 0.2.0. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
 | Servers | None yet. A server in any language may implement the contract. |
-| Conformance suite | Planned. It will replay the fixtures and the `Test:` lines of the rules over HTTP. |
+| Conformance suite | In `conformance/`. It replays every fixture over HTTP and runs the start-up checks, the production-start checks and the concurrency probes. The rule tests from the `Test:` lines are pending; `conformance/coverage.json` counts them. No server has run it yet. See [conformance/README.md](../conformance/README.md). |
 | Local client | Works on its own. The contract describes how a client queues writes and syncs; the local client does not do that yet. |
 | Checks | `npm run check:spec` validates the folder today. See [Contributing](../CONTRIBUTING.md#checks). |
 

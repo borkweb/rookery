@@ -1,0 +1,115 @@
+# The rookery conformance suite
+
+This folder holds the conformance suite for a central rookery server. The suite tests a server over HTTP only. It imports no server code and no client code. It is written in Python, which no server and not the local client uses (spec/DEFAULTS.md, D-35).
+
+The suite replays the golden fixtures in `spec/fixtures/` and runs the `Test:` lines of `spec/rules/behavior.md`. Today it replays every fixture and runs the server checks of R-TEST-1, R-TEST-2, R-TEST-9 and R-TEST-10. The other rule tests are still pending: `coverage.json` lists each one, and the suite counts them.
+
+## Run it
+
+You need [uv](https://docs.astral.sh/uv/). Start the server twice:
+
+1. in test mode, on a clean store;
+2. without test mode, on its own store, with one probe person and that person's token in its configuration (spec/README.md, "How a server claims conformance", item 3).
+
+Then run:
+
+```sh
+npm run conformance -- --base-url http://127.0.0.1:8080 --production-url http://127.0.0.1:8081
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--base-url <url>` | The test-mode start. The URL may carry a path prefix. Required. |
+| `--production-url <url>` | The start without test mode. Without it, the production checks fail. |
+| `--control-token <t>` | The test control token. Default: `test-control-token-0000000000001`, the fixtures' value. |
+| `--probe-token <t>` | The probe person's token on the production start. Default: `probe-token-000000000001`. |
+| `--without-capability shared-tasks` | Skip the tests of shared tasks, for a server that does not list `shared-tasks` yet. |
+| `--fixtures-only` | Replay the fixtures and skip the other tests. |
+| `--fixture <id>` | Replay only this fixture. Repeat it to select more. |
+| `--timeout <s>` | Seconds to wait for one answer. Default: 30. |
+| `--check-coverage` | Check `coverage.json` against `behavior.md` and exit. |
+| `--self-test [--seed <n>]` | Run the suite's own tests and exit. No server is needed. |
+
+The suite substitutes the two tokens into every fixture, so a server may use its own tokens.
+
+## What a run does
+
+1. **Start-up checks.** The suite refuses to run, with exit status 2 and before any test, when:
+   - the control token is shorter than 32 characters (R-TEST-10);
+   - `GET /meta` on the test start does not say `testMode: true` (R-TEST-1);
+   - `GET /meta` on the production start does not say `testMode: false`;
+   - a fixture has a key that the replayer does not know, or breaks `fixture.schema.json`.
+2. **Fixtures.** The suite replays each fixture as items 1 to 10 of "Golden fixtures" in spec/README.md say. A fixture with `start: production` runs against the production start.
+3. **Server checks.** Unless `--fixtures-only` is given:
+   - `GET /meta` on each start claims the contract version, a server name and `testMode` truthfully (item 1);
+   - on the production start, each of the six `/test/` paths, with no token, with the control token and with the probe token, answers as `/no/such/path` does (item 3, R-TEST-2);
+   - the write probe and the long-poll probe of R-TEST-9 pass.
+4. **Rule tests.** Each rule test runs. A2 to A5 add them, one area at a time.
+
+Every response body also gets these checks: closed records (R-VER-12), the 14 message keys (R-MSG-1), events (R-EVT-11), timestamps (R-TIME-1) and cursors as strings (R-TIME-3). Schema patterns read `$` as the end of the value only, as `tools/check-spec.py` does.
+
+## Output
+
+The suite prints one line for each fixture and each test: `PASS`, `FAIL` or `SKIP`, with the reasons for a failure on the lines below it. Then it prints a summary and the coverage counts.
+
+- The exit status is 0 when nothing failed, 1 when a test failed, and 2 when the suite refused to run.
+- A server cannot skip a test. A `SKIP` happens only when you turn a capability off. Each one prints `SKIP (capability shared-tasks off)`.
+- The last line is `CONFORMS to rookery contract <version>` only when every test ran and passed, no capability was off, a production URL was given and no coverage entry is pending. Otherwise the line before it gives the reasons, and the last line is `NOT A CONFORMANCE CLAIM`.
+
+### The shared-tasks switch
+
+`--without-capability shared-tasks` is for a server that does not implement shared tasks yet. With it, the suite skips:
+
+- the fixtures that cite an R-SHARE rule (the five `shared-*` fixtures);
+- the comparison of each recorded meta body's `capabilities` with the recording. The suite expects the eight other names instead;
+- the rule tests and coverage entries marked with the capability `shared-tasks`.
+
+The exit status is 0 only when nothing else fails.
+
+## What a pass means
+
+A server conforms to a contract version when a run with both starts, no switch and no pending entry prints `CONFORMS`. The suite cannot check the rules that are not testable over HTTP. The server's README says how it meets them (spec/README.md, "How a server claims conformance", item 4).
+
+## coverage.json
+
+`coverage.json` has one entry for each `Test:` line of `behavior.md`. A line that mixes kinds has one entry for each part, each with its own `part`. The categories:
+
+| Category | Meaning |
+| --- | --- |
+| `http` | A test over HTTP. `status` is `pending` until a test whose name contains the rule ID exists, then `tested`. `area` names the server part (B1 to B5) whose rules it tests. |
+| `covered-by:<targets>` | Another test covers the line. Each target is a rule ID with an `http` entry, or `fixture:<id>`. |
+| `not-http` | Only for a line that says "Not a server test" or "Not black-box testable", or a rule of item 4. `reason` says why. |
+| `review` | A part that the release review checks. |
+| `client` | A client test: a `-C` rule, or a line that says "Client test" or "Client rule". |
+
+`capability: shared-tasks` marks the entries that the switch skips. The check fails when a `Test:` line has no entry, when an entry names a line that no longer exists, when a `tested` entry has no test, and when a `pending` entry already has one. Run it with `npm run conformance -- --check-coverage`.
+
+## The self-tests
+
+`npm run conformance -- --self-test` runs the tests in `tests/`. CI runs them in the `conformance` job. They need no server:
+
+- `tests/double.py` is a replay double: an HTTP server that answers from the fixtures. On each run it gives every server-made value a fresh random value: IDs, cursors, tokens and session IDs. It also changes the other values at `variable` pointers. It checks each request against the recording, so a replayer that does not carry a captured value into a later request fails. Every fixture must pass against it. The run prints its seed, and `--seed <n>` repeats it.
+- `tests/test_mutations.py` changes one answer at a time and checks that the replayer fails: a wrong status, a changed value, a missing header, a failed `match`, a header that `absentHeaders` forbids, a missing `matchHeaders` header, a `sameAs` value that differs, an `equalAcross` value that differs, an outcome count off by one, a `replayed` count off by one, a schema-invalid variable value, an extra key in a closed record, and a captured value that a later step does not carry.
+- `tests/live_double.py` is a small live server. The probes pass against it, and fail against the same server when it serves one request at a time. The production fence passes, and fails when one path leaks.
+- The other tests cover the start-up refusals, the coverage check, the end-only `$` and the command line.
+
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `run.py` | The entry point that `npm run conformance` calls. |
+| `rookery_conformance/replay.py` | The fixture replayer. |
+| `rookery_conformance/checks.py` | The checks on every response body. |
+| `rookery_conformance/probes.py` | The two probes of R-TEST-9. |
+| `rookery_conformance/production.py` | The meta claims and the production fence. |
+| `rookery_conformance/coverage.py` | The coverage check. |
+| `rookery_conformance/rules/` | The rule tests. A2 to A5 add one module for each area. |
+| `rookery_conformance/spec.py`, `http.py`, `pointers.py` | The contract files, the HTTP client and JSON Pointers with `*`. |
+| `coverage.json` | The map from `Test:` lines to tests. |
+| `tests/` | The self-tests and the two doubles. |
+
+## Add a rule test
+
+1. Write the test in a module under `rookery_conformance/rules/`, and add it to `RULE_TESTS`. Start its name with the rule IDs it checks. Set `capability="shared-tasks"` when it checks a shared clause.
+2. Change the rule's entry in `coverage.json` from `pending` to `tested` in the same commit.
+3. Run it against a server, and run `npm run conformance -- --self-test`.

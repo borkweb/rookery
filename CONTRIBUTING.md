@@ -42,7 +42,8 @@ Every local process runs as the same user, so rookery cannot stop a determined p
 | `docs/` | User and contributor docs, one topic for each file, linked from the README. |
 | `spec/` | The server contract. See [The server design](docs/central-server.md). |
 | `tools/check-spec.py` | The spec check. |
-| `.github/workflows/` | CI: `npm test` on Node 22 and 24 on Linux and macOS, the web app's build and tests with a check that the committed bundle matches its source, and the spec check. |
+| `conformance/` | The conformance suite for a central server (Python, run through uv), its self-tests and `coverage.json`. See [conformance/README.md](conformance/README.md). |
+| `.github/workflows/` | CI: `npm test` on Node 22 and 24 on Linux and macOS, the web app's build and tests with a check that the committed bundle matches its source, the spec check, and the conformance suite's self-tests. |
 
 ## Plugin layout
 
@@ -84,6 +85,7 @@ Run these before you open a pull request:
 ```sh
 npm test              # node --test 'client/test_*.mjs'
 npm run check:spec    # needs uv
+npm run conformance -- --self-test   # needs uv; when you change conformance/ or spec/
 ```
 
 When you change the web app in `ui/`, also run these. They need `npm ci --prefix ui` once:
@@ -99,6 +101,7 @@ To try the app, fill a scratch home and serve it: `node ui/scripts/seed.mjs /tmp
 | --- | --- | --- |
 | `npm test` | Every `client/test_*.mjs`: the store, messages, cards and proof, tasks and `tasks run`, the inbox, the CLI, the MCP server, watchers (with a stub herdr), the package and docs checks, and the two below. | Always. |
 | `npm run check:spec` | `tools/check-spec.py`: JSON parses, schemas compile and their references resolve, fixtures validate and can be replayed, both OpenAPI documents validate, every client error code is in the contract's registry, every rule ID and default marker is defined. | When you change `spec/` or add an error code. |
+| `npm run conformance -- --self-test` | The conformance suite's own tests: the fixture replayer against a randomizing replay double, the wrong answers it must catch, the probes, the production fence, the start-up refusals and the coverage check. No server is needed. | When you change `conformance/` or `spec/`. |
 | `client/test_standalone.mjs` (part of `npm test`) | No tracked file names the private toolkit rookery was extracted from, or its workflows. | Always; it runs with `npm test`. |
 | `client/test_markdown.mjs` (part of `npm test`) | Every case of `spec/vectors/markdown.json` against the built `client/ui/assets/markdown.js`, the module the page loads (R-UI-C8). | Always; rebuild the app first when you change `ui/src/markdown.ts`. |
 | `client/test_integration.mjs` (part of `npm test`) | The golden test of the integration surface: each stable command runs under a temporary home, and the shapes of its JSON output are pinned to the integration version. | When you change any output in the [integration API](docs/integrations.md#integration-api). |
