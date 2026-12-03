@@ -13,8 +13,8 @@ registry with block validation, and files with attachments. Part B3 adds single 
 claim, claim-ready, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break), leases and
 their expiry, needs, proof, cards and source cards, the inbox and resolve. Part B4 (cross-board) adds links with
 their notices and `GET /refs`, a card's links, moves, search, the board views (counts, history, backlinks) and
-`POST /batch`. Part B5 (MCP)
-comes later. A route that a later part serves gets `404 route_not_found` today.
+`POST /batch`. Part B5 adds the MCP endpoint at `/mcp`: sessions, the eight tools on the sync API's own ops, and the
+version check of R-VER-11.
 
 server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
 
@@ -316,8 +316,9 @@ point: its instructions, plus for each distinct class 1 + ceil(log2(ranges + 1))
 its sorted ranges; a class is searched at most once a code point), plus 6 (`CATEGORY_WEIGHT`) for each distinct
 `\p{…}` category, which is read from the engine at most once a code point. The weight 6 is measured: a category read
 takes about 15 to 30 ns against about 5 ns for a step, so `\p{N}` costs 9. The HTTP layer makes the budget and passes
-it to the op (`lib/ops.mjs`, `ctx.budget`); the client makes one for each write. The intent for B4 and B5, which are not
-built yet, is that a batch and an MCP call pass one budget to all of their ops. A request that needs more than 20,000,000 steps gets `422 invalid_block` for the
+it to the op (`lib/ops.mjs`, `ctx.budget`); the client makes one for each write. An MCP tool call passes the budget of
+its request to every op it runs (`lib/tools.mjs`), so one call is one request (`test_mcp.mjs`, brief ruling 7); the
+intent for B4, not built yet, is that a batch does the same. A request that needs more than 20,000,000 steps gets `422 invalid_block` for the
 block that passes the budget, with a message that names it, and no further pattern runs. In a batch that is the
 failing op's result; by R-BATCH-2 and R-BATCH-3 the ops before it stand and the batch goes on unless `stopOnError`,
 but every later op that matches a pattern is refused too, since the budget is spent. Measured on Node 22 on an Apple
@@ -502,6 +503,40 @@ The cross-board routes follow the same two forms, but only the batch is timed.
 - **A batch.** Each op is one request's work, through the same runner, with a turn of the event loop before each op,
   so a batch's work is linear in its op count, and other requests are served between its ops.
 
+## Resource bounds (B5)
+
+Each input of the MCP endpoint whose size or count drives work has a bound: a contract limit, or a server-node limit
+that is a departure (see "Spec questions"). `bounds_mcp.mjs` (in `npm run test:bounds`) tests each over HTTP to a
+server in its own process, with a `GET /meta` beside each request, under the rules of `bounds_tasks.mjs`: medians
+against a baseline in the same run, chunked work under half its time for `GET /meta`, and no fixed time below a 5 s
+hang guard. It pins the statements of a session open and of the brief's card read to their indexes by query plan.
+The times below are from one run on an Apple laptop with Node 24.
+
+- **Request size.** The body cap of every route, 16 MiB (`MAX_JSON_BYTES`). A tools/call of 16 MiB is read and
+  answered (about 155 ms, most of it the parse); one byte more is `413 request_too_large`, with the plain error body
+  of step 4.
+- **Sessions per person.** At most 1,000 live sessions (`MAX_SESSIONS_PER_PERSON`). The next `initialize` gets HTTP
+  429 with `Retry-After: 60` and JSON-RPC error `-32000`, whose `data` is the `rate_limited` body, and opens no
+  session. A session idle past `mcpSessionIdleMs` frees its place. At most 10,000 sessions opened in the prefix
+  window (`MAX_OPENED_PER_WINDOW`), with the same refusal; the count that finds the cap stops there. An open beside
+  999 live sessions takes about 6 ms, the same as one beside 100.
+- **Tool-call fan-out.** A call runs one op of the sync API, plus one upload for each inline file. `rookery_brief`
+  runs the inbox, one page of the task list (`maxPageSize`, with a warning past it) and the card read. At most 10
+  inline files in one call, the attachments a message takes (a card's file proofs become its attachments); 11 get
+  `400 usage` before any upload. A list longer than its op takes (20 proof items, 10 attachments) goes to the op
+  unchanged, which refuses it, so nothing is uploaded. Every inline item is checked (base64, at most
+  `maxInlineFileBytes` decoded, else `proof_too_large`) before the first upload, and the uploads run after the
+  board and permission steps. 10 files of 1 MiB take about 170 ms, with a turn of the event loop between uploads, and
+  a `GET /meta` beside the call answers in about 33 ms.
+- **Waits.** `rookery_events` with `wait` counts against the person's 64 open long-polls (`MAX_WAITS_PER_PERSON`),
+  shared with `GET /events`. Past it, the tool result is `rate_limited`.
+- **The brief's cards.** The sync API has no card list, so `rookery_brief` reads the newest 10,000 messages with the
+  repo label (`BRIEF_CARD_SCAN`, through `message_labels_kv`) and keeps the latest 5 handoff cards on the board
+  among them. Older cards are not listed, and the brief warns. Over 200,000 messages of one repo the brief takes
+  about 36 ms, the same as over 20,000.
+- **The prefix table.** `mcp_prefixes` has one row for each session opened in the window: at most 10,000 for each
+  person. An open first deletes that person's rows older than the window (`mcp_prefixes_opened`).
+
 ## Spec questions
 
 server-node takes these choices where the contract is silent or contradicts itself. Each is parked for a contract
@@ -515,7 +550,7 @@ change.
 | `^` followed by a quantifier, such as `^*a`. RFC 9485 has no anchors; R-SCHEMA-7 adds them, and engines differ on a quantified anchor. | `invalid_schema`: a quantifier needs something to repeat. |
 | The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"); a class is one instruction, and its search is charged to the match budget. The contract names no limit, so another server may accept a pattern that server-node refuses. |
 | The matching work of one request. The contract names no limit on the length of a string that a pattern is matched against, nor on the blocks of a message. | A request whose pattern matches would take more than 20,000,000 steps ((code points + 1) times pattern cost, summed over every block of the request) gets `422 invalid_block`, with a message that names the budget (see "Schema patterns"). Another server may accept such a request. |
-| The unit of the match budget. | One budget for each request: every block of a message shares it, and every op of a batch does too (ruling 7; `test_batch.mjs`); the intent for B5 is that every op of an MCP call does too; the client makes one for each write. A pattern costs its instructions plus the search of its classes and the reads of its categories, for each code point. So 200 blocks, each within the budget alone, are refused together, and a batch op past the budget gets `422 invalid_block` as its result. |
+| The unit of the match budget. | One budget for each request: every block of a message shares it, every op of a batch does too (ruling 7; `test_batch.mjs`), and so does every op of an MCP tool call (ruling 7; `test_mcp.mjs`); the client makes one for each write. A pattern costs its instructions plus the search of its classes and the reads of its categories, for each code point. So 200 blocks, each within the budget alone, are refused together, and a batch op past the budget gets `422 invalid_block` as its result. |
 | R-FILE-3 says an upload never shows whether another person uploaded the file. The store keeps one copy of each file, by its SHA-256. | One copy for each SHA-256: an upload of bytes the server already holds skips the write, so it answers faster (about 25 ms against 70 ms for 20 MiB). The answer itself is the uploader's own record either way. Per-uploader copies would close the timing difference at the cost of storage. |
 | R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
 | How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |
@@ -548,6 +583,14 @@ change.
 | A batch whose own `Rookery-Agent` header is set. | Ignored: each op's `agent` sets its actor (R-BATCH-4). |
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
 | R-SOURCE-2 lists what a source card update replaces (the block, the text, the status and the inbox) and says nothing of attachments. R-MSG-7 makes attachments immutable apart from that update. | An update sets the attachments as a new card with the same content would: the request's attachments, then each file of its proof (R-PROOF-9), with their file references. So the card attaches the file its block names, and a reader of the board reads that file through it. Test: `test_cards.mjs`, "an update with file proof attaches the file, as a new card does, and the board reads it". |
+| Where MCP sessions live. | In memory: a restart ends every session, and its client gets `404` and starts a new one. The prefixes issued to each person are kept in the store (`mcp_prefixes`) for max(`maxCheckoutLeaseMs`, `idempotencyRetentionMs`), so a restart does not issue a default actor again within that window (R-MCP-3). |
+| How many MCP sessions one person may hold or open. The contract names no limit. | 1,000 live, and 10,000 opened within the prefix window. Past either, `initialize` gets HTTP 429 with `Retry-After: 60` and JSON-RPC error `-32000`, whose `data` is the `rate_limited` body. The contract names a JSON-RPC code only for a version refusal (`-32001`). |
+| How many inline files one tool call may carry. R-MCP-8 bounds the size of each, not their number. | At most 10, the attachments a message takes: more gets `400 usage` before any upload (see "Resource bounds (B5)"). |
+| A body over 16 MiB on `/mcp`. | `413 request_too_large` with the plain error body, as on every route (step 4); not a JSON-RPC error. |
+| `rookery_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |
+| `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: the message's reference, board, ID and status, and nothing else. `lib/tools.mjs` builds it from the status an event stub shows, until B4's refs serve the same stub. |
+| `rookery_tasks` with op `join` or `finish` while `shared-tasks` is off. | `404 route_not_found`, as their sync routes (S-1). The suite's double answers `409` with a code that is not in errors.md. |
+| An unexpected fault inside a tool. | An `isError` result `internal: ...` (R-MCP-5), logged on stderr; not a JSON-RPC error. |
 | R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
 
 ## Layout
@@ -557,12 +600,15 @@ change.
 | `server.mjs` | The command line, the route list, the start-up checks, and the production sync of the config into the store. |
 | `admin.mjs` | Writes the config file. |
 | `lib/http.mjs` | The envelope: precedence steps 1 to 4 (version, authentication, route, body size) and the response headers. |
-| `lib/ops.mjs` | Steps 5 onward for one operation: board, permission, arguments, idempotency, and the write transaction. Batch (B4) and MCP (B5) call the same runner. |
+| `lib/ops.mjs` | Steps 5 onward for one operation: board, permission, arguments, idempotency, and the write transaction. MCP (B5) and batch (B4) call the same runner. |
 | `lib/store.mjs` | The SQLite store, its migrations and its transactions. |
 | `lib/model.mjs` | IDs, cursors, the message object, events and stubs. |
 | `lib/schemas.mjs` | The JSON Schema subset, block data checks and the built-in schemas. Patterns go through `client/lib/iregexp.mjs`. |
-| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`, and the cross-board routes of B4 (`cross` lists them): `links` (links, notices, `GET /refs`), `move`, `views` (counts, history, backlinks, search) and `batch`. |
+| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`, `mcp`, and the cross-board routes of B4 (`cross` lists them): `links` (links, notices, `GET /refs`), `move`, `views` (counts, history, backlinks, search) and `batch`. |
 | `lib/links.mjs`, `lib/pages.mjs` | The link model (references, targets, stubs, notices' targets) and signed page tokens. |
+| `lib/api/mcp.mjs` | The MCP endpoint at `/mcp`: the JSON-RPC envelope, `initialize`, and the JSON-RPC form of a version refusal (R-VER-11). |
+| `lib/tools.mjs` | The eight MCP tools, each on the ops of the sync routes through `runOp`; the served input schemas (`$ref` inlined); `rookery_brief`. |
+| `lib/sessions.mjs` | MCP sessions, in memory, and the prefixes issued to each person (`mcp_prefixes`). |
 | `lib/tasks.mjs`, `lib/proof.mjs` | The task model (state, claims, leases and their expiry, needs) and proof items. |
 | `lib/labels.mjs` | Message labels as rows: a message's labels in their order, one label, and the SQL of a label condition. |
 | `lib/config.mjs`, `lib/version.mjs`, `lib/ijson.mjs`, `lib/clock.mjs`, `lib/notify.mjs`, `lib/errors.mjs` | Config checks, the version range, I-JSON parsing, the test clock, long-poll wake-ups, error codes. |
@@ -585,7 +631,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VER-8 | B1 | test_testmode.mjs; fixture `deprecation-warning` |
 | R-VER-9 | B4 | test_batch.mjs |
 | R-VER-10 | none | Rule for contract versions, not for a server. |
-| R-VER-11 | B5 | Not served yet (MCP). B1 already lets a `/mcp` request with no version header reach authentication (test_handshake.mjs). |
+| R-VER-11 | B5 | test_mcp.mjs, test_handshake.mjs; fixture `mcp-initialize-and-call`; the suite's rule tests (area mcp) |
 | R-VER-12 | B1 | test_messages.mjs (the message object); the claim result and the task view: the fixtures of ci/fixtures.txt, checked by the suite |
 | R-VER-13 | expected failure | Expected failure (S-1): server-node does not serve shared tasks, so it does not conform to 0.3.0. |
 | R-VER-14 | B1 | test_testmode.mjs; fixture `range-rules` |
@@ -778,19 +824,19 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-BATCH-7 | B4 | test_batch.mjs |
 | R-BATCH-8 | B4 | test_batch.mjs |
 | R-BATCH-9 | B4 | test_batch.mjs |
-| R-MCP-1 | B5 | Not served yet. |
-| R-MCP-2 | B5 | Not served yet. |
-| R-MCP-3 | B5 | Not served yet. |
-| R-MCP-4 | B5 | Not served yet. |
-| R-MCP-5 | B5 | Not served yet. |
-| R-MCP-6 | B5 | Not served yet. |
-| R-MCP-7 | B5 | Not served yet. |
-| R-MCP-8 | B5 | Not served yet. |
-| R-MCP-9 | B5 | Not served yet. |
-| R-MCP-10 | B5 | Not served yet. |
-| R-MCP-11 | B5 | Not served yet. |
-| R-MCP-12 | B5 | Not served yet. |
-| R-MCP-13 | B5 | Not served yet. |
+| R-MCP-1 | B5 | test_mcp.mjs; fixture `mcp-initialize-and-call` |
+| R-MCP-2 | B5 | test_mcp.mjs; fixture `mcp-initialize-and-call` |
+| R-MCP-3 | B5 | test_mcp.mjs (another person's session answers as an unknown one, headers included; prefixes across a restart); fixtures `mcp-initialize-and-call`, `mcp-session-lifetime`, `mcp-i-json` |
+| R-MCP-4 | B5 | test_mcp.mjs (the served schemas, and the inliner on property names, brief ruling 8) |
+| R-MCP-5 | B5 | test_mcp.mjs; fixtures `mcp-initialize-and-call`, `mcp-idempotency-key` |
+| R-MCP-6 | B5 | test_mcp.mjs; fixture `mcp-i-json` |
+| R-MCP-7 | B5 | test_mcp.mjs; fixture `mcp-initialize-and-call` |
+| R-MCP-8 | B5 | test_mcp.mjs (inline files after the permission check, every item's size and the count); bounds_mcp.mjs (at most 10 inline files in one call) |
+| R-MCP-9 | B5 | test_mcp.mjs; bounds_mcp.mjs (the card read) |
+| R-MCP-10 | B5 | test_mcp.mjs |
+| R-MCP-11 | B5 | test_mcp.mjs |
+| R-MCP-12 | B5 | test_mcp.mjs; fixtures `mcp-initialize-and-call`, `mcp-idempotency-key` |
+| R-MCP-13 | B5 | test_mcp.mjs; fixture `mcp-session-lifetime` |
 | R-TEST-1 | B1 | test_testmode.mjs; fixture `test-mode-fence` |
 | R-TEST-2 | B1 | test_testmode.mjs; fixture `test-mode-fence` |
 | R-TEST-3 | B1 | test_testmode.mjs; fixtures `control-token-scope`, `test-hold` |
