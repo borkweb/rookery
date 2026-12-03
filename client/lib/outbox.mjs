@@ -5,6 +5,8 @@
 // server applied it (or replayed it). Every network error becomes a fixed text that names the server by its config name:
 // a fetch error can hold the URL.
 import { existsSync, readdirSync, renameSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { usage } from './errors.mjs';
@@ -191,6 +193,13 @@ function takeLock(store) {
     throw e;
   }
 }
+// Ruling 19: before each round, the holder renews its lease. false when another process holds the lock now (this
+// lease ran out and was taken): the caller stops, so no batch is sent twice.
+function renewLock(store, holder) {
+  try {
+    return store.tx(() => Number(store.run('UPDATE lock SET until = ? WHERE id = 1 AND holder = ?', Date.now() + LOCK_MS, holder).changes) === 1);
+  } catch { return false; }
+}
 const releaseLock = (store, holder) => { try { store.tx(() => store.run('DELETE FROM lock WHERE id = 1 AND holder = ?', holder)); } catch { /* the lease runs out */ } };
 
 // ---- versions -------------------------------------------------------------------------------------------------------
@@ -228,21 +237,58 @@ function retryAfterMs(h, now) {
 
 // ---- the network ---------------------------------------------------------------------------------------------------
 
-export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_MS); return Number.isInteger(n) && n > 0 ? n : 10_000; };
+// The time-out of one request, capped below the send lock's lease (ruling 19), so one request never outlives the lease
+// renewed just before it.
+export const MAX_NET_TIMEOUT_MS = LOCK_MS - 10_000;
+export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_MS); return Math.min(Number.isInteger(n) && n > 0 ? n : 10_000, MAX_NET_TIMEOUT_MS); };
 
 // One request. Never throws, and never returns a message from fetch, which can hold the URL. The URL's user name and
 // password, if any, are dropped. Redirects are errors (an Authorization header never follows one).
-async function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
-  let base;
+// One request with a hard deadline over the whole exchange: connect, TLS handshake, headers and body. It uses node:http and
+// node:https with no keep-alive agent and destroys the request at the deadline, so no socket or connect timer outlives it
+// and the process can exit at once (C8). fetch could not: after its abort, undici's own 10 s connect time-out kept a
+// stalled TLS handshake, and so the process, alive. Redirects are never followed (a 3xx is an answer, step 7). Any failure
+// is { transport }, a fixed value: an error can hold the URL.
+function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
+  let u;
   try {
-    const u = new URL(url);
-    base = `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
-  } catch { return { transport: 'bad_url' }; }
-  try {
-    const res = await fetch(`${base}${path}`, { method, headers: { Accept: 'application/json', ...headers }, body, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
-    const text = await res.text();
-    return { status: res.status, headers: res.headers, json: jparse(text, null) };
-  } catch { return { transport: 'failed' }; }
+    u = new URL(url);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return Promise.resolve({ transport: 'bad_url' });
+  } catch { return Promise.resolve({ transport: 'bad_url' }); }
+  const mod = u.protocol === 'https:' ? https : http;
+  const data = body === undefined ? null : Buffer.from(body);
+  return new Promise((resolve) => {
+    let done = false;
+    let req;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (v.transport) req?.destroy();
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish({ transport: 'timeout' }), timeoutMs);
+    try {
+      // host, port and path only: the URL's user name and password never go out.
+      req = mod.request({
+        protocol: u.protocol, hostname: u.hostname.replace(/^\[|\]$/g, ''), port: u.port || undefined, method, agent: false,
+        path: `${u.pathname.replace(/\/+$/, '')}${path}`,
+        headers: { Accept: 'application/json', ...headers, ...(data ? { 'Content-Length': data.length } : {}) },
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('error', () => finish({ transport: 'failed' }));
+        res.on('end', () => {
+          const h = res.headers;
+          const get = (k) => { const v = h[String(k).toLowerCase()]; return v === undefined ? null : Array.isArray(v) ? v.join(', ') : String(v); };
+          finish({ status: res.statusCode, headers: { get }, json: jparse(Buffer.concat(chunks).toString('utf8'), null) });
+        });
+      });
+      req.on('error', () => finish({ transport: 'failed' }));
+      if (data) req.write(data);
+      req.end();
+    } catch { finish({ transport: 'failed' }); }
+  });
 }
 
 // ---- the send ------------------------------------------------------------------------------------------------------
@@ -262,7 +308,7 @@ const QUALIFIED = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63}):(msg
 // { name, url, token }. mode: 'write' (the immediate send of a write: a due meta check, a name check and one batch at
 // most), 'sync' (honors both back-offs) or 'now' (sync --now: ignores both, once). Returns one `sync --json` server
 // entry; its non-enumerable `outcomes` maps each op ID this send decided to { state, reason, detail, result }.
-export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync' } = {}) {
+export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync', own = [] } = {}) {
   const e = { ...env, ROOKERY_HOME: home ?? rookeryHome(env) };
   const config = loadRouting(e);
   const name = typeof server === 'string' ? server : server?.name;
@@ -278,9 +324,15 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
     if (!holder) {
       out.reason = 'locked';
       out.detail = `another rookery process is sending to ${name}`;
+      // Stored on this process's own ops only (its write's ops), so outbox shows why they wait; never on another's.
+      if (own.length) {
+        try {
+          store.tx(() => { for (const id of own) store.run("UPDATE ops SET reason = 'locked', detail = ? WHERE id = ? AND state = 'queued' AND reason IS NULL", out.detail, id); });
+        } catch { /* the outbox is busy; the result still says locked */ }
+      }
     } else {
       try {
-        await sendLocked({ store, name, entry, config, env: e, migrations, mode, out, outcomes });
+        await sendLocked({ store, name, entry, config, env: e, migrations, mode, out, outcomes, holder });
       } finally { releaseLock(store, holder); }
     }
     out.queued = Number(store.get("SELECT COUNT(*) AS n FROM ops WHERE state = 'queued'").n);
@@ -288,7 +340,7 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
   return out;
 }
 
-async function sendLocked({ store, name, entry, config, env, migrations, mode, out, outcomes }) {
+async function sendLocked({ store, name, entry, config, env, migrations, mode, out, outcomes, holder }) {
   const now = clock(env)();
   const ours = versions().contract;
   const meta = kvGet(store, 'meta');
@@ -330,7 +382,9 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
 
   // Mark every op still waiting with one reason for the whole send, and stop.
   const stop = (reason, detail, error = null) => {
-    store.tx(() => store.run("UPDATE ops SET reason = ?, detail = ? WHERE state = 'queued' AND COALESCE(reason, '') NOT IN ('no_project')", reason, detail));
+    // A hold with its own reason keeps it (C-4): no_project, a dependency (F18, ruling 3) or a missing capability. The next
+    // batch decides those again.
+    store.tx(() => store.run("UPDATE ops SET reason = ?, detail = ? WHERE state = 'queued' AND COALESCE(reason, '') NOT IN ('no_project', 'dependency') AND COALESCE(reason, '') NOT LIKE 'capability_missing:%'", reason, detail));
     out.reason = reason;
     out.detail = detail;
     if (error) out.error = error;
@@ -352,10 +406,7 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
 
   const timeoutMs = netTimeoutMs(env);
   const backoff = kvGet(store, 'backoff');
-  if (mode !== 'now' && backoff && backoff.until > now) {
-    stop('backoff', `${name} did not answer; the next try is after ${iso(backoff.until)}`);
-    return;
-  }
+  const inBackoff = mode !== 'now' && backoff && backoff.until > now;
   const startBackoff = (min = 0) => {
     const step = (kvGet(store, 'backoff')?.step ?? 0) + 1;
     store.tx(() => kvSet(store, 'backoff', { step, until: now + Math.max(jitter(env, transportDelayMs(step)), min) }));
@@ -369,6 +420,12 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
   const markDue = (m) => m && (mode === 'now' || Date.parse(m.nextCheckAt) <= now);
   const nameDue = kvGet(store, 'name_checked') !== eh;
   let probe = false;
+  // Brief step 3: a due R-VER-C4 check runs first, even in a transport back-off (C-NIT-1); a meta answer ends the back-off.
+  // Otherwise the back-off holds the whole send, with no request at all (C8).
+  if (inBackoff && !markDue(upgrade) && !markDue(stripped)) {
+    stop('backoff', `${name} did not answer; the next try is after ${iso(backoff.until)}`);
+    return;
+  }
   if (mode === 'now' || !meta || nameDue || markDue(upgrade) || markDue(stripped)) {
     const r = await request(entry.url, '/meta', { timeoutMs });
     const m = r.json;
@@ -389,6 +446,11 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
     }
     store.tx(() => clearMark(store, 'name_mismatch'));
     const side = rangeAccepts(m.contract, ours);
+    if (side !== 'ok' && upgrade && !markDue(upgrade)) {
+      // A check run for another reason (a config change) before the mark's step is due: the schedule stays.
+      stop('upgrade_required', markText(name, upgrade));
+      return;
+    }
     if (side !== 'ok') {
       // Still refused, or refused for the first time: keep the mark, one more step (R-VER-C4).
       const prev = upgrade ?? (stripped ? { step: stripped.step } : null);
@@ -401,7 +463,15 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
       return;
     }
     if (upgrade) store.tx(() => clearMark(store, 'upgrade_required')); // R-VER-C5: the range accepts this client now
-    if (stripped) probe = true; // R-VER-C10: send the first queued op once, as a probe
+    if (stripped) {
+      // R-VER-C10: one probe for each back-off step, only when the step is due (C-NIT-2). A check run for another reason
+      // leaves the mark blocking until then.
+      if (!markDue(stripped)) {
+        stop('header_stripped', markText(name, stripped));
+        return;
+      }
+      probe = true;
+    }
   } else {
     const blocking = getMarks(store).find((k) => BLOCKING.includes(k.kind));
     if (blocking) {
@@ -423,6 +493,12 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
     const max = probe ? 1 : maxOps;
     const batch = buildBatch(store, { caps, limits, maxOps: max, outcomes });
     if (!batch.length) return;
+    if (!renewLock(store, holder)) {
+      // The lease ran out and another process took the lock: it sends what is left.
+      out.reason = 'locked';
+      out.detail = `another rookery process is sending to ${name}`;
+      return;
+    }
     const res = await request(entry.url, '/batch', {
       method: 'POST', timeoutMs,
       headers: { 'Content-Type': 'application/json', 'Rookery-Contract': ours, Authorization: `Bearer ${tok.token}` },
@@ -701,13 +777,17 @@ export function findOp(home, id, only) {
 }
 
 // outbox retry: queue the op again, with its key, at its position. An expired claim gets a new age. A dependency that
-// was dropped is forgotten.
-export function retryOp(store, id, env) {
+// was dropped is forgotten. A project op held with no_project is released (ruling 18): it becomes an explicit op, the
+// person's own choice of its server and board, so it is sent while its server stays in the config.
+export function retryOp(store, id, env, config = null) {
   return store.tx(() => {
     const r = opRow(store, id);
     if (!r || r.state === 'sent') return null;
     const deps = jparse(r.depends_on, []).filter((d) => opRow(store, d));
-    store.run("UPDATE ops SET state = 'queued', reason = NULL, detail = NULL, retargeted = 0, depends_on = ?, age_from = CASE WHEN state = 'expired' THEN ? ELSE age_from END WHERE id = ?", JSON.stringify(deps), clock(env)(), id);
+    // Held now: stored by a send, or as brief and outbox show it from the config (viewRow).
+    const held = r.reason === 'no_project' || viewRow(config, store.board, r).reason === 'no_project';
+    const release = held && r.basis === 'project' ? 'explicit' : r.basis;
+    store.run("UPDATE ops SET state = 'queued', reason = NULL, detail = NULL, retargeted = 0, depends_on = ?, basis = ?, remote_key = CASE WHEN ? = 'explicit' THEN NULL ELSE remote_key END, age_from = CASE WHEN state = 'expired' THEN ? ELSE age_from END WHERE id = ?", JSON.stringify(deps), release, release, clock(env)(), id);
     return opJson(store.board, opRow(store, id));
   });
 }

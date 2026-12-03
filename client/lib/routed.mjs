@@ -371,7 +371,7 @@ async function sendWrite(c, config, plan) {
       }
     });
   } finally { store.close(); }
-  const entry = await sendOutbox({ home, server, env: c.env, mode: 'write' });
+  const entry = await sendOutbox({ home, server, env: c.env, mode: 'write', own: ids });
   return writeResult({ home, server, board, ids, entry, plan });
 }
 
@@ -447,7 +447,7 @@ function onOp(c, fn) {
   try { return { op: fn(store) }; } finally { store.close(); }
 }
 
-export const runRetry = (c) => onOp(c, (s) => retryOp(s, c.pos[0], c.env));
+export const runRetry = (c) => onOp(c, (s) => retryOp(s, c.pos[0], c.env, loadRouting(c.env)));
 
 export function runDrop(c) {
   if (c.ctx.actor !== 'user' && !c.ctx.explicit) fail('as_required', `${c.ctx.actor} cannot drop an op without saying so`, 'pass --as user, or --as <profile>, to drop an op on purpose');
