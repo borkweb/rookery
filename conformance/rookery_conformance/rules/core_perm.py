@@ -41,8 +41,8 @@ class Fixture:
     def message(self, board="alpha"):
         return mid(self.r.post(board=board, channel="p3", who="full"))
 
-    def task(self, **fields):
-        return mid(self.r.task(channel="p3q/x", who="full", **fields))
+    def task(self, who="full", **fields):
+        return mid(self.r.task(channel="p3q/x", who=who, **fields))
 
     def claimed(self, who):
         """A task that `who` holds. It is claimed before the request, by a person allowed to claim."""
@@ -50,22 +50,22 @@ class Fixture:
         self.r.claim("alpha", t, who=who)
         return t
 
-    def blocked_for_a_person(self):
-        """A task of `full`'s, blocked with kind person: an inbox item of kind task."""
-        t = self.task()
-        c = self.r.claim("alpha", t, who="full")
+    def blocked_for_a_person(self, who):
+        """A task of `who`'s, blocked with kind person: an inbox item of kind task, for `who` (R-INBOX-2)."""
+        t = self.task(who)
+        c = self.r.claim("alpha", t, who=who)
         self.r.need(self.r.post_json(f"/boards/alpha/tasks/{t}/block", {
-            "reason": "which way?", "kind": "person", "epoch": c.at("epoch"), "token": c.at("token")}, who="full"),
+            "reason": "which way?", "kind": "person", "epoch": c.at("epoch"), "token": c.at("token")}, who=who),
             200, what="block for a person")
         return t
 
-    def stuck(self):
-        """A task of `full`'s that waits on a failed need: an inbox item of kind stuck."""
-        need = self.task()
-        waiter = self.task(needs=[need])
-        c = self.r.claim("alpha", need, who="full")
+    def stuck(self, who):
+        """A task of `who`'s that waits on a failed need: an inbox item of kind stuck, for `who` (R-INBOX-2)."""
+        need = self.task(who)
+        waiter = self.task(who, needs=[need])
+        c = self.r.claim("alpha", need, who=who)
         self.r.need(self.r.post_json(f"/boards/alpha/tasks/{need}/fail", {
-            "reason": "x", "epoch": c.at("epoch"), "token": c.at("token")}, who="full"), 200, what="fail the need")
+            "reason": "x", "epoch": c.at("epoch"), "token": c.at("token")}, who=who), 200, what="fail the need")
         return waiter
 
     def card(self, **fields):
@@ -130,9 +130,9 @@ def operations(f):
     rows += [("claim", n, s) for n, s in claims]
     rows += [("read", "resolve a card", lambda p: ("POST", f"/boards/alpha/messages/{f.card(**{'for': p})}/resolve",
                                                    {"answer": "A"})),
-             ("read", "resolve a task", lambda p: ("POST", f"/boards/alpha/messages/{f.blocked_for_a_person()}/resolve",
-                                                   {"answer": "go"})),
-             ("read", "resolve a stuck item", lambda p: ("POST", f"/boards/alpha/messages/{f.stuck()}/resolve",
+             ("read", "resolve a task",
+              lambda p: ("POST", f"/boards/alpha/messages/{f.blocked_for_a_person(p)}/resolve", {"answer": "go"})),
+             ("read", "resolve a stuck item", lambda p: ("POST", f"/boards/alpha/messages/{f.stuck(p)}/resolve",
                                                          {"answer": "go"})),
              ("read", "resolve a link notice", lambda p: ("POST", "/boards/alpha/links/{1}/resolve".format(*f.link()),
                                                           {})),
