@@ -1,11 +1,13 @@
 """The two concurrency probes of R-TEST-9. The suite runs both before each group of race tests, and a server that fails
 either fails the suite.
 
-- The write probe: 16 `POST /test/hold {"ms": 2000}` at once; all 16 answer `200 {held: 2000}`, and the last answer
-  arrives within 3 s of the first request.
+- The write probe: 16 `POST /test/hold {"ms": 2000}` at once; all 16 answer `200 {held: 2000}`, each after holding for
+  at least the 2000 ms (R-TEST-9: the server "holds the request for `ms` of real time"), all 16 are held at one time,
+  and the last answer arrives within 3 s of the first request.
 - The long-poll probe: reset with `maxWaitMs: 20000`, send 15 `GET /events?boards=alpha&after=<head>&wait=10000`, wait 1 s
   after the last is sent, then post a message to `alpha` on a 16th connection; the post returns within 1 s, and each of
-  the 15 long-polls returns that post's `message.posted` within 1 s of the post's response.
+  the 15 long-polls returns that post's `message.posted` within 1 s of the post's response. The probe waits up to 3 s
+  for a late poll, so that it can say how late it was.
 
 A probe never waits longer than its limit: once a deadline passes, it fails and leaves the open requests behind.
 """
@@ -18,6 +20,8 @@ from .replay import TEST_CLOCK
 
 CONTRACT = {"Rookery-Contract": "0.3.0"}
 GRACE = 0.25  # seconds a thread may take to report; the limits themselves are compared exactly
+HOLD_SLACK = 0.05  # seconds a hold may seem shorter than `ms`, for clock reads on two sides of the socket
+LATE_WAIT = 3  # a long-poll may answer this many limits after the post and still be measured
 
 
 def reset_body(**extra):
@@ -84,6 +88,16 @@ def write_probe(client, control_token, n=16, ms=2000, limit=3.0):
             b = None
         if r.status != 200 or b != {"held": ms}:
             problems.append(f"hold {k + 1}: status {r.status}, body {r.body[:200]!r}; expected 200 {{\"held\": {ms}}}")
+    held = [(k, r) for k, r in enumerate(results) if hasattr(r, "status") and r.status == 200]
+    for k, r in held:
+        took = r.done_at - r.sent_at
+        if took < ms / 1000 - HOLD_SLACK:
+            problems.append(f"hold {k + 1} answered after {took:.2f} s, under the {ms / 1000:.1f} s it asked for: "
+                            f"/test/hold did not hold")
+    if len(held) == n:
+        gap = max(r.sent_at for _, r in held) - min(r.done_at for _, r in held)
+        if gap >= 0:
+            problems.append(f"the holds did not overlap: the last was sent {gap:.2f} s after the first answered")
     if done and started and finished:
         span = max(r.done_at for r in done) - min(started)
         if span > limit:
@@ -158,9 +172,9 @@ def long_poll_probe(client, control_token, n=15, wait_ms=10000, settle=1.0, limi
         msg_id = pr.json()["message"]["id"]
     except (JsonError, KeyError, TypeError):
         return problems + [f"the post: status {pr.status}, body {pr.body[:200]!r}"]
-    if not _wait_all(threads, pr.done_at + limit + GRACE):
+    if not _wait_all(threads, pr.done_at + LATE_WAIT * limit + GRACE):
         late = sum(r is None for r in results)
-        problems.append(f"{late} of {n} long-polls had no answer within {limit} s of the post's response")
+        problems.append(f"{late} of {n} long-polls had no answer within {LATE_WAIT * limit} s of the post's response")
     for k, r in enumerate(results):
         if r is None:
             continue
@@ -170,6 +184,8 @@ def long_poll_probe(client, control_token, n=15, wait_ms=10000, settle=1.0, limi
         try:
             events = r.json().get("events", [])
         except (JsonError, AttributeError):
+            events = []
+        if not isinstance(events, list):
             events = []
         hit = any(isinstance(e, dict) and e.get("type") == "message.posted"
                   and isinstance(e.get("message"), dict) and e["message"].get("id") == msg_id for e in events)

@@ -39,7 +39,8 @@ def error(reason, message):
 class LiveDouble:
     def __init__(self, test_mode=True, serialized=False, control_token="test-control-token-0000000000001",
                  probe_token="probe-token-000000000001", capabilities=None, broken_fence=False, meta_test_mode=None,
-                 two_challenges=False):
+                 two_challenges=False, fake_hold=False, hold_factor=1.0, wake_delay=0.0, fence_supported=None,
+                 fence_no_www=False, meta_override=None):
         self.test_mode = test_mode
         self.meta_test_mode = test_mode if meta_test_mode is None else meta_test_mode
         self.control = control_token
@@ -47,6 +48,13 @@ class LiveDouble:
         self.capabilities = list(CAPABILITIES if capabilities is None else capabilities)
         self.broken_fence = broken_fence
         self.two_challenges = two_challenges  # each 401 sends a Basic challenge line before the Bearer one
+        # Wrong servers for the probes and the fence:
+        self.fake_hold = fake_hold  # /test/hold answers at once instead of holding
+        self.hold_factor = hold_factor  # /test/hold holds this many times `ms`
+        self.wake_delay = wake_delay  # a long-poll answers this many seconds after its event
+        self.fence_supported = fence_supported  # a /test/ path sends this Rookery-Contract-Supported instead
+        self.fence_no_www = fence_no_www  # a /test/ path's 401 sends no WWW-Authenticate
+        self.meta_override = meta_override  # GET /meta answers this body
         self.requests = 0
         self.events = []  # (cursor number, event)
         self.cond = threading.Condition()
@@ -112,7 +120,8 @@ class LiveDouble:
         auth = headers.get("Authorization") or ""
         token = auth[7:] if auth.startswith("Bearer ") else None
         if method == "GET" and url.path == "/meta":
-            return 200, {}, meta(self.meta_test_mode, self.capabilities)
+            return 200, {}, self.meta_override if self.meta_override is not None else meta(self.meta_test_mode,
+                                                                                          self.capabilities)
         if not self.test_mode:
             return self.production(method, url.path, token)
         try:
@@ -126,7 +135,8 @@ class LiveDouble:
                 ms = body.get("ms", 0)
                 if ms > 10000:
                     return 400, {}, error("usage", "hold for 10000 ms or less")
-                time.sleep(ms / 1000)
+                if not self.fake_hold:
+                    time.sleep(ms * self.hold_factor / 1000)
                 return 200, {}, {"held": ms}
             if url.path == "/test/reset" and method == "POST":
                 with self.cond:
@@ -148,7 +158,10 @@ class LiveDouble:
                 while len(self.events) <= after and not self.stopping and time.monotonic() < deadline:
                     self.cond.wait(max(0.0, deadline - time.monotonic()))
                 evs = [e for e in self.events[after:]]
-                return 200, {}, {"events": evs, "cursor": self.cursor(len(self.events)), "more": False}
+                out = {"events": evs, "cursor": self.cursor(len(self.events)), "more": False}
+            if evs and self.wake_delay:
+                time.sleep(self.wake_delay)
+            return 200, {}, out
         if url.path == "/boards/alpha/messages" and method == "POST":
             with self.cond:
                 n = len(self.events) + 1
@@ -164,6 +177,16 @@ class LiveDouble:
 
     def production(self, method, path, token):
         """Without test mode: authentication first (R-PREC-1), then every /test/* path is an unknown path."""
+        status, headers, body = self._production(method, path, token)
+        if path.startswith("/test/"):
+            headers = dict(headers)
+            if self.fence_supported:
+                headers["Rookery-Contract-Supported"] = self.fence_supported
+            if self.fence_no_www and status == 401:
+                headers.pop("WWW-Authenticate", None)
+        return status, headers, body
+
+    def _production(self, method, path, token):
         if token is None and self.two_challenges:
             return 401, [("WWW-Authenticate", 'Basic realm="x"'), ("WWW-Authenticate", "Bearer")], error(
                 "unauthenticated", "a bearer token is required")

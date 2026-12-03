@@ -52,3 +52,27 @@ class Fence(unittest.TestCase):
         finally:
             d.close()
         self.assertEqual(failed, {})
+
+    def leaks(self, **double):
+        d = LiveDouble(test_mode=False, **double)
+        try:
+            c = Client(d.url)
+            return {name: p for name, fn in fence_checks(CONTROL, PROBE) if (p := fn(c))}
+        finally:
+            d.close()
+
+    def test_a_test_path_with_another_contract_header_fails(self):
+        failed = self.leaks(fence_supported="min=0.1.0, current=0.3.0")
+        self.assertEqual(len(failed), 18)
+        for problems in failed.values():
+            self.assertEqual(len(problems), 1, problems)
+            self.assertRegex(problems[0], r"^Rookery-Contract-Supported 'min=0.1.0, current=0.3.0' for /test/")
+        print("\n    " + next(iter(failed.values()))[0])
+
+    def test_a_test_path_401_without_a_challenge_fails(self):
+        failed = self.leaks(fence_no_www=True)
+        self.assertEqual(len(failed), 12, "the 401s: six paths, no token and the control token")
+        for problems in failed.values():
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("a 401 without a Bearer WWW-Authenticate (None)", problems[0])
+        print("\n    " + next(iter(failed.values()))[0])
