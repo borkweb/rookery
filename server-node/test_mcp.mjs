@@ -321,3 +321,43 @@ describe('the envelope and the tools', () => {
     assert.equal((await rpc('alice', sid, ping())).status, 404);
   });
 });
+
+describe('the clauses of the MCP rule-test review', () => {
+  const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
+  const advance = (ms) => s.req('POST', '/test/clock/advance', { token: 'test-control-token-0000000000001', body: { ms } });
+
+  test('R-MCP-13: idle time counts from the last request, so a busy session lives past mcpSessionIdleMs', async () => {
+    await s.reset();
+    const sid = await init('alice');
+    for (let i = 0; i < 3; i++) {
+      await advance(23 * 3600000);
+      assert.equal((await rpc('alice', sid, ping)).status, 200, `${(i + 1) * 23} hours after initialize`);
+    }
+  });
+
+  test('R-MCP-3: an Mcp-Session-Id the server did not issue, whatever its form, is unknown: 404, not 400', async () => {
+    for (const sid of ['', 'a'.repeat(300), 'café']) {
+      const r = await s.req('POST', '/mcp', { version: null, person: 'alice', body: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, headers: { 'Mcp-Session-Id': sid } });
+      assert.deepEqual([r.status, r.text], [404, ''], JSON.stringify(sid));
+    }
+  });
+
+  test('R-MCP-12: no write is forbidden as an isError result, writing nothing; rookery_card replays on id, rookery_resolve on idempotencyKey', async () => {
+    await s.reset();
+    const head = (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
+    const carol = await init('carol');
+    const denied = await tool('carol', carol, 'rookery_post', { board: 'alpha', channel: 'x', text: 'y' });
+    assert.match(denied.text, /^forbidden: /);
+    assert.equal((await s.req('GET', '/events/head', { person: 'alice' })).body.cursor, head);
+    const alice = await init('alice');
+    const card = { board: 'alpha', channel: 'r/c', status: 'needs-decision', asked: 'a', did: 'd', question: 'which?', options: [{ label: 'A' }, { label: 'B' }], for: 'dave', id: 'card1' };
+    const a = await tool('alice', alice, 'rookery_card', card);
+    const b = await tool('alice', alice, 'rookery_card', card);
+    assert.deepEqual([b.json.replayed, b.json.message.id], [true, a.json.message.id]);
+    const dave = await init('dave');
+    const args = { board: 'alpha', id: a.json.message.id, answer: 'A', as: 'user', idempotencyKey: 'r1' };
+    const first = await tool('dave', dave, 'rookery_resolve', args);
+    assert.equal(first.isError, false, first.text);
+    assert.equal((await tool('dave', dave, 'rookery_resolve', args)).json.replayed, true);
+  });
+});
