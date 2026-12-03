@@ -206,8 +206,8 @@ export const VERBS = {
     human: (r) => r.tasks.map(({ message: m, task }) => `${task.state} ${m.id} ${m.channel} ${cut(m.text.split('\n')[0], 80)}`).join('\n'),
   },
   'tasks create': {
-    summary: 'Create a task from a channel and text, or from an existing root id.', args: '<channel> [text] | <id> [--board server:board]', pos: [1, 2], write: true,
-    vals: ['for', 'repo', 'idempotency-key', 'lease', 'file', 'board'], multi: ['needs', 'label'], bools: ['claim', 'require-verified'],
+    summary: 'Create a task from a channel and text, or from an existing root id. --shared (server boards only) lets several agents join it.', args: '<channel> [text] | <id> [--board server:board] [--shared [--max n] [--completion any|all|owner|quorum:n] [--blind]]', pos: [1, 2], write: true,
+    vals: ['for', 'repo', 'idempotency-key', 'lease', 'file', 'board', 'max', 'completion'], multi: ['needs', 'label'], bools: ['claim', 'require-verified', 'shared', 'blind'],
     run: (c) => {
       const isId = MSG.test(c.pos[0]);
       const slug = slugOf(c);
@@ -237,6 +237,18 @@ export const VERBS = {
       }
     },
     human: (r) => `claimed ${r.message.id} epoch ${r.epoch} until ${r.until}`,
+  },
+  // Shared tasks are server only (wave 4): routeWrite sends these, or refuses them before any store opens. The local run is a
+  // second guard that never writes.
+  'tasks join': {
+    summary: 'Join a shared task on a server board (server boards only).', args: '<server>:<board>:<id> [--lease d]', pos: [1, 1], write: true, vals: ['lease'],
+    run: () => usage('shared tasks need a board on a server; tasks join does not work on a local board', 'name the task as <server>:<board>:<id>'),
+    human: () => undefined,
+  },
+  'tasks finish': {
+    summary: 'Finish a shared task as its owner: completed or failed (server boards only).', args: '<server>:<board>:<id> --outcome completed|failed [--reason t | --reason-file p|-]', pos: [1, 1], write: true, vals: ['outcome', 'reason', 'reason-file'],
+    run: () => usage('shared tasks need a board on a server; tasks finish does not work on a local board', 'name the task as <server>:<board>:<id>'),
+    human: () => undefined,
   },
   'tasks run': {
     summary: 'Claim a task, run a command (no shell), renew the lease, then complete or fail it.', args: '<id> | --ready <channel> [--lease d] -- <argv...>', pos: [0, 1], write: true,

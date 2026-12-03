@@ -11,7 +11,7 @@ import { QUALIFIED_RE, ROUTING, routeWrite, writeLine } from './routed.mjs';
 import { versions } from './version.mjs';
 
 const RUNNER = fileURLToPath(new URL('../rookery.mjs', import.meta.url));
-const TASK_SUBS = new Set(['create', 'list', 'claim', 'run', 'renew', 'release', 'complete', 'fail', 'block', 'unblock', 'reopen', 'assign', 'needs', 'cancel']);
+const TASK_SUBS = new Set(['create', 'list', 'claim', 'run', 'renew', 'release', 'complete', 'fail', 'block', 'unblock', 'reopen', 'assign', 'needs', 'cancel', 'join', 'finish']);
 const SCHEMA_SUBS = new Set(['create', 'inspect', 'list']);
 
 const TOP_HELP = () => `usage: rookery <verb> [args] [--json] [--name <board>] [--ensure] [--as <profile>]

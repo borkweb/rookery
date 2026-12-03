@@ -13,7 +13,7 @@ import { checkProofShapes, prepareProof } from './proof.mjs';
 import { openStore } from './store.mjs';
 import * as T from './tasks.mjs';
 import { createReplays } from './replays.mjs';
-import { checkChannel, checkIdemKey, checkLabels, checkText, parseDuration } from './util.mjs';
+import { charCount, checkChannel, checkIdemKey, checkLabels, checkText, parseDuration } from './util.mjs';
 
 const STR = { type: 'string' };
 const common = { as: { type: 'string', description: 'Act as this profile; pass "user" only to relay the user\'s own words, unchanged.' }, board: STR };
@@ -29,8 +29,8 @@ export const TOOLS = [
   { name: 'rookery_post', write: true, description: 'Post a message to a channel, or a reply when re is given. rookery-* schemas are reserved.', properties: { channel: STR, re: { type: 'string', description: 'Message id to reply to.' }, text: STR, labels: { type: 'object' }, blocks: { type: 'array', items: { type: 'object' }, description: '[{schema: "name@version", data}]' }, attachments: { type: 'array', items: { type: 'object' }, description: '[{path}] absolute paths' }, id: { type: 'string', description: 'Idempotency key.' } } },
   { name: 'rookery_read', write: false, description: 'Read a channel (threads, newest first), or a thread when id is given.', properties: { channel: STR, id: STR, by: STR, label: { type: 'object' }, text: STR, limit: { type: 'integer' }, before: STR } },
   {
-    name: 'rookery_tasks', write: true, description: 'Tasks. op: create | list | claim | renew | release | complete | fail | block. Each op names its missing arguments. A claim stays with your profile, so rookery tasks complete <id> --run <cmd> finishes it. Some clients (Codex) give the MCP server no session id, so the actor is mcp:<client>, not the profile your shell uses: pass as on a claim you will finish through the CLI, and use the same name there (--as).',
-    required: ['op'], properties: { op: { enum: ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block'] }, id: { type: 'string', description: 'The task id (create: the idempotency key).' }, idempotencyKey: { ...KEY, description: `Every op but create and list. ${KEY.description} On create it is ignored; id is the key.` }, root: { type: 'string', description: 'create: an existing root message id to turn into a task.' }, channel: STR, text: STR, needs: { type: 'array', items: STR }, for: STR, labels: { type: 'object' }, claim: { type: 'boolean' }, requireVerified: { type: 'boolean' }, lease: { type: 'string', description: 'Duration such as 30m.' }, ready: { type: 'string', description: 'claim: the channel to take the oldest ready task from.' }, reason: STR, result: STR, kind: { enum: ['person', 'external'] }, proof: PROOF, epoch: { type: 'integer' }, token: STR, state: { type: 'array', items: STR }, repo: REPO },
+    name: 'rookery_tasks', write: true, description: 'Tasks. op: create | list | claim | renew | release | complete | fail | block | join | finish. Each op names its missing arguments. join, finish and a create with participation: shared need a board on a server, so this local server checks their arguments and refuses them. A claim stays with your profile, so rookery tasks complete <id> --run <cmd> finishes it. Some clients (Codex) give the MCP server no session id, so the actor is mcp:<client>, not the profile your shell uses: pass as on a claim you will finish through the CLI, and use the same name there (--as).',
+    required: ['op'], properties: { op: { enum: ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block', 'join', 'finish'] }, id: { type: 'string', description: 'The task id (create: the idempotency key).' }, idempotencyKey: { ...KEY, description: `Every op but create and list. ${KEY.description} On create it is ignored; id is the key.` }, root: { type: 'string', description: 'create: an existing root message id to turn into a task.' }, channel: STR, text: STR, needs: { type: 'array', items: STR }, for: STR, labels: { type: 'object' }, claim: { type: 'boolean' }, requireVerified: { type: 'boolean' }, lease: { type: 'string', description: 'Duration such as 30m.' }, ready: { type: 'string', description: 'claim: the channel to take the oldest ready task from.' }, reason: STR, result: STR, kind: { enum: ['person', 'external'] }, proof: PROOF, epoch: { type: 'integer' }, token: STR, state: { type: 'array', items: STR }, repo: REPO, outcome: { enum: ['completed', 'failed'], description: 'finish: the outcome; failed needs reason.' }, participation: { enum: ['single', 'shared'], description: 'create: shared lets several agents join (server boards only).' }, max: { type: 'integer', description: 'create, shared only: the most active participations, 1 to 100.' }, completion: { type: 'string', description: 'create, shared only: any, all, owner or quorum:<n>.' }, blind: { type: 'boolean', description: 'create, shared only: hide each result from other participants.' } },
   },
   { name: 'rookery_events', write: false, description: 'Events after a cursor, oldest first.', properties: { after: { type: 'integer' }, type: { type: 'array', items: STR }, channel: STR, re: STR, limit: { type: 'integer' } } },
 ];
@@ -45,6 +45,30 @@ const slugOf = (env, args) => {
   if (repo) return repoSlug(env, { path: repo });
   return env.ROOKERY_REPO ? repoSlug(env, { cwd: '/' }) : null;
 };
+
+// Ruling 6 (wave 4): this MCP server is local only, so it checks the shared-task arguments (R-SHARE-16, R-MCP-10) and then
+// refuses them, as the CLI does on a local board. A create with participation single, or none, ignores max, completion
+// and blind, as R-SHARE-2 says.
+const COMPLETION_RE = /^(any|all|owner|quorum:([1-9]|[1-9][0-9]|100))$/;
+function refuseShared(args) {
+  const op = args.op;
+  if (op === 'join') need(args, op, ['id']);
+  else if (op === 'finish') {
+    need(args, op, ['id', 'outcome']);
+    if (args.outcome !== 'completed' && args.outcome !== 'failed') usage('outcome takes completed or failed');
+    if (args.outcome === 'failed') need(args, op, ['reason']);
+    checkText(args.reason);
+    if (typeof args.reason === 'string' && charCount(args.reason) > 1000) usage('a finish reason is at most 1000 characters');
+  } else if (op === 'create') {
+    if (args.participation === undefined || args.participation === null || args.participation === 'single') return;
+    if (args.participation !== 'shared') usage('participation takes single or shared');
+    need(args, op, args.root ? [] : ['channel', 'text']);
+    if (args.max !== undefined && args.max !== null && !(Number.isInteger(args.max) && args.max >= 1 && args.max <= 100)) usage('max takes an integer from 1 to 100');
+    if (args.completion !== undefined && !(typeof args.completion === 'string' && COMPLETION_RE.test(args.completion))) usage('completion takes any, all, owner or quorum:<n> with n from 1 to 100');
+    if (args.blind !== undefined && typeof args.blind !== 'boolean') usage('blind takes true or false');
+  } else return;
+  usage(`rookery_tasks op=${op}: shared tasks need a board on a server; this MCP server works on local boards only`, 'use rookery tasks with a <server>:<board>:<id> task, or a project routed to a server');
+}
 
 const need = (args, op, names) => {
   const missing = names.filter((n) => args[n] === undefined || args[n] === null || args[n] === '');
@@ -68,6 +92,7 @@ export function makeServer(env, getClientName) {
     if (args === null || typeof args !== 'object' || Array.isArray(args)) usage('arguments must be an object');
     const isWrite = tool.write && !(name === 'rookery_tasks' && args.op === 'list');
     if (isWrite) guardReadOnly(env, name);
+    if (name === 'rookery_tasks') refuseShared(args); // before any store opens: nothing is written
     const store = await storeOf(args.board);
     const actor = resolveActor(env, { as: args.as, source: name === 'rookery_card' ? args.source : undefined, surface: 'mcp', clientName: getClientName() });
     const ctx = makeCtx({ store, env, ...actor, surface: 'mcp' });
@@ -175,7 +200,7 @@ export function makeServer(env, getClientName) {
         checkText(args.reason, { required: true });
         T.checkBlockKind(args.kind);
         return keyed(ctx, op, args.id, key, () => T.blockTask(ctx, args.id, args.reason, { creds, kind: args.kind }));
-      default: return usage(`rookery_tasks needs op: create, list, claim, renew, release, complete, fail or block`);
+      default: return usage(`rookery_tasks needs op: create, list, claim, renew, release, complete, fail, block, join or finish`);
     }
   }
 

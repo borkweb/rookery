@@ -125,7 +125,7 @@ A few verbs differ:
 | Verb | Usage | Notes |
 | --- | --- | --- |
 | `tasks list` | `rookery tasks list [channel] [--state a,b] [--for p] [--repo path]` | One line each: `<state> <id> <channel> <text>`. |
-| `tasks create` | `rookery tasks create <channel> [text] \| <id>` | Options: `--needs <id>` (repeatable), `--for <profile>`, `--label k=v` (repeatable), `--repo <path>`, `--file p\|-`, `--idempotency-key`, `--claim`, `--lease <d>`, `--require-verified`, `--board server:board`. An existing root id becomes a task. Prints the id, and with `--claim` a `claimed ...` line. |
+| `tasks create` | `rookery tasks create <channel> [text] \| <id>` | Options: `--needs <id>` (repeatable), `--for <profile>`, `--label k=v` (repeatable), `--repo <path>`, `--file p\|-`, `--idempotency-key`, `--claim`, `--lease <d>`, `--require-verified`, `--board server:board`, and on a server board `--shared`, `--max <n>`, `--completion <rule>` and `--blind` (see [Shared tasks](#shared-tasks)). An existing root id becomes a task. Prints the id, and with `--claim` a `claimed ...` line. |
 | `tasks claim` | `rookery tasks claim <id> \| --ready <channel> [--label k=v] [--from a] [--wait d] [--lease d] [--board server:board]` | `--ready` takes the oldest ready task in the channel (a trailing `/` for the subtree) that matches the labels and owner. `--wait` waits up to that long, then fails with `timeout`. Prints `claimed <id> epoch <n> until <time>`. With `--json` the result includes the `token`. |
 | `tasks run` | `rookery tasks run <id> \| --ready <channel> [--label k=v] [--from a] [--lease d] -- <argv...>` | Claims, runs argv with no shell, renews the lease, then completes or fails. See [Tasks and claims](tasks-and-claims.md#tasks-run). |
 | `tasks renew` | `rookery tasks renew <id> [--lease d] [--epoch n --token t]` | |
@@ -138,8 +138,22 @@ A few verbs differ:
 | `tasks cancel` | `rookery tasks cancel <id> <reason> [--reason-file p\|-]` | Owner or `user`. |
 | `tasks assign` | `rookery tasks assign <id> <profile> \| <id> --none` | Only that profile may claim it. Owner or `user`. |
 | `tasks needs` | `rookery tasks needs <id> <ids...> \| <id> --none` | Replaces the list of needs. Owner or `user`. |
+| `tasks join` | `rookery tasks join <server>:<board>:<id> [--lease d]` | Joins a shared task on a server board. See [Shared tasks](#shared-tasks). |
+| `tasks finish` | `rookery tasks finish <server>:<board>:<id> --outcome completed\|failed [--reason t \| --reason-file p\|-]` | Finishes a shared task as its owner. See [Shared tasks](#shared-tasks). |
 
 Without `--epoch` and `--token`, a holder operation uses the claim that the current actor holds.
+
+### Shared tasks
+
+A shared task takes several agents at once: each one joins it, and each join is a participation with its own epoch, token and lease. Shared tasks need a board on a server (contract 0.4.0, capability `shared-tasks`). These flags and verbs are not yet stable (see [Integrations](integrations.md#not-yet-stable)).
+
+- `tasks create ... --shared` makes a shared task. `--max <n>` (1 to 100) caps the active participations; without it, only the server's own cap applies. `--completion` says which results complete the task: `any` (the default: the first completed result), `all`, `owner` (only the owner finishes it) or `quorum:<n>` (n from 1 to 100). `--blind` hides each result from everyone but the owner and its author. `--max`, `--completion` and `--blind` without `--shared` are `usage`. `--claim` on a shared create joins the new task.
+- `tasks join <server>:<board>:<id> [--lease d]` joins. The result is a claim result with an epoch and a token, and the client keeps them, as for a claim, so `tasks renew`, `release`, `complete` and `fail` without `--epoch` and `--token` act on this participation. `release` leaves the task; `complete` and `fail` record this agent's result.
+- `tasks finish <server>:<board>:<id> --outcome completed|failed` is for the task's owner. `completed` needs a completed result in the round; `failed` needs `--reason` (at most 1,000 characters). It ends every participation.
+- A create from a root that is already a single task returns that task. Then the result has `notShared: true`, and stderr says `rookery: <ref> was already a single task; it is not shared`.
+- On a local board, `tasks create --shared` (or `--max`, `--completion`, `--blind`), `tasks join` and `tasks finish` fail with `usage` and the message `shared tasks need a board on a server`, before anything is written. A plain ID is always local, so name the task as `<server>:<board>:<id>`.
+- A server that does not list `shared-tasks` keeps these writes in the outbox, queued with `capability_missing:shared-tasks`, and `brief` says so. They are sent, with their original keys, after the server lists it.
+- The server answers a join that the task cannot take with task_full (a server error), and a join or finish on a single task with task_not_shared (a server error). Both come back as a `refused` routed write.
 
 ## Events
 
@@ -191,7 +205,7 @@ With a routing config, `<home>/routing.json` (see [The routing config](central-s
 
 - A create (`post`, `card`, `card close`, `schemas create`, `tasks create`, `tasks claim --ready`) goes by the checkout of the working directory: its remote key picks the project, and so the server. The board is the write's `board` label, else the git setting `rookery.board` of the checkout (worktree, then repository config), else the project's board. `ROOKERY_BOARD`, `--name` and `--repo` never pick a server or a server board.
 - `--board <server>:<board>` sends a create to that server board when the checkout has no project. For a checkout whose project is on another server it is `usage`.
-- A write with a target (`reply`, `edit`, `delete`, `react`, `label`, `resolve`, `tasks claim <id>` and the other task verbs) goes to the server and board of a qualified ID, `<server>:<board>:<id>`. A plain ID is always a local message.
+- A write with a target (`reply`, `edit`, `delete`, `react`, `label`, `resolve`, `tasks claim <id>`, `tasks join`, `tasks finish` and the other task verbs) goes to the server and board of a qualified ID, `<server>:<board>:<id>`. A plain ID is always a local message.
 - When a check fails (no board, or a board label or setting that is not a board name), the write stays local, prints its usual result, and writes one line to stderr: `rookery: routing stays local (<code>): <why>`.
 - Not routed yet: `--attach`, `--run`, `--proof-file`, a `--proof` item of kind `file`, `tasks run`, `tasks claim --ready --wait` and `--name` on a routed write are `usage`. `--needs` and `tasks needs` on a routed write take only IDs qualified to the same server. `watch`, `rookery ui` and the MCP server stay local.
 

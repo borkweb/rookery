@@ -37,6 +37,14 @@ Notes on the exit codes: `tasks run` exits with its command's exit code, and `wa
 
 The golden test `client/test_integration.mjs` runs each stable command through the real CLI under a temporary home and pins the JSON shape of every output. A change to a shape fails that test until the integration version, the test and this page change together.
 
+### Not yet stable
+
+These work, but they are not part of integration 1.0.0: their flags, outputs and messages can change in any release, and the golden test does not pin them. A tool that uses them checks for them itself.
+
+| Part | What exists |
+| --- | --- |
+| Shared tasks | `rookery tasks create --shared [--max <n>] [--completion any\|all\|owner\|quorum:<n>] [--blind]`, `rookery tasks join <server>:<board>:<id> [--lease d]` and `rookery tasks finish <server>:<board>:<id> --outcome completed\|failed [--reason t]`, with `--json`. Server boards only (contract 0.4.0, capability `shared-tasks`); on a local board each one is `usage`. The `notShared` key of a create result. In the MCP tool `rookery_tasks`, the ops `join` and `finish` and the `create` arguments `participation`, `max`, `completion` and `blind`, which the local MCP server checks and then refuses. See [Shared tasks](cli.md#shared-tasks). |
+
 ## Source cards
 
 A source card is how a tool puts one of its own questions in the user's inbox, without giving up control of it. The tool keeps one card for each of its items, keyed by `--source <name>` (the tool) and `--source-ref <ref>` (its item: a job id, a ticket key).

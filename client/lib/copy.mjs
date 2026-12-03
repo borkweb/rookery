@@ -93,7 +93,16 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const pick = (o, keys) => (isObj(o) ? Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]])) : null);
 
 export const cleanMessage = (m) => pick(m, MESSAGE_KEYS);
-export const cleanTask = (t) => pick(t, TASK_KEYS);
+// C13: the copy never keeps a claim token, of a single task's claim or of a shared task's participation. The rest of
+// participants and results stays as the server sent it, hidden entries included.
+const noToken = (c) => (isObj(c) && Object.hasOwn(c, 'token') ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'token')) : c);
+export function cleanTask(t) {
+  const out = pick(t, TASK_KEYS);
+  if (!out) return null;
+  if (Object.hasOwn(out, 'claim')) out.claim = noToken(out.claim);
+  if (Array.isArray(out.participants)) out.participants = out.participants.map(noToken);
+  return out;
+}
 export function cleanLink(l) {
   const out = pick(l, LINK_KEYS);
   if (!out) return null;

@@ -1,6 +1,6 @@
 # The local client
 
-`client/rookery.mjs` is the `rookery` CLI. [docs/cli.md](../docs/cli.md) lists its verbs. This page covers the client's part of wave 2. Slice W2-1 routes a project's writes to that project's server and sends them through an outbox for each server. Slice W2-2 pulls the boards a machine syncs into a local copy of each server, which `read <server>:<board>:<id>`, `inbox` and `brief` show offline ([CLI: Servers](../docs/cli.md#servers)).
+`client/rookery.mjs` is the `rookery` CLI. [docs/cli.md](../docs/cli.md) lists its verbs. This page covers the client's part of wave 2. Slice W2-1 routes a project's writes to that project's server and sends them through an outbox for each server. Slice W2-2 pulls the boards a machine syncs into a local copy of each server, which `read <server>:<board>:<id>`, `inbox` and `brief` show offline ([CLI: Servers](../docs/cli.md#servers)). Wave 4 sends shared tasks to a server: `tasks create --shared`, `tasks join` and `tasks finish` ([CLI: Shared tasks](../docs/cli.md#shared-tasks)). A local board refuses them.
 
 ## Modules
 
@@ -45,7 +45,7 @@ Each W2-1 and W2-2 rule, with the tests that cover it. The tests are in `client/
 | R-VER-C5 | `R-VER-C5 an accepted range clears the mark and replays the outbox in order with the original keys` (the server-range branch); `R-VER-C5 a contract range accepts the client, or says which side must update`. The "client was updated" branch is not covered (see Spec questions). |
 | R-VER-C6 | `W2-2 C27 R-VER-C6 read and brief use the copy while marked`; `W2-2 C49 R-VER-C6 brief --json servers copy` |
 | R-VER-C7 | `R-VER-C7 Deprecation and Sunset: the write works, and brief warns with the date`; W2-2: `W2-2 C28 R-VER-C7 a deprecation mark does not stop a pull` |
-| R-VER-C8 | `R-VER-C8 an op whose capability the server does not list stays queued and is not sent`. W2-2: `W2-2 C15 R-VER-C8 no snapshot without board-snapshot`. The `--shared` half is not covered (see Spec questions). |
+| R-VER-C8 | `R-VER-C8 an op whose capability the server does not list stays queued and is not sent`. W2-2: `W2-2 C15 R-VER-C8 no snapshot without board-snapshot`. W4, the `--shared` half: the lane T client test whose name cites R-VER-C8 and `--shared` (a create held with `capability_missing:shared-tasks`, its `--claim` held too, the `brief` warning, and no request with `participation` or to `/join` or `/finish`). |
 | R-VER-C9 | `R-VER-C9 a response without Rookery-Contract-Supported is a transport error, not a refusal` |
 | R-VER-C10 | `R-VER-C10 the last meta result decides header_stripped, not the refusal body's range (ruling 16)`; `R-VER-C10 a stripped header keeps the mark and sends one probe for each back-off step` |
 | R-VER-12 | `W2-2 C47 R-VER-12 copied records drop unknown keys` |
@@ -73,11 +73,26 @@ Each place where W2-1 departs from the contract, the brief, or the files it was 
 | Token mark `source` | The mark names only the form: `keychain`, `env` or `file`, never the variable, the service or the path. A token reference in none of the three forms gives `unknown`. | Rulings 15 and 17. |
 | `header_stripped` | A refusal with `clientVersion: null` is `header_stripped` when the client's last meta result accepts its version. That includes a meta check run earlier in the same send, so the first write's result is `queued` with reason `header_stripped`. | Ruling 16. |
 | `outbox retry` of a held op | A project op held with `no_project` becomes an `explicit` op when retried: `outbox --json` shows `basis: "explicit"`, and it is sent while its server stays in the config. | Ruling 18. |
-| Requests | Requests go through `node:http` and `node:https` with no keep-alive agent and one deadline for the whole exchange, at which the request is destroyed. `fetch` left undici's own 10 s connect time-out running after its abort, so a stalled TLS handshake kept the process alive for about 10.6 s whatever `ROOKERY_NET_TIMEOUT_MS` was (review C-1). A 3xx is an answer, never followed. A response body over 8 MB is a transport failure, and the request is destroyed at once (review N-2). | C8. |
+| Requests | Requests go through `node:http` and `node:https` with no keep-alive agent and one deadline for the whole exchange, at which the request is destroyed. `fetch` left undici's own 10 s connect time-out running after its abort, so a stalled TLS handshake kept the process alive for about 10.6 s whatever `ROOKERY_NET_TIMEOUT_MS` was (review C-1). A 3xx is an answer, never followed. A response body over 8 MB is a transport failure, and the request is destroyed at once (review N-2). A `/batch` reply and a pull read may be up to 20 MiB (wave 4 ruling 2). | C8. |
 | Send lock | The holder renews its 60 s lease before each batch, and stops when another process holds the lock. `ROOKERY_NET_TIMEOUT_MS` is capped at 50,000, below the lease. | Ruling 19. |
 | `sync` exit | `sync` exits 1 when a server reports an `error` or a refused op. Otherwise it exits 0. | The brief doesn't freeze this exit. |
 | R-VER-C5 | Only the server-range branch is tested. The "client was updated" branch needs a client whose contract version changes while the test runs. | Brief "Module seams". |
-| R-VER-C8 | The `--shared` half isn't covered. There is no `--shared` flag, because shared tasks are wave 4. | Brief "Sending" step 6. |
+
+### W4
+
+Each place where the wave 4 client decides what the brief and its rulings leave open.
+
+| Topic | What the client does | Why |
+| --- | --- | --- |
+| The local refusal | `tasks create --shared` (or `--max`, `--completion`, `--blind`), `tasks join` and `tasks finish` that do not route are `usage`, exit 2: "shared tasks need a board on a server". The flag checks run first, then the refusal, before any store opens, so `--ensure` makes no board and no `message_not_found` comes first. A plain ID is always local, so `tasks join <id>` is refused. | User ruling; rulings 7 and C10. |
+| `--claim` on a shared create | It queues `task.join` after the create, not `task.claim`, with the key `<key>:join` for an explicit key. The server would join on a claim too (R-SHARE-4), but a join op is held for `shared-tasks` like its create. | R-SHARE-2: `claim: true` joins. |
+| A create that returns a single task | When the server's result has a task view without `participation: "shared"` (R-IDEM-8), the result gains `notShared: true` and stderr names the task. The exit stays 0: the server applied the write. | C16. |
+| A finish reason | The client checks the 1,000 code point cap of a `failed` reason itself, as `usage`. A reason on `completed` is sent; the server ignores it. | Ruling 2; ruling 13. |
+| The held claim of a participation | A join result with an epoch and a token is kept in `claims`, and a rejoin replaces it. A sent `finish`, `release`, `complete`, `fail` or `cancel` drops the agent's row. A pulled `task.stopped` drops the row whose epoch it names: an epoch names one participation, so only its holder's row matches. | Rulings 17 and R-SHARE-14. |
+| Tokens in the copy | The copy drops `token` from a task's `claim` and from each entry of `participants`. Everything else in `participants` and `results` is kept as the server sent it, hidden entries included. | C13. |
+| The client's MCP | `rookery_tasks` checks `join`, `finish` and a shared `create` (R-MCP-10 names), then refuses them with `usage`, before any store opens. A create with `participation: "single"`, or none, ignores `max`, `completion` and `blind`. | Ruling 6. |
+| `brief` and capability holds | `brief` warns once for each server and capability that holds queued ops: "`<server>`: n ops wait for the capability `<cap>`, which the server does not list". This covers every capability, not only `shared-tasks`. | R-VER-C8: the Test line asks for a warning. |
+| Not in the CLI | `--checkout` on a join, and a `break` verb. A `task.break` op with an epoch is still held for `shared-tasks`. | Rulings 18 and 19. |
 
 ### W2-2
 

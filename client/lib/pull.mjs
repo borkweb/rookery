@@ -281,11 +281,24 @@ class Pull {
         if (this.env.ROOKERY_TEST_FAIL_AT === 'apply') throw new Error('ROOKERY_TEST_FAIL_AT=apply');
       });
       if (!ok) return { gone: true };
+      this.dropStopped(board, b.events);
       n += applied;
       more = b.more === true;
       if (!more) break;
     }
     return { events: n, more };
+  }
+
+  // Ruling 17 (wave 4): a stopped participation (R-SHARE-9) ends its held claim, so the claims row with that epoch goes.
+  // An epoch names one participation of a task, so only its holder's row matches. The outbox store is not the copy: a
+  // failure here leaves a stale row, which the server answers with task_finished, and never fails the pull.
+  dropStopped(board, events) {
+    for (const ev of events) {
+      if (!isObj(ev) || ev.type !== 'task.stopped' || ev.board !== board || !isObj(ev.payload) || !Number.isInteger(ev.payload.epoch)) continue;
+      const m = cleanMessage(ev.message);
+      if (!isMessage(m)) continue;
+      try { this.state.run('DELETE FROM claims WHERE board = ? AND task = ? AND epoch = ?', board, rootOf(m), ev.payload.epoch); } catch { /* see above */ }
+    }
   }
 
   // Thread reads of the board's dirty roots, oldest mark first, at most `max` (G7, G14).

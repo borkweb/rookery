@@ -12,7 +12,7 @@ import { BLOCKING, claimOpOf, dropOp, enqueue, findOp, heldClaim, listOps, openS
 import { pullServer } from './pull.mjs';
 import { loadRouting, routeCheckout, SERVER_NAME_RE } from './routing.mjs';
 import { clock, rookeryHome } from './store.mjs';
-import { checkChannel, checkIdemKey, checkLabels, checkText, cut, jparse, newId, parseSchemaRef } from './util.mjs';
+import { charCount, checkChannel, checkIdemKey, checkLabels, checkText, cut, jparse, newId, parseSchemaRef } from './util.mjs';
 import { cardOpts, int, kv, lease, readText, textOf } from './verbs.mjs';
 
 // How each write verb routes (ruling 10). create: by its checkout (R-ROUTE-C5, C6) or --board <server>:<board> (R-ROUTE-C7).
@@ -27,6 +27,8 @@ export const ROUTING = Object.freeze({
   'schemas create': 'create',
   'tasks create': 'create',
   'tasks claim': 'target',
+  'tasks join': 'target',
+  'tasks finish': 'target',
   reply: 'target',
   edit: 'target',
   delete: 'target',
@@ -57,6 +59,55 @@ const NOT_YET = 'not supported for a server route yet';
 const agentOf = (actor) => (actor === 'user' ? undefined : actor);
 const clientKey = () => `rk-${randomBytes(12).toString('hex')}`;
 const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+// ---- shared tasks (wave 4, R-SHARE) ---------------------------------------------------------------------------
+
+const COMPLETION_RE = /^(any|all|owner|quorum:([1-9]|[1-9][0-9]|100))$/;
+const MAX_FINISH_REASON = 1000; // contract 0.4.0: a shared fail or finish reason is at most 1,000 code points
+
+// The shared-task fields of `tasks create`, checked (R-SHARE-2). Returns null for a single task, else the body fields.
+// --max, --completion and --blind are only for a shared task: without --shared they are usage, before anything is written.
+export function sharedFields(o) {
+  const extra = [['max', o.max !== undefined], ['completion', o.completion !== undefined], ['blind', !!o.blind]].filter(([, on]) => on).map(([n]) => `--${n}`);
+  if (!o.shared) {
+    if (extra.length) usage(`${joinWords(extra)} ${extra.length > 1 ? 'need' : 'needs'} --shared`, 'add --shared to create a shared task');
+    return null;
+  }
+  let max;
+  if (o.max !== undefined) {
+    if (!/^(?:[1-9]|[1-9][0-9]|100)$/.test(String(o.max))) usage('--max takes an integer from 1 to 100');
+    max = Number(o.max);
+  }
+  if (o.completion !== undefined && !COMPLETION_RE.test(String(o.completion))) usage('--completion takes any, all, owner or quorum:<n> with n from 1 to 100');
+  return drop({ participation: 'shared', max, completion: o.completion, blind: o.blind ? true : undefined });
+}
+
+const joinWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+// The body of `tasks finish` (R-SHARE-8), checked: outcome completed or failed; failed needs a reason.
+export function finishBody(c) {
+  const { o } = c;
+  if (o.outcome === undefined) usage('tasks finish needs --outcome completed or failed');
+  if (o.outcome !== 'completed' && o.outcome !== 'failed') usage('--outcome takes completed or failed');
+  const given = o.reason !== undefined || o['reason-file'] !== undefined;
+  const reason = given ? checkText(textOf(o, o.reason, 'reason-file')) : undefined;
+  if (o.outcome === 'failed' && !reason) usage('--outcome failed needs --reason');
+  if (reason !== undefined && charCount(reason) > MAX_FINISH_REASON) usage(`a finish reason is at most ${MAX_FINISH_REASON} characters`);
+  return drop({ outcome: o.outcome, reason });
+}
+
+// The verbs that only a server board takes (wave 4 user ruling): the name to show, or null for a write that is local.
+export function serverOnly(key, o) {
+  if (key === 'tasks join' || key === 'tasks finish') return key;
+  if (key === 'tasks create' && (o.shared || o.max !== undefined || o.completion !== undefined || o.blind)) return 'tasks create --shared';
+  return null;
+}
+
+// A shared-task write that did not route: refused before any store opens, so nothing is written (not even an --ensure
+// board file) and no message_not_found comes first (wave 4 C10, ruling 7).
+export function refuseLocal(what) {
+  usage(`shared tasks need a board on a server; ${what} does not work on a local board`, 'route the project to a server in routing.json, or name the task as <server>:<board>:<id>');
+}
 
 // ---- the route of one write ----------------------------------------------------------------------------------
 
@@ -252,20 +303,24 @@ const BUILD = {
     const labels = checkLabels({ ...kv(o.label), ...(slug ? { repo: slug } : {}) });
     const leaseMs = lease(o);
     const common = drop({ needs: needs.length ? needs.map((n) => n.ref) : undefined, for: o.for, labels: Object.keys(labels).length ? labels : undefined, requireVerified: o['require-verified'] ? true : undefined });
+    const shared = sharedFields(o) ?? {};
     const key = idemOf(c);
     const names = needs.map((n) => n.id);
     let id;
     let first;
     if (qualified) {
       id = route.target;
-      first = { op: 'task.create', body: { root: id, ...common }, key, names: [id, ...names] };
+      first = { op: 'task.create', body: { root: id, ...common, ...shared }, key, names: [id, ...names] };
     } else {
       id = newId(clock(c.env)());
-      first = { op: 'task.create', body: drop({ id, channel: checkChannel(c.pos[0]), text: checkText(textOf(o, c.pos[1])), ...common }), key, proposes: id, names };
+      first = { op: 'task.create', body: drop({ id, channel: checkChannel(c.pos[0]), text: checkText(textOf(o, c.pos[1])), ...common, ...shared }), key, proposes: id, names };
     }
     const ops = [first];
-    if (o.claim) ops.push({ op: 'task.claim', target: id, body: drop({ leaseMs }), key: o['idempotency-key'] !== undefined && key.length <= 122 ? `${key}:claim` : clientKey(), dependsOnPrev: true, leaseMs, names: [id] });
-    return { route, ops, id };
+    // --claim on a shared task joins it (R-SHARE-2, R-SHARE-4): a join op, held for shared-tasks as the create is.
+    const isShared = shared.participation === 'shared';
+    const follow = isShared ? 'join' : 'claim';
+    if (o.claim) ops.push({ op: `task.${follow}`, target: id, body: drop({ leaseMs }), key: o['idempotency-key'] !== undefined && key.length <= 122 ? `${key}:${follow}` : clientKey(), dependsOnPrev: true, leaseMs, names: [id] });
+    return { route, ops, id, shared: isShared };
   },
   'tasks claim'(c, config) {
     const { o } = c;
@@ -282,6 +337,19 @@ const BUILD = {
     if (o.wait !== undefined) usage(`--wait is ${NOT_YET}`);
     const labels = kv(o.label);
     return { route, ops: [{ op: 'task.claimReady', body: drop({ channel: o.ready, labels: Object.keys(labels).length ? labels : undefined, from: o.from, leaseMs }), key: clientKey(), leaseMs }] };
+  },
+  // R-SHARE-4: a join by the task's qualified ID. It takes a lease like a claim and never carries credentials.
+  'tasks join'(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    const leaseMs = lease(c.o);
+    return { route, ops: [{ op: 'task.join', target: route.target, body: drop({ leaseMs }), key: clientKey(), leaseMs, names: [route.target] }] };
+  },
+  // R-SHARE-8: an owner operation, not a holder one, so no epoch or token is filled in.
+  'tasks finish'(c, config) {
+    const route = routeTarget(c.pos[0], config);
+    if (!route) return null;
+    return { route, ops: [{ op: 'task.finish', target: route.target, body: finishBody(c), key: clientKey(), names: [route.target] }] };
   },
   'tasks renew': (c, config) => holderOp(c, config, 'task.renew', (o) => drop({ leaseMs: lease(o) }), true),
   'tasks release': (c, config) => holderOp(c, config, 'task.release', () => ({})),
@@ -326,6 +394,20 @@ const UNSUPPORTED = { 'tasks run': true };
 // Route one write verb, or return null when it stays local. c: { key, o, pos, env, cwd, actor: { actor, explicit } }.
 // Returns { result, exit } when the write went to a server's outbox.
 export async function routeWrite(c) {
+  const routed = await routeOne(c);
+  if (routed) return routed;
+  // Wave 4 user ruling: a shared-task write that did not route is refused, after its own argument checks, before any
+  // local store opens (C10).
+  const only = serverOnly(c.key, c.o);
+  if (only) {
+    if (c.key === 'tasks create') sharedFields(c.o);
+    if (c.key === 'tasks finish') finishBody(c);
+    refuseLocal(only);
+  }
+  return null;
+}
+
+async function routeOne(c) {
   const kind = ROUTING[c.key];
   if (!kind || kind === 'local' || kind === 'outbox') return null;
   const config = loadRouting(c.env);
@@ -377,6 +459,11 @@ async function sendWrite(c, config, plan) {
   } finally { store.close(); }
   const entry = await sendOutbox({ home, server, env: c.env, mode: 'write', own: ids });
   const out = writeResult({ home, server, board, ids, entry, plan });
+  // R-SHARE-2, R-IDEM-8: a create from a root that is already a single task returns that task. Say so.
+  if (plan.shared && out.result.state === 'sent' && out.result.task && out.result.task.participation !== 'shared') {
+    out.result.notShared = true;
+    process.stderr.write(`rookery: ${out.result.ref} was already a single task; it is not shared\n`);
+  }
   // G18: a write that reached the server (an op-level result in a 200 batch) pulls its own board once, bounded. It
   // never changes the write's result, its JSON, its line or its exit code: a failure shows only in the copy's status.
   if (ids.some((id) => ['sent', 'refused', 'attention'].includes(entry.outcomes.get(id)?.state))) {

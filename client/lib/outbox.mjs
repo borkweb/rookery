@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS lock (id INTEGER PRIMARY KEY CHECK (id = 1), holder T
 `;
 
 export const OP_NAMES = new Set(['message.post', 'message.reply', 'message.edit', 'message.delete', 'message.react', 'message.label', 'message.move', 'message.resolve', 'card.write', 'card.close', 'link.add', 'link.remove', 'link.resolve', 'schema.create', 'task.create', 'task.claim', 'task.claimReady', 'task.join', 'task.renew', 'task.release', 'task.complete', 'task.fail', 'task.block', 'task.unblock', 'task.reopen', 'task.cancel', 'task.assign', 'task.needs', 'task.break', 'task.finish']);
-const CLAIM_OPS = new Set(['task.claim', 'task.claimReady', 'task.renew']);
+// Ruling 9 (wave 4): a queued join expires as a queued claim does (R-SYNC-C4).
+const CLAIM_OPS = new Set(['task.claim', 'task.claimReady', 'task.join', 'task.renew']);
 const DEFAULT_LEASE_MS = 1_800_000;
 const RETENTION_FLOOR_MS = 604_800_000;
 const LOCK_MS = 60_000;
@@ -172,7 +173,7 @@ export function proposerOf(store, messageId) {
 
 // The queued claim or claim-ready op for a task, for a holder op that follows it.
 export function claimOpOf(store, board, task, agent) {
-  return store.get("SELECT id FROM ops WHERE state = 'queued' AND board = ? AND op IN ('task.claim', 'task.create') AND (target = ? OR proposes = ?) AND COALESCE(agent, '') = ? ORDER BY seq DESC LIMIT 1", board, task, task, agent ?? '')?.id ?? null;
+  return store.get("SELECT id FROM ops WHERE state = 'queued' AND board = ? AND op IN ('task.claim', 'task.join', 'task.create') AND (target = ? OR proposes = ?) AND COALESCE(agent, '') = ? ORDER BY seq DESC LIMIT 1", board, task, task, agent ?? '')?.id ?? null;
 }
 
 export function heldClaim(store, board, task, agent) {
@@ -256,6 +257,8 @@ export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_
 // stalled TLS handshake, and so the process, alive. Redirects are never followed (a 3xx is an answer, step 7). Any failure
 // is { transport }, a fixed value: an error can hold the URL.
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
+// Ruling 2 (wave 4): a /batch reply can carry shared task views at the count cap, so it is read up to 20 MiB, as pulls are.
+const BATCH_MAX_BYTES = 20 * 1024 * 1024;
 export function request(url, path, { method = 'GET', headers = {}, body, timeoutMs, maxBytes = MAX_BODY_BYTES }) {
   let u;
   try {
@@ -310,6 +313,11 @@ export function request(url, path, { method = 'GET', headers = {}, body, timeout
 function capabilityOf(row, body, limits) {
   if (row.op === 'message.move') return 'move';
   if (row.op.startsWith('link.')) return 'links';
+  // R-VER-C8 (wave 4): every request that only a shared-tasks server understands. A create asks for a shared task with
+  // any of the four fields, and a break names one participation by its epoch.
+  if (row.op === 'task.join' || row.op === 'task.finish') return 'shared-tasks';
+  if (row.op === 'task.create' && body && ['participation', 'max', 'completion', 'blind'].some((k) => body[k] !== undefined)) return 'shared-tasks';
+  if (row.op === 'task.break' && body?.epoch !== undefined) return 'shared-tasks';
   const lease = body?.leaseMs;
   if (typeof lease === 'number' && limits?.maxLeaseMs && lease > limits.maxLeaseMs) return 'checkout';
   return null;
@@ -439,7 +447,7 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
       return;
     }
     const res = await request(entry.url, '/batch', {
-      method: 'POST', timeoutMs,
+      method: 'POST', timeoutMs, maxBytes: BATCH_MAX_BYTES,
       headers: { 'Content-Type': 'application/json', 'Rookery-Contract': ours, Authorization: `Bearer ${tok.token}` },
       body: JSON.stringify({ ops: batch.map((b) => b.wire) }),
     });
@@ -739,10 +747,12 @@ function keepClaim(store, r, result) {
   const task = result?.message?.id;
   const agent = r.agent ?? '';
   if (!task) return;
-  if (Number.isInteger(result.epoch) && typeof result.token === 'string') {
-    store.run('INSERT INTO claims (board, task, agent, epoch, token, until) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (board, task, agent) DO UPDATE SET epoch = excluded.epoch, token = excluded.token, until = excluded.until', r.board, task, agent, result.epoch, result.token, result.until ?? null);
-  } else if (['task.release', 'task.complete', 'task.fail', 'task.cancel'].includes(r.op)) {
+  // A join keeps its participation as a claim (R-SHARE-14: one per actor and task), and a rejoin replaces it. A finish
+  // ends every participation, so it drops the row first, whatever its result carries (ruling 17).
+  if (['task.release', 'task.complete', 'task.fail', 'task.cancel', 'task.finish'].includes(r.op)) {
     store.run('DELETE FROM claims WHERE board = ? AND task = ? AND agent = ?', r.board, task, agent);
+  } else if (Number.isInteger(result.epoch) && typeof result.token === 'string') {
+    store.run('INSERT INTO claims (board, task, agent, epoch, token, until) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (board, task, agent) DO UPDATE SET epoch = excluded.epoch, token = excluded.token, until = excluded.until', r.board, task, agent, result.epoch, result.token, result.until ?? null);
   }
 }
 
@@ -788,6 +798,7 @@ export function serversView(home, config) {
   const list = [];
   for (const name of [...names].sort()) {
     const view = { name, counts: { queued: 0, refused: 0, attention: 0, expired: 0 }, ops: [], marks: [] };
+    let holds = [];
     if (existsSync(join(serversDir(home), name, 'state.db'))) {
       const s = openServerStore(home, name);
       try {
@@ -796,10 +807,13 @@ export function serversView(home, config) {
         view.ops = s.all("SELECT * FROM ops WHERE state != 'sent' ORDER BY seq").map((r) => viewRow(config, name, r))
           .filter((r) => r.state !== 'queued' || r.reason === 'no_project' || r.reason === 'dependency').map((r) => opJson(name, r));
         view.marks = getMarks(s);
+        // R-VER-C8: queued ops held for a capability the server does not list, one line for each capability.
+        holds = s.all("SELECT reason, COUNT(*) AS n FROM ops WHERE state = 'queued' AND reason LIKE 'capability_missing:%' GROUP BY reason ORDER BY reason")
+          .map((h) => { const n = Number(h.n); return `${name}: ${n} ${n === 1 ? 'op waits' : 'ops wait'} for the capability ${h.reason.slice('capability_missing:'.length)}, which the server does not list`; });
         Object.defineProperty(view, 'backoffUntil', { value: kvGet(s, 'backoff')?.until ?? null, enumerable: false });
       } finally { s.close(); }
     }
-    Object.defineProperty(view, 'texts', { value: view.marks.map((m) => markText(name, m)), enumerable: false });
+    Object.defineProperty(view, 'texts', { value: [...view.marks.map((m) => markText(name, m)), ...holds], enumerable: false });
     view.marks = view.marks.map(markJson);
     list.push(view);
   }
