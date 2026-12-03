@@ -1,5 +1,5 @@
 """Entry point: `npm run conformance -- <options>`, which runs
-`uv run --with jsonschema python -B conformance/run.py <options>`. See conformance/README.md."""
+`uv run --with 'jsonschema>=4.23,<5' --with 'pyyaml>=6,<7' python -B conformance/run.py <options>`. See conformance/README.md."""
 import os
 import sys
 

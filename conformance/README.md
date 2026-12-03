@@ -6,7 +6,7 @@ The suite replays the golden fixtures in `spec/fixtures/` and runs the `Test:` l
 
 ## Run it
 
-You need [uv](https://docs.astral.sh/uv/). Start the server twice:
+You need [uv](https://docs.astral.sh/uv/). The suite runs with jsonschema 4.23 or later below 5 and pyyaml 6, which uv fetches. Start the server twice:
 
 1. in test mode, on a clean store;
 2. without test mode, on its own store, with one probe person and that person's token in its configuration (spec/README.md, "How a server claims conformance", item 3).
@@ -39,12 +39,21 @@ The suite substitutes the two tokens into every fixture, so a server may use its
    - `GET /meta` on the test start does not say `testMode: true` (R-TEST-1);
    - `GET /meta` on the production start does not say `testMode: false`;
    - a fixture has a key that the replayer does not know, or breaks `fixture.schema.json`.
-2. **Fixtures.** The suite replays each fixture as items 1 to 10 of "Golden fixtures" in spec/README.md say. A fixture with `start: production` runs against the production start.
+2. **Fixtures.** The suite replays each fixture as items 1 to 10 of "Golden fixtures" in spec/README.md say. A fixture with `start: production` runs against the production start. Before each race fixture (one with a `parallel` step that cites a race-group rule of R-TEST-9: today `claim-and-lose` and `same-key-claims`), it runs both probes of R-TEST-9, in every mode, `--fixtures-only` included. A fixture that cannot be replayed against the server fails with its reason, and the run goes on.
 3. **Server checks.** Unless `--fixtures-only` is given:
    - `GET /meta` on each start claims the contract version, a server name and `testMode` truthfully (item 1);
    - on the production start, each of the six `/test/` paths, with no token, with the control token and with the probe token, answers as `/no/such/path` does (item 3, R-TEST-2);
    - the write probe and the long-poll probe of R-TEST-9 pass.
+
+   A check that meets an answer it did not expect, such as a `contract` that is not an object, fails with the reason, and the run goes on to the summary.
 4. **Rule tests.** Each rule test runs. None exists yet; they come one server area at a time.
+
+The replayer goes beyond the recording in four places:
+
+- **Responses the recording does not describe.** In a `parallel` step, a response whose status differs from the recorded one (the winning claim of `claim-and-lose`) is checked against what `spec/openapi/sync.yaml` or `mcp.yaml` gives for its operation and status, and its outcome pins its `reason`. A step whose recording has no body is checked the same way: the body must be empty where the contract gives none (HEAD, 204, and the MCP 202, which says "No body"), and must validate where the contract gives one (the MCP 401 error body). An error body's `reason` must be a code that `spec/rules/errors.md` maps to its status. Where the contract declares no content and says nothing more (the MCP 404s), the body is not checked.
+- **Error bodies are open.** `error.schema.json` allows keys it does not name, and R-VER-12 closes only the records, so an error body may carry a key that the recording lacks. Every other body must match the recording key for key, outside the `variable` and `match` pointers.
+- **Different recorded values stay different.** A live value that stands for one recorded literal may not be captured for another. At a `variable` pointer, a live value may not carry the live value of a captured literal that the recording does not have there, and an ID, cursor, ref or token may not repeat a live value that stood for a different recorded value. So a second message with the first one's ID, or a write whose cursor did not move, fails.
+- **The write probe checks the holds.** Each hold must last at least its `ms`, and the 16 holds must be held at one time, so a server with one write worker and a hold that answers at once fails.
 
 Every response body also gets these checks: closed records (R-VER-12), the 14 message keys (R-MSG-1), events (R-EVT-11), timestamps (R-TIME-1) and cursors as strings (R-TIME-3). Schema patterns read `$` as the end of the value only, as `tools/check-spec.py` does.
 
@@ -89,8 +98,8 @@ A server conforms to a contract version when a run with both starts, no switch a
 `npm run conformance -- --self-test` runs the tests in `tests/`. CI runs them in the `conformance` job. They need no server:
 
 - `tests/double.py` is a replay double: an HTTP server that answers from the fixtures. On each run it gives every server-made value a fresh random value: IDs, cursors, tokens and session IDs. It also changes the other values at `variable` pointers. It checks each request against the recording, so a replayer that does not carry a captured value into a later request fails. Every fixture must pass against it. The run prints its seed, and `--seed <n>` repeats it.
-- `tests/test_mutations.py` changes one answer at a time and checks that the replayer fails: a wrong status, a changed value, a missing header, a failed `match`, a header that `absentHeaders` forbids, a missing `matchHeaders` header, a `sameAs` value that differs, an `equalAcross` value that differs, an outcome count off by one, a `replayed` count off by one, a schema-invalid variable value, an extra key in a closed record, and a captured value that a later step does not carry.
-- `tests/live_double.py` is a small live server. The probes pass against it, and fail against the same server when it serves one request at a time. The production fence passes, and fails when one path leaks.
+- `tests/test_mutations.py` changes one answer at a time and checks that the replayer fails: a wrong status, a changed value, a missing header, a failed `match`, a header that `absentHeaders` forbids, a missing `matchHeaders` header, a `sameAs` value that differs, an `equalAcross` value that differs, an outcome count off by one, a `replayed` count off by one, a schema-invalid variable value, an extra key in a closed record, a captured value that a later step does not carry, a wrong header value, a parallel response that only its schema catches, a record error that only the checks on every body catch, a malformed or missing winning claim, a body on an MCP 202, a wrong reason on the MCP 401, a repeated message ID, a cursor that did not move, and a second capture of one live value. It also checks that the answers the contract allows pass: an extra key in an error body, and a body on an MCP 404.
+- `tests/live_double.py` is a small live server. The probes pass against it, and fail against the same server when it serves one request at a time, when its hold answers at once, when its holds take 3.5 s, and when its long-polls answer 1.5 s late. The production fence passes, and fails when one path leaks, when a test path sends another `Rookery-Contract-Supported`, and when a test path's 401 sends no challenge.
 - The other tests cover the start-up refusals, the coverage check, the end-only `$` and the command line.
 
 ## Layout
