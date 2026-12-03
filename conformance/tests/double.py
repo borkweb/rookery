@@ -4,7 +4,7 @@ It is written apart from the replayer and shares no comparison code with it. For
 
 - gives every server-made value a fresh random value of the same form, on each run: the values at `capture` pointers and
   `captureHeaders`, every message, link and cursor ID and every 32-hex token or session ID that a response shows before
-  any request sent it, and the parts that `derive` names (S-15). The same recorded value gets the same fresh value
+  any request sent it, and the parts that `derive` names. The same recorded value gets the same fresh value
   everywhere, inside longer strings too, as a real server's would;
 - changes each other value at a `variable` pointer (texts, numbers, lists) to a random one that still validates;
 - checks each request it receives against the recording, with its own fresh values in place, and answers 599 when they
@@ -20,6 +20,7 @@ import random
 import re
 import string
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 GEN = re.compile(r"msg_[0-9a-z]{8,64}|lnk_[0-9a-z]{8,64}|\bc[0-9]{10}\b|\b[0-9a-f]{32}\b")
@@ -357,8 +358,10 @@ def encode(resp):
 class ReplayDouble:
     """Serve fixtures in order. load() queues scripts; a request goes to the current step of the first script."""
 
-    def __init__(self, spec=None, seed=0, tokens=None, mutations=None, fallback=None, drop_capabilities=()):
+    def __init__(self, spec=None, seed=0, tokens=None, mutations=None, fallback=None, drop_capabilities=(),
+                 not_found=()):
         self.spec = spec
+        self.not_found = tuple(not_found)  # path prefixes that answer 404, as on a server without that route
         self.rng = random.Random(seed)
         self.tokens = tokens or {}
         self.mutations = mutations or {}
@@ -435,8 +438,20 @@ class ReplayDouble:
                     return None
             if not self.queue:
                 return 598, {}, json.dumps({"reason": "no_step", "message": f"no step left for {method} {path}"}).encode()
+            if method == "POST" and path.endswith("/test/reset"):
+                # A reset that the current step does not expect starts the next fixture: drop the rest of one that the
+                # replayer stopped part way.
+                while len(self.queue) > 1 and self.queue[0][1] > 0:
+                    exp = self.queue[0][0].expected_request(self.queue[0][1])
+                    if (exp["method"], exp["path"]) == (method, path):
+                        break
+                    self.queue.pop(0)
             entry = self.queue[0]
             script, i = entry[0], entry[1]
+            if self.not_found and urllib.parse.urlsplit(path).path.startswith(self.not_found):
+                entry[1], entry[2], entry[3] = i + 1, None, 0
+                return 404, {"Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"}, json.dumps(
+                    {"reason": "route_not_found", "message": f"no route for {method} {path}"}).encode()
             st = script.steps[i]
             problem = self.check_request(script, i, method, path, headers, data)
             fid = script.fx["id"]

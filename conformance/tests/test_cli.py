@@ -1,5 +1,5 @@
 """The whole command against doubles: the output lines, the summary, the exit status, and the
-`--without-capability shared-tasks` switch of S-2 (C8, C10)."""
+`--without-capability shared-tasks` switch."""
 import os
 import shutil
 import tempfile
@@ -77,6 +77,9 @@ class Cli(unittest.TestCase):
         self.assertEqual(sorted(skips), sorted(expected))
         self.assertEqual(sum("fixture shared-" in line for line in skips), 5)
         self.assertEqual(sum("fixture meta /capabilities" in line for line in skips), 2)
+        # The two other fixtures that read meta compare a capability list too, and the switch covers them.
+        for fid in ("control-token-scope", "deprecation-warning"):
+            self.assertTrue(any(f"fixture {fid} /capabilities" in line for line in skips), fid)
         self.assertEqual(sum(line.startswith("PASS fixture ") for line in out), 32)
         self.assertIn("capability shared-tasks off; --fixtures-only", out[-2])
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
@@ -147,3 +150,24 @@ class Cli(unittest.TestCase):
         self.assertIn("PASS R-MSG-3 (demo) a plain rule test", outs[True])
         self.assertEqual(ran, [1, 2, 2])
         self.assertEqual(outs[True][-1], "NOT A CONFORMANCE CLAIM")
+
+    def test_a_server_without_one_route_still_gets_a_line_for_every_fixture_and_a_summary(self):
+        # A server that does not serve /mcp yet: the fixtures that use it fail with their reasons, and the run goes on.
+        s = Servers()
+        s.test.not_found = ("/mcp",)
+        try:
+            code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixtures-only"])
+        finally:
+            s.close()
+        self.assertEqual(code, 1, "\n".join(out))
+        self.assertFalse(any(line.startswith("REFUSED") for line in out), out)
+        uses_mcp = {fx["id"] for fx in fixtures() if fx.get("start") != "production"
+                    and any(st["request"]["path"].startswith("/mcp") for st in fx["steps"] if "request" in st)}
+        failed = {line.split()[2] for line in out if line.startswith("FAIL fixture ")}
+        passed = {line.split()[2] for line in out if line.startswith("PASS fixture ")}
+        self.assertEqual(failed, uses_mcp)
+        self.assertEqual(len(failed | passed), 37)
+        self.assertTrue(any("mcp-i-json" in line for line in out if line.startswith("FAIL")))
+        self.assertTrue(out[-4].startswith("SUMMARY "), out[-4])
+        self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
+        print("\n    " + "\n    ".join(line for line in out if not line.startswith("PASS")))

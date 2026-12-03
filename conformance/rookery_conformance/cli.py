@@ -94,7 +94,7 @@ def load_fixtures(spec, args):
 
 
 def startup(args, out, clients):
-    """S-20: refuse to run, before any test, on a short control token or a start whose meta says the wrong testMode."""
+    """Refuse to run, before any test, on a short control token or a start whose meta says the wrong testMode."""
     if len(args.control_token) < 32:
         raise Refused(f"R-TEST-10: the control token has {len(args.control_token)} characters; it needs at least 32")
     out.line("PASS", STARTUP_NAMES[0])
@@ -136,7 +136,10 @@ def run(args, out):
         try:
             status, issues, notes = replayer.run(fx)
         except FixtureError as e:
-            raise Refused(f"{label}: {e}") from None
+            # vet() refuses a malformed fixture before any test, so this comes from what the server answered.
+            status, issues, notes = "FAIL", [f"cannot be replayed against this server: {e}"], []
+        except Exception as e:  # noqa: BLE001  one fixture's failure must not stop the run
+            status, issues, notes = "FAIL", [f"cannot be replayed against this server: {type(e).__name__}: {e}"], []
         for kind, what, detail in notes:
             out.line(SKIP_SHARED, f"{label} {what}", detail)
         out.line(status, label)

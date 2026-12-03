@@ -198,7 +198,7 @@ class Replayer:
         self.hooks = hooks or {}
 
     def prepare(self, fx):
-        """The fixture with the run's tokens in place of the fixture literals (S-20)."""
+        """The fixture with the run's tokens in place of the fixture literals."""
         return self.tokens.apply(fx)
 
     def run(self, fx):
@@ -342,7 +342,9 @@ class Replayer:
             self._bind(name, rvals[0], lval, subst, recorded, issues, label)
         for name, d in (st.get("derive") or {}).items():
             if d["from"] not in recorded:
-                raise FixtureError(f"derive {name} from {d['from']}, which no step captured")
+                # vet() checks that an earlier capture names it, so here the live server did not give that value.
+                issues.append(f"{label}derive {name}: {d['from']} was not captured from the live responses")
+                continue
             rv = recorded[d["from"]][d["start"]:d["end"]]
             lv = subst.map.get(recorded[d["from"]], "")[d["start"]:d["end"]]
             if len(lv) != d["end"] - d["start"]:
@@ -363,7 +365,7 @@ class Replayer:
         subst.add(rec_value, live_value)
 
     def adjust_capabilities(self, st, exp_body, notes):
-        """S-2: with a capability off, meta must list the other names exactly, not the recorded list."""
+        """With a capability off, meta must list the other names exactly, not the recorded list."""
         if not self.without or not isinstance(exp_body, dict) or not st.get("responseSchema", "").endswith("meta.schema.json"):
             return exp_body
         caps = exp_body.get("capabilities")
