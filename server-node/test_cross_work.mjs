@@ -3,7 +3,7 @@
 // and must read the same rows into JavaScript, through plans that scan no table.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { testServer } from './testkit.mjs';
+import { cloneTask, testServer } from './testkit.mjs';
 
 const N = 50;
 
@@ -44,13 +44,14 @@ function unrelated(n) {
   });
 }
 
-// Runs `send` at N unrelated links, then at 10 N: the same rows each time, and no table scan.
-async function bounded(name, send, { index } = {}) {
+// Runs `send` at N unrelated items, then at 10 N (grow adds 9 N): the same rows each time, and no table scan unless
+// `scan` names the one table the request may walk.
+async function bounded(name, send, { index, grow = () => unrelated(9 * N), scan = null } = {}) {
   const a = await work(send);
-  unrelated(9 * N);
+  await grow();
   const b = await work(send);
   assert.ok(a.res.status < 300, `${name}: ${a.res.status} ${JSON.stringify(a.res.body)}`);
-  assert.deepEqual(scans([...a.plans, ...b.plans]), [], `${name}: no table scan`);
+  assert.deepEqual(scans([...a.plans, ...b.plans]).filter((d) => d !== scan), [], `${name}: no table scan`);
   assert.equal(b.rows, a.rows, `${name}: the rows read do not grow with unrelated links`);
   if (index) assert.ok(uses(b.plans, index), `${name}: reads through ${index}: ${b.plans.join(' | ')}`);
   return b;
@@ -123,5 +124,51 @@ describe('move work (R-MOVE-1)', () => {
     assert.equal(b.rows, a.rows, 'the replies are not read into JavaScript');
     assert.ok(uses(b.plans, 'messages_re'), b.plans.join(' | '));
     assert.equal(Number(st.get("SELECT COUNT(*) AS n FROM messages WHERE re = ? AND board = 'beta'", big).n), 10 * N);
+  });
+});
+
+describe('view work (R-VIEW-1 to R-VIEW-3, R-SEARCH-1)', () => {
+  const seeded = {};
+  before(async () => {
+    await s.reset();
+    seeded.task = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 'q/g', text: 'grow' })).body.message.id;
+    seeded.card = (await as('alice', 'POST', '/boards/beta/cards', { status: 'needs-decision', asked: 'a', did: 'd', question: 'q?', channel: 'c/g' })).body.message.id;
+    seeded.post = await post('beta');
+  });
+
+  // 9 N each of beta's tasks, claimed tasks, open cards and posts, and N events in other threads.
+  async function beta() {
+    st.write(() => {
+      cloneTask(st, seeded.task, 9 * N, { prefix: 'gtsk' });
+      cloneTask(st, seeded.task, 9 * N, { set: { state: 'claimed', claim_by: 'bob', claim_until: 0, epoch: 1 }, prefix: 'gclm' });
+      cloneTask(st, seeded.card, 9 * N, { prefix: 'gcrd' });
+      cloneTask(st, seeded.post, 9 * N, { prefix: 'gpst' });
+    });
+    for (let i = 0; i < N; i++) await as('alice', 'POST', '/boards/beta/messages', { channel: 'w', text: 'event' });
+    unrelated(9 * N);
+  }
+
+  test('counts read three aggregates through the board\'s indexes, whatever the other boards hold', async () => {
+    const t = await task();
+    await as('bob', 'POST', `/boards/alpha/tasks/${t}/claim`, {});
+    const b = await bounded('counts', () => as('alice', 'GET', '/boards/alpha/counts'), { index: 'tasks_board_state', grow: beta });
+    assert.ok(uses(b.plans, 'tasks_claims'), b.plans.join(' | '));
+  });
+
+  test('a history reads its thread\'s events through events_root', async () => {
+    const t = await task();
+    await bounded('history', () => as('alice', 'GET', `/boards/alpha/tasks/${t}/history`), { index: 'events_root (root_id=? AND pos>?)', grow: beta });
+  });
+
+  test('backlinks read the message\'s links through links_to', async () => {
+    const m = await post('alpha');
+    for (let i = 0; i < 3; i++) await as('alice', 'POST', `/boards/beta/messages/${await post()}/links`, { to: `alpha:${m}` });
+    await bounded('backlinks', () => as('alice', 'GET', `/boards/alpha/messages/${m}/backlinks?limit=2`), { index: 'links_to', grow: beta });
+  });
+
+  test('search walks the messages inside SQLite and reads only its hits into JavaScript (see the README, "Resource bounds")', async () => {
+    await as('alice', 'POST', '/boards/alpha/messages', { channel: 'w', text: 'a quokka' });
+    const b = await bounded('search', () => as('alice', 'GET', '/search?q=quokka&limit=1'), { grow: beta, scan: 'SCAN messages' });
+    assert.deepEqual(b.res.body.hits.map((h) => h.message.text), ['a quokka']);
   });
 });

@@ -12,7 +12,8 @@ messages: reply, edit, delete, reactions, labels, the channel read (`threads`) a
 registry with block validation, and files with attachments. Part B3 adds single tasks (create, the task list,
 claim, claim-ready, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break), leases and
 their expiry, needs, proof, cards and source cards, the inbox and resolve. Part B4 (cross-board) adds links with
-their notices and `GET /refs`, a card's links and moves; search, batch and the board views follow in B4. Part B5 (MCP)
+their notices and `GET /refs`, a card's links, moves, search and the board views (counts, history, backlinks); batch
+follows in B4. Part B5 (MCP)
 comes later. A route that a later part serves gets `404 route_not_found` today.
 
 server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
@@ -689,13 +690,13 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-EVT-11 | B1 | test_events.mjs (`message.posted`); test_writes.mjs (B2's `message.edited`, `message.deleted`, `reactions.changed`, `labels.changed` and `schema.created`, each checked against `event.schema.json` with `ci/check_shapes.py`; skipped when `uv` is not installed, and failed then when `CI=true`) |
 | R-EVT-12 | B1 | test_events.mjs; test_writes.mjs (the `message.edited` event's message has the new text and revision 2, and each B2 event carries the message after its change) |
 | R-EVT-13 | B1 | test_events.mjs; fixtures `cursor-expired`, `cursor-pruned` |
-| R-SEARCH-1 | B4 | Not served yet. |
-| R-SEARCH-2 | B4 | Not served yet. |
-| R-SEARCH-3 | B4 | Not served yet. |
-| R-VIEW-1 | B4 | Not served yet. |
-| R-VIEW-2 | B4 | Not served yet. |
-| R-VIEW-3 | B4 | Not served yet. |
-| R-VIEW-4 | B4 | Not served yet. |
+| R-SEARCH-1 | B4 | test_views.mjs |
+| R-SEARCH-2 | B4 | test_views.mjs |
+| R-SEARCH-3 | B4 | test_views.mjs |
+| R-VIEW-1 | B4 | test_views.mjs |
+| R-VIEW-2 | B4 | test_views.mjs |
+| R-VIEW-3 | B4 | test_views.mjs |
+| R-VIEW-4 | none | Not a server test (the release review checks it); server-node serves the R-SEARCH and R-VIEW routes at 0.3.0 with no capability name. |
 | R-FILE-1 | B2 | test_files.mjs; fixture `file-attach-needs-read` |
 | R-FILE-2 | B2 | test_files.mjs |
 | R-FILE-3 | B2 | test_files.mjs; fixture `file-attach-needs-read` |

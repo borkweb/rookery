@@ -203,6 +203,11 @@ export const MIGRATIONS = [
   ALTER TABLE messages ADD COLUMN text_fold TEXT NOT NULL DEFAULT '';
   UPDATE messages SET text_fold = rookery_fold(text);
   `,
+  // 6 (B4): the key that signs page tokens (lib/pages.mjs), so that a token the server never issued, or one of another
+  // query, is refused (R-SEARCH-2, R-VIEW-3), across restarts and test resets (store_meta is kept by both).
+  `
+  INSERT INTO store_meta (key, value) VALUES ('page_key', lower(hex(randomblob(32))));
+  `,
 ];
 
 // The user_version of a store with every migration applied.
