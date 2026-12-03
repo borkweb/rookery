@@ -2,7 +2,8 @@
 import assert from 'node:assert';
 import { existsSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { call, INIT, mcpSession, newRook, rk, toolJson } from './testkit.mjs';
+import { makeServer } from './lib/tools.mjs';
+import { call, env, INIT, mcpSession, newRook, rk, toolJson } from './testkit.mjs';
 
 const TOOLS = ['rookery_brief', 'rookery_card', 'rookery_events', 'rookery_inbox', 'rookery_post', 'rookery_read', 'rookery_resolve', 'rookery_tasks'];
 const text = (r) => r.result.content[0].text;
@@ -108,4 +109,128 @@ test('the rookery_tasks description tells a client without a session id to pass 
   assert.match(tasks.description, /Codex/);
   assert.match(tasks.description, /pass as on a claim you will finish through the CLI/);
   assert.ok(tasks.inputSchema.properties.as, 'as is a declared property');
+});
+
+// ---- idempotencyKey on the task operations and resolve (R-MCP-12, R-IDEM-3 to R-IDEM-5, R-IDEM-9) ----------------------
+
+// One in-process MCP server, as one stdio session is: one replay record for its whole life.
+function keyServer(b, profile = 'agent-one') {
+  const server = makeServer(env(b, { ROOKERY_PROFILE: profile }), () => 'Test Client');
+  const tool = async (name, args) => {
+    const r = await server.toolResult(name, args);
+    return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text);
+  };
+  const events = async () => (await tool('rookery_events', { limit: 10000 })).events.length;
+  const task = async (text, channel = 'keys/q') => (await tool('rookery_tasks', { op: 'create', channel, text })).message.id;
+  return { tool, events, task, close: server.close };
+}
+const URL_PROOF = [{ kind: 'url', summary: 'the build', url: 'https://example.com/build/1' }];
+
+test('every rookery_tasks write op and rookery_resolve run with a new idempotencyKey, and a repeat replays the first result and writes nothing (R-MCP-12, R-IDEM-4)', async () => {
+  const b = newRook();
+  const s = keyServer(b);
+  const [t1, t2, t3, t4, t5] = [await s.task('one'), await s.task('two'), await s.task('three'), await s.task('four'), await s.task('five', 'keys/ready')];
+  const card = (await s.tool('rookery_card', { channel: 'cards/k', status: 'needs-decision', asked: 'a', did: 'b', question: 'pick?' })).message.id;
+  // Each op once with a new key: it runs. Then again with the same key: replayed, the same result, no new event.
+  const ops = [
+    ['claim', 'rookery_tasks', { op: 'claim', id: t1 }, (r) => assert.equal(r.task.state, 'claimed')],
+    ['renew', 'rookery_tasks', { op: 'renew', id: t1, lease: '45m' }, (r) => assert.equal(r.leaseMs, 2_700_000)],
+    ['complete', 'rookery_tasks', { op: 'complete', id: t1, proof: URL_PROOF }, (r) => assert.equal(r.task.state, 'completed')],
+    ['claim2', 'rookery_tasks', { op: 'claim', id: t2 }, (r) => assert.equal(r.task.state, 'claimed')],
+    ['release', 'rookery_tasks', { op: 'release', id: t2 }, (r) => assert.equal(r.task.state, 'ready')],
+    ['claim3', 'rookery_tasks', { op: 'claim', id: t3 }, () => {}],
+    ['fail', 'rookery_tasks', { op: 'fail', id: t3, reason: 'broke' }, (r) => assert.equal(r.task.state, 'failed')],
+    ['claim4', 'rookery_tasks', { op: 'claim', id: t4 }, () => {}],
+    ['block', 'rookery_tasks', { op: 'block', id: t4, reason: 'waits on a person' }, (r) => assert.equal(r.task.state, 'blocked')],
+    ['ready', 'rookery_tasks', { op: 'claim', ready: 'keys/ready' }, (r) => assert.equal(r.message.id, t5)],
+    ['resolve', 'rookery_resolve', { id: card, answer: 'A', as: 'user' }, (r) => assert.equal(r.item, card)],
+  ];
+  for (const [key, name, args, check] of ops) {
+    const first = await s.tool(name, { ...args, idempotencyKey: `k-${key}` });
+    assert.equal(first.error, undefined, `${key}: ${first.error}`);
+    assert.equal(first.replayed, undefined, `${key} ran`);
+    check(first);
+    const head = await s.events();
+    const again = await s.tool(name, { ...args, idempotencyKey: `k-${key}` });
+    assert.equal(again.replayed, true, `${key}: ${again.error ?? 'not replayed'}`);
+    assert.deepEqual({ ...again, replayed: undefined }, { ...first, replayed: undefined }, `${key} replays the first result`);
+    assert.equal(await s.events(), head, `${key}: the replay wrote no event`);
+  }
+  // Without a key, the same repeat runs again and gets the store's own answer.
+  assert.match((await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: URL_PROOF })).error, /^task_finished:/);
+  s.close();
+});
+
+test('the same idempotencyKey with a different request: the same scope replays the first result, another target, op or actor runs, and op list ignores the key (R-IDEM-3, R-IDEM-4)', async () => {
+  const b = newRook();
+  const s = keyServer(b);
+  const [t1, t2] = [await s.task('one'), await s.task('two')];
+  // The same op and target with other arguments: the contract compares no payloads, so the first result comes back.
+  await s.tool('rookery_tasks', { op: 'claim', id: t1 });
+  const failed = await s.tool('rookery_tasks', { op: 'fail', id: t1, reason: 'first reason', idempotencyKey: 'same' });
+  const other = await s.tool('rookery_tasks', { op: 'fail', id: t1, reason: 'second reason', idempotencyKey: 'same' });
+  assert.equal(other.replayed, true);
+  assert.equal(other.task.reason, failed.task.reason);
+  assert.equal(other.task.reason, 'first reason');
+  // Another target: its own scope, so it runs.
+  const c2 = await s.tool('rookery_tasks', { op: 'claim', id: t2, idempotencyKey: 'same' });
+  assert.equal(c2.replayed, undefined);
+  assert.equal(c2.task.state, 'claimed');
+  // Another op on the same target: its own scope too.
+  const rel = await s.tool('rookery_tasks', { op: 'release', id: t2, idempotencyKey: 'same' });
+  assert.equal(rel.replayed, undefined);
+  assert.equal(rel.task.state, 'ready');
+  // Another actor with the same key on the same target: its own scope (R-IDEM-3).
+  const other2 = keyServer(b, 'agent-two');
+  const c3 = await other2.tool('rookery_tasks', { op: 'claim', id: t2, idempotencyKey: 'same' });
+  assert.equal(c3.replayed, undefined);
+  assert.equal(c3.task.claim.by, 'agent-two');
+  other2.close();
+  // op list reads, so it ignores the key: each call reads the store as it is now, and a bad key is no error.
+  const list1 = await s.tool('rookery_tasks', { op: 'list', channel: 'keys/q', idempotencyKey: 'same' });
+  await s.task('three');
+  const list2 = await s.tool('rookery_tasks', { op: 'list', channel: 'keys/q', idempotencyKey: 'same' });
+  assert.equal(list2.replayed, undefined);
+  assert.equal(JSON.stringify(list2).split('"three"').length - 1, 1, 'the second list shows the task created between the two calls');
+  assert.equal(JSON.stringify(list1).includes('"three"'), false);
+  assert.equal((await s.tool('rookery_tasks', { op: 'list', idempotencyKey: 'bad key!' })).error, undefined);
+  s.close();
+});
+
+test('a failed write records no key, a replayed claim drops its token once the claim ends, and a bad key is usage except on create (R-IDEM-1, R-IDEM-5, R-IDEM-9)', async () => {
+  const b = newRook();
+  const s = keyServer(b);
+  const t1 = await s.task('one');
+  await s.tool('rookery_tasks', { op: 'claim', id: t1 });
+  const note = await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: [{ kind: 'note', summary: 'trust me' }], idempotencyKey: 'd1' });
+  assert.match(note.error, /^proof_required:/);
+  const done = await s.tool('rookery_tasks', { op: 'complete', id: t1, proof: URL_PROOF, idempotencyKey: 'd1' });
+  assert.equal(done.replayed, undefined, 'the failed try recorded nothing, so the retry ran');
+  assert.equal(done.task.state, 'completed');
+
+  const t2 = await s.task('two');
+  const claim = await s.tool('rookery_tasks', { op: 'claim', id: t2, idempotencyKey: 'c1' });
+  assert.equal(typeof claim.token, 'string');
+  assert.equal((await s.tool('rookery_tasks', { op: 'claim', id: t2, idempotencyKey: 'c1' })).token, claim.token, 'a live claim replays its token');
+  await s.tool('rookery_tasks', { op: 'release', id: t2 });
+  const after = await s.tool('rookery_tasks', { op: 'claim', id: t2, idempotencyKey: 'c1' });
+  assert.deepEqual([after.replayed, after.epoch, after.token], [true, claim.epoch, null]);
+
+  assert.match((await s.tool('rookery_tasks', { op: 'claim', id: t2, idempotencyKey: 'bad key!' })).error, /^usage:/);
+  assert.match((await s.tool('rookery_resolve', { id: t2, answer: 'x', as: 'user', idempotencyKey: '-x' })).error, /^usage:/);
+  const created = await s.tool('rookery_tasks', { op: 'create', channel: 'keys/q', text: 'three', idempotencyKey: 'bad key!' });
+  assert.equal(created.error, undefined, 'create ignores idempotencyKey: id is its key');
+  s.close();
+});
+
+test('tools/list declares idempotencyKey on rookery_tasks and rookery_resolve, and the descriptions say what it is for (R-MCP-12)', async () => {
+  const b = newRook();
+  const s = await mcpSession(b, [INIT(), { jsonrpc: '2.0', id: 2, method: 'tools/list' }]);
+  const tools = s.replies[1].result.tools;
+  const tasks = tools.find((t) => t.name === 'rookery_tasks');
+  const resolve = tools.find((t) => t.name === 'rookery_resolve');
+  assert.match(tasks.inputSchema.properties.idempotencyKey.description, /^Every op but create and list\. An optional idempotency key/);
+  assert.match(tasks.inputSchema.properties.idempotencyKey.description, /On create it is ignored; id is the key/);
+  assert.match(resolve.description, /idempotencyKey/);
+  assert.match(resolve.inputSchema.properties.idempotencyKey.description, /replayed: true/);
 });
