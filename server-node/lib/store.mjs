@@ -242,11 +242,14 @@ export class Store {
   }
 
   // admin.mjs remove-board --purge: delete a board and everything on it, in one transaction (B1R-4). The deleted
-  // messages' IDs stay in purged_ids, so they are never used again (R-ID-1). Later parts that add tables with a board
-  // column add them here.
+  // messages' IDs stay in purged_ids, so they are never used again (R-ID-1). The watermark rises to the last deleted
+  // event, so every older cursor gets 410 and its client reads its boards again, instead of a pull that skips the
+  // deleted events in silence (R-EVT-13). Later parts that add tables with a board column add them here.
   purgeBoard(name) {
     return this.write(() => {
       const counts = {};
+      const top = this.get('SELECT MAX(pos) AS top FROM events WHERE board = ?', name)?.top;
+      if (top !== null && top !== undefined) this.setMeta('watermark', Math.max(Number(this.meta('watermark', '0')), Number(top)));
       this.run('INSERT OR IGNORE INTO purged_ids (id, board) SELECT id, board FROM messages WHERE board = ?', name);
       for (const t of ['messages', 'events', 'idem', 'grants']) counts[t] = Number(this.run(`DELETE FROM ${t} WHERE board = ?`, name).changes);
       counts.boards = Number(this.run('DELETE FROM boards WHERE name = ?', name).changes);

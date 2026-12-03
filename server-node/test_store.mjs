@@ -103,7 +103,7 @@ describe('the store', () => {
 });
 
 describe('a board that leaves the config (B1R-4)', () => {
-  test('B1R-4: dropping a board that holds messages stops the start; remove-board --purge deletes them, so a new grantee sees nothing and the IDs stay retired', () => withDir(async (dir) => {
+  test('B1R-4: dropping a board that holds messages stops the start; remove-board --purge deletes them, so a new grantee sees nothing, the IDs stay retired and older cursors expire', () => withDir(async (dir) => {
     const file = join(dir, 'server.json');
     const say = () => {};
     const tokens = { alice: 'alice-token-000000000001', bob: 'bob-token-000000000001' };
@@ -114,21 +114,27 @@ describe('a board that leaves the config (B1R-4)', () => {
     }
     admin(['add-board', '--config', file, '--board', 'x', '--team', 'x'], say);
     admin(['grant', '--config', file, '--board', 'x', '--person', 'alice', '--perms', 'read,write'], say);
+    admin(['add-board', '--config', file, '--board', 'y', '--team', 'y'], say);
+    admin(['grant', '--config', file, '--board', 'y', '--person', 'alice', '--perms', 'read,write'], say);
     const cfg = () => JSON.parse(readFileSync(file, 'utf8'));
     const srv = async () => spawnServer({ ...cfg(), store: join(dir, 'acme.db') }, join(dir, 'start.json'));
-    // 1. alice posts to x.
+    // 1. alice syncs x and y from the start, then posts to x and to y.
     let s = await srv();
     let id;
+    let synced;
     try {
-      const p = await client(s.url)('POST', '/boards/x/messages', { token: tokens.alice, body: { channel: 'notes', text: 'alice private note' } });
+      const req = client(s.url);
+      synced = (await req('GET', '/events?boards=x,y', { token: tokens.alice })).body.cursor;
+      const p = await req('POST', '/boards/x/messages', { token: tokens.alice, body: { channel: 'notes', text: 'alice private note' } });
       assert.equal(p.status, 201);
       id = p.body.message.id;
+      assert.equal((await req('POST', '/boards/y/messages', { token: tokens.alice, body: { channel: 'notes', text: 'y one' } })).status, 201);
     } finally {
       await s.stop();
     }
     // 2. A config without x is refused, and the error names the board.
     const without = cfg();
-    without.boards = [];
+    without.boards = without.boards.filter((b) => b.name !== 'x');
     writeFileSync(file, JSON.stringify(without));
     const e = await srv().then(async (x) => { await x.stop(); return null; }, (x) => x);
     assert.ok(e, 'the server started without board x');
@@ -150,8 +156,15 @@ describe('a board that leaves the config (B1R-4)', () => {
       const req = client(s.url);
       const read = await req('GET', `/boards/x/messages/${id}`, { token: tokens.bob });
       assert.deepEqual([read.status, read.body.reason], [404, 'message_not_found']);
+      // R-EVT-13 (R2-1): the purge raised the watermark to its last event, so a cursor from before the purge, or a
+      // pull from the start, gets 410 and its client reads its boards again; nothing answers from the rows that remain.
+      const old = await req('GET', `/events?boards=y&after=${synced}`, { token: tokens.alice });
+      assert.deepEqual([old.status, old.body.reason, old.body.events?.map((e) => e.message?.text)], [410, 'cursor_expired', undefined]);
       const evs = await req('GET', '/events?boards=x', { token: tokens.bob });
-      assert.deepEqual([evs.status, evs.body.events], [200, []]);
+      assert.deepEqual([evs.status, evs.body.reason], [410, 'cursor_expired']);
+      const head = (await req('GET', '/events/head', { token: tokens.alice })).body.cursor;
+      const now = await req('GET', `/events?boards=y&after=${head}`, { token: tokens.alice });
+      assert.deepEqual([now.status, now.body.events], [200, []]);
       // R-ID-1: a purged message ID stays unusable forever, so bob cannot propose it again.
       const again = await req('POST', '/boards/x/messages', { token: tokens.bob, body: { id, channel: 'notes', text: 'reuse' } });
       assert.deepEqual([again.status, again.body.reason], [409, 'message_exists']);

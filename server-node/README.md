@@ -99,7 +99,9 @@ The file keeps only the hash. `set-control-token` refuses a token shorter than 3
 `remove-board` takes a board out of the config. A board that still holds messages or events needs `--purge`, which
 deletes them from the store, with the board's idempotency records and grants, in one transaction. The IDs of the
 deleted messages go into the `purged_ids` table, and a later post that proposes one of them gets 409 `message_exists`,
-so a message ID is never used twice (R-ID-1). Stop the server first: it holds the store's lock.
+so a message ID is never used twice (R-ID-1). The purge raises the event watermark to its last deleted event, so a
+pull with an older cursor, or with no cursor, gets `410 cursor_expired` and its client reads its boards again
+(R-EVT-13). Stop the server first: it holds the store's lock.
 
 Every command checks the whole config before it writes the file, with mode 0600. Restart the server after a change.
 
@@ -194,7 +196,8 @@ and the message that the store is in use. So no other process can hold a lock th
 
 Events are kept for `limits.eventRetentionMs` (30 days by default). A pull whose next event is older than that, or
 whose cursor is below the pruned prefix, gets `410 cursor_expired` (R-EVT-13). In B1, events are deleted only by
-`POST /test/prune` in test mode (R-TEST-12). A production server keeps every event; a pruning job comes later.
+`POST /test/prune` in test mode (R-TEST-12) and by `admin.mjs remove-board --purge`; both raise the watermark. A
+production server otherwise keeps every event; a pruning job comes later.
 
 ## Layout
 
