@@ -195,31 +195,31 @@
   {
    "rule": "R-AUTH-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-AUTH-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-AUTH-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-AUTH-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-AUTH-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -229,7 +229,7 @@
   {
    "rule": "R-AUTH-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
