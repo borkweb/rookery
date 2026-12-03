@@ -216,3 +216,20 @@ class McpReadsAndWrites(unittest.TestCase):
         with open(os.path.join(SPEC.dir, "schemas", "mcp-tools", "rookery_tasks.schema.json")) as f:
             ops = json.load(f)
         self.assertLessEqual(R.MCP_READ_OPS["rookery_tasks"], set(ops["properties"]["op"]["enum"]))
+
+
+class CaptureFeedsRepeatRule(unittest.TestCase):
+    """A captured ID counts for the repeat rule even when its pointer is not `variable`."""
+
+    def test_a_later_id_that_repeats_a_captured_one_fails(self):
+        r = R.Replayer.__new__(R.Replayer)
+        subst, recorded, issues = R.Substitution(), {}, []
+        first = {"request": {"method": "POST", "path": "/boards/alpha/messages"}, "capture": {"m": "/message/id"}}
+        r.capture(first, {"message": {"id": "msg_A"}}, {}, {"message": {"id": "msg_live_1"}}, None, subst, recorded,
+                  issues, "")
+        self.assertEqual(issues, [])
+        second = {"request": {"method": "POST", "path": "/boards/alpha/messages"}, "variable": ["/message/id"]}
+        R.Replayer.check_aliases(second, {"message": {"id": "msg_B"}}, {"message": {"id": "msg_live_1"}}, subst, issues,
+                                 "")
+        self.assertEqual(issues, ["variable /message/id: 'msg_live_1' again, where the recording has 'msg_B'; "
+                                  "it stood for 'msg_A' before"])
