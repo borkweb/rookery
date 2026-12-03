@@ -136,6 +136,9 @@ export function assertJoinable(ctx, t, { claim }) {
   const mine = ctx.store.get('SELECT 1 FROM participations WHERE task = ? AND active = 1 AND by_actor = ?', t.id, ctx.actor)
     || ctx.store.get('SELECT 1 FROM results WHERE task = ? AND round = ? AND by_actor = ?', t.id, Number(t.round), ctx.actor);
   if (mine) fail('task_claimed', `${ctx.actor} already has a participation or a result in this round of ${t.id}`, 'use your participation; an actor joins a round once at a time and records one result in it');
+  // The count is read here, inside the write's step, after the board's lapses are recorded (R-SHARE-12, R-LEASE-2).
+  // Read earlier, with the arguments, it would count a lapsed participation as a taken seat (test_shared: "a lapsed
+  // seat of a full task is free"), and a yield of recordLapses between chunks would let concurrent joins pass max.
   if (!takesJoin(t, activeCount(ctx.store, t.id), resultCount(ctx.store, t))) {
     if (claim) fail('task_claimed', `${t.id} takes no more participants`, 'join another task, or wait until a participation ends');
     fail('task_full', `${t.id} takes no more participants`, 'join another task, or wait until a participation ends');

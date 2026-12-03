@@ -496,6 +496,19 @@ describe('lapses (R-SHARE-11, R-SHARE-3)', () => {
     assert.deepEqual(await stuck(), [w]);
   });
 
+  test('R-SHARE-4, R-SHARE-12, R-LEASE-2: a join counts the active participations inside its own step, after the lapses are recorded: a lapsed seat of a full task is free', async () => {
+    // M35: a join that counted the participations before its write step (when it read its arguments) would still see
+    // bob's lapsed participation as active, and answer task_full.
+    const id = await mk({ max: 1 });
+    await op('bob', id, 'join', { leaseMs: 60000 });
+    assert.deepEqual(reason(await op('dave', id, 'join')), [409, 'task_full']);
+    await advance(61000);
+    const j = await op('dave', id, 'join');
+    assert.equal(j.status, 200, JSON.stringify(j.body));
+    assert.deepEqual(j.body.task.participants.map((p) => p.by), ['dave']);
+    assert.equal((await op('alice', id, 'cancel', { reason: 'done' })).status, 200, 'no participation left to lapse in a later test');
+  });
+
   test('R-SHARE-11, R-LEASE-2: a sweep\'s lapse that completes an all task records the lapses of its waiters\' boards first', async () => {
     const id = await mk({ completion: 'all' });
     await op('bob', id, 'join', {}, { agent: 'a' });
