@@ -10,9 +10,12 @@ A record is found by the key that holds it, as the schemas name it: `message` an
 `participants` hold claims, `task` holds a task view, `blocks` holds blocks and `events` holds events. Only objects are
 checked under these keys, because an error body's `message` is a string.
 
-The walk does not enter the person's own JSON: a user schema's `definition` and a block's `data` (a JSON-RPC error's
-`data` is an error body, which holds no record either). A property named `task` or `cursor` there is not a record.
+The walk does not enter the person's own JSON, found by its place: the `data` of a block (an item of `blocks`), the
+`definition` of a user schema (the body of a schema read, `schema` of a create result, an item of `schemas`) and the
+`data` of a JSON-RPC `error`, which is an error body. A property named `task` or `cursor` there is not a record. A key
+named `data` or `definition` anywhere else is walked.
 """
+import re
 from collections import Counter
 
 from .spec import BASE
@@ -29,7 +32,13 @@ RECORDS = {
     "events": "event.schema.json",
 }
 TIMESTAMP_REF = "ids.schema.json#/$defs/timestamp"
-USER_DATA = {"definition", "data"}
+# Where the person's own JSON sits: (key, a pattern of the path of the object that holds it).
+USER_DATA = [("data", re.compile(r"/blocks/\d+$")), ("data", re.compile(r"(^|/)error$")),
+             ("definition", re.compile(r"^$|(^|/)schema$|/schemas/\d+$"))]
+
+
+def user_data(path, key):
+    return any(key == k and rx.search(path) for k, rx in USER_DATA)
 
 
 def _refs(node):
@@ -89,7 +98,7 @@ class ResponseChecker:
         def walk(node, path):
             if isinstance(node, dict):
                 for k, v in node.items():
-                    if k in USER_DATA:
+                    if user_data(path, k):
                         continue
                     p = f"{path}/{k}"
                     if k == "cursor":

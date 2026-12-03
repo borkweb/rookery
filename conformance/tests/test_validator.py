@@ -67,6 +67,13 @@ class CrossCuttingChecks(unittest.TestCase):
                                                     "definition": user}]}), [])
         self.assertEqual(self.c.check({"message": {**self.msg, "blocks": [block]}}), [])
 
+    def test_a_data_or_definition_key_elsewhere_is_walked(self):
+        # Only the places that hold the person's JSON are skipped, so a record under such a key elsewhere is checked.
+        self.assertEqual(self.rules({"data": {"task": {"state": "ready", "x": 1}}}), {"R-VER-12"})
+        self.assertEqual(self.rules({"result": {"definition": {"cursor": 7}}}), {"R-TIME-3"})
+        self.assertEqual(self.c.check({"jsonrpc": "2.0", "id": 1, "error": {"code": -32001, "message": "x",
+                                                                          "data": {"cursor": 7}}}), [])
+
     def test_every_recorded_body_passes(self):
         import copy
         import json
