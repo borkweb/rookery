@@ -49,13 +49,19 @@ BUGS = {
     "leak404": "a non-reader's 404 for a stored file says that the file exists (R-FILE-5)",
     "leak404_header": "a non-reader's 404 for a stored file carries a header that says the file exists (R-FILE-5)",
     "reqid": "every error carries a random requestId and Request-Id header, as the contract allows",
+    "noisyleak": "every error message ends in a random request ID, and a non-reader's 404 for a stored file says that "
+                 "the file exists (R-FILE-5)",
+    "noisyleak_next": "every error's next ends in a random request ID, and a non-reader's 404 for a stored file says "
+                      "there that the file exists (R-FILE-5)",
+    "pathhdr": "every error carries an X-Request-Path header with the request's path, as the contract allows",
+    "etag": "every error carries an ETag over its body, which names the path, as the contract allows",
 }
 
 
 class Err(Exception):
-    def __init__(self, status, reason, hint=None, message=None, headers=()):
+    def __init__(self, status, reason, hint=None, message=None, headers=(), leak=None):
         super().__init__(reason)
-        self.status, self.reason, self.hint, self.headers = status, reason, hint, list(headers)
+        self.status, self.reason, self.hint, self.headers, self.leak = status, reason, hint, list(headers), leak
         self.message = message or reason.replace("_", " ")
 
 
@@ -142,6 +148,15 @@ class TaskDouble:
             if "reqid" in self.bugs:
                 out["requestId"] = secrets.token_hex(8)
                 extra = extra + [("Request-Id", secrets.token_hex(8))]
+            noise = f"(request {secrets.token_hex(8)})"
+            if "noisyleak" in self.bugs:
+                out["message"] = f"{e.leak or out['message']} {noise}"
+            if "noisyleak_next" in self.bugs:
+                out["next"] = out["next"] + [f"{e.leak or 'try again'} {noise}"]
+            if "pathhdr" in self.bugs:
+                extra = extra + [("X-Request-Path", url.path)]
+            if "etag" in self.bugs:
+                extra = extra + [("ETag", '"' + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:16] + '"')]
         else:
             extra = []
         hs = [("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")] + extra
@@ -1008,7 +1023,8 @@ class TaskDouble:
             message = "a file with this hash exists, but you cannot read it" if sha in self.files and \
                 "leak404" in self.bugs else f"no route {m} /files/{sha}"
             leak = [("Rookery-File", "exists")] if sha in self.files and "leak404_header" in self.bugs else []
-            raise Err(404, "route_not_found", "check the path", message, leak)
+            said = "a file with this hash exists" if sha in self.files else None
+            raise Err(404, "route_not_found", "check the path", message, leak, said)
         return 200, found if m == "HEAD" else self.files[sha]["bytes"]
 
     # --- cards ---

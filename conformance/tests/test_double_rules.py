@@ -11,6 +11,14 @@ from rookery_conformance.checks import ResponseChecker
 from rookery_conformance.rules import RULE_TESTS
 
 # rule ID -> [(fault, a line of the problem that the fault must cause)]
+GET = "carol's GET answer for alice's file against her answers for files nobody uploaded, hashes masked: "
+HEAD = "carol's HEAD answer for alice's file against her answers for files nobody uploaded, hashes masked: "
+LEAKS = [
+    ("leak404", GET + "/message: \"a file with this hash exists, but you cannot read it\", expected \"no route GET"),
+    ("leak404_header", HEAD + "header /rookery-file: \"exists\", which no answer for an unknown file carries"),
+    ("noisyleak", GET + "/message: \"a file with this hash exists (request "),
+    ("noisyleak_next", GET + "/next/0: \"a file with this hash exists (request "),
+]
 FAULTS = {
     "R-MSG-12": [("channels_reversed", "the channels: [[\"y\", 1], [\"x\", 2]], expected [[\"x\", 2], [\"y\", 1]]")],
     "R-OWN-1": [("own_no_manager", "dave edits alice/claude:a's message: PATCH")],
@@ -18,17 +26,14 @@ FAULTS = {
     "R-LABEL-3": [("label_noop_event", "labels.changed payloads after labelling a=1 twice")],
     "R-SCHEMA-2": [("schema_created_again", "the second create's created: true, expected false")],
     "R-FILE-3": [("file_first_name", "bob's name and type: [\"report.txt\", \"text/markdown\"]")],
-    "R-FILE-4": [("leak404", "carol's GET answer for alice's file against her answers for a file nobody uploaded, "
-                             "hashes masked: /message: \"a file with this hash exists")],
-    "R-FILE-5": [("leak404", "carol's GET answer for alice's file against her answers for a file nobody uploaded, "
-                             "hashes masked: /message: \"a file with this hash exists"),
-                 ("leak404_header", "carol's HEAD answer for alice's file against her answers for a file nobody "
-                                    "uploaded, hashes masked: header /rookery-file: \"exists\", which no answer")],
+    "R-FILE-4": LEAKS,
+    "R-FILE-5": LEAKS,
 }
-# rule ID -> faults that the contract allows, so the test must still pass
+# rule ID -> faults that the contract allows, so the test must still pass (D-42: the hash, values derived from it,
+# and per-request noise)
 ALLOWED = {
-    "R-FILE-4": ["reqid"],
-    "R-FILE-5": ["reqid"],
+    "R-FILE-4": ["reqid", "pathhdr", "etag"],
+    "R-FILE-5": ["reqid", "pathhdr", "etag"],
 }
 
 
@@ -68,7 +73,9 @@ class RulesOnTheDouble(unittest.TestCase):
                     self.assertEqual(run_on(rule_test(rule_id), TaskDouble(bugs={fault})), [], fault)
 
     def test_the_file_tests_mask_the_hash_that_the_404_names(self):
-        # The double's hidden 404 names the hash asked for, so a comparison that did not mask it would fail.
-        with mock.patch("rookery_conformance.rules.messages_file.same_but_id", lambda body, sha: body):
-            problems = run_on(rule_test("R-FILE-5"), TaskDouble())
-        self.assertTrue(any("/message: \"no route GET /files/" in p for p in problems), problems)
+        # The double's hidden 404 names the hash asked for. Unmasked, its message differs between the two unknown
+        # hashes, so it reads as a value derived from the hash and only its type is held: leak404 then passes.
+        test = rule_test("R-FILE-5")
+        with mock.patch("rookery_conformance.rules.messages_file.same_but_id", lambda value, sha: value):
+            self.assertEqual(run_on(test, TaskDouble(bugs={"leak404"})), [])
+        self.assertNotEqual(run_on(test, TaskDouble(bugs={"leak404"})), [])

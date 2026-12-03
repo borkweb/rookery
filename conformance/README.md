@@ -98,6 +98,10 @@ rest of the rule and still pass. These are follow-ups for the contract's Test li
 | R-LABEL-6 | A filter matches on the message itself or on its thread root. The line checks only a reply that matches through its root, so a server that matches only on the root passes. |
 | R-SCHEMA-7 | The pattern grammar refuses flags, `\w`, `\s` and `\b`. The line tries none of them. |
 
+## Known limits
+
+- R-FILE-4 and R-FILE-5 compare carol's answer for a file she may not read with her answers for files nobody uploaded: two about one unknown hash and one about a second (DEFAULT D-42). The answers may differ only in the hash, in values derived from it (such as an ETag) and in per-request noise, matched token by token. A key or header that a correct server sends on some answers and not on others, such as a sampled trace header, is in none of the unknown answers when it happens to come only with carol's, so the test then fails at random.
+
 ## coverage.json
 
 `coverage.json` has one entry for each `Test:` line of `behavior.md`. A line that mixes kinds has one entry for each part, each with its own `part`. The categories:
