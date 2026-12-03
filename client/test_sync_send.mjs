@@ -82,7 +82,7 @@ test('C8 immediate send is bounded when the TLS handshake never answers (R-ROUTE
   }
 });
 
-test('C8 ROOKERY_NET_TIMEOUT_MS is capped at 50 s, below the send lock lease (ruling 19)', () => {
+test('C8 ROOKERY_NET_TIMEOUT_MS is capped at 50 s, below the send lock lease (ruling 19, R-ROUTE-C9)', () => {
   assert.deepStrictEqual(['600000', '50001', '50000', '500'].map((v) => netTimeoutMs({ ROOKERY_NET_TIMEOUT_MS: v })), [50_000, 50_000, 50_000, 500]);
 });
 
