@@ -14,6 +14,7 @@
 //   f.answer = fn | null       fn(req) for any request but GET /meta: return { status, headers, body } or HANG
 //   f.metaAnswer = fn | null   the same, for GET /meta
 //   f.opResult = fn            fn(op, index, req): one batch result { status, result | error }; the default applies it
+//   f.delay = ms               wait this long before each answer, so that two clients overlap
 //   await f.close()
 import { createServer } from 'node:http';
 
@@ -72,7 +73,7 @@ export function applied(name) {
 
 export async function startFake({ name = 'example', meta } = {}) {
   const f = {
-    log: [], meta: meta ?? metaBody(name), headers: {}, supported: true, answer: null, metaAnswer: null,
+    log: [], meta: meta ?? metaBody(name), headers: {}, supported: true, answer: null, metaAnswer: null, delay: 0,
     opResult: applied(name),
   };
   const sockets = new Set();
@@ -101,8 +102,8 @@ export async function startFake({ name = 'example', meta } = {}) {
       const headers = { ...(f.supported && out.supported !== false ? { 'Rookery-Contract-Supported': range() } : {}), ...f.headers, ...(out.headers ?? {}) };
       const payload = out.body === undefined ? '' : typeof out.body === 'string' ? out.body : JSON.stringify(out.body);
       if (payload && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['Content-Type'] = typeof out.body === 'string' ? 'text/plain' : 'application/json';
-      res.writeHead(out.status, headers);
-      res.end(payload);
+      const send = () => { res.writeHead(out.status, headers); res.end(payload); };
+      if (f.delay > 0) setTimeout(send, f.delay); else send();
     });
   });
   server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
