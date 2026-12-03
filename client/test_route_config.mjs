@@ -70,6 +70,7 @@ test('R-ROUTE-C5 the remote key, read for each write, routes it; ROOKERY_REPO do
 
   const other = mkRepo(b, 'other', { origin: 'https://github.com/org/other.git' });
   assertLocal(write(b, ['post', 'c5', 'from other'], { ROOKERY_REPO: KEY }, other), 'ROOKERY_REPO names the listed key in an unlisted checkout');
+  assertLocal(write(b, ['tasks', 'create', 'c5', 'with --repo', '--repo', web], {}, other), '--repo names a routed checkout from an unlisted one');
 
   git(b, other, ['config', '--local', 'remote.origin.url', ORIGIN]);
   const again = write(b, ['post', 'c5', 'after the origin changed'], {}, other);
@@ -248,7 +249,7 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     // A token source that cannot be read: a blocking token mark, and no request.
     let w = await writeAsync(b, ['post', 'c14', 'no token'], { ROOKERY_TOKEN: undefined }, r);
     assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'token'], `an unreadable token: ${w.err}`);
-    assert.deepStrictEqual(f.nonMeta(), [], 'no request but meta without a token');
+    assert.deepStrictEqual(f.log, [], 'no request at all without a token');
     assert.deepStrictEqual(serverOf(briefJson(b, { ROOKERY_TOKEN: undefined }, r), 'example').marks.filter((m) => m.kind === 'token'), [{ kind: 'token', source: 'env' }], 'brief names the token source');
 
     // A name mismatch (R-ROUTE-C10): meta is read, nothing is sent.
@@ -257,6 +258,10 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'name_mismatch'], w.err);
     assert.strictEqual(batches(), 0, 'no batch to a server whose name does not match');
     assert.ok(serverOf(briefJson(b, {}, r), 'example').marks.some((m) => m.kind === 'name_mismatch'), 'brief names the mismatch');
+    const seen = f.log.length;
+    w = await writeAsync(b, ['post', 'c14', 'after the mismatch'], {}, r);
+    assert.deepStrictEqual([w.result?.state, w.result?.reason], ['queued', 'name_mismatch'], w.err);
+    assert.strictEqual(f.log.length, seen, 'a write after the stored mismatch makes no request');
     f.meta.server.name = 'example';
 
     // upgrade_required: after the refusal, the next write sends nothing.

@@ -4,8 +4,8 @@
 // from this process.
 import assert from 'node:assert';
 import test from 'node:test';
-import { refusal, startFake } from './fakeserver.mjs';
-import { briefJson, newRook, outboxOps, rk, routedRepo, serverOf, syncAsync, tokenEnv, writeAsync } from './testkit.mjs';
+import { errorBody, refusal, startFake } from './fakeserver.mjs';
+import { briefJson, mkRepo, newRook, outboxOps, rk, routedRepo, serverOf, syncAsync, tokenEnv, writeAsync } from './testkit.mjs';
 
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 const MIN = 60_000;
@@ -38,11 +38,17 @@ test('R-VER-C1 a version refusal keeps every write for that server in its outbox
   const g = await startFake({ name: 'group' });
   try {
     const r = routedRepo(b, { url: f.url, servers: { group: { url: g.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/other'], server: 'group', board: 'team-web' }] });
+    // The second server has a queued op, held by an op result of 503 with no transport back-off.
+    const other = mkRepo(b, 'other', { origin: 'https://git.example.test/org/other.git' });
+    g.opResult = () => ({ status: 503, error: errorBody('unavailable') });
+    const wg = await writeAsync(b, ['post', 'c1', 'for group'], {}, other);
+    assert.strictEqual(wg.result?.state, 'queued', wg.err);
+    g.clear();
     refuse(f);
     const ws = [];
     for (const text of ['one', 'two', 'three']) ws.push(await writeAsync(b, ['post', 'c1', text], {}, r));
     for (const w of ws) assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'upgrade_required'], `${w.out} ${w.err}`);
-    assert.deepStrictEqual(outboxOps(b, {}, r).map((o) => [o.id, o.server, o.state, o.reason]), ws.map((w) => [w.result.op, 'example', 'queued', 'upgrade_required']), 'the three writes, in order');
+    assert.deepStrictEqual(outboxOps(b, {}, r).filter((o) => o.server === 'example').map((o) => [o.id, o.server, o.state, o.reason]), ws.map((w) => [w.result.op, 'example', 'queued', 'upgrade_required']), 'the three writes, in order');
     for (const w of ws) {
       const id = w.result.ref.split(':').pop();
       assert.notStrictEqual(rk(b, ['read', id], tokenEnv(), { cwd: r }).code, 0, `${id} is not in the local board`);
@@ -196,6 +202,16 @@ test('R-VER-C9 a response without Rookery-Contract-Supported is a transport erro
       assert.deepStrictEqual(outboxOps(b, {}, r), [], `${what}: the outbox is empty`);
     } finally { await f.close(); }
   }
+});
+
+test("R-VER-C10 the last meta result decides header_stripped, not the refusal body's range (ruling 16)", async () => {
+  const { b, f, r } = await box();
+  try {
+    f.answer = () => refusal({ upgrade: 'client', minimum: '0.4.0', current: '0.5.0', clientVersion: null });
+    const w = await writeAsync(b, ['post', 'c10', 'meta accepts, the body does not'], {}, r);
+    assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'header_stripped'], `${w.out} ${w.err}`);
+    assert.deepStrictEqual(marksOf(b, r).map((m) => m.kind).filter((k) => k === 'header_stripped' || k === 'upgrade_required'), ['header_stripped']);
+  } finally { await f.close(); }
 });
 
 test('R-VER-C10 a stripped header keeps the mark and sends one probe for each back-off step', async () => {

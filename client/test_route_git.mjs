@@ -141,6 +141,15 @@ test('R-ROUTE-C6 the board is the label, then rookery.board, then the project; e
   assert.strictEqual(outboxOps(b, {}, r).length, before, 'nothing more is queued');
 });
 
+test('R-ROUTE-C6 ROOKERY_BOARD never chooses a routed board', async () => {
+  const b = newRook();
+  writeRouting(b, config(await deadUrl()));
+  const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
+  git(b, r, ['config', '--local', 'rookery.board', 'team-api']);
+  const w = write(b, ['card', 'c6', ...CARD], { ROOKERY_BOARD: 'other' }, r);
+  assert.deepStrictEqual([w.code, w.result?.where], [0, 'example:team-api'], `${w.out} ${w.err}`);
+});
+
 test('R-ROUTE-C6 linked worktree without worktreeConfig', async () => {
   const b = newRook();
   writeRouting(b, config(await deadUrl()));
