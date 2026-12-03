@@ -13,7 +13,6 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { MAX_REFS } from './lib/api/links.mjs';
 import { PAGE_BYTES } from './lib/api/snapshot.mjs';
-import { CAP, SHARED_REASON_MAX } from './lib/shared.mjs';
 import { client, CONTROL, mcpClient, scratchDir, sleep, spawnServer, start, testModeConfig } from './testkit.mjs';
 
 const HANG_MS = 15000; // a hang guard only: the largest bodies here are about 300 MB
@@ -22,6 +21,9 @@ const PAGE = 500; // maxPageSize, the default
 const OPS = 100; // maxBatchOps, the default
 const LINKS = 100; // links from one root to worst tasks; the README extrapolates to MAX_LINKS
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
+// The bound of DEFAULT D-112, written here rather than imported, so that a server without it fails this file.
+const CAP = 100;
+const SHARED_REASON_MAX = 1000;
 const AGENT = 'x'.repeat(64);
 const ACTOR = `${'p'.repeat(64)}/${AGENT}`; // 129 characters
 const REASON = '\u0001'.repeat(SHARED_REASON_MAX);

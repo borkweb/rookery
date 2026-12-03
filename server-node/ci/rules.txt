@@ -74,7 +74,6 @@ R-VER-9
 R-VER-10
 R-VER-11
 R-VER-12
-# R-VER-13: its shared-tasks half skips under --without-capability shared-tasks.
 R-VER-13
 R-VER-14
 
