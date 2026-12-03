@@ -15,7 +15,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -90,7 +90,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reset": true,
@@ -108,14 +108,14 @@
         "method": "GET",
         "path": "/boards",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         }
       },
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -142,7 +142,7 @@
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -154,7 +154,7 @@
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -203,7 +203,7 @@
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         }
       },
       "matchHeaders": {
@@ -222,12 +222,12 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "contract": {
             "minimum": "0.2.0",
-            "current": "0.3.0"
+            "current": "0.4.0"
           },
           "server": {
             "name": "test",
@@ -236,6 +236,7 @@
           },
           "capabilities": [
             "batch",
+            "board-snapshot",
             "checkout",
             "events.wait",
             "files",

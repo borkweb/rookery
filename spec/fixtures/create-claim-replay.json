@@ -14,7 +14,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -89,7 +89,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reset": true,
@@ -107,7 +107,7 @@
         "method": "POST",
         "path": "/boards/alpha/tasks",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001",
           "Idempotency-Key": "cc:1"
         },
@@ -121,7 +121,7 @@
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0110a1a1a1a1a1",
@@ -184,7 +184,7 @@
         "method": "PATCH",
         "path": "/boards/alpha/messages/msg_0mx5ab0110a1a1a1a1a1",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -195,7 +195,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0110a1a1a1a1a1",
@@ -231,7 +231,7 @@
         "method": "POST",
         "path": "/boards/alpha/tasks",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001",
           "Idempotency-Key": "cc:1"
         },
@@ -245,7 +245,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0110a1a1a1a1a1",

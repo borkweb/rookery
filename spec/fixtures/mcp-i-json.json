@@ -14,7 +14,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -89,7 +89,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reset": true,
@@ -129,7 +129,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0",
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0",
           "Mcp-Session-Id": "5e5510a1b2c3d4e5f60718293a4b5c6d"
         },
         "body": {
@@ -146,11 +146,11 @@
               "name": "rookery",
               "version": "0.0.0"
             },
-            "instructions": "rookery contract 0.3.0 (minimum 0.2.0). Call rookery_brief at the start of a session.",
+            "instructions": "rookery contract 0.4.0 (minimum 0.2.0). Call rookery_brief at the start of a session.",
             "_meta": {
               "rookery/contract": {
                 "minimum": "0.2.0",
-                "current": "0.3.0"
+                "current": "0.4.0"
               },
               "rookery/server": "test"
             }
@@ -196,7 +196,7 @@
       "response": {
         "status": 202,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         }
       }
     },
@@ -217,7 +217,7 @@
       "response": {
         "status": 400,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "jsonrpc": "2.0",
@@ -250,7 +250,7 @@
       "response": {
         "status": 400,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "jsonrpc": "2.0",
@@ -284,7 +284,7 @@
       "response": {
         "status": 404,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
         }
       },
       "note": "404 for the unknown session, not -32700 for the body (R-MCP-6)."

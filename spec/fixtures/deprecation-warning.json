@@ -97,7 +97,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0, deprecated-below=0.3.0",
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0",
           "Deprecation": "@1796083200",
           "Sunset": "Mon, 01 Mar 2027 00:00:00 GMT"
         },
@@ -124,12 +124,12 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0, deprecated-below=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0"
         },
         "body": {
           "contract": {
             "minimum": "0.2.0",
-            "current": "0.3.0",
+            "current": "0.4.0",
             "deprecatedBelow": "0.3.0",
             "deprecatedSince": "2026-12-01T00:00:00Z",
             "nextMinimum": "0.3.0",
@@ -142,6 +142,7 @@
           },
           "capabilities": [
             "batch",
+            "board-snapshot",
             "checkout",
             "events.wait",
             "files",
@@ -221,7 +222,7 @@
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0, deprecated-below=0.3.0",
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0",
           "Deprecation": "@1796083200",
           "Sunset": "Mon, 01 Mar 2027 00:00:00 GMT"
         },
@@ -264,7 +265,7 @@
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
-          "Rookery-Contract": "0.3.0",
+          "Rookery-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -279,7 +280,7 @@
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.3.0, deprecated-below=0.3.0"
+          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0"
         },
         "absentHeaders": [
           "Deprecation",
