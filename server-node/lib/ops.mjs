@@ -7,7 +7,8 @@
 //   5  board        the path board exists, else 404 board_not_found
 //   6  permission   the person holds op.perm on it, else 403 forbidden (R-PERM-3)
 //   7  arguments    the agent (R-AUTH-3), the body as I-JSON (R-MSG-14), the idempotency key (R-IDEM-1), op.args
-//      (later)      B3 records lapsed leases here, before the idempotency lookup (R-LEASE-2)
+//      (a write)    the lapsed claims of the board are recorded here, in their own transaction, before the
+//                   idempotency lookup (R-LEASE-2)
 //   8  idempotency  a recorded key returns the stored result (R-IDEM-2, R-IDEM-4)
 //   9, 10           op.run: the target, then the operation's own checks and its writes
 //
@@ -16,7 +17,8 @@
 //
 // An op is { name, board?, perm?, body?, actor?, idempotent?, write?, idem?, args, run, replay? }:
 //   board       the name of the input param that holds the path board
-//   perm        the permission step 6 needs
+//   perm        the permission step 6 needs, or (body) => the permission, for an op whose permission depends on its
+//               body (task create with claim: true needs claim, R-PERM-3); body is null when it does not parse
 //   body        'json' when the op reads a JSON body; 'json?' when the body may be empty; 'raw' for the bytes as sent
 //   access      (ctx, input) => void, step 6 for boards named in parameters
 //   actor       false when the op names no actor (the test endpoints)
@@ -24,13 +26,16 @@
 //   write       true for a write
 //   idem        (ctx, args) => {kind, target, create}: the key's scope (R-IDEM-3)
 //   args        (ctx, input) => args, the argument checks of step 7
-//   run         (ctx, args) => {status, body, raw?, headers?, created?}; raw is a Buffer sent in place of a JSON body;
-//               created is {objectId, cursor} for a create's record
+//   run         (ctx, args) => {status, body, raw?, headers?, created?, rawToken?, keep?}; raw is a Buffer sent in place
+//               of a JSON body; created is {objectId, cursor} for a create's record (a claim names its task there, so
+//               that the end of the claim finds the record); rawToken is a claim's token, which the record keeps only
+//               while the claim lasts and never in its body (R-IDEM-9); keep stores the body of a create too
 //   replay      (ctx, record) => {status, body}, for a create (R-IDEM-2)
 import { matchBudget } from '../../client/lib/iregexp.mjs';
 import { ApiError, fail, usage } from './errors.mjs';
 import { IJsonError, parseIJson } from './ijson.mjs';
 import { boardRow, permissionsOf } from './model.mjs';
+import { recordLapses } from './tasks.mjs';
 
 export const PROFILE_RE = /^[a-z][a-z0-9:._-]{0,63}$/;
 export const SOURCE_NAME_RE = /^[a-z][a-z0-9._-]{0,47}$/;
@@ -80,7 +85,8 @@ export async function runOp(app, op, input, identity) {
     if (!boardRow(ctx.store, name)) fail('board_not_found', `no board ${JSON.stringify(name)} on this server`, 'list the boards with GET /boards');
     ctx.board = name;
     // Step 6: the permission the operation needs.
-    if (op.perm && !permissionsOf(ctx.store, name, ctx.person)[op.perm]) fail('forbidden', `${ctx.person} lacks ${op.perm} on ${name}`, null);
+    const perm = typeof op.perm === 'function' ? op.perm(peekBody(input.body)) : op.perm;
+    if (perm && !permissionsOf(ctx.store, name, ctx.person)[perm]) fail('forbidden', `${ctx.person} lacks ${perm} on ${name}`, null);
   }
   // Step 6 for an op whose boards are parameters, not the path (GET /events, and search later).
   if (op.access) op.access(ctx, input);
@@ -105,13 +111,16 @@ export async function runOp(app, op, input, identity) {
     const out = await op.run(ctx, args);
     return out;
   }
+  // R-LEASE-2: the board's lapsed claims are recorded first, in transactions of their own that stay when the write
+  // fails.
+  if (ctx.board) await recordLapses(ctx, [ctx.board]);
   // Steps 8 to 10, in one transaction.
   const out = ctx.store.write(() => {
     ctx.now = ctx.clock.now();
     const scope = key && op.idem ? { ...op.idem(ctx, args), key } : null;
     if (scope) {
       const prior = ctx.store.get('SELECT * FROM idem WHERE actor = ? AND board = ? AND kind = ? AND target = ? AND key = ?', ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key);
-      if (prior) return scope.create ? op.replay(ctx, prior, args) : { status: prior.status, body: { ...JSON.parse(prior.body), replayed: true } };
+      if (prior) return scope.create ? op.replay(ctx, prior, args) : { status: prior.status, body: storedBody(prior) };
     }
     const res = op.run(ctx, args);
     if (scope) {
@@ -119,13 +128,33 @@ export async function runOp(app, op, input, identity) {
         'INSERT INTO idem (actor, board, kind, target, key, created_at, object_id, cursor, status, body, raw_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         ctx.actor, ctx.board ?? '', scope.kind, scope.target ?? '', key, ctx.now,
         res.created?.objectId ?? null, res.created?.cursor ?? null,
-        scope.create ? null : res.status, scope.create ? null : JSON.stringify(res.body), res.rawToken ?? null,
+        scope.create && !res.keep ? null : res.status, scope.create && !res.keep ? null : JSON.stringify(res.rawToken ? { ...res.body, token: null } : res.body),
+        res.rawToken ?? null,
       );
     }
     return res;
   });
   if (ctx.emitted) app.notifier.committed();
   return out;
+}
+
+// The body of a stored result as a replay returns it: replayed: true, and a claim result's token while the claim lasts,
+// else null (R-IDEM-4, R-IDEM-9).
+export function storedBody(prior) {
+  const body = JSON.parse(prior.body);
+  if (Object.hasOwn(body, 'token')) body.token = prior.raw_token ?? null;
+  return { ...body, replayed: true };
+}
+
+// The body for step 6 only, when the permission depends on it. A body that does not parse gives null; step 7 reports it.
+function peekBody(raw) {
+  if (!raw || !(raw instanceof Uint8Array)) return raw ?? null;
+  try {
+    const v = parseIJson(raw);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 export { ApiError };

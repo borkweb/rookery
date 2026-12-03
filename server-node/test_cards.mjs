@@ -1,0 +1,233 @@
+// test_cards.mjs — cards (R-CARD-1 to R-CARD-6), source cards (R-SOURCE-1 to R-SOURCE-7), the inbox and resolve
+// (R-INBOX-1 to R-INBOX-9), and R-PREC-2's card order.
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { testServer } from './testkit.mjs';
+
+let s;
+before(async () => { s = await testServer(); });
+after(async () => { await s.close(); });
+
+// A done card needs proof (R-PROOF-1), so the default card is in-progress.
+const card = (body, o = {}) => s.req('POST', `/boards/${o.board ?? 'alpha'}/cards`, { person: o.person ?? 'alice', agent: o.agent, key: o.key, body: { status: 'in-progress', asked: 'a', did: 'd', channel: 'c/x', ...body } });
+const ask = (extra = {}) => ({ status: 'needs-decision', question: 'which?', options: [{ label: 'A' }, { label: 'B' }], recommendation: 'A', ...extra });
+const resolve = (id, body, o = {}) => s.req('POST', `/boards/${o.board ?? 'alpha'}/messages/${id}/resolve`, { person: o.person ?? 'alice', agent: o.agent, body });
+const close = (body, o = {}) => s.req('POST', '/boards/alpha/cards/close', { person: o.person ?? 'alice', agent: o.agent ?? 'source:tracker', body: { source: 'tracker', sourceRef: 'T-1', ...body } });
+const inbox = (q = '', person = 'alice') => s.req('GET', `/inbox${q}`, { person });
+const read = (id, person = 'alice') => s.req('GET', `/boards/alpha/messages/${id}`, { person });
+const head = async () => (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
+const types = async (h) => (await s.req('GET', `/events?boards=alpha&after=${h}`, { person: 'alice' })).body.events.map((e) => e.type);
+const reason = (r) => [r.status, r.body?.reason];
+const SRC = { source: 'tracker', sourceRef: 'T-1' };
+const AS_SOURCE = { agent: 'source:tracker' };
+
+describe('cards (R-CARD)', () => {
+  before(() => s.reset());
+  test('R-CARD-1: labels, text and one block', async () => {
+    const r = await card({ ...ask(), did: 'd\nmore', repo: 'demo', channel: undefined });
+    assert.equal(r.status, 201);
+    const m = r.body.message;
+    assert.deepEqual([m.text, m.blocks.length, m.blocks[0].schema, m.channel], ['[needs-decision] d', 1, 'rookery-handoff', 'cards/demo']);
+    assert.deepEqual(m.labels, { 'rookery.card': 'handoff', 'rookery.status': 'needs-decision', 'rookery.inbox': 'open', repo: 'demo' });
+    const long = await card({ status: 'done', did: 'x'.repeat(400), proof: [{ kind: 'url', url: 'https://example.test/ci' }] });
+    assert.equal(long.body.message.text, `[done] ${'x'.repeat(299)}…`);
+  });
+
+  test('R-CARD-2: each bad card is 422 invalid_card', async () => {
+    const cases = [
+      { asked: undefined }, { did: undefined }, { asked: 'x'.repeat(2001) }, { did: 'x'.repeat(4001) }, { next: 'x'.repeat(2001) },
+      { status: 'nope' }, { ...ask(), kind: 'other' }, { proof: Array.from({ length: 21 }, () => ({ kind: 'note', summary: 'n' })) },
+      { status: 'blocked' }, { status: 'needs-decision' }, { options: [{ label: 'A' }] }, { recommendation: 'A', question: '' },
+      { ...ask(), options: [{ label: '' }] }, { ...ask(), options: [{ label: 'A' }, { label: 'A' }] }, { ...ask(), recommendation: 'C' },
+    ];
+    for (const c of cases) assert.deepEqual(reason(await card(c)), [422, 'invalid_card'], JSON.stringify(c).slice(0, 80));
+  });
+
+  test('R-CARD-3, R-CARD-4: no channel and no repo is 400 no_repo; caller labels follow R-LABEL-2', async () => {
+    assert.deepEqual(reason(await card({ channel: undefined })), [400, 'no_repo']);
+    assert.deepEqual(reason(await card({ labels: { 'rookery.source': 'tracker' } })), [400, 'reserved_label']);
+  });
+
+  test('R-CARD-6, R-INBOX-2: for sets rookery.for; the item is that person\'s', async () => {
+    const r = await card({ ...ask(), for: 'bob' });
+    assert.equal(r.body.message.labels['rookery.for'], 'bob');
+    assert.equal((await inbox('', 'bob')).body.items.some((i) => i.id.endsWith(r.body.message.id)), true);
+    assert.equal((await inbox('', 'alice')).body.items.some((i) => i.id.endsWith(r.body.message.id)), false);
+  });
+
+  test('R-CARD-7 (B4): links are refused with 400 usage until links are served', async () => {
+    assert.deepEqual(reason(await card({ links: ['msg_000000000missing00'] })), [400, 'usage']);
+  });
+
+  test('R-PREC-2: a card checks invalid_block, proof_missing_file, proof_required, proof_failed, then message_exists', async () => {
+    const missing = `file_${'0'.repeat(64)}`;
+    assert.deepEqual(reason(await card({ proof: [{ kind: 'file', fileId: missing }, { kind: 'video' }] })), [422, 'invalid_block']);
+    assert.deepEqual(reason(await card({ proof: [{ kind: 'file', fileId: missing }] })), [422, 'proof_missing_file']);
+    assert.deepEqual(reason(await card({ status: 'done', proof: [{ kind: 'note', summary: 'n' }] })), [422, 'proof_required']);
+    assert.equal((await card({ status: 'in-progress', proof: [{ kind: 'note', summary: 'n' }] })).status, 201, 'a note alone is fine on an open card');
+    const taken = (await card({ status: 'in-progress' })).body.message.id;
+    assert.deepEqual(reason(await card({ id: taken, status: 'done', proof: [{ kind: 'command', command: 'x', exitCode: 1 }] })), [422, 'proof_failed']);
+    assert.deepEqual(reason(await card({ id: taken, status: 'in-progress' })), [409, 'message_exists']);
+  });
+});
+
+describe('source cards (R-SOURCE)', () => {
+  before(() => s.reset());
+  test('R-SOURCE-1: the reserved labels; grammar and pairing; one key for each board', async () => {
+    const r = await card({ ...SRC, status: 'in-progress' }, AS_SOURCE);
+    assert.equal(r.status, 201);
+    assert.deepEqual([r.body.message.labels['rookery.source'], r.body.message.labels['rookery.source-ref'], r.body.message.by], ['tracker', 'T-1', 'alice/source:tracker']);
+    assert.deepEqual(reason(await card({ source: 'Tracker', sourceRef: 'T-1' }, AS_SOURCE)), [400, 'invalid_label']);
+    assert.deepEqual(reason(await card({ source: 'tracker' }, AS_SOURCE)), [400, 'usage']);
+    const beta = await card({ ...SRC, status: 'in-progress' }, { ...AS_SOURCE, board: 'beta' });
+    assert.equal(beta.status, 201);
+    assert.notEqual(beta.body.message.id, r.body.message.id);
+    const post = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'p', text: 'x', labels: { 'rookery.source-ref': 'T-1' } } });
+    assert.deepEqual(reason(post), [400, 'reserved_label']);
+  });
+
+  test('R-SOURCE-2: the same content changes nothing; new content updates in place with one message.edited', async () => {
+    const first = (await card({ ...SRC, sourceRef: 'T-2', status: 'in-progress' }, AS_SOURCE)).body.message;
+    const h = await head();
+    const same = await card({ ...SRC, sourceRef: 'T-2', status: 'in-progress' }, AS_SOURCE);
+    assert.deepEqual([same.status, same.body.replayed, same.body.message.id, await head()], [200, true, first.id, h]);
+    const up = await card({ ...SRC, sourceRef: 'T-2', ...ask({ status: 'blocked' }), channel: 'other/place' }, AS_SOURCE);
+    const m = up.body.message;
+    assert.deepEqual([up.status, m.id, m.revision, m.labels['rookery.status'], m.labels['rookery.inbox'], m.channel], [200, first.id, 2, 'blocked', 'open', 'c/x']);
+    assert.deepEqual(await types(h), ['message.edited']);
+    assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-2', status: 'done' }, { person: 'bob', agent: 'source:tracker' })), [403, 'message_not_owned']);
+    await s.req('DELETE', `/boards/alpha/messages/${first.id}`, { person: 'alice', agent: 'source:tracker' });
+    assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-2', status: 'done' }, AS_SOURCE)), [409, 'message_deleted']);
+  });
+
+  test('R-SOURCE-3: only <person>/source:<source> writes a source card', async () => {
+    assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-3' }, { agent: 'claude:x' })), [422, 'invalid_card']);
+    assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-3' }, { agent: 'source:other' })), [422, 'invalid_card']);
+    assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-3' })), [422, 'invalid_card']);
+  });
+
+  test('R-SOURCE-4, R-OWN-1, R-PREC-4: only the exact source actor changes a source card\'s caller labels, text or existence', async () => {
+    const id = (await card({ ...SRC, sourceRef: 'T-4', status: 'in-progress' }, AS_SOURCE)).body.message.id;
+    const label = (body, o) => s.req('POST', `/boards/alpha/messages/${id}/labels`, { ...o, body });
+    assert.deepEqual(reason(await label({ set: { team: 'x' } }, { person: 'bob' })), [403, 'message_not_owned']);
+    assert.deepEqual(reason(await label({ set: { team: 'x' } }, { person: 'alice', agent: 'claude:x' })), [403, 'message_not_owned']);
+    assert.deepEqual(reason(await label({ set: { team: 'x' } }, { person: 'alice' })), [403, 'message_not_owned']);
+    assert.equal((await label({ set: { team: 'x' } }, { person: 'alice', agent: 'source:tracker' })).status, 200);
+    assert.deepEqual(reason(await label({ set: { 'rookery.source': 'other' } }, { person: 'bob' })), [400, 'reserved_label']);
+    for (const who of [{ person: 'alice' }, { person: 'dave' }]) {
+      assert.deepEqual(reason(await s.req('PATCH', `/boards/alpha/messages/${id}`, { ...who, body: { text: 'x' } })), [403, 'message_not_owned'], who.person);
+      assert.deepEqual(reason(await s.req('DELETE', `/boards/alpha/messages/${id}`, who)), [403, 'message_not_owned'], who.person);
+    }
+    assert.equal((await s.req('PATCH', `/boards/alpha/messages/${id}`, { person: 'alice', agent: 'source:tracker', body: { text: 'x' } })).status, 200);
+  });
+
+  test('R-SOURCE-5: close writes the answer, sets done and the choice; again is a replay; others and unknown keys refused', async () => {
+    const id = (await card({ ...SRC, sourceRef: 'T-5', ...ask() }, AS_SOURCE)).body.message.id;
+    const h = await head();
+    const r = await close({ sourceRef: 'T-5', answer: 'B' });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.body.message.labels['rookery.inbox'], r.body.message.labels['rookery.choice']], ['done', 'B']);
+    assert.deepEqual(await types(h), ['message.posted', 'labels.changed']);
+    assert.equal((await read(id)).body.replies.at(-1).text, 'B');
+    const h2 = await head();
+    const again = await close({ sourceRef: 'T-5', answer: 'B' });
+    assert.deepEqual([again.status, again.body.replayed, await head()], [200, true, h2]);
+    assert.deepEqual(reason(await close({ sourceRef: 'T-5' }, { person: 'bob' })), [403, 'message_not_owned']);
+    assert.deepEqual(reason(await close({ sourceRef: 'T-404' })), [404, 'message_not_found']);
+    assert.deepEqual(reason(await close({ sourceRef: 'T-5', answer: 'a', note: 'n' })), [400, 'usage']);
+  });
+
+  test('R-SOURCE-6, R-SOURCE-7: resolve is 409 source_card; the inbox item names its source', async () => {
+    await s.reset();
+    const src = (await card({ ...SRC, sourceRef: 'T-6', ...ask() }, AS_SOURCE)).body.message.id;
+    const plain = (await card(ask())).body.message.id;
+    assert.deepEqual(reason(await resolve(src, { answer: 'A' })), [409, 'source_card']);
+    const items = (await inbox()).body.items;
+    assert.deepEqual(items.map((i) => [i.id.split(':').at(-1), i.source]), [[src, 'tracker'], [plain, null]]);
+  });
+});
+
+describe('the inbox and resolve (R-INBOX)', () => {
+  before(() => s.reset());
+  const task = async (body = {}, o = {}) => (await s.req('POST', '/boards/alpha/tasks', { person: o.person ?? 'alice', agent: o.agent, body: { channel: 'q/i', text: 't', ...body } })).body.message.id;
+  const claimAndBlock = async (id, o = { person: 'bob', agent: 'claude:x' }) => {
+    const c = (await s.req('POST', `/boards/alpha/tasks/${id}/claim`, { ...o, body: {} })).body;
+    return s.req('POST', `/boards/alpha/tasks/${id}/block`, { ...o, body: { epoch: c.epoch, token: c.token, reason: 'token?', kind: 'person' } });
+  };
+
+  test('R-INBOX-1, R-INBOX-2: card, task and stuck items, oldest first, for their persons', async () => {
+    const c = (await card(ask())).body.message.id;
+    const blocked = await task();
+    await claimAndBlock(blocked);
+    const need = await task();
+    const stuck = await task({ needs: [need] });
+    await s.req('POST', `/boards/alpha/tasks/${need}/cancel`, { person: 'alice', body: { reason: 'no' } });
+    const items = (await inbox()).body.items;
+    assert.deepEqual(items.map((i) => [i.type, i.id.split(':').at(-1), i.for]), [['card', c, 'alice'], ['task', blocked, 'alice'], ['stuck', stuck, 'alice']]);
+    assert.equal(items[1].question, 'token?');
+    assert.deepEqual((await inbox('', 'bob')).body.items, []);
+    assert.deepEqual(reason(await inbox('?boards=gamma')), [403, 'forbidden']);
+  });
+
+  test('R-INBOX-3: the repo filter', async () => {
+    await s.reset();
+    await card({ ...ask(), repo: 'a' });
+    await card({ ...ask(), repo: 'b' });
+    assert.equal((await inbox('?repo=a')).body.items.length, 1);
+  });
+
+  test('R-INBOX-4: resolving a card replies, closes it and records the choice only for an option label', async () => {
+    const root = (await card(ask())).body.message.id;
+    const h = await head();
+    const r = await resolve(root, { answer: 'B' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await types(h), ['message.posted', 'labels.changed']);
+    const t = (await read(root)).body;
+    assert.deepEqual([t.message.labels['rookery.inbox'], t.message.labels['rookery.choice'], t.replies.at(-1).text], ['done', 'B', 'B']);
+    const other = (await card(ask())).body.message.id;
+    await resolve(other, { answer: 'maybe' });
+    assert.equal((await read(other)).body.message.labels['rookery.choice'], undefined);
+  });
+
+  test('R-INBOX-5: resolving a person-blocked task unblocks it, then replies', async () => {
+    const id = await task();
+    await claimAndBlock(id);
+    const h = await head();
+    const r = await resolve(id, { answer: 'token is X' });
+    assert.deepEqual([r.status, r.body.task.state], [200, 'ready']);
+    assert.deepEqual(await types(h), ['task.unblocked', 'task.ready', 'message.posted']);
+  });
+
+  test('R-INBOX-6: dismiss replies Dismissed: <note>; neither answer nor dismiss is 400 usage', async () => {
+    const id = (await card(ask())).body.message.id;
+    assert.deepEqual(reason(await resolve(id, {})), [400, 'usage']);
+    await resolve(id, { dismiss: true, note: 'dupe' });
+    const t = (await read(id)).body;
+    assert.deepEqual([t.replies.at(-1).text, t.message.labels['rookery.inbox']], ['Dismissed: dupe', 'done']);
+  });
+
+  test('R-INBOX-7, R-INBOX-8: only the person it is for or resolve; only the person acting directly', async () => {
+    const id = (await card(ask())).body.message.id;
+    assert.deepEqual(reason(await resolve(id, { answer: 'A' }, { person: 'bob' })), [403, 'forbidden']);
+    assert.deepEqual(reason(await resolve(id, { answer: 'A' }, { agent: 'claude:x' })), [403, 'as_required']);
+    assert.equal((await resolve(id, { answer: 'A' }, { person: 'dave' })).status, 200);
+    const mine = (await card(ask())).body.message.id;
+    assert.equal((await resolve(mine, { answer: 'A' }, { agent: 'user' })).status, 200);
+  });
+
+  test('R-PREC-5: resolve checks as_required with the arguments, then the target, then source_card', async () => {
+    assert.deepEqual(reason(await resolve('msg_000000000missing00', { answer: 'x' }, { agent: 'claude:x' })), [403, 'as_required']);
+    assert.deepEqual(reason(await resolve('msg_000000000missing00', {})), [400, 'usage']);
+    assert.deepEqual(reason(await resolve('msg_000000000missing00', { answer: 'x' })), [404, 'message_not_found']);
+    const src = (await card({ ...SRC, sourceRef: 'P-5', ...ask() }, AS_SOURCE)).body.message.id;
+    assert.deepEqual(reason(await resolve(src, { answer: 'A' }, { person: 'bob' })), [409, 'source_card']);
+  });
+
+  test('R-INBOX-9: an item that waits on nobody is 422 invalid_card', async () => {
+    const plain = (await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'p', text: 'x' } })).body.message.id;
+    assert.deepEqual(reason(await resolve(plain, { answer: 'x' })), [422, 'invalid_card']);
+    const id = (await card(ask())).body.message.id;
+    await resolve(id, { answer: 'A' });
+    assert.deepEqual(reason(await resolve(id, { answer: 'A' })), [422, 'invalid_card']);
+  });
+});

@@ -42,11 +42,13 @@ export const messageRow = (store, id) => store.get('SELECT * FROM messages WHERE
 // A message ID is taken while a message has it, and forever after a purge deleted it (R-ID-1).
 export const idTaken = (store, id) => !!messageRow(store, id) || !!store.get('SELECT 1 FROM purged_ids WHERE id = ?', id);
 
-// The status a link target shows (R-LINK-2): deleted, else the card status, else message. B3 puts the task state
-// ahead of the card status.
-export function targetStatus(row) {
+// The status a link target shows (R-LINK-2): deleted, else the task state, else the card status, else message. An
+// event records the stored state; a read shows a lapsed claim as ready (tasks.mjs).
+export function targetStatus(row, store = null) {
   if (!row) return 'message';
   if (row.deleted) return 'deleted';
+  const t = store && !row.re ? store.get('SELECT state FROM tasks WHERE id = ?', row.id) : null;
+  if (t) return t.state;
   const labels = JSON.parse(row.labels);
   return labels['rookery.status'] ?? 'message';
 }
@@ -78,7 +80,7 @@ export function emit(ctx, { type, board, payload = {}, row = null, actor = ctx.a
   const root = row ? (row.re ? messageRow(ctx.store, row.re) : row) : null;
   ctx.store.run(
     'INSERT INTO events (pos, type, board, actor, created_at, message_id, root_id, root_status, channel, payload, message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    pos, type, board, actor, ctx.now, row?.id ?? null, rootId, root ? targetStatus(root) : null, row?.channel ?? null,
+    pos, type, board, actor, ctx.now, row?.id ?? null, rootId, root ? targetStatus(root, ctx.store) : null, row?.channel ?? null,
     JSON.stringify(payload), row ? JSON.stringify(messageOf(row)) : null,
   );
   ctx.emitted = true;

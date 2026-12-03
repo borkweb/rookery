@@ -302,6 +302,16 @@ describe('channel reads', () => {
     assert.deepEqual(await q('by=alice&text=from'), []);
   });
 
+  test('R-AUTH-7: by=<person> matches every actor of that person; by=<actor> matches only that actor', async () => {
+    const plain = await idOf({ channel: 'by7' });
+    const agent = await idOf({ channel: 'by7', agent: 'claude:a' });
+    await idOf({ channel: 'by7', person: 'bob', agent: 'alice' });
+    const q = async (by) => (await s.req('GET', `/boards/alpha/threads?channel=by7&by=${by}`, { person: 'bob' })).body.threads.map((x) => x.message.id).sort();
+    assert.deepEqual(await q('alice'), [plain, agent].sort());
+    assert.deepEqual(await q('alice/claude:a'), [agent]);
+    assert.deepEqual(await q('alice/claude:b'), []);
+  });
+
   test('R-LABEL-6: a label filter on threads matches the root; all must match', async () => {
     const root = await idOf({ channel: 'lab', labels: { team: 'a' } });
     await idOf({ channel: 'lab', labels: { team: 'b' } });

@@ -9,15 +9,18 @@ server-node is built in parts. Part B1 is the core: the HTTP envelope, the versi
 authentication, permissions and grants, test mode with both starts, the configuration and `admin.mjs`, the store,
 posting and reading a message, idempotency for posts, and the event log with long-polls and pruning. Part B2 adds the
 messages: reply, edit, delete, reactions, labels, the channel read (`threads`) and the channel list, the schema
-registry with block validation, and files with attachments. Parts B3 (tasks, cards and proof), B4 (cross-board:
-moves, links, search, batch) and B5 (MCP) come later. A route that a later part serves gets `404 route_not_found`
-today.
+registry with block validation, and files with attachments. Part B3 adds single tasks (create, the task list,
+claim, claim-ready, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break), leases and
+their expiry, needs, proof, cards and source cards, the inbox and resolve. Parts B4 (cross-board: moves, links,
+search, batch) and B5 (MCP) come later. A route that a later part serves gets `404 route_not_found` today; a card's
+`links` (R-CARD-7) get `400 usage` until B4 serves links.
 
 server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
 
 Its meta reports `contract {minimum 0.2.0, current 0.3.0}` and the eight baseline capabilities (`batch`, `checkout`,
 `events.wait`, `files`, `links`, `mcp`, `move`, `test-mode`), without `shared-tasks`. The routes of shared tasks
-(`join`, `finish`) get `404 route_not_found`.
+(`join`, `finish`) get `404 route_not_found`, and a task create with `participation: "shared"` gets `400 usage` that
+names `shared-tasks` (S-1). Without it, `max`, `completion` and `blind` are ignored (R-SHARE-2).
 
 server-node is not deployed anywhere. It runs in CI and on a developer's machine.
 
@@ -162,8 +165,12 @@ fixtures `range-rules` and `deprecation-warning`.
 ## Raw tokens at rest (R-IDEM-9) and token hashes (R-CLAIM-4)
 
 The store and the config hold bearer tokens and the control token only as SHA-256 hashes (table `tokens`,
-`controlToken.sha256`). From B3 on, the claim token of a task is stored only as a hash too, and the raw claim token
-lives only in the claim's idempotency record (`idem.raw_token`) while the claim lasts.
+`controlToken.sha256`). The claim token of a task is stored only as a hash too (`tasks.token_hash`,
+`held_claims.token_hash`), and the raw claim token lives only in the claim's idempotency record (`idem.raw_token`)
+while the claim lasts. The stored response of that record keeps `token: null`; a replay puts the raw token back while
+the claim lasts. Release, complete, fail, block, cancel, break and an expiry drop it (R-IDEM-9), and the store runs
+with `secure_delete = ON`, so the dropped bytes are overwritten rather than left in a page's free space. Test:
+`test_tasks.mjs`, "after the claim ends, the store file holds no raw claim token".
 
 Because the store can hold that raw token, its files get the protection of a bearer token at rest: the server creates
 the database with mode 0600, readable only by the server's user, and sets that mode again at each start. The umask of
@@ -185,6 +192,11 @@ therefore runs writes one after another, and each write's checks and changes are
   transaction, so the 30-second rollback of D-71 never triggers. A client that hangs up does not stop a write that
   has started.
 - R-EVT-3: events commit in position order, so a reader never sees a gap that fills later.
+- R-CLAIM-2, R-CLAIM-7, R-PROOF-10: claim, claim-ready and complete each check and write in one transaction, so two
+  claims of one task cannot both win, and a completion's proof checks and its reply are one step. The race groups in
+  `test_races.mjs` show it with 16 concurrent requests.
+- R-LEASE-2: an expiry is recorded in its own transactions before the write's idempotency lookup (see "Resource
+  bounds"); each re-reads the lapsed claims inside its transaction, so concurrent writes record each lapse once.
 
 The HTTP server takes requests concurrently, so `POST /test/hold` and long-polls wait without holding the store
 (R-TEST-9): 16 holds of 2 s answer together. A long-poll is woken right after a commit that emitted events.
@@ -291,6 +303,41 @@ board and not deleted: a delete empties the attachments and ends it. A person wh
 of a file the server does not hold: `422 proof_missing_file` on an attachment, `404 route_not_found` on `GET` and
 `HEAD`.
 
+## Resource bounds (B3)
+
+Each input whose size or count drives the work of one task request has a bound: a contract limit, or a server-node
+limit that is a departure (see "Spec questions"). `test_task_bounds.mjs` tests each one over HTTP against a server in
+its own process, on a board seeded with 10,000 tasks, with a `GET /meta` sent while the request runs. Measured on an
+Apple-silicon laptop (one run; each answer and its `GET /meta` must come within 250 ms):
+
+| Input | Bound | Over the bound | Measured at the bound |
+| --- | --- | --- | --- |
+| Needs of one task | 100 (`MAX_NEEDS`) | `400 usage` | create with 100 needs: 12 ms |
+| Need links the cycle check reads (R-NEEDS-2) | 10,000 (`MAX_NEEDS_WALK`) | `422 invalid_needs` | 10,001 links: 20 ms |
+| Waiting tasks on one open task (R-NEEDS-3) | 1,000 (`MAX_WAITERS`) | `422 invalid_needs` | a completion that readies 1,000: 41 ms, `GET /meta` 20 ms |
+| Proof items of a complete or a card | 20 (`MAX_PROOF_ITEMS`; R-CARD-2's card limit) | complete: `400 usage`; card: `422 invalid_card` | at once |
+| Attachments of a result reply, files of proof items included | 10 (R-FILE-4, R-PROOF-9) | `400 usage` | |
+| Label conditions of a claim-ready | 64 (`MAX_CONDITIONS`) | `400 usage` | 64 conditions over 10,000 ready tasks that do not match: 8 ms |
+| The task list | `limit` at most `maxPageSize`; filters on indexed columns or one JSON label | | four filters that match nothing over 10,000 tasks: at most 8 ms |
+| Inbox items | the oldest 1,000 (`MAX_INBOX_ITEMS`) | the rest are not listed | 30,000 open items (cards, blocked, stuck): 49 ms, `GET /meta` 26 ms |
+| Lapsed claims that one write records | all of them, in transactions of 500 (`SWEEP_CHUNK`), with a turn of the event loop between | | 10,000 lapses before one post: the post in 650 ms, `GET /meta` meanwhile in 69 ms |
+| Lease values | clamped to `minLeaseMs` and `maxLeaseMs` (a checkout to `maxCheckoutLeaseMs`) (R-LEASE-4) | clamped | |
+| Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
+
+How each is kept bounded:
+
+- **Renewal.** A renew is one row update. No timer fires on its own (R-LEASE-8): a lapse is found by the next write to
+  the board, or by a waiting pull that covers the board, which wakes at the earliest lapse (one indexed `MIN`) and
+  records it.
+- **Claim-ready.** One indexed query (`tasks_board_state`) that stops at the first match; each label condition is one
+  `json_extract` on the row, so 64 conditions cost 64 comparisons for each ready task in the channel.
+- **The inbox.** Open cards are an index range (`messages.inbox_for`). Person-blocked tasks are an index range of the
+  owner's tasks. A stuck task is found by a count the server keeps (`tasks.bad_needs`, the waiting task's needs that
+  are failed or canceled), so the inbox reads no needs; the count moves when a need fails, is canceled or reopened,
+  which touches at most `MAX_WAITERS` rows.
+- **A completion.** Readies its waiters in one indexed query, within the same transaction (R-NEEDS-3); `MAX_WAITERS`
+  bounds that transaction.
+
 ## Spec questions
 
 server-node takes these choices where the contract is silent or contradicts itself. Each is parked for a contract
@@ -311,6 +358,18 @@ change.
 | `GET /boards/{b}/schemas/{ref}` for a schema the board lacks. | `422 schema_not_found`. |
 | A label request that sets and unsets the same key. | `400 usage`. |
 | `limit` on `threads` has no maximum. | Capped at `limits.maxPageSize` (500 by default), as on `GET /events`. |
+| The number of needs of one task. R-NEEDS has no limit. | More than 100 gets `400 usage` (see "Resource bounds"). |
+| How far the cycle check of R-NEEDS-2 may walk. | More than 10,000 need links behind the new needs gets `422 invalid_needs`, with a message that names the limit. |
+| How many tasks may wait on one task. R-NEEDS-3 readies them all in the completion's step. | At most 1,000 waiting tasks on one open task; the next gets `422 invalid_needs`, with a message that names the limit. A completed need has no limit: nothing waits on it. |
+| The proof items of a complete. R-CARD-2 limits a card to 20; complete has no limit. | More than 20 gets `400 usage`. |
+| The label conditions of a claim-ready. | More than 64 gets `400 usage`. |
+| `GET /inbox` has no page. | The oldest 1,000 items; the rest are not listed and the answer does not say so. A client that needs more must resolve or close the oldest items first. |
+| R-LEASE-2 records every lapse of a board "first, in its own atomic step". | Each 500 lapses are one transaction, with a turn of the event loop between them, so 10,000 lapses do not stop the server for half a second. All of them are recorded before the write's idempotency lookup, each exactly once. |
+| A card's `links` (R-CARD-7) need links, which B4 serves. | A card with a non-empty `links` gets `400 usage` until B4. |
+| A task create with both `root` and `channel` or `text`. | `400 usage`. |
+| A source card update without an `ask`, on a card that was closed (`rookery.inbox=done`). R-SOURCE-2 says to set `rookery.inbox` "from the new content as R-CARD-1 does", which has no `done`. | The card stays `done`; an update with an `ask` opens it again. |
+| R-SHARE-8 says finish on a single task gets `409 task_not_shared`; the brief's S-1 ruling says the shared routes get `404 route_not_found` while `shared-tasks` is off. | `404 route_not_found` (S-1). |
+| The 201 of a task create is a `oneOf` of `writeResult` and the claim result in `openapi/sync.yaml`, and `writeResult` allows any property, so a claim result matches both. | Returns the claim result for `claim: true`. The conformance suite's response check fails on it (R-PERM-3). |
 
 ## Layout
 
@@ -323,7 +382,8 @@ change.
 | `lib/store.mjs` | The SQLite store, its migrations and its transactions. |
 | `lib/model.mjs` | IDs, cursors, the message object, events and stubs. |
 | `lib/schemas.mjs` | The JSON Schema subset, block data checks and the built-in schemas. Patterns go through `client/lib/iregexp.mjs`. |
-| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `testmode`. |
+| `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`. |
+| `lib/tasks.mjs`, `lib/proof.mjs` | The task model (state, claims, leases and their expiry, needs) and proof items. |
 | `lib/config.mjs`, `lib/version.mjs`, `lib/ijson.mjs`, `lib/clock.mjs`, `lib/notify.mjs`, `lib/errors.mjs` | Config checks, the version range, I-JSON parsing, the test clock, long-poll wake-ups, error codes. |
 
 ## Rule table
@@ -345,21 +405,21 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VER-9 | B4 | Not served yet (batch). |
 | R-VER-10 | none | Rule for contract versions, not for a server. |
 | R-VER-11 | B5 | Not served yet (MCP). B1 already lets a `/mcp` request with no version header reach authentication (test_handshake.mjs). |
-| R-VER-12 | B1 | test_messages.mjs (the message object); the claim and the task view come with B3 |
+| R-VER-12 | B1 | test_messages.mjs (the message object); the claim result and the task view: the fixtures of ci/fixtures.txt, checked by the suite |
 | R-VER-13 | expected failure | Expected failure (S-1): server-node does not serve shared tasks, so it does not conform to 0.3.0. |
 | R-VER-14 | B1 | test_testmode.mjs; fixture `range-rules` |
 | R-TIME-1 | B1 | test_messages.mjs |
-| R-TIME-2 | B1 | test_events.mjs (partial: `wait` and `ms`; the rule's own test, `leaseMs: "30m"` on a claim, comes with B3) |
+| R-TIME-2 | B1 | test_events.mjs (`wait` and `ms`), test_tasks.mjs (`leaseMs: "30m"` on a claim) |
 | R-TIME-3 | client | Client rule. The server issues opaque `c<n>` cursors. |
 | R-TIME-4 | B1 | test_testmode.mjs |
-| R-TIME-5 | B2 | test_events.mjs (the event order), test_writes.mjs (the channel read); the task orders come with B3 |
+| R-TIME-5 | B2 | test_events.mjs (the event order), test_writes.mjs (the channel read), test_tasks.mjs (the task list) |
 | R-AUTH-1 | B1 | test_handshake.mjs, test_testmode.mjs |
 | R-AUTH-2 | B1 | test_messages.mjs |
 | R-AUTH-3 | B1 | test_messages.mjs; fixture `post` |
 | R-AUTH-4 | B1 | test_messages.mjs; fixture `post` |
 | R-AUTH-5 | B1 | test_messages.mjs, test_store.mjs |
 | R-AUTH-6 | client | Client rule. |
-| R-AUTH-7 | B3 | Not served yet (fixture `person-matches-actors`). |
+| R-AUTH-7 | B3 | test_tasks.mjs, test_writes.mjs; fixture `person-matches-actors` |
 | R-PERM-1 | B1 | test_messages.mjs, test_store.mjs |
 | R-PERM-2 | B1 | test_messages.mjs |
 | R-PERM-3 | B1 | test_messages.mjs, test_handshake.mjs, test_writes.mjs, test_schemas.mjs (post, reply, edit, delete, react, label, reads, schemas; the task operations come with B3) |
@@ -379,15 +439,15 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-MSG-5 | B2 | test_messages.mjs, test_schemas.mjs (the default text of a block-only post); fixture `i-json` |
 | R-MSG-6 | B2 | test_writes.mjs |
 | R-MSG-7 | B2 | test_writes.mjs. The source card update is B3. |
-| R-MSG-8 | B2 | test_writes.mjs, test_files.mjs. The cancel of a task root on delete comes with B3. |
+| R-MSG-8 | B2 | test_writes.mjs, test_files.mjs, test_tasks.mjs (a task root's delete cancels its task) |
 | R-MSG-9 | B2 | test_writes.mjs |
-| R-MSG-10 | B2 | test_messages.mjs, test_writes.mjs (the thread read, `threads` and its filters); `task` comes with B3 |
+| R-MSG-10 | B2 | test_messages.mjs, test_writes.mjs (the thread read, `threads` and its filters), test_tasks.mjs (`task` in the thread read) |
 | R-MSG-11 | B2 | test_writes.mjs (reply, edit, delete, react, label); move and resolve come with B4 and B3 |
 | R-MSG-12 | B2 | test_writes.mjs |
 | R-MSG-13 | B1 | test_messages.mjs |
 | R-MSG-14 | B1 | test_messages.mjs (C10); fixture `i-json` |
-| R-OWN-1 | B2 | test_writes.mjs. A source card (R-SOURCE-4) comes with B3. |
-| R-OWN-2 | B3 | Not served yet. |
+| R-OWN-1 | B2 | test_writes.mjs; test_cards.mjs for a source card (R-SOURCE-4) |
+| R-OWN-2 | B3 | test_tasks.mjs |
 | R-OWN-3 | B2 | test_writes.mjs |
 | R-REV-1 | B2 | test_writes.mjs; fixture `revision-conflict` |
 | R-REV-2 | B2 | test_writes.mjs; fixture `revision-conflict`. The move comes with B4. |
@@ -400,8 +460,8 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-IDEM-5 | B1 | test_idempotency.mjs |
 | R-IDEM-6 | B1 | test_races.mjs |
 | R-IDEM-7 | B1 | test_idempotency.mjs |
-| R-IDEM-8 | B3 | Not served yet. |
-| R-IDEM-9 | B3 | Not served yet. The store files are 0600 from B1 on (test_store.mjs). |
+| R-IDEM-8 | B3 | test_tasks.mjs |
+| R-IDEM-9 | B3 | test_tasks.mjs; fixture `claim-replay-after-end`. The store files are 0600 (test_store.mjs) |
 | R-LABEL-1 | B1 | test_messages.mjs (caller labels on a post) |
 | R-LABEL-2 | B1 | test_messages.mjs (caller labels on a post) |
 | R-LABEL-3 | B2 | test_writes.mjs |
@@ -416,77 +476,77 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-SCHEMA-5 | B2 | test_messages.mjs, test_schemas.mjs; fixture `i-json` |
 | R-SCHEMA-6 | B2 | test_schemas.mjs |
 | R-SCHEMA-7 | B2 | test_schemas.mjs (every case of the Test line over HTTP, and U+2028; C11); client/test_schemas.mjs (the matcher). See "Schema patterns". |
-| R-TASK-1 | B3 | Not served yet. |
-| R-TASK-2 | B3 | Not served yet. |
-| R-TASK-3 | B3 | Not served yet. |
-| R-TASK-4 | B3 | Not served yet. |
-| R-TASK-5 | B3 | Not served yet. |
-| R-TASK-6 | B3 | Not served yet. |
-| R-TASK-7 | B3 | Not served yet. |
-| R-TASK-8 | B3 | Not served yet. |
+| R-TASK-1 | B3 | test_tasks.mjs |
+| R-TASK-2 | B3 | test_tasks.mjs |
+| R-TASK-3 | B3 | test_tasks.mjs |
+| R-TASK-4 | B3 | test_tasks.mjs; fixture `create-claim-replay` |
+| R-TASK-5 | B3 | test_tasks.mjs |
+| R-TASK-6 | B3 | test_tasks.mjs, test_races.mjs |
+| R-TASK-7 | B3 | test_tasks.mjs |
+| R-TASK-8 | B3 | test_tasks.mjs |
 | R-PREC-1 | B1 | test_handshake.mjs |
-| R-PREC-2 | B3 | Not served yet. |
+| R-PREC-2 | B3 | test_tasks.mjs, test_cards.mjs |
 | R-PREC-3 | B2 | test_writes.mjs |
-| R-PREC-4 | B2 | test_writes.mjs. The source card guard comes with B3. |
-| R-PREC-5 | B3 | Not served yet. |
+| R-PREC-4 | B2 | test_writes.mjs; the source card guard: test_cards.mjs (R-SOURCE-4) and the suite's R-PREC-4 |
+| R-PREC-5 | B3 | test_cards.mjs |
 | R-PREC-6 | B1 | test_idempotency.mjs; fixture `revision-conflict` |
-| R-CLAIM-1 | B3 | Not served yet. |
-| R-CLAIM-2 | B3 | Not served yet. |
-| R-CLAIM-3 | B3 | Not served yet. |
-| R-CLAIM-4 | B3 | Not served yet. |
-| R-CLAIM-5 | B3 | Not served yet. |
-| R-CLAIM-6 | B3 | Not served yet. |
-| R-CLAIM-7 | B3 | Not served yet. |
-| R-CLAIM-8 | B3 | Not served yet. |
-| R-LEASE-1 | B3 | Not served yet. |
-| R-LEASE-2 | B3 | Not served yet. |
-| R-LEASE-3 | B3 | Not served yet. |
-| R-LEASE-4 | B3 | Not served yet. |
-| R-LEASE-5 | B3 | Not served yet. |
-| R-LEASE-6 | B3 | Not served yet. |
-| R-LEASE-7 | B3 | Not served yet. |
-| R-LEASE-8 | B1 | test_events.mjs (the long-poll wait is real time under a frozen clock); lease times come with B3 |
-| R-NEEDS-1 | B3 | Not served yet. |
-| R-NEEDS-2 | B3 | Not served yet. |
-| R-NEEDS-3 | B3 | Not served yet. |
-| R-NEEDS-4 | B3 | Not served yet. |
-| R-NEEDS-5 | B3 | Not served yet. |
-| R-NEEDS-6 | B3 | Not served yet. |
-| R-PROOF-1 | B3 | Not served yet. |
-| R-PROOF-2 | B3 | Not served yet. |
-| R-PROOF-3 | B3 | Not served yet. |
-| R-PROOF-4 | B3 | Not served yet. |
-| R-PROOF-5 | B3 | Not served yet. |
-| R-PROOF-6 | B3 | Not served yet. |
-| R-PROOF-7 | B3 | Not served yet. |
-| R-PROOF-8 | B3 | Not served yet. |
-| R-PROOF-9 | B3 | Not served yet. |
-| R-PROOF-10 | B3 | Not served yet. |
-| R-PROOF-11 | B3 | Not served yet. |
-| R-CARD-1 | B3 | Not served yet. |
-| R-CARD-2 | B3 | Not served yet. |
-| R-CARD-3 | B3 | Not served yet. |
-| R-CARD-4 | B3 | Not served yet. |
-| R-CARD-5 | B3 | Not served yet. |
-| R-CARD-6 | B3 | Not served yet. |
-| R-CARD-7 | B3 | Not served yet. |
-| R-INBOX-1 | B3 | Not served yet. |
-| R-INBOX-2 | B3 | Not served yet. |
-| R-INBOX-3 | B3 | Not served yet. |
-| R-INBOX-4 | B3 | Not served yet. |
-| R-INBOX-5 | B3 | Not served yet. |
-| R-INBOX-6 | B3 | Not served yet. |
-| R-INBOX-7 | B3 | Not served yet. |
-| R-INBOX-8 | B3 | Not served yet. |
-| R-INBOX-9 | B3 | Not served yet. |
-| R-INBOX-10 | B3 | Not served yet. |
-| R-SOURCE-1 | B3 | Not served yet. |
-| R-SOURCE-2 | B3 | Not served yet. |
-| R-SOURCE-3 | B3 | Not served yet. |
-| R-SOURCE-4 | B3 | Not served yet. |
-| R-SOURCE-5 | B3 | Not served yet. |
-| R-SOURCE-6 | B3 | Not served yet. |
-| R-SOURCE-7 | B3 | Not served yet. |
+| R-CLAIM-1 | B3 | test_tasks.mjs |
+| R-CLAIM-2 | B3 | test_races.mjs |
+| R-CLAIM-3 | B3 | test_tasks.mjs; fixture `claim-and-lose` |
+| R-CLAIM-4 | B3 | test_tasks.mjs |
+| R-CLAIM-5 | B3 | test_tasks.mjs |
+| R-CLAIM-6 | B3 | test_tasks.mjs |
+| R-CLAIM-7 | B3 | test_tasks.mjs, test_races.mjs |
+| R-CLAIM-8 | B3 | test_tasks.mjs |
+| R-LEASE-1 | B3 | test_tasks.mjs |
+| R-LEASE-2 | B3 | test_tasks.mjs, test_races.mjs |
+| R-LEASE-3 | B3 | test_tasks.mjs; fixture `claim-lost-after-lapse` |
+| R-LEASE-4 | B3 | test_tasks.mjs |
+| R-LEASE-5 | B3 | test_tasks.mjs, test_races.mjs |
+| R-LEASE-6 | B3 | test_tasks.mjs |
+| R-LEASE-7 | B3 | test_tasks.mjs |
+| R-LEASE-8 | B1 | test_events.mjs (the long-poll wait is real time under a frozen clock), test_tasks.mjs (lease times under the frozen clock) |
+| R-NEEDS-1 | B3 | test_tasks.mjs |
+| R-NEEDS-2 | B3 | test_tasks.mjs |
+| R-NEEDS-3 | B3 | test_tasks.mjs |
+| R-NEEDS-4 | B3 | test_tasks.mjs |
+| R-NEEDS-5 | B3 | test_tasks.mjs |
+| R-NEEDS-6 | B3 | test_tasks.mjs |
+| R-PROOF-1 | B3 | test_tasks.mjs, test_cards.mjs |
+| R-PROOF-2 | B3 | test_tasks.mjs |
+| R-PROOF-3 | B3 | test_tasks.mjs |
+| R-PROOF-4 | B3 | test_tasks.mjs |
+| R-PROOF-5 | B3 | test_tasks.mjs |
+| R-PROOF-6 | B3 | test_tasks.mjs |
+| R-PROOF-7 | B3 | test_tasks.mjs |
+| R-PROOF-8 | B3 | test_tasks.mjs |
+| R-PROOF-9 | B3 | test_tasks.mjs |
+| R-PROOF-10 | B3 | test_tasks.mjs |
+| R-PROOF-11 | B3 | test_tasks.mjs |
+| R-CARD-1 | B3 | test_cards.mjs |
+| R-CARD-2 | B3 | test_cards.mjs |
+| R-CARD-3 | B3 | test_cards.mjs |
+| R-CARD-4 | B3 | test_cards.mjs |
+| R-CARD-5 | B3 | test_tasks.mjs |
+| R-CARD-6 | B3 | test_cards.mjs |
+| R-CARD-7 | B4 | Links come with B4. Until then a card with a non-empty `links` gets `400 usage` (test_cards.mjs). |
+| R-INBOX-1 | B3 | test_cards.mjs |
+| R-INBOX-2 | B3 | test_cards.mjs |
+| R-INBOX-3 | B3 | test_cards.mjs |
+| R-INBOX-4 | B3 | test_cards.mjs |
+| R-INBOX-5 | B3 | test_cards.mjs |
+| R-INBOX-6 | B3 | test_cards.mjs |
+| R-INBOX-7 | B3 | test_cards.mjs |
+| R-INBOX-8 | B3 | test_cards.mjs |
+| R-INBOX-9 | B3 | test_cards.mjs |
+| R-INBOX-10 | B4 | Link notices come with links in B4. |
+| R-SOURCE-1 | B3 | test_cards.mjs |
+| R-SOURCE-2 | B3 | test_cards.mjs |
+| R-SOURCE-3 | B3 | test_cards.mjs |
+| R-SOURCE-4 | B3 | test_cards.mjs |
+| R-SOURCE-5 | B3 | test_cards.mjs |
+| R-SOURCE-6 | B3 | test_cards.mjs |
+| R-SOURCE-7 | B3 | test_cards.mjs |
 | R-LINK-1 | B4 | Not served yet. |
 | R-LINK-2 | B4 | Not served yet. |
 | R-LINK-3 | B4 | Not served yet. |

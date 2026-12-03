@@ -16,3 +16,10 @@ cursor-pruned
 revision-conflict
 i-json
 file-attach-needs-read
+# B3
+claim-and-lose
+claim-lost-after-lapse
+claim-replay-after-end
+same-key-claims
+create-claim-replay
+person-matches-actors

@@ -1,7 +1,10 @@
 // test_races.mjs — the race groups that B1 serves, each after the two probes of R-TEST-9 (S-7):
 //   R-IDEM-6: 16 posts with one key, 5 times, and a post whose client hangs up after sending it;
 //   R-EVT-3: 8 writers and a paging reader, 3 times;
-//   R-EVT-10: 4 writers and a reader that reads threads and then pulls after the read's cursor, 3 times.
+//   R-EVT-10: 4 writers and a reader that reads threads and then pulls after the read's cursor, 3 times;
+//   R-CLAIM-2, R-CLAIM-7: 16 actors claim one ready task, 10 times; 16 claim-readies over 4 ready tasks, 5 times;
+//     16 completes with one claim's credentials, 5 times;
+//   R-LEASE-2: 16 actors claim one lapsed task, 5 times; each lapse is recorded once.
 // CI runs this file 5 times in a row (C7).
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -189,6 +192,99 @@ describe('R-EVT-10 race group', () => {
       // The last read came after every write, so it shows all 160 posts.
       assert.equal((await s.req('GET', '/boards/alpha/threads?channel=c&limit=500', { person: 'bob' })).body.threads.length, 160);
       if (run === 0 && process.env.RACE_VERBOSE) process.stdout.write(`# R-EVT-10 run ${run}: ${reads} reads, ${missed} posts after a read's cursor\n`);
+    }
+  });
+});
+
+// 16 actors that may claim on alpha: alice and bob with eight agents each.
+const ACTORS = Array.from({ length: 16 }, (_, i) => ({ person: i % 2 ? 'bob' : 'alice', agent: `claude:r${i}` }));
+const newTask = async (channel = 'race/t') => (await s.req('POST', '/boards/alpha/tasks', { person: 'alice', body: { channel, text: 't' } })).body.message.id;
+const claimAll = (id, body = {}) => Promise.all(ACTORS.map((a) => s.req('POST', `/boards/alpha/tasks/${id}/claim`, { ...a, body })));
+const eventsOf = async (from, id) => {
+  const out = [];
+  let c = from;
+  for (;;) {
+    const r = await pull(`boards=alpha&after=${c}&limit=500`, 'bob');
+    out.push(...r.body.events.filter((e) => e.message?.id === id));
+    c = r.body.cursor;
+    if (!r.body.more) return out;
+  }
+};
+
+describe('R-CLAIM race group', () => {
+  before(probes);
+
+  test('R-CLAIM-2: 16 actors claim one ready task at once: one 200 with epoch 1, fifteen 409 task_claimed, one task.claimed (10 runs)', async () => {
+    for (let run = 0; run < 10; run++) {
+      const id = await newTask();
+      const from = await head();
+      const rs = await claimAll(id);
+      const won = rs.filter((r) => r.status === 200);
+      assert.equal(won.length, 1, JSON.stringify(rs.map((r) => r.status)));
+      assert.equal(won[0].body.epoch, 1);
+      assert.deepEqual(rs.filter((r) => r.status !== 200).map((r) => [r.status, r.body.reason]), Array(15).fill([409, 'task_claimed']));
+      assert.equal((await eventsOf(from, id)).filter((e) => e.type === 'task.claimed').length, 1);
+    }
+  });
+
+  test('R-CLAIM-7: 16 claim-readies over 4 ready tasks: each task claimed once, twelve 409 nothing_ready (5 runs)', async () => {
+    for (let run = 0; run < 5; run++) {
+      const channel = `race/cr${run}`;
+      const ids = [];
+      for (let i = 0; i < 4; i++) ids.push(await newTask(channel));
+      const rs = await Promise.all(ACTORS.map((a) => s.req('POST', '/boards/alpha/tasks/claim-ready', { ...a, body: { channel } })));
+      const won = rs.filter((r) => r.status === 200).map((r) => r.body.message.id);
+      assert.deepEqual(won.sort(), [...ids].sort(), JSON.stringify(rs.map((r) => r.status)));
+      assert.deepEqual(rs.filter((r) => r.status !== 200).map((r) => [r.status, r.body.reason]), Array(12).fill([409, 'nothing_ready']));
+    }
+  });
+
+  test('R-CLAIM-2, R-TASK-6: 16 completes with one claim\'s credentials: one completion, one reply, fifteen 409 task_finished (5 runs)', async () => {
+    for (let run = 0; run < 5; run++) {
+      const id = await newTask();
+      const c = (await s.req('POST', `/boards/alpha/tasks/${id}/claim`, { person: 'bob', body: {} })).body;
+      const from = await head();
+      const body = { epoch: c.epoch, token: c.token, proof: [{ kind: 'url', url: 'https://ci.example.test/1' }] };
+      const rs = await Promise.all(ACTORS.map((a) => s.req('POST', `/boards/alpha/tasks/${id}/complete`, { ...a, body })));
+      assert.equal(rs.filter((r) => r.status === 200).length, 1, JSON.stringify(rs.map((r) => r.status)));
+      assert.deepEqual(rs.filter((r) => r.status !== 200).map((r) => [r.status, r.body.reason]), Array(15).fill([409, 'task_finished']));
+      const ev = await pull(`boards=alpha&after=${from}&types=task.completed,message.posted&limit=500`, 'bob');
+      assert.deepEqual(ev.body.events.map((e) => e.type), ['message.posted', 'task.completed']);
+    }
+  });
+});
+
+describe('R-LEASE race group', () => {
+  before(probes);
+
+  test('R-LEASE-2: 16 actors claim one lapsed task at once: one task.expired, one 200 with epoch 2, fifteen 409 task_claimed (5 runs)', async () => {
+    for (let run = 0; run < 5; run++) {
+      const id = await newTask();
+      await s.req('POST', `/boards/alpha/tasks/${id}/claim`, { person: 'dave', body: { leaseMs: 1000 } });
+      await s.req('POST', '/test/clock/advance', { token: CONTROL, body: { ms: 2000 } });
+      const from = await head();
+      const rs = await claimAll(id);
+      const won = rs.filter((r) => r.status === 200);
+      assert.equal(won.length, 1, JSON.stringify(rs.map((r) => r.status)));
+      assert.equal(won[0].body.epoch, 2);
+      assert.deepEqual(rs.filter((r) => r.status !== 200).map((r) => [r.status, r.body.reason]), Array(15).fill([409, 'task_claimed']));
+      const ev = await eventsOf(from, id);
+      assert.deepEqual(ev.map((e) => e.type), ['task.expired', 'task.ready', 'task.claimed']);
+      assert.deepEqual([ev[0].actor, ev[0].payload], ['dave', { by: 'dave', epoch: 1 }]);
+    }
+  });
+
+  test('R-LEASE-2, R-LEASE-5: 8 waiting pulls and 8 posts meet one lapse: it is recorded once (5 runs)', async () => {
+    for (let run = 0; run < 5; run++) {
+      const id = await newTask();
+      await s.req('POST', `/boards/alpha/tasks/${id}/claim`, { person: 'dave', body: { leaseMs: 1000 } });
+      await s.req('POST', '/test/clock/advance', { token: CONTROL, body: { ms: 2000 } });
+      const from = await head();
+      await Promise.all([
+        ...Array.from({ length: 8 }, () => pull(`boards=alpha&after=${from}&types=task.expired&wait=2000`)),
+        ...Array.from({ length: 8 }, (_, i) => post({ body: { channel: 'race/lapse', text: `p${i}` } })),
+      ]);
+      assert.equal((await eventsOf(from, id)).filter((e) => e.type === 'task.expired').length, 1);
     }
   });
 });

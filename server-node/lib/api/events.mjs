@@ -7,6 +7,7 @@ import { fail, usage } from '../errors.mjs';
 import { BOARD_RE } from '../config.mjs';
 import { boardRow, CURSOR_RE, cursorOf, eventOf, MESSAGE_ID_RE, permissionsOf, posOf } from '../model.mjs';
 import { CHANNEL_FILTER_RE, labelFilters } from './messages.mjs';
+import { nextLapse, recordLapses } from '../tasks.mjs';
 
 const TYPE_RE = /^[a-z]+(\.[a-z_]+)+$/;
 const INT_RE = /^(0|[1-9][0-9]{0,15})$/;
@@ -100,6 +101,17 @@ export function readPage(ctx, a, scanFrom = null) {
   });
 }
 
+// R-LEASE-5: the boards a waiting pull covers: those in boards, and the boards of the ids messages that the person can
+// read. A pull never records a lapse on a board the person cannot read (DEFAULT D-10).
+function coveredBoards(ctx, a) {
+  const out = new Set(a.boards);
+  for (const { board, id } of a.ids) {
+    if (out.has(board)) continue;
+    if (ctx.store.get('SELECT 1 FROM messages WHERE id = ? AND board = ?', id, board) && permissionsOf(ctx.store, board, ctx.person).read) out.add(board);
+  }
+  return [...out];
+}
+
 export const routes = [
   {
     name: 'pullEvents',
@@ -149,6 +161,9 @@ export const routes = [
       return { boards, ids, types, channel, re, labels, after, limit, wait };
     },
     async run(ctx, a) {
+      // A pull without wait writes nothing (R-LEASE-5); a waiting pull records the lapses it covers first.
+      const covered = a.wait > 0 ? coveredBoards(ctx, a) : [];
+      await recordLapses(ctx, covered);
       let page = readPage(ctx, a);
       if (page.events.length || page.more || a.wait <= 0) return { status: 200, body: page };
       // R-EVT-7: hold the request until a matching event commits or min(wait, maxWaitMs) passes, in real time. Each wake
@@ -157,9 +172,13 @@ export const routes = [
       for (;;) {
         const left = deadline - Date.now();
         if (left <= 0) break;
-        const why = await ctx.app.notifier.wait(left, ctx.signal);
+        // Wake at the earliest lapse on the covered boards, and record it (R-LEASE-5). The clock sets the value only; a
+        // frozen clock has no lapse to wait for in real time (R-LEASE-8).
+        const at = ctx.clock.frozen ? null : nextLapse(ctx.store, covered);
+        const why = await ctx.app.notifier.wait(at === null ? left : Math.min(left, Math.max(0, at - ctx.clock.now()) + 1), ctx.signal);
         // The client left, or the server is closing: answer with the last page and read nothing more.
         if (why === 'abort') return { status: 200, body: page };
+        await recordLapses(ctx, covered);
         page = readPage(ctx, a, posOf(page.cursor));
         if (page.events.length || page.more) return { status: 200, body: page };
       }

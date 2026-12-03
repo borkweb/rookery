@@ -110,6 +110,47 @@ const MIGRATIONS = [
   CREATE TABLE file_refs (sha256 TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (sha256, message_id));
   CREATE INDEX file_refs_message ON file_refs (message_id);
   `,
+  // 4: B3. Tasks: the task fields of a thread root (R-TASK-1), with the claim's token as a SHA-256 hash only
+  // (R-CLAIM-4); each task's needs in their order (R-NEEDS-1), indexed by need so that a completion finds its waiters
+  // (R-NEEDS-3); the held-claim records (R-CLAIM-6); the source card keys (R-SOURCE-1). messages.inbox_for is the
+  // person an open card waits on (R-INBOX-2), set only while rookery.inbox=open, so the inbox reads one index range.
+  // tasks.bad_needs counts a waiting task's needs that are failed or canceled, so the inbox finds stuck tasks (R-INBOX-1)
+  // in one index range instead of reading every need of every waiting task.
+  `
+  CREATE TABLE tasks (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    board TEXT NOT NULL,
+    state TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    owner_person TEXT NOT NULL,
+    for_actor TEXT,
+    lease_ms INTEGER NOT NULL,
+    result TEXT,
+    reason TEXT,
+    block_kind TEXT,
+    require_verified INTEGER NOT NULL DEFAULT 0,
+    epoch INTEGER NOT NULL DEFAULT 0,
+    claim_by TEXT,
+    claim_until INTEGER,
+    claim_lease_ms INTEGER,
+    claim_checkout INTEGER NOT NULL DEFAULT 0,
+    token_hash TEXT,
+    bad_needs INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX tasks_board_state ON tasks (board, state, seq);
+  CREATE INDEX tasks_owner_state ON tasks (owner_person, state, seq);
+  CREATE INDEX tasks_claims ON tasks (board, claim_until) WHERE claim_by IS NOT NULL;
+  CREATE INDEX tasks_stuck ON tasks (owner_person, seq) WHERE state = 'waiting' AND bad_needs > 0;
+  CREATE TABLE task_needs (task TEXT NOT NULL, pos INTEGER NOT NULL, need TEXT NOT NULL, PRIMARY KEY (task, pos));
+  CREATE INDEX task_needs_need ON task_needs (need);
+  CREATE TABLE held_claims (actor TEXT NOT NULL, task TEXT NOT NULL, epoch INTEGER NOT NULL, token_hash TEXT NOT NULL, PRIMARY KEY (actor, task));
+  CREATE INDEX held_claims_task ON held_claims (task);
+  CREATE TABLE source_cards (board TEXT NOT NULL, source TEXT NOT NULL, ref TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (board, source, ref));
+  ALTER TABLE messages ADD COLUMN inbox_for TEXT;
+  CREATE INDEX messages_inbox ON messages (inbox_for, seq) WHERE inbox_for IS NOT NULL;
+  CREATE INDEX idem_object ON idem (object_id) WHERE raw_token IS NOT NULL;
+  `,
 ];
 
 // The user_version of a store with every migration applied.
@@ -146,6 +187,9 @@ export class Store {
       // systems ignore it.
       this.db.exec('PRAGMA synchronous = FULL');
       this.db.exec('PRAGMA fullfsync = ON');
+      // A raw claim token is dropped when its claim ends (R-IDEM-9). secure_delete overwrites the freed bytes with
+      // zeros, so the dropped token does not stay in a page's free space.
+      this.db.exec('PRAGMA secure_delete = ON');
       // Take the lock now and keep it.
       this.db.exec('BEGIN EXCLUSIVE');
       this.db.exec('COMMIT');
@@ -289,6 +333,9 @@ export class Store {
       if (top !== null && top !== undefined) this.setMeta('watermark', Math.max(Number(this.meta('watermark', '0')), Number(top)));
       this.run('INSERT OR IGNORE INTO purged_ids (id, board) SELECT id, board FROM messages WHERE board = ?', name);
       this.run('DELETE FROM file_refs WHERE message_id IN (SELECT id FROM messages WHERE board = ?)', name);
+      this.run('DELETE FROM held_claims WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
+      this.run('DELETE FROM task_needs WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
+      for (const t of ['tasks', 'source_cards']) this.run(`DELETE FROM ${t} WHERE board = ?`, name);
       for (const t of ['messages', 'events', 'idem', 'schemas', 'grants']) counts[t] = Number(this.run(`DELETE FROM ${t} WHERE board = ?`, name).changes);
       counts.boards = Number(this.run('DELETE FROM boards WHERE name = ?', name).changes);
       return counts;

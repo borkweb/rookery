@@ -1,34 +1,34 @@
 # The rule tests that ci/conformance.sh runs against server-node: every core and messages rule test that passes in full
-# on the parts that have landed (B1, B2). Each part adds the rule IDs it makes pass. A run without --fixtures-only
+# on the parts that have landed (B1 to B3). Each part adds the rule IDs it makes pass. A run without --fixtures-only
 # always runs the start-up checks, the fence checks and the probes (R-TEST-1, R-TEST-2, R-TEST-9, R-TEST-10) as well.
+# The tasks rule area is not on main yet; its IDs come when it lands.
 #
 # Core rule tests left out, and what each waits for:
-#   R-AUTH-4, R-AUTH-7            B3: task create (POST /tasks)
 #   R-IDEM-2                      B4: move (POST /messages/{id}/move)
-#   R-IDEM-3 to R-IDEM-9          B3: task create, claims
-#   R-ID-4, R-ID-5                B3: task create
-#   R-MSG-1                       B3: cards and task create
+#   R-ID-5                        B4: links and GET /refs
 #   R-MSG-14                      B5: MCP (POST /mcp)
-#   R-PERM-3                      B3 (tasks, cards, claims, resolve) and B4 (links, counts, backlinks, search, move)
+#   R-PERM-3                      B4: links, counts, task history, backlinks, search, move
 #   R-PERM-5                      B4: links
-#   R-PREC-4                      B3: cards
-#   R-PREC-5                      B3: resolve, cards
-#   R-PREC-6                      B3: task create, claims
-#   R-TIME-2, R-TIME-4, R-TIME-5  B3: task create
-#   R-VER-4                       B3: task create
+#   R-IDEM-3                      parked: suite bug. The test makes a ready task in q/i3 with key k, then expects
+#                                 claim-ready in q/ to take a later task in q/x; R-CLAIM-7 takes the oldest, q/i3
+#   R-MSG-1                       parked: suite bug. Its card part posts {status: done, asked, did} and expects 201;
+#                                 with no channel and no repo R-CARD-3 gives 400 no_repo, and a done card with no proof
+#                                 is 422 proof_required (R-PROOF-1)
 #
 # Messages rule tests left out:
-#   R-FILE-4                      B3: task create (a file proof item on beta)
-#   R-LABEL-5                     B3: cards (a label condition on a done card)
-#   R-MSG-8                       B3: task create (deleting a task root)
-#   R-OWN-2                       B3: task create (owner operations)
+#   R-FILE-4                      B3: to check
+#   R-LABEL-5                     B3: to check
+#   R-MSG-8                       B3: to check
+#   R-OWN-2                       B3: to check
 #   R-REV-3                       B4: move (POST /messages/{id}/move)
 #   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
 
 R-AUTH-1
 R-AUTH-2
 R-AUTH-3
+R-AUTH-4
 R-AUTH-5
+R-AUTH-7
 
 R-EVT-2
 R-EVT-3
@@ -45,13 +45,23 @@ R-EVT-13
 R-ID-1
 R-ID-2
 R-ID-3
+R-ID-4
 
 R-IDEM-1
+R-IDEM-4
+R-IDEM-5
+R-IDEM-6
+R-IDEM-7
+R-IDEM-8
+R-IDEM-9
 
 R-PERM-1
 R-PERM-2
 
 R-PREC-1
+R-PREC-4
+R-PREC-5
+R-PREC-6
 
 R-TEST-3
 R-TEST-4
@@ -59,10 +69,14 @@ R-TEST-5
 R-TEST-11
 
 R-TIME-1
+R-TIME-2
 R-TIME-3
+R-TIME-4
+R-TIME-5
 
 R-VER-1
 R-VER-3
+R-VER-4
 R-VER-5
 R-VER-6
 R-VER-7

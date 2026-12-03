@@ -1,7 +1,8 @@
 // messages.mjs — the message endpoints: post, reply, edit, delete, react, label, the thread read, the channel read
 // (threads) and the channel list. Blocks name the board's schemas (R-SCHEMA-5); attachments name files the person may
-// read (R-FILE-4). Moves (R-MOVE-*) and the `ids` filter are B4; a task root's cancel on delete and the source card
-// guard are B3.
+// read (R-FILE-4). Moves (R-MOVE-*) and the `ids` filter are B4. A task root reads with its task (R-MSG-10) and is
+// canceled by its delete (R-MSG-8); a source card takes edits, deletes and caller labels only from its source actor
+// (R-SOURCE-4).
 import { simpleFold } from '../../../client/lib/casefold.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
@@ -9,6 +10,8 @@ import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, newMessa
 import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
+import { rootView, taskRow } from '../tasks.mjs';
+import { cancelTask } from './tasks.mjs';
 
 export const LABEL_KEY_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const SCHEMA_REF_RE = /^[a-z][a-z0-9._-]{0,63}@[0-9]{1,6}$/;
@@ -172,9 +175,14 @@ function notDeleted(row) {
   return row;
 }
 
-// R-OWN-1: the author (the exact actor), the author's person acting directly, or a person with manage on the board.
+const isSourceCard = (row) => Object.hasOwn(JSON.parse(row.labels), 'rookery.source');
+const notSourceActor = (row) => fail('message_not_owned', `${row.id} is a source card of ${row.by}`, 'only the card\'s source actor changes it');
+
+// R-OWN-1: the author (the exact actor), the author's person acting directly, or a person with manage on the board. A
+// source card: only its exact source actor (R-SOURCE-4).
 function assertOwner(ctx, row) {
   if (row.by === ctx.actor) return;
+  if (isSourceCard(row)) notSourceActor(row);
   if (ctx.agent === null && row.by.split('/')[0] === ctx.person) return;
   if (permissionsOf(ctx.store, ctx.board, ctx.person).manage) return;
   fail('message_not_owned', `${row.id} was written by ${row.by}`, 'only the author, the author\'s person or a person with manage on the board edits or deletes it');
@@ -217,11 +225,14 @@ const target = (ctx, input) => ({ id: parsePathId(ctx, input.params.id, ctx.boar
 const writeResult = (ctx, row, pos) => ({ status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(pos ?? ctx.store.head()) } });
 const byPath = (op) => (ctx, a) => ({ kind: op, target: a.id ?? '' });
 
-// One thread summary of the channel read (R-MSG-10). The task is B3's.
-function summaryOf(ctx, row) {
+// One thread summary of the channel read (R-MSG-10), with the task of a task root.
+function summaryOf(ctx, row, now) {
   const n = Number(ctx.store.get('SELECT COUNT(*) AS n FROM messages WHERE re = ?', row.id).n);
   const last = n ? ctx.store.get('SELECT created_at FROM messages WHERE re = ? ORDER BY seq DESC LIMIT 1', row.id) : null;
-  return { message: messageOf(row), replyCount: n, lastReplyAt: last ? iso(Number(last.created_at)) : null };
+  const v = rootView(ctx, row, now);
+  const out = { message: v.message, replyCount: n, lastReplyAt: last ? iso(Number(last.created_at)) : null };
+  if (v.task) out.task = v.task;
+  return out;
 }
 
 // How many roots the channel read takes from the store at a time while a text filter skips some.
@@ -255,7 +266,10 @@ export const routes = [
         const row = a.id ? messageRow(ctx.store, a.id) : null;
         if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
         const replies = row.re ? [] : ctx.store.all('SELECT * FROM messages WHERE re = ? ORDER BY seq', row.id).map(messageOf);
-        return { status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), replies, links: [], cursor } };
+        const v = rootView(ctx, row, ctx.clock.now());
+        const body = { ref: qualify(ctx, ctx.board, row.id), message: v.message, replies };
+        if (v.task) body.task = v.task;
+        return { status: 200, body: { ...body, links: [], cursor } };
       });
     },
   },
@@ -330,11 +344,19 @@ export const routes = [
       assertOwner(ctx, row);
       checkRevision(row, a.ifRevision);
       const labels = { ...JSON.parse(row.labels), 'rookery.deleted': 'true', 'rookery.inbox': 'done' };
-      ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', labels = ?, revision = revision + 1, deleted = 1 WHERE id = ?", JSON.stringify(labels), row.id);
+      ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', labels = ?, revision = revision + 1, deleted = 1, inbox_for = NULL WHERE id = ?", JSON.stringify(labels), row.id);
       // The message no longer attaches its files, so it no longer lets its board's readers read them (R-FILE-5).
       dropFileRefs(ctx, row.id);
-      const next = messageRow(ctx.store, row.id);
-      return writeResult(ctx, next, emit(ctx, { type: 'message.deleted', board: ctx.board, row: next }));
+      let next = messageRow(ctx.store, row.id);
+      const pos = emit(ctx, { type: 'message.deleted', board: ctx.board, row: next });
+      // R-MSG-8: deleting a task root cancels the task, unless it is completed or already canceled.
+      const t = row.re ? null : taskRow(ctx.store, row.id);
+      if (t && t.state !== 'completed' && t.state !== 'canceled') {
+        cancelTask(ctx, t, 'the task message was deleted');
+        next = messageRow(ctx.store, row.id);
+        return writeResult(ctx, next);
+      }
+      return writeResult(ctx, next, pos);
     },
   },
   {
@@ -408,6 +430,8 @@ export const routes = [
         Object.defineProperty(set, k, { value: v, enumerable: true, writable: true, configurable: true });
       }
       for (const k of a.unset) if (Object.hasOwn(labels, k)) { delete labels[k]; unset.push(k); }
+      // R-SOURCE-4, R-PREC-4: last, a caller label on a source card changes only through its exact source actor.
+      if ((Object.keys(a.set).length || a.unset.length) && Object.hasOwn(labels, 'rookery.source') && row.by !== ctx.actor) notSourceActor(row);
       if (!Object.keys(set).length && !unset.length) return writeResult(ctx, row);
       ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(labels), row.id);
       const next = messageRow(ctx.store, row.id);
@@ -440,6 +464,7 @@ export const routes = [
     run(ctx, a) {
       return ctx.store.read(() => {
         const cursor = cursorOf(ctx.store.head());
+        const now = ctx.clock.now();
         const where = ['board = ?', 're IS NULL'];
         const params = [ctx.board];
         if (a.channel.endsWith('/')) {
@@ -449,7 +474,9 @@ export const routes = [
           where.push('channel = ?');
           params.push(a.channel);
         }
-        if (a.by) { where.push('by = ?'); params.push(a.by); }
+        // R-AUTH-7: a person matches that person and every actor of that person; an actor matches only itself.
+        if (a.by && a.by.includes('/')) { where.push('by = ?'); params.push(a.by); }
+        else if (a.by) { where.push('(by = ? OR substr(by, 1, ?) = ?)'); params.push(a.by, a.by.length + 1, `${a.by}/`); }
         // R-LABEL-6 on a root: the root's own labels. Keys match LABEL_KEY_RE, so the JSON path needs no escaping.
         for (const [k, v] of a.labels) { where.push('json_extract(labels, ?) = ?'); params.push(`$."${k}"`, v); }
         let below = Number.MAX_SAFE_INTEGER;
@@ -460,7 +487,7 @@ export const routes = [
           const rows = ctx.store.all(sql, ...params, below, a.text === null ? a.limit : THREAD_WINDOW);
           for (const r of rows) {
             if (a.text !== null && !simpleFold(r.text).includes(a.text)) continue;
-            threads.push(summaryOf(ctx, r));
+            threads.push(summaryOf(ctx, r, now));
             if (threads.length >= a.limit) break;
           }
           if (threads.length >= a.limit || rows.length < (a.text === null ? a.limit : THREAD_WINDOW)) break;
