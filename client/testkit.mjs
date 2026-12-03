@@ -41,14 +41,26 @@ export const stubPath = (b) => `${b.bin}:${NODE_DIR}:/usr/bin:/bin`;
 export const barePath = () => `${NODE_DIR}:/usr/bin:/bin`;
 export const calls = (b) => { try { return readFileSync(b.log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
-export function mkRepo(b, name = 'repo') {
+// Git isolation (W2-1 test ruling 1): HOME, XDG_CONFIG_HOME and GIT_CONFIG_GLOBAL point into the box, and the system
+// config is off, for git run by a test and for the CLI alike. No test reads or writes the real home.
+export const gitIsolation = (b) => ({ HOME: b.home, XDG_CONFIG_HOME: join(b.root, 'xdg'), GIT_CONFIG_GLOBAL: join(b.root, 'gitconfig-global'), GIT_CONFIG_NOSYSTEM: '1' });
+
+// Run git in `cwd` under the box's isolation. Returns { code, out, err }; `check` throws on a non-zero exit.
+export function git(b, cwd, args, { check = true } = {}) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', ...gitIsolation(b), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  if (check && r.status !== 0) throw new Error(`git ${args.join(' ')} exited ${r.status}: ${r.stderr}`);
+  return { code: r.status, out: r.stdout.trim(), err: r.stderr };
+}
+
+// A repo with one commit. `origin`, when given, is its remote.origin.url, set in the repository config.
+export function mkRepo(b, name = 'repo', { origin } = {}) {
   const r = join(b.root, name);
   mkdirSync(r, { recursive: true });
-  const g = (...a) => spawnSync('git', a, { cwd: r, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: b.home, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
-  g('init', '-q', '-b', 'main');
+  git(b, r, ['init', '-q', '-b', 'main']);
   writeFileSync(join(r, 'f.txt'), 'x\n');
-  g('add', '.');
-  g('commit', '-q', '-m', 'init');
+  git(b, r, ['add', '.']);
+  git(b, r, ['commit', '-q', '-m', 'init']);
+  if (origin !== undefined) git(b, r, ['config', '--local', 'remote.origin.url', origin]);
   return realpathSync(r);
 }
 
@@ -67,7 +79,7 @@ function herdrWrapper(b, settings) {
 
 // An undefined value in `extra` removes the variable.
 export function env(b, extra = {}) {
-  const e = { PATH: undefined, HOME: b.home, ROOKERY_HOME: b.rk, ROOKERY_PROFILE: 'tester', HERDR_STUB_LOG: b.log, ...extra };
+  const e = { PATH: undefined, ...gitIsolation(b), ROOKERY_HOME: b.rk, ROOKERY_PROFILE: 'tester', HERDR_STUB_LOG: b.log, ...extra };
   for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k];
   if (!('PATH' in extra)) e.PATH = `${herdrWrapper(b, Object.fromEntries(Object.entries(e).filter(([k]) => k.startsWith('HERDR_STUB_'))))}:${stubPath(b)}`;
   return e;
@@ -150,3 +162,94 @@ export async function uiRequest(ui, { method = 'GET', path = '/', host, origin, 
     req.end();
   });
 }
+
+// ---- W2-1: routing, the outbox and a real server ---------------------------------------------------------------
+
+export const ROOT = join(HERE, '..');
+export const CONTROL_TOKEN = 'test-control-token-0000000000001';
+export const ALICE = 'alice-token-000000000001';
+export const BOB = 'bob-token-000000000001';
+export const CONTRACT_VERSION = '0.3.0';
+
+// <ROOKERY_HOME>/routing.json: an object is written as JSON, a string as it is.
+export function writeRouting(b, cfg) {
+  mkdirSync(b.rk, { recursive: true });
+  writeFileSync(join(b.rk, 'routing.json'), typeof cfg === 'string' ? cfg : JSON.stringify(cfg, null, 2));
+}
+
+// One routed project: a checkout whose origin gives `key`, a server `name` at `url` with the token in ROOKERY_TOKEN, and
+// the project's board. Returns the checkout's path. The CLI environment needs { ROOKERY_TOKEN: token } (tokenEnv).
+export function routedRepo(b, { url, name = 'example', key = 'git.example.test/org/web', board = 'team-web', repo = 'web', servers = {}, projects = [] } = {}) {
+  const r = mkRepo(b, repo, { origin: `https://${key}.git` });
+  writeRouting(b, {
+    servers: { [name]: { url, token: 'env:ROOKERY_TOKEN' }, ...servers },
+    projects: [{ remotes: [key], server: name, ...(board ? { board } : {}) }, ...projects],
+  });
+  return r;
+}
+export const tokenEnv = (token = ALICE, extra = {}) => ({ ROOKERY_TOKEN: token, ...extra });
+
+// One HTTP request to a server under test, as a client of the contract would send it. Returns { status, headers, json }.
+export async function api(url, method, path, { token = ALICE, body, key, agent, contract = CONTRACT_VERSION } = {}) {
+  const headers = {};
+  if (contract) headers['Rookery-Contract'] = contract;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (key) headers['Idempotency-Key'] = key;
+  if (agent) headers['Rookery-Agent'] = agent;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(new URL(path.replace(/^\//, ''), url), { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: res.status, headers: res.headers, json, text };
+}
+
+export const board = (name, grants = { alice: ['read', 'write', 'claim', 'resolve', 'manage'], bob: ['read', 'write', 'claim'] }) => ({ name, title: name, team: name, grants });
+
+// The body of POST /test/reset: alice and bob, and the boards given.
+export const resetBody = ({ serverName = 'example', boards = [board('team-web')] } = {}) => ({
+  serverName, persons: [{ person: 'alice', token: ALICE }, { person: 'bob', token: BOB }], boards, proofPolicy: { origins: ['server'] },
+});
+
+// Start server-node in test mode on `store` (a path; default a new one in the box) and wait for its URL. With `reset`, seed
+// it through POST /test/reset with the control token (F22); a restart on the same store passes no reset and keeps its
+// data. Returns { url, store, stop }. The process is killed when the test process exits.
+export async function startServerNode(b, { store = join(b.root, `server-${Date.now()}-${Math.random().toString(16).slice(2)}.db`), reset } = {}) {
+  const p = spawn(NODE, [join(ROOT, 'server-node', 'server.mjs'), '--config', join(ROOT, 'server-node', 'ci', 'test-mode.json'), '--store', store, '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const kill = () => { try { p.kill('SIGKILL'); } catch { /* gone */ } };
+  process.on('exit', kill);
+  let out = ''; let err = '';
+  p.stderr.on('data', (d) => { err += d; });
+  const url = await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`server-node did not start: ${err}`)), 20_000);
+    p.stdout.on('data', (d) => { out += d; const m = /listening on (\S+)/.exec(out); if (m) { clearTimeout(t); resolve(m[1].endsWith('/') ? m[1] : `${m[1]}/`); } });
+    p.on('exit', (code) => { clearTimeout(t); reject(new Error(`server-node exited ${code}: ${err}`)); });
+  });
+  if (reset) {
+    const r = await api(url, 'POST', '/test/reset', { token: CONTROL_TOKEN, body: reset });
+    if (r.status !== 200) throw new Error(`reset answered ${r.status}: ${r.text}`);
+  }
+  const stop = () => new Promise((resolve) => { if (p.exitCode !== null) return resolve(); p.on('exit', () => resolve()); p.kill('SIGTERM'); });
+  return { url, store, stop };
+}
+
+// The routed write's --json result, with its exit code.
+export function write(b, args, extra = {}, cwd) {
+  const r = rk(b, [...args, '--json'], tokenEnv(undefined, extra), { cwd });
+  let json = null;
+  try { json = JSON.parse(r.out); } catch { /* none */ }
+  return { ...r, result: json };
+}
+
+// `outbox --json` ops, and `brief --json`, read in `cwd`.
+export function outboxOps(b, extra = {}, cwd) {
+  const r = rk(b, ['outbox', '--json'], tokenEnv(undefined, extra), { cwd });
+  if (r.code !== 0) throw new Error(`outbox --json exited ${r.code}: ${r.err}`);
+  return JSON.parse(r.out).ops;
+}
+export function briefJson(b, extra = {}, cwd) {
+  const r = rk(b, ['brief', '--json'], tokenEnv(undefined, extra), { cwd });
+  if (r.code !== 0) throw new Error(`brief --json exited ${r.code}: ${r.err}`);
+  return JSON.parse(r.out);
+}
+export const serverOf = (brief, name) => (brief.servers ?? []).find((s) => s.name === name);
