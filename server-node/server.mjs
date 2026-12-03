@@ -69,6 +69,7 @@ export async function startServer(config, { log = () => {} } = {}) {
   const url = `http://${host}:${port}${config.basePath}`;
   log(`rookery server listening on ${url}\n`);
   const close = () => new Promise((resolve) => {
+    app.notifier.close();
     server.close(() => { app.store.close(); resolve(); });
     server.closeAllConnections();
   });

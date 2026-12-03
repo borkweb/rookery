@@ -117,6 +117,20 @@ describe('filters and permissions', () => {
   });
 });
 
+describe('ids name a board (B1R-8)', () => {
+  test('R-LINK-6, R-ID-4: an ids entry matches only while the message is on the board it names', async () => {
+    await s.reset();
+    const a = await post('alpha', 'ids', 'on alpha');
+    const id = a.body.message.id;
+    for (const person of ['alice', 'carol']) {
+      assert.deepEqual((await pull(`ids=beta:${id}`, person)).body.events, [], person);
+      assert.deepEqual((await pull(`ids=test:beta:${id}`, person)).body.events, [], person);
+      assert.deepEqual((await pull(`ids=alpha:${id}`, person)).body.events.map((e) => e.cursor), [a.body.cursor], person);
+    }
+    assert.deepEqual((await pull(`ids=beta:${id},alpha:${id}`)).body.events.map((e) => e.cursor), [a.body.cursor]);
+  });
+});
+
 describe('long-polls', () => {
   test('R-EVT-7: a wait returns a matching event as soon as it commits', async () => {
     const h = await head();

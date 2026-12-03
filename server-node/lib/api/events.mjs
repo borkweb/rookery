@@ -11,20 +11,66 @@ import { LABEL_KEY_RE } from './messages.mjs';
 const CHANNEL_FILTER_RE = /^[a-z0-9][a-z0-9._-]{0,63}(\/[a-z0-9][a-z0-9._-]{0,63}){0,7}\/?$/;
 const TYPE_RE = /^[a-z]+(\.[a-z_]+)+$/;
 const INT_RE = /^(0|[1-9][0-9]{0,15})$/;
-const CHUNK = 500;
+// A pull scans the log in windows of SCAN_WINDOW positions, and at most MAX_SCAN positions in all (B1R-3), so one pull
+// holds the event loop for a bounded time however long the log behind its cursor is.
+export const SCAN_WINDOW = 5000;
+export const MAX_SCAN = 100000;
 
 const list = (v) => (v ? v.split(',').filter((x) => x !== '') : []);
-export const channelMatch = (channel, want) => (want.endsWith('/') ? channel === want.slice(0, -1) || channel?.startsWith(want) : channel === want);
 
 function readable(ctx, cache, board) {
   if (!cache.has(board)) cache.set(board, !!boardRow(ctx.store, board) && permissionsOf(ctx.store, board, ctx.person).read);
   return cache.get(board);
 }
 
+// The WHERE clause of a pull, every filter in SQL. Rows of a board the person cannot read come only through ids, and
+// the narrowing filters (channel, re, label) never match them, so they cannot probe hidden content.
+function filterSql(ctx, a) {
+  const where = [];
+  const params = [];
+  const select = [];
+  if (a.boards.length) { select.push(`e.board IN (${a.boards.map(() => '?').join(', ')})`); params.push(...a.boards); }
+  // An ids entry names a board and an ID; it matches only while the message is on that board (B1R-8).
+  const ids = a.ids.filter(({ board, id }) => ctx.store.get('SELECT 1 FROM messages WHERE id = ? AND board = ?', id, board)).map((x) => x.id);
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(', ');
+    select.push(`e.root_id IN (${ph})`, `e.message_id IN (${ph})`);
+    params.push(...ids, ...ids);
+  }
+  if (!select.length) return null;
+  where.push(`(${select.join(' OR ')})`);
+  if (a.types.length) { where.push(`e.type IN (${a.types.map(() => '?').join(', ')})`); params.push(...a.types); }
+  if (a.channel || a.re || a.labels.length) {
+    const open = ctx.store.all('SELECT name FROM boards').map((r) => r.name).filter((b) => permissionsOf(ctx.store, b, ctx.person).read);
+    if (!open.length) return null;
+    where.push(`e.board IN (${open.map(() => '?').join(', ')})`);
+    params.push(...open);
+  }
+  if (a.channel) {
+    if (a.channel.endsWith('/')) {
+      where.push('(e.channel = ? OR substr(e.channel, 1, ?) = ?)');
+      params.push(a.channel.slice(0, -1), [...a.channel].length, a.channel);
+    } else {
+      where.push('e.channel = ?');
+      params.push(a.channel);
+    }
+  }
+  if (a.re) { where.push('e.root_id = ?'); params.push(a.re); }
+  // R-LABEL-6: each key equals its value on the message itself (as stored right after the event) or on its root now.
+  // Label keys match ^[a-z0-9][a-z0-9_.-]{0,63}$, and the JSON path is a parameter.
+  for (const [k, v] of a.labels) {
+    where.push('e.message IS NOT NULL AND (json_extract(e.message, ?) = ? OR json_extract(m.labels, ?) = ?)');
+    params.push(`$.labels."${k}"`, v, `$."${k}"`, v);
+  }
+  return { sql: `SELECT e.* FROM events e LEFT JOIN messages m ON m.id = e.root_id WHERE e.pos > ? AND e.pos <= ? AND ${where.join(' AND ')} ORDER BY e.pos LIMIT ?`, params };
+}
+
 // One page of matching events after `after`, read in one snapshot. Applies the checks of step 9 first: a position the
 // server never reached is 400 usage (R-EVT-5); a position below the watermark of deleted events, or one whose next
-// event is older than the retention, is 410 cursor_expired (R-EVT-13).
-export function readPage(ctx, a) {
+// event is older than the retention, is 410 cursor_expired (R-EVT-13). `scanFrom` is a position at or after `after`
+// up to which the caller already knows that nothing matches: a long-poll passes the head of its last empty page, so a
+// wake scans only the new events (B1R-3).
+export function readPage(ctx, a, scanFrom = null) {
   return ctx.store.read(() => {
     const head = ctx.store.head();
     const base = Number(ctx.store.meta('base', '0'));
@@ -37,53 +83,23 @@ export function readPage(ctx, a) {
     const retention = ctx.state.limits.eventRetentionMs;
     if (first && ctx.clock.now() - Number(first.created_at) > retention) expired(`the cursor ${cursorOf(after)} is older than this server keeps events (${Math.round(retention / 86400000)} days)`);
 
-    const where = [];
-    const params = [];
-    const select = [];
-    if (a.boards.length) { select.push(`board IN (${a.boards.map(() => '?').join(', ')})`); params.push(...a.boards); }
-    if (a.ids.length) {
-      const ph = a.ids.map(() => '?').join(', ');
-      select.push(`root_id IN (${ph})`, `message_id IN (${ph})`);
-      params.push(...a.ids, ...a.ids);
-    }
-    where.push(`(${select.join(' OR ')})`);
-    if (a.types.length) { where.push(`type IN (${a.types.map(() => '?').join(', ')})`); params.push(...a.types); }
-    const sql = `SELECT * FROM events WHERE pos > ? AND ${where.join(' AND ')} ORDER BY pos LIMIT ${CHUNK}`;
+    const q = filterSql(ctx, a);
+    const start = Math.max(after, scanFrom ?? after);
     const cache = new Map(a.boards.map((b) => [b, true]));
-    const rootLabels = new Map();
-    const labelsOfRoot = (id) => {
-      if (!rootLabels.has(id)) {
-        const r = ctx.store.get('SELECT labels FROM messages WHERE id = ?', id);
-        rootLabels.set(id, r ? JSON.parse(r.labels) : {});
-      }
-      return rootLabels.get(id);
-    };
     const out = [];
-    let from = after;
-    for (;;) {
-      const rows = ctx.store.all(sql, from, ...params);
-      for (const r of rows) {
-        const open = readable(ctx, cache, r.board);
-        if (!open && !(a.ids.includes(r.root_id) || a.ids.includes(r.message_id))) continue;
-        // On a board the person cannot read, the narrowing filters never match, so they cannot probe hidden content.
-        if (a.channel && !(open && r.channel && channelMatch(r.channel, a.channel))) continue;
-        if (a.re && !(open && r.root_id === a.re)) continue;
-        if (a.labels.length) {
-          if (!open || r.message === null) continue;
-          const own = JSON.parse(r.message).labels;
-          const root = labelsOfRoot(r.root_id);
-          if (!a.labels.every(([k, v]) => own[k] === v || root[k] === v)) continue;
-        }
-        out.push(eventOf(ctx, r, { readable: open }));
-        if (out.length > a.limit) break;
-      }
-      if (out.length > a.limit || rows.length < CHUNK) break;
-      from = Number(rows.at(-1).pos);
+    let from = start;
+    while (q && from < head && out.length <= a.limit) {
+      const to = Math.min(head, from + SCAN_WINDOW);
+      for (const r of ctx.store.all(q.sql, from, to, ...q.params, a.limit + 1 - out.length)) out.push(eventOf(ctx, r, { readable: readable(ctx, cache, r.board) }));
+      from = to;
+      if (from - start >= MAX_SCAN) break;
     }
     if (out.length > a.limit) {
       const events = out.slice(0, a.limit);
       return { events, cursor: events.at(-1).cursor, more: true };
     }
+    // The scan stopped at MAX_SCAN before the head: resume from where it stopped.
+    if (q && from < head) return { events: out, cursor: cursorOf(from), more: true };
     return { events: out, cursor: cursorOf(head), more: false };
   });
 }
@@ -103,12 +119,13 @@ export const routes = [
     },
     args(ctx, { query: q }) {
       const boards = [...new Set(list(q.get('boards')))];
-      const ids = [...new Set(list(q.get('ids')).map((ref) => {
+      const seen = new Set();
+      const ids = list(q.get('ids')).map((ref) => {
         const parts = ref.split(':');
         if ((parts.length !== 2 && parts.length !== 3) || !MESSAGE_ID_RE.test(parts.at(-1)) || !BOARD_RE.test(parts.at(-2))) usage(`ids takes qualified message IDs: ${JSON.stringify(ref.slice(0, 80))}`, 'send <server>:<board>:<id> or <board>:<id>');
         if (parts.length === 3 && parts[0] !== ctx.state.serverName) fail('cross_server_reference', `${ref} names another server`, `references stay on server ${ctx.state.serverName}`);
-        return parts.at(-1);
-      }))];
+        return { board: parts.at(-2), id: parts.at(-1) };
+      }).filter(({ board, id }) => !seen.has(`${board}:${id}`) && seen.add(`${board}:${id}`));
       if (!boards.length && !ids.length) usage('GET /events needs boards or ids', 'send boards=<a,b> or ids=<server:board:id>');
       const types = list(q.get('types'));
       for (const t of types) if (!TYPE_RE.test(t)) usage(`invalid event type ${JSON.stringify(t.slice(0, 80))}`);
@@ -139,18 +156,20 @@ export const routes = [
     },
     async run(ctx, a) {
       let page = readPage(ctx, a);
-      if (page.events.length || a.wait <= 0) return { status: 200, body: page };
-      // R-EVT-7: hold the request until a matching event commits or min(wait, maxWaitMs) passes, in real time.
+      if (page.events.length || page.more || a.wait <= 0) return { status: 200, body: page };
+      // R-EVT-7: hold the request until a matching event commits or min(wait, maxWaitMs) passes, in real time. Each wake
+      // scans only past the head of the last empty page; `after` still decides the 410 checks.
       const deadline = Date.now() + a.wait;
       for (;;) {
         const left = deadline - Date.now();
         if (left <= 0) break;
         const why = await ctx.app.notifier.wait(left, ctx.signal);
-        if (why === 'abort') break;
-        page = readPage(ctx, a);
-        if (page.events.length) return { status: 200, body: page };
+        // The client left, or the server is closing: answer with the last page and read nothing more.
+        if (why === 'abort') return { status: 200, body: page };
+        page = readPage(ctx, a, posOf(page.cursor));
+        if (page.events.length || page.more) return { status: 200, body: page };
       }
-      return { status: 200, body: readPage(ctx, a) };
+      return { status: 200, body: readPage(ctx, a, posOf(page.cursor)) };
     },
   },
   {

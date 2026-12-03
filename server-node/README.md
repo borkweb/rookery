@@ -156,6 +156,12 @@ therefore runs writes one after another, and each write's checks and changes are
 The HTTP server takes requests concurrently, so `POST /test/hold` and long-polls wait without holding the store
 (R-TEST-9): 16 holds of 2 s answer together. A long-poll is woken right after a commit that emitted events.
 
+A pull runs every filter (`boards`, `ids`, `types`, `channel`, `re`, `label`) in SQL, and scans the log in windows of
+5,000 positions, at most 100,000 positions per pull (`lib/api/events.mjs`). A waiting long-poll that wakes scans only
+the events after the head of its last empty page, so 100 waiters over a long log cost little per commit
+(`test_longpoll_load.mjs`). When a pull reaches the 100,000-position cap before the head, it answers with the events it
+found, `more: true`, and a cursor at the position where it stopped, so the client continues without a gap.
+
 A second process on the same store waits up to `busy_timeout` (5 s) for the write lock; past that, the request gets
 `503 unavailable` with `Retry-After: 1`. Run one server process for each store.
 
