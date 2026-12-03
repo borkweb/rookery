@@ -267,31 +267,31 @@
   {
    "rule": "R-ID-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-ID-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-ID-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-ID-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-ID-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -301,7 +301,7 @@
   {
    "rule": "R-MSG-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -375,7 +375,7 @@
   {
    "rule": "R-MSG-14",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
