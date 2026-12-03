@@ -19,8 +19,9 @@ const value = (i) => `${i}`.padEnd(256, 'v');
 const CONDITIONS = Object.fromEntries(Array.from({ length: MAX_CONDITIONS }, (_, i) => [`k${i}`, value(i)]));
 const SCAN_LABELS = Object.fromEntries(Object.entries(CONDITIONS).slice(0, -1));
 const LIMIT_MS = 250; // the answer and the GET /meta beside it
-// A request whose body is near the 16 MiB limit: parsing and storing it takes 0.2 to 0.5 s on any route (see the
-// README, "Schema patterns"), so the GET /meta beside it waits as long.
+// A request whose body is near the 16 MiB limit. A complete with two 8 MB proof strings takes about 300 ms, and the
+// GET /meta beside it about 250 ms, over LIMIT_MS: this looser limit is a departure that waits for a ruling (see the
+// README, "Resource bounds"). A post with a block of the same size takes as long or longer.
 const BODY_LIMIT_MS = 1000;
 const URL_PROOF = [{ kind: 'url', url: 'https://ci.example.test/1' }];
 const T0 = Date.parse('2030-01-01T00:00:00.000Z'); // the reset clock

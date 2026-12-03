@@ -186,8 +186,15 @@ steps to leave the disk:
   to its 4 MB autocheckpoint size. A claim made without an Idempotency-Key has no raw token in the store, and its end
   runs no checkpoint.
 
-A crash while a claim lasts leaves its raw token on disk in the `-wal` file or the database file, until a later
-transaction drops it. A crash after the claim ended leaves no raw token: the checkpoint ran before the write answered.
+A process crash (tested with SIGKILL) while a claim lasts leaves its raw token on disk in the `-wal` file or the
+database file, until a later transaction drops it. A process crash after a write that recorded the claim's end leaves
+no raw token: the checkpoint ran before the write answered. Power loss is not tested.
+
+A claim whose lease lapsed has ended for every read (R-LEASE-1), but its raw token stays in `idem.raw_token`, in the
+database file or the `-wal` file, until its lapse is recorded: by the next write to its board, or by a waiting pull
+that covers the board (R-LEASE-2, R-LEASE-5). No timer records a lapse (R-LEASE-8), so on a board that nobody writes
+to or waits on, a lapsed claim's token stays on disk for as long as the board stays idle.
+
 The filesystem may keep the old blocks of a truncated or overwritten file; this server does not reach below the
 filesystem. Tests: `test_tasks.mjs`, "after each way a claim ends, neither the store file nor its -wal file holds the
 raw claim token", and "after a SIGKILL that follows a claim end, the store files hold no raw claim token". Each reads
@@ -353,7 +360,7 @@ within 250 ms):
 | Labels of a message | no count: R-LABEL-1 limits a key to 64 characters and a value to 256 bytes, and the body to 16 MiB limits the rest | | see "Labels of a message" |
 | Lease values | clamped to `minLeaseMs` and `maxLeaseMs` (a checkout to `maxCheckoutLeaseMs`) (R-LEASE-4) | clamped | |
 | Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
-| Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 296 to 314 ms, `GET /meta` beside it 244 to 261 ms (3 runs), so over the 250 ms of the other rows; a read of that thread: 93 ms. The test holds these to 1 s, the cost of a body near 16 MiB on any route (see "Schema patterns") |
+| Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 296 to 314 ms, `GET /meta` beside it 244 to 261 ms (3 runs), so over the 250 ms of the other rows; a read of that thread: 93 ms. The test holds these two to 1 s, a departure from the 250 ms of the other rows that waits for a ruling. For comparison, a post with one block holding the same two strings under a user schema takes 481 to 1,106 ms, with `GET /meta` beside it at 416 to 1,034 ms (3 runs of a probe), so the complete costs no more than such a body on the post route |
 
 How each is kept bounded:
 
