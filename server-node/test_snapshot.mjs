@@ -3,8 +3,11 @@
 // cases; these pin the parts that would let a wrong server pass them by luck: the order across roots and replies, a
 // token after its message is deleted or moved, a lapsed claim, the claim token, stubs and the check order.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import { CONTROL, testServer } from './testkit.mjs';
+import { hashToken } from './lib/config.mjs';
+import { CONTROL, HERE, ROOT, testServer } from './testkit.mjs';
 
 let s;
 before(async () => { s = await testServer(); });
@@ -32,6 +35,18 @@ async function pages(board = 'alpha', limit = 1, person = 'bob') {
   throw new Error('the snapshot did not end');
 }
 const ids = (ps) => ps.flatMap((p) => p.messages.map((m) => m.id));
+
+// Validates [schema, instance] pairs with ci/check_shapes.py, as test_writes.mjs does. null when uv is not installed;
+// in CI (CI=true) a missing uv fails instead.
+function checkShapes(cases) {
+  const r = spawnSync('uv', ['run', '--quiet', '--with', 'jsonschema>=4.23,<5', 'python', '-B', '-I', join(HERE, 'ci', 'check_shapes.py'), join(ROOT, 'spec', 'schemas')], { input: JSON.stringify(cases), encoding: 'utf8', timeout: 120000 });
+  if (r.error?.code === 'ENOENT') {
+    assert.notEqual(process.env.CI, 'true', 'uv is not installed, and CI must run the contract schema check: set up uv in the job');
+    return null;
+  }
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
 
 describe('pages (R-SNAP-1, R-SNAP-2)', () => {
   test('R-SNAP-1, R-SNAP-2: a snapshot pages the undeleted messages, roots and replies, in insertion order, and leaves out a deleted one', async () => {
@@ -187,6 +202,7 @@ describe('records (R-SNAP-4)', () => {
     assert.match(claim.token, /^[0-9a-f]{32}$/);
     let r = await snap('alpha');
     assert.equal(r.text.includes(claim.token), false, 'no claim token in the body');
+    assert.equal(r.text.includes(hashToken(claim.token)), false, 'no token hash in the body');
     assert.equal(r.body.tasks[0].task.state, 'claimed');
     assert.equal(r.body.tasks[0].task.claim.by, 'alice');
     assert.deepEqual(r.body.tasks[0].task, (await as('bob', 'GET', `/boards/alpha/messages/${t}`)).body.task);
@@ -219,9 +235,30 @@ describe('records (R-SNAP-4)', () => {
   });
 });
 
-test('R-SNAP-5: meta lists board-snapshot, and the snapshot is served', async () => {
+test('R-SNAP-5: meta lists board-snapshot, and each page validates against snapshotPage', async (t) => {
   const meta = (await as('alice', 'GET', '/meta')).body;
   assert.ok(meta.capabilities.includes('board-snapshot'));
   assert.equal(meta.contract.current, '0.4.0');
-  assert.equal((await snap('alpha')).status, 200);
+  const target = await post('target');
+  const t1 = (await as('alice', 'POST', '/boards/beta/tasks', { channel: 's', text: 'T' })).body.message.id;
+  assert.equal((await as('carol', 'POST', `/boards/beta/tasks/${t1}/claim`, { leaseMs: 60000 })).status, 200);
+  await reply(t1, 'R', 'beta');
+  assert.equal((await as('alice', 'POST', `/boards/beta/messages/${t1}/links`, { to: `alpha:${target}` })).status, 201);
+  await post('last', 'beta');
+  const pagesOf = async (person) => {
+    const first = (await snap('beta', 'limit=2', person)).body;
+    const rest = (await snap('beta', `limit=2&after=${first.next}`, person)).body;
+    assert.equal(first.more, true);
+    assert.equal(rest.more, false);
+    return [first, rest];
+  };
+  const [stub, full] = [await pagesOf('carol'), await pagesOf('bob')];
+  assert.equal(stub[0].links[0].target.stub, true);
+  assert.equal(full[0].links[0].target.stub, false);
+  assert.equal(stub[0].tasks[0].task.state, 'claimed');
+  const results = checkShapes([...stub, ...full].map((p) => ['envelopes.schema.json#/$defs/snapshotPage', p]));
+  if (results === null) return void t.skip('uv is not installed, so the contract schemas were not checked');
+  assert.deepEqual(results, [[], [], [], []], JSON.stringify(results));
+  const broken = checkShapes([['envelopes.schema.json#/$defs/snapshotPage', { ...stub[0], next: undefined }], ['envelopes.schema.json#/$defs/snapshotPage', { ...stub[1], next: stub[0].next }]].map(([s, p]) => [s, JSON.parse(JSON.stringify(p))]));
+  assert.ok(broken.every((errs) => errs.length > 0), `a page with more and next out of step passed: ${JSON.stringify(broken)}`);
 });
