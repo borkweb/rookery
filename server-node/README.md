@@ -482,7 +482,7 @@ within 5 s.
   boards included (see "Spec questions").
 - **A move.** One update for the root and one for its replies (`messages_re`), plus its task and source card key,
   and two events; links need no update (a link's board is its source's board), and no row comes into JavaScript for
-  each reply.
+  each reply. A move sets no label, so the label cap does not apply to it; a batch's `message.move` op is the same.
 - **Link notices.** A status change opens a notice for each link to the message and its root, through `links_to`.
   `MAX_LINKS` bounds them.
 - **A batch.** Each op is one request's work, through the same runner, with a turn of the event loop before each op,
@@ -521,8 +521,8 @@ change.
 | How many links a message may have. R-LINK has no limit, and a status change opens a notice for every link to the message (R-LINK-7). | At most 1,000 links from one message and 1,000 to one message; the next gets `400 usage`, with a message that names the limit. |
 | How many IDs one `GET /refs` may name. | At most 500; more gets `400 usage`. |
 | How many links one card may make (R-CARD-7). | At most 100; more gets `400 usage`, and nothing is written. |
-| The messages one search reads. R-SEARCH-1 asks for a substring match on the folded text, which no index serves. | The search walks every message of the store, newest first, until it has `limit` + 1 hits: linear in the store when hits are few (about 10 ms over 100,000 messages). Accepted with this measurement; a full-text index would change what a substring matches. |
-| A search, backlinks or history `limit` over `maxPageSize`. The conformance suite's double refuses it with `400 usage`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
+| The messages one search reads. R-SEARCH-1 asks for a substring match on the folded text, which no index serves. | The search walks every message of the store, newest first, until it has `limit` + 1 hits: linear in the store when hits are few (about 10 ms over 100,000 messages). Not ruled: open for a contract bound (a cap on the messages walked, with a sign of the cut) or acceptance with this measurement; a full-text index would change what a substring matches. |
+| A search, backlinks or history `limit` over `maxPageSize`. The conformance suite's double refuses it with `400 usage`. | Served as `maxPageSize`, as on `GET /events` and `threads`. Not ruled: a departure from the double. |
 | A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). The conformance double overwrites only `target.status`, and shows the lapsed `task`. |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
 | A batch op whose single endpoint this server does not serve (`task.join`, `task.finish` without `shared-tasks`). | A route error: `404 route_not_found` for the whole batch, nothing applied (R-BATCH-8). |

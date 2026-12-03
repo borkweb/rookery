@@ -75,6 +75,9 @@ describe('the batch (R-BATCH)', () => {
     const r = await batch([post('claude:a', 'same'), post('Bad Agent', 'same'), post(null, 'same'), post('claude:a', 'same')], { agent: 'codex:zz' });
     assert.deepEqual(outcomes(r), [[201, null], [400, 'invalid_profile'], [201, null], [200, null]]);
     assert.deepEqual([r.body.results[0].result.message.by, r.body.results[2].result.message.by, r.body.results[3].result.replayed], ['alice/claude:a', 'alice', true]);
+    const bad = await batch([post(null, 'header')], { agent: 'Bad Agent' });
+    assert.deepEqual([bad.status, ...outcomes(bad)], [200, [201, null]], 'the batch\'s own invalid Rookery-Agent is ignored, not refused');
+    assert.equal(bad.body.results[0].result.message.by, 'alice');
   });
 
   test('R-VER-9, R-BATCH-7: an old version or more than maxBatchOps ops refuses the whole batch and applies nothing', async () => {
