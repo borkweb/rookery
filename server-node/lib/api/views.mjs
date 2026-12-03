@@ -4,7 +4,7 @@ import { simpleFold } from '../../../client/lib/casefold.mjs';
 import { BOARD_RE } from '../config.mjs';
 import { fail, usage } from '../errors.mjs';
 import { linkOf, targetOf } from '../links.mjs';
-import { assertNotMoved, boardRow, CURSOR_RE, cursorOf, eventOf, messageRow, messageRows, permissionsOf, posOf, qualify } from '../model.mjs';
+import { assertNotMoved, boardRow, CURSOR_RE, cursorOf, eventOf, messageRow, messageRows, notHiddenSql, permissionsOf, posOf, qualify, visibleRow } from '../model.mjs';
 import { pageLimit, pageStart, pageToken } from '../pages.mjs';
 import { sharedStateAt } from '../shared.mjs';
 import { needTask, taskRow, viewMessage } from '../tasks.mjs';
@@ -76,7 +76,7 @@ function history(ctx, a) {
 function backlinks(ctx, a) {
   return ctx.store.read(() => {
     const cursor = cursorOf(ctx.store.head());
-    const row = a.id ? messageRow(ctx.store, a.id) : null;
+    const row = a.id ? visibleRow(ctx, a.id) : null;
     assertNotMoved(ctx, row, ctx.board);
     if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
     const after = a.page === null ? 0 : pageStart(ctx.store, 'backlinks', row.id, a.page);
@@ -100,8 +100,9 @@ function search(ctx, a) {
     const cursor = cursorOf(ctx.store.head());
     const boards = a.boards ?? ctx.store.all('SELECT name FROM boards ORDER BY seq').map((r) => r.name).filter((b) => permissionsOf(ctx.store, b, ctx.person).read);
     if (!boards.length) return { status: 200, body: { hits: [], next: null, cursor } };
-    const where = [`board IN (${boards.map(() => '?').join(', ')})`, 'deleted = 0', 'instr(text_fold, ?) > 0'];
-    const params = [...boards, simpleFold(a.q)];
+    // R-SHARE-15 (8): a reply hidden from this reader is no hit.
+    const where = [`board IN (${boards.map(() => '?').join(', ')})`, 'deleted = 0', 'instr(text_fold, ?) > 0', notHiddenSql('messages.id')];
+    const params = [...boards, simpleFold(a.q), ctx.person, ctx.person];
     if (a.channel) {
       if (a.channel.endsWith('/')) {
         where.push('(channel = ? OR substr(channel, 1, ?) = ?)');

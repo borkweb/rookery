@@ -7,7 +7,7 @@ import { simpleFold } from '../../../client/lib/casefold.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
 import { checkLabelCap, defineLabel, hasLabel, labelSql, setLabels, unsetLabel } from '../labels.mjs';
-import { assertNotMoved, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, messageRows, newMessageId, permissionsOf, qualify, SEGMENT_RE } from '../model.mjs';
+import { assertNotMoved, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, messageRows, newMessageId, notHiddenSql, permissionsOf, qualify, SEGMENT_RE, visibleRow } from '../model.mjs';
 import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
@@ -168,7 +168,7 @@ export function parsePathId(ctx, raw, board) {
 
 // Step 9: the target message, on this board. A reference to another board of this server is not found here.
 function needMessage(ctx, a) {
-  const row = a.id ? messageRow(ctx.store, a.id) : null;
+  const row = a.id ? visibleRow(ctx, a.id) : null;
   assertNotMoved(ctx, row, ctx.board);
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   return row;
@@ -231,9 +231,11 @@ const writeResult = (ctx, row, pos) => ({ status: 200, body: { ref: qualify(ctx,
 const byPath = (op) => (ctx, a) => ({ kind: op, target: a.id ?? '' });
 
 // One thread summary of the channel read (R-MSG-10), with the task of a task root.
+// R-SHARE-15 (2): replies hidden from the reader count out of replyCount and lastReplyAt.
 function summaryOf(ctx, row, now) {
-  const n = Number(ctx.store.get('SELECT COUNT(*) AS n FROM messages WHERE re = ?', row.id).n);
-  const last = n ? ctx.store.get('SELECT created_at FROM messages WHERE re = ? ORDER BY seq DESC LIMIT 1', row.id) : null;
+  const visible = notHiddenSql('messages.id');
+  const n = Number(ctx.store.get(`SELECT COUNT(*) AS n FROM messages WHERE re = ? AND ${visible}`, row.id, ctx.person, ctx.person).n);
+  const last = n ? ctx.store.get(`SELECT created_at FROM messages WHERE re = ? AND ${visible} ORDER BY seq DESC LIMIT 1`, row.id, ctx.person, ctx.person) : null;
   const v = rootView(ctx, row, now);
   const out = { message: v.message, replyCount: n, lastReplyAt: last ? iso(Number(last.created_at)) : null };
   if (v.task) out.task = v.task;
@@ -268,10 +270,11 @@ export const routes = [
     run(ctx, a) {
       return ctx.store.read(() => {
         const cursor = cursorOf(ctx.store.head());
-        const row = a.id ? messageRow(ctx.store, a.id) : null;
+        const row = a.id ? visibleRow(ctx, a.id) : null;
         assertNotMoved(ctx, row, ctx.board);
         if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
-        const replies = row.re ? [] : messageRows(ctx.store, 'SELECT * FROM messages WHERE re = ? ORDER BY seq', row.id).map(messageOf);
+        // R-SHARE-15 (2): a reply hidden from this reader is not among the replies.
+        const replies = row.re ? [] : messageRows(ctx.store, `SELECT * FROM messages WHERE re = ? AND ${notHiddenSql('messages.id')} ORDER BY seq`, row.id, ctx.person, ctx.person).map(messageOf);
         const v = rootView(ctx, row, ctx.clock.now());
         const body = { ref: qualify(ctx, ctx.board, row.id), message: v.message, replies };
         if (v.task) body.task = v.task;
@@ -518,7 +521,13 @@ export const routes = [
     perm: 'read',
     run(ctx) {
       const rows = ctx.store.all('SELECT channel, COUNT(*) AS n FROM messages WHERE board = ? GROUP BY channel ORDER BY channel', ctx.board);
-      return { status: 200, body: { channels: rows.map((r) => ({ channel: r.channel, count: Number(r.n) })) } };
+      // R-SHARE-15 (2): the replies hidden from this reader count out, from the board's hidden_replies rows only.
+      const hidden = new Map(ctx.store.all(
+        'SELECT m.channel AS channel, COUNT(*) AS n FROM hidden_replies h JOIN messages m ON m.id = h.id WHERE h.board = ? AND h.author_person <> ? AND h.owner_person <> ? GROUP BY m.channel',
+        ctx.board, ctx.person, ctx.person,
+      ).map((r) => [r.channel, Number(r.n)]));
+      const channels = rows.map((r) => ({ channel: r.channel, count: Number(r.n) - (hidden.get(r.channel) ?? 0) }));
+      return { status: 200, body: { channels } };
     },
   },
 ];

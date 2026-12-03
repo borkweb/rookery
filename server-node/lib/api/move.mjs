@@ -6,7 +6,7 @@
 // no label is set, so the label cap is not touched. Earlier events stay on the old board's stream (R-MOVE-1).
 import { fail, usage } from '../errors.mjs';
 import { labelOf } from '../labels.mjs';
-import { assertNotMoved, boardRow, cursorOf, emit, messageRow, permissionsOf, qualify } from '../model.mjs';
+import { assertNotMoved, boardRow, cursorOf, emit, messageRow, permissionsOf, qualify, visibleRow } from '../model.mjs';
 import { isShared } from '../shared.mjs';
 import { rootView, stateAt, taskRow } from '../tasks.mjs';
 import { checkIfRevision, checkRevision, parsePathId } from './messages.mjs';
@@ -16,7 +16,7 @@ const PERSON_SQL = "CASE instr(by, '/') WHEN 0 THEN by ELSE substr(by, 1, instr(
 
 function move(ctx, a) {
   // Step 9: the message on this board, deleted or not.
-  const row = a.id ? messageRow(ctx.store, a.id) : null;
+  const row = a.id ? visibleRow(ctx, a.id) : null;
   assertNotMoved(ctx, row, ctx.board);
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   const source = row.re ? null : labelOf(ctx.store, row.seq, 'rookery.source');

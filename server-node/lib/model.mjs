@@ -99,6 +99,20 @@ export function emit(ctx, { type, board, payload = {}, row = null, actor = ctx.a
   return pos;
 }
 
+// R-SHARE-15: whether the message is a result reply of a blind shared task that `person` may not see: it has a
+// hidden_replies row, and neither the task owner's person nor the result author's person is the reader. A reply that
+// is hidden stays hidden for as long as it exists (DEFAULT D-83). One primary-key probe.
+export const hiddenFor = (store, id, person) => !!store.get('SELECT 1 FROM hidden_replies WHERE id = ? AND author_person <> ? AND owner_person <> ?', id, person ?? '', person ?? '');
+
+// The SQL form of "not hidden from the reader" for a message ID column. It takes the reader's person twice.
+export const notHiddenSql = (col) => `NOT EXISTS (SELECT 1 FROM hidden_replies h WHERE h.id = ${col} AND h.author_person <> ? AND h.owner_person <> ?)`;
+
+// A step-9 lookup of a message by ID as this reader sees it: a hidden reply is no message (R-SHARE-15 (3)).
+export function visibleRow(ctx, id) {
+  const row = messageRow(ctx.store, id);
+  return row && row.re && hiddenFor(ctx.store, row.id, ctx.person) ? null : row;
+}
+
 // Whether a message's thread left `board` by a move (R-MOVE-4). A move records the root only; a reply goes with it.
 export const movedFrom = (store, row, board) => !!store.get('SELECT 1 FROM moved WHERE id = ? AND board = ?', row.re ?? row.id, board);
 
@@ -127,7 +141,11 @@ function noticeCheck(ctx, id) {
 // in place of the message, and an empty payload (R-LINK-6).
 export function eventOf(ctx, r, { readable }) {
   const e = { cursor: cursorOf(r.pos), type: r.type, createdAt: iso(Number(r.created_at)), board: r.board, actor: r.actor };
-  if (readable) {
+  // R-SHARE-15 (4): every event of a hidden reply carries the reply's stub, as an unreadable board's events do.
+  if (readable && r.message_id !== null && r.message_id !== r.root_id && hiddenFor(ctx.store, r.message_id, ctx.person)) {
+    e.payload = {};
+    e.stub = { ref: qualify(ctx, r.board, r.message_id), board: r.board, id: r.message_id, status: 'message', stub: true };
+  } else if (readable) {
     e.payload = JSON.parse(r.payload);
     if (r.message !== null) e.message = JSON.parse(r.message);
   } else {

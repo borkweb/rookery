@@ -3,10 +3,12 @@
 // Who may read a file (R-FILE-5): a person who uploaded it, or one who reads a board that holds a message attaching it.
 // A reference counts only while its message is on that board and not deleted, so the check joins messages: a delete
 // empties the attachments and ends the grant, and a move (B4) carries it to the new board. A person who may not read a
-// file gets the same answer as for a file the server does not hold, so no answer shows whether a file exists.
+// file gets the same answer as for a file the server does not hold, so no answer shows whether a file exists. A
+// reference from a reply hidden from the person does not count (R-SHARE-15 (7)).
 import { createHash } from 'node:crypto';
 import { ApiError, fail, usage } from '../errors.mjs';
 import { iso } from '../clock.mjs';
+import { notHiddenSql } from '../model.mjs';
 
 export const MAX_FILE_BYTES = 26214400;
 const SHA_RE = /^[0-9a-f]{64}$/;
@@ -18,8 +20,9 @@ export function mayReadFile(store, person, sha) {
     `SELECT 1 FROM file_refs r JOIN messages m ON m.id = r.message_id
      WHERE r.sha256 = ? AND m.deleted = 0
        AND EXISTS (SELECT 1 FROM grants g WHERE g.board = m.board AND g.perm = 'read' AND (g.person = ? OR g.person = '*'))
+       AND ${notHiddenSql('m.id')}
      LIMIT 1`,
-    sha, person,
+    sha, person, person ?? '', person ?? '',
   );
 }
 

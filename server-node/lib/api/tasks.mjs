@@ -5,7 +5,7 @@
 import { checkLabelCap, hasLabel, labelSql, pairId, setLabels } from '../labels.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
-import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
+import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify, visibleRow } from '../model.mjs';
 import { machineOf, MAX_ATTACHMENTS, prepareProof, checkProofList } from '../proof.mjs';
 import {
   ACTOR_RE, assertClaimable, assertHolder, assertNotFinished, assertTaskOwner, checkNeeds, claimInTx, clampLease, endClaim,
@@ -161,7 +161,7 @@ function createTask(ctx, a) {
   // Task create order: proof_unverified, invalid_needs, invalid_card, then task_waiting for claim: true.
   let root = null;
   if (a.root) {
-    root = messageRow(ctx.store, a.root);
+    root = visibleRow(ctx, a.root);
     if (!root || root.board !== ctx.board) fail('message_not_found', `no message ${a.root} on ${ctx.board}`, 'check the id');
     // R-IDEM-8: a root that is already a task returns that task, whatever the key.
     if (taskRow(ctx.store, root.id)) {

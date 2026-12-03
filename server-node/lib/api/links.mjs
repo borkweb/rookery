@@ -1,7 +1,7 @@
 // links.mjs — the link routes (R-LINK-1 to R-LINK-9), link notices' resolve (R-INBOX-10) and GET /refs (R-LINK-5).
 import { fail, usage } from '../errors.mjs';
 import { addLink, LINK_ID_RE, linkOf, linkRow, linksFrom, parseRef, refTarget, targetOf } from '../links.mjs';
-import { assertNotMoved, cursorOf, emit, messageRow, permissionsOf } from '../model.mjs';
+import { assertNotMoved, cursorOf, emit, permissionsOf, visibleRow } from '../model.mjs';
 import { personOf } from '../tasks.mjs';
 import { checkText, parsePathId } from './messages.mjs';
 
@@ -9,7 +9,7 @@ const source = (ctx, input) => ({ id: parsePathId(ctx, input.params.id, ctx.boar
 
 // Step 9: the source message on this board, deleted or not (409 message_moved for the board it left).
 function sourceRow(ctx, a) {
-  const row = a.id ? messageRow(ctx.store, a.id) : null;
+  const row = a.id ? visibleRow(ctx, a.id) : null;
   assertNotMoved(ctx, row, ctx.board);
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   return row;
@@ -143,7 +143,7 @@ export const routes = [
       return ctx.store.read(() => {
         const cursor = cursorOf(ctx.store.head());
         const readable = new Map();
-        const refs = a.refs.map((ref) => targetOf(ctx, refTarget(ctx, ref, { moved: 'follow' }), ctx.person, { readable }));
+        const refs = a.refs.map((ref) => targetOf(ctx, refTarget(ctx, ref, { moved: 'follow', hidden: 'stub' }), ctx.person, { readable }));
         return { status: 200, body: { refs, cursor } };
       });
     },

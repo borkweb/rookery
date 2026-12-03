@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { iso } from './clock.mjs';
 import { fail, usage } from './errors.mjs';
 import { hasLabel, labelOf } from './labels.mjs';
-import { assertNotMoved, MESSAGE_ID_RE, messageRow, movedFrom, permissionsOf, qualify, SEGMENT_RE } from './model.mjs';
+import { assertNotMoved, hiddenFor, MESSAGE_ID_RE, messageRow, movedFrom, permissionsOf, qualify, SEGMENT_RE } from './model.mjs';
 import { stateAt, taskOf, taskRow, viewMessage } from './tasks.mjs';
 
 export const LINK_ID_RE = /^lnk_[0-9a-z]{8,64}$/;
@@ -32,8 +32,11 @@ export function parseRef(ctx, raw, board, what = 'a message reference') {
 
 // The message a reference names, deleted or not: 409 message_moved for the board it left, 404 message_not_found when
 // there is none on that board. A reference with no board takes the message on any board (GET /refs, R-MOVE-5).
-export function refTarget(ctx, ref, { moved = 'refuse' } = {}) {
-  const row = messageRow(ctx.store, ref.id);
+// A reply hidden from the reader (R-SHARE-15) is not found, as for a link add (brief ruling 11), unless `hidden` is
+// 'stub': GET /refs then gives its stub (R-SHARE-15 (5)).
+export function refTarget(ctx, ref, { moved = 'refuse', hidden = 'refuse' } = {}) {
+  const found = messageRow(ctx.store, ref.id);
+  const row = found && hidden === 'refuse' && found.re && hiddenFor(ctx.store, found.id, ctx.person) ? null : found;
   if (row && ref.board !== null && row.board !== ref.board) {
     if (moved === 'follow' && movedFrom(ctx.store, row, ref.board)) return row;
     assertNotMoved(ctx, row, ref.board);
@@ -58,6 +61,8 @@ export function targetOf(ctx, row, person, opts = {}) {
   const { recorded = false, readable = new Map() } = opts;
   const out = { ref: qualify(ctx, row.board, row.id), board: row.board, id: row.id, status: statusOf(ctx, row, { recorded }) };
   if (opts.stub || !canRead(ctx, person, row.board, readable)) return { ...out, stub: true };
+  // R-SHARE-15 (5): a reply hidden from this reader is a stub with status message, as its events show it.
+  if (row.re && hiddenFor(ctx.store, row.id, person)) return { ...out, status: 'message', stub: true };
   const t = row.re ? null : taskRow(ctx.store, row.id);
   out.stub = false;
   out.kind = t ? 'task' : hasLabel(ctx.store, row.seq, 'rookery.card') ? 'card' : 'message';

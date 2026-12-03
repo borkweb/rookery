@@ -14,7 +14,7 @@
 // read one at a time, so a page that ends early builds one message past its end, not limit of them; one root's links
 // are at most MAX_LINKS slim links (see the README, "Resource bounds").
 import { linkOf, linksFrom } from '../links.mjs';
-import { cursorOf, messageOf, messageRows, qualify } from '../model.mjs';
+import { cursorOf, messageOf, messageRows, notHiddenSql, qualify } from '../model.mjs';
 import { pageLimit, pageStart, pageToken } from '../pages.mjs';
 import { rootView } from '../tasks.mjs';
 
@@ -43,7 +43,8 @@ export const routes = [
       return ctx.store.read(() => {
         const cursor = cursorOf(ctx.store.head());
         const now = ctx.clock.now();
-        const seqs = ctx.store.all('SELECT seq FROM messages WHERE board = ? AND deleted = 0 AND seq > ? ORDER BY seq LIMIT ?', ctx.board, a.after, a.limit + 1).map((r) => Number(r.seq));
+        // R-SHARE-15 (10): a reply hidden from this reader is not in messages; page sizes count after hiding.
+        const seqs = ctx.store.all(`SELECT seq FROM messages WHERE board = ? AND deleted = 0 AND seq > ? AND ${notHiddenSql('messages.id')} ORDER BY seq LIMIT ?`, ctx.board, a.after, ctx.person, ctx.person, a.limit + 1).map((r) => Number(r.seq));
         const messages = [];
         const tasks = [];
         const links = [];

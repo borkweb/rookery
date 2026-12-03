@@ -355,7 +355,7 @@ A person may read a file when they uploaded it, or when they read a board that h
 check joins the attaching message (`file_refs` to `messages`), so the grant holds only while the message is on that
 board and not deleted: a delete empties the attachments and ends it. A person who may not read a file gets the answer
 of a file the server does not hold: `422 proof_missing_file` on an attachment, `404 route_not_found` on `GET` and
-`HEAD`.
+`HEAD`. A reference from a reply hidden from the person (R-SHARE-15 item (7)) does not count.
 
 ## Resource bounds (B3)
 
@@ -565,8 +565,10 @@ lapsed claim reads `ready` and no token or hash appears (R-SNAP-4). A link goes 
 for a board the reader cannot read (R-SNAP-6). A page is full at `limit` messages or before its body would pass 4 MiB
 (`PAGE_BYTES`, R-SNAP-7): each message's records (the message, and for a root its task view and links) are built and
 measured before they are added, against the envelope with the longest token, so a page that ends early builds one
-message past its end, and always holds one message. R-SHARE-15's item (10) has nothing to hide here yet: server-node serves no shared
-tasks (S-1). A page writes nothing, and records no lapse (R-MSG-13).
+message past its end, and always holds one message. R-SHARE-15's item (10): a reply hidden from the reader is left out
+of `messages` by the page's own read (so sizes count after hiding), a task record lists a hidden result as
+`{by, epoch, at, hidden: true}`, and a slim target that names a hidden reply is its stub. A page writes nothing, and
+records no lapse (R-MSG-13).
 
 ## Spec questions
 
@@ -605,6 +607,9 @@ change.
 | A search, backlinks or history `limit` over `maxPageSize`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
 | A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
+| A link whose source is a hidden reply (R-SHARE-15). The rule hides the reply, and says nothing of backlinks or snapshot links from it. | Ruled (brief ruling 10): such a link is left out of backlinks and snapshot `links` for a reader who cannot see the reply. server-node makes links from thread roots only (R-LINK-1), so no such link exists, and nothing is filtered. |
+| A link add whose target is a reply hidden from the person (R-SHARE-15). | Ruled (brief ruling 11): `404 message_not_found`, as item (3) answers for the reply's own `{id}`. `GET /refs` of it gives the stub (item (5)). |
+| How a reply hidden from a person shows in `GET .../channels` and a channel page. | The channel count and `replyCount` leave it out, and `lastReplyAt` is the newest visible reply's (or `null`). The channel list reads the board's `hidden_replies` rows; a channel page reads each root's replies, as before. |
 | A batch op whose single endpoint this server does not serve (none today; `test_batch.mjs` removes the `finish` route to make one). | A route error: `404 route_not_found` for the whole batch, nothing applied (R-BATCH-8). |
 | A batch `link.remove` names a link only, but its single endpoint's path also names the link's source message (R-BATCH-5), and R-LINK-8 answers an unknown link with `404 link_not_found`. | Ruled: the op finds the source from the link only when that message is on the op's board now. An unknown link, a link from another board and a link whose source moved off the board all get `404 link_not_found`, whose text names only the link ID sent, so the answer shows nothing of a board the person may not read (D-42). |
 | Whether a source card's `links` (R-CARD-7) count as its content on an update (R-SOURCE-2). | Ruled: they do. An update that adds a link is a change: not `replayed`, it emits the `link.added` events, and its `cursor` is the last of them (R-EVT-9). An update with the same content and the same links is a replay that emits nothing. A card's `cursor`, and its key replay's, is always the write's last event, its `link.added` events included. |
@@ -784,7 +789,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-SHARE-12 | W4 | test_races.mjs |
 | R-SHARE-13 | W4 | test_shared.mjs |
 | R-SHARE-14 | W4 | test_shared.mjs |
-| R-SHARE-15 | W4 | test_shared.mjs; fixture `shared-blind` |
+| R-SHARE-15 | W4 | test_blind.mjs, test_shared.mjs; fixture `shared-blind` |
 | R-SHARE-16 | W4 | test_mcp.mjs, test_batch.mjs |
 | R-PROOF-1 | B3 | test_tasks.mjs, test_cards.mjs |
 | R-PROOF-2 | B3 | test_tasks.mjs |
