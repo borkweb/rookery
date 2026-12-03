@@ -102,3 +102,26 @@ describe('link work (R-LINK-1 to R-LINK-8, R-INBOX-1, R-LINK-5)', () => {
     assert.deepEqual(b.res.body.items.map((x) => x.type), ['link', 'link'], 'alice\'s two notices, none of bob\'s');
   });
 });
+
+describe('move work (R-MOVE-1)', () => {
+  before(() => s.reset());
+
+  // n replies to `root` by alice, in one transaction.
+  const replies = (root, n, tag) => st.write(() => {
+    for (let i = 0; i < n; i++) st.run("INSERT INTO messages (id, board, channel, text, re, by, created_at) VALUES (?, 'alpha', 'w', 't', ?, 'alice', 0)", `msg_rply${tag}${String(i).padStart(8, '0')}`, root);
+  });
+
+  test('a move reads the same rows for a thread of N replies as for one of 10 N, and updates them through messages_re', async () => {
+    const small = await post('alpha');
+    const big = await post('alpha');
+    replies(small, N, 's');
+    replies(big, 10 * N, 'b');
+    const a = await work(() => as('alice', 'POST', `/boards/alpha/messages/${small}/move`, { to: 'beta' }));
+    const b = await work(() => as('alice', 'POST', `/boards/alpha/messages/${big}/move`, { to: 'beta' }));
+    assert.deepEqual([a.res.status, b.res.status], [200, 200]);
+    assert.deepEqual(scans([...a.plans, ...b.plans]), []);
+    assert.equal(b.rows, a.rows, 'the replies are not read into JavaScript');
+    assert.ok(uses(b.plans, 'messages_re'), b.plans.join(' | '));
+    assert.equal(Number(st.get("SELECT COUNT(*) AS n FROM messages WHERE re = ? AND board = 'beta'", big).n), 10 * N);
+  });
+});

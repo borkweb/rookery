@@ -24,7 +24,7 @@ const reason = (r) => [r.status, r.body?.reason];
 describe('link notices (R-LINK-7, R-INBOX-10)', () => {
   before(() => s.reset());
 
-  test('R-LINK-7: the notice keeps the status last recorded while an unrecorded lapse runs; reads show the lapse (R-LINK-2)', async () => {
+  test('R-LINK-7: the notice keeps the state last recorded, status and task alike, while an unrecorded lapse runs; reads show the lapse (R-LINK-2)', async () => {
     const src = await post();
     const t = await task();
     const lid = (await link(src, `alpha:${t}`)).body.link.id;
@@ -36,10 +36,12 @@ describe('link notices (R-LINK-7, R-INBOX-10)', () => {
     assert.equal((await as('alice', 'GET', `/refs?ids=alpha:${t}`)).body.refs[0].status, 'ready', 'GET /refs shows the lazy state');
     assert.equal((await as('alice', 'GET', `/boards/beta/messages/${src}/links`)).body.links[0].target.status, 'ready', 'the link list shows the lazy state');
     const n = await notice();
-    assert.deepEqual([n.previousStatus, n.link.target.status], ['ready', 'claimed'], 'the notice shows the recorded status');
+    assert.deepEqual([n.previousStatus, n.link.target.status, n.link.target.task.state, n.link.target.message.labels['board.task']], ['ready', 'claimed', 'claimed', 'claimed'], 'the notice shows the recorded state throughout');
+    assert.equal(n.link.target.task.claim.by, 'bob', 'and the recorded claim');
     assert.equal(await head(), h, 'no read recorded the lapse');
     await as('bob', 'POST', '/boards/alpha/messages', { channel: 'x', text: 'records the lapse' });
-    assert.deepEqual([(await notice()).previousStatus, (await notice()).link.target.status], ['claimed', 'ready']);
+    const m = await notice();
+    assert.deepEqual([m.previousStatus, m.link.target.status, m.link.target.task.state, m.link.target.task.claim], ['claimed', 'ready', 'ready', null]);
   });
 
   test('R-INBOX-1: a notice takes its place among the items when it opens, and moves when it is replaced', async () => {

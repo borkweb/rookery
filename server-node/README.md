@@ -12,7 +12,7 @@ messages: reply, edit, delete, reactions, labels, the channel read (`threads`) a
 registry with block validation, and files with attachments. Part B3 adds single tasks (create, the task list,
 claim, claim-ready, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break), leases and
 their expiry, needs, proof, cards and source cards, the inbox and resolve. Part B4 (cross-board) adds links with
-their notices and `GET /refs`, a card's links; moves, search, batch and the board views follow in B4. Part B5 (MCP)
+their notices and `GET /refs`, a card's links and moves; search, batch and the board views follow in B4. Part B5 (MCP)
 comes later. A route that a later part serves gets `404 route_not_found` today.
 
 server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
@@ -565,7 +565,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-OWN-3 | B2 | test_writes.mjs |
 | R-REV-1 | B2 | test_writes.mjs; fixture `revision-conflict` |
 | R-REV-2 | B2 | test_writes.mjs; fixture `revision-conflict`. The move comes with B4. |
-| R-REV-3 | B4 | Not served yet. |
+| R-REV-3 | B4 | test_move.mjs |
 | R-REV-4 | B2 | test_writes.mjs |
 | R-IDEM-1 | B1 | test_idempotency.mjs |
 | R-IDEM-2 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
@@ -670,12 +670,12 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-LINK-7 | B4 | test_links.mjs |
 | R-LINK-8 | B4 | test_links.mjs |
 | R-LINK-9 | B4 | test_links.mjs |
-| R-MOVE-1 | B4 | Not served yet. |
-| R-MOVE-2 | B4 | Not served yet. |
-| R-MOVE-3 | B4 | Not served yet. |
-| R-MOVE-4 | B4 | Not served yet. |
-| R-MOVE-5 | B4 | Not served yet. |
-| R-MOVE-6 | B4 | Not served yet. |
+| R-MOVE-1 | B4 | test_move.mjs |
+| R-MOVE-2 | B4 | test_move.mjs |
+| R-MOVE-3 | B4 | test_move.mjs |
+| R-MOVE-4 | B4 | test_move.mjs |
+| R-MOVE-5 | B4 | test_move.mjs |
+| R-MOVE-6 | B4 | test_move.mjs |
 | R-EVT-1 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
 | R-EVT-2 | B1 | test_events.mjs |
 | R-EVT-3 | B1 | test_races.mjs |

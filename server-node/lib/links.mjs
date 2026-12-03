@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { iso } from './clock.mjs';
 import { fail, usage } from './errors.mjs';
 import { hasLabel, labelOf } from './labels.mjs';
-import { MESSAGE_ID_RE, messageRow, permissionsOf, qualify, SEGMENT_RE } from './model.mjs';
+import { assertNotMoved, MESSAGE_ID_RE, messageRow, movedFrom, permissionsOf, qualify, SEGMENT_RE } from './model.mjs';
 import { stateAt, taskOf, taskRow, viewMessage } from './tasks.mjs';
 
 export const LINK_ID_RE = /^lnk_[0-9a-z]{8,64}$/;
@@ -30,24 +30,12 @@ export function parseRef(ctx, raw, board, what = 'a message reference') {
   return { board: parts.length >= 2 ? parts.at(-2) : board, id };
 }
 
-// Whether a message left `board` by a move (R-MOVE-4).
-export const movedFrom = (store, id, board) => !!store.get('SELECT 1 FROM moved WHERE id = ? AND board = ?', id, board);
-
-// R-MOVE-4: a request that names a message on a board it moved away from gets 409 message_moved, with the new
-// qualified ID first in next.
-export function assertNotMoved(ctx, row, board) {
-  if (row && row.board !== board && movedFrom(ctx.store, row.id, board)) {
-    const now = qualify(ctx, row.board, row.id);
-    fail('message_moved', `${row.id} moved to ${row.board}`, now);
-  }
-}
-
 // The message a reference names, deleted or not: 409 message_moved for the board it left, 404 message_not_found when
 // there is none on that board. A reference with no board takes the message on any board (GET /refs, R-MOVE-5).
 export function refTarget(ctx, ref, { moved = 'refuse' } = {}) {
   const row = messageRow(ctx.store, ref.id);
   if (row && ref.board !== null && row.board !== ref.board) {
-    if (moved === 'follow' && movedFrom(ctx.store, row.id, ref.board)) return row;
+    if (moved === 'follow' && movedFrom(ctx.store, row, ref.board)) return row;
     assertNotMoved(ctx, row, ref.board);
   }
   if (!row || (ref.board !== null && row.board !== ref.board)) fail('message_not_found', `no message ${ref.id}${ref.board ? ` on ${ref.board}` : ''}`, 'check the id');
@@ -64,7 +52,7 @@ export function statusOf(ctx, row, { recorded = false } = {}) {
 
 // R-LINK-3, R-LINK-4: the full target for a reader of its board, else exactly the five stub keys. opts.readable caches
 // a person's read permission by board; opts.stub gives the stub to anyone (an event's payload, which every reader of
-// the source board reads, R-PERM-5); opts.recorded gives a task's stored state, as a notice shows it (R-LINK-7).
+// the source board reads, R-PERM-5); opts.recorded gives the task's stored state in status, task and message, as a notice shows it (R-LINK-7).
 export function targetOf(ctx, row, person, opts = {}) {
   const { recorded = false, readable = new Map() } = opts;
   const out = { ref: qualify(ctx, row.board, row.id), board: row.board, id: row.id, status: statusOf(ctx, row, { recorded }) };
@@ -72,8 +60,11 @@ export function targetOf(ctx, row, person, opts = {}) {
   const t = row.re ? null : taskRow(ctx.store, row.id);
   out.stub = false;
   out.kind = t ? 'task' : hasLabel(ctx.store, row.seq, 'rookery.card') ? 'card' : 'message';
-  out.message = viewMessage(ctx, row);
-  if (t) out.task = taskOf(ctx, t);
+  // A notice is the record of the last recorded transition (R-LINK-7), so its whole snapshot shows the stored state:
+  // a time before every lapse.
+  const at = recorded ? -Infinity : ctx.now;
+  out.message = viewMessage(ctx, row, at);
+  if (t) out.task = taskOf(ctx, t, at);
   return out;
 }
 

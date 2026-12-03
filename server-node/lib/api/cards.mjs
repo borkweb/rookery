@@ -6,7 +6,7 @@ import { BOARD_RE } from '../config.mjs';
 import { fail, usage } from '../errors.mjs';
 import { defineLabel, labelOf, labelSql, replaceLabels, setLabels } from '../labels.mjs';
 import { addLink, linkOf, parseRef, refTarget } from '../links.mjs';
-import { boardRow, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
+import { assertNotMoved, boardRow, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
 import { checkProofList, cut, machineOf, MAX_ATTACHMENTS, MAX_PROOF_ITEMS, prepareProof } from '../proof.mjs';
 import { PERSON_RE, personOf, qualifiedNeeds, taskOf, taskRow } from '../tasks.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
@@ -225,6 +225,7 @@ const cardFor = (row) => row.labels['rookery.for'] ?? personOf(row.by);
 
 function resolveItem(ctx, a) {
   const row = a.id ? messageRow(ctx.store, a.id) : null;
+  assertNotMoved(ctx, row, ctx.board);
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes');
   const labels = row.labels;

@@ -7,7 +7,7 @@ import { simpleFold } from '../../../client/lib/casefold.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
 import { checkLabelCap, defineLabel, hasLabel, labelSql, setLabels, unsetLabel } from '../labels.mjs';
-import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, messageRows, newMessageId, permissionsOf, qualify, SEGMENT_RE } from '../model.mjs';
+import { assertNotMoved, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, messageRows, newMessageId, permissionsOf, qualify, SEGMENT_RE } from '../model.mjs';
 import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
@@ -169,6 +169,7 @@ export function parsePathId(ctx, raw, board) {
 // Step 9: the target message, on this board. A reference to another board of this server is not found here.
 function needMessage(ctx, a) {
   const row = a.id ? messageRow(ctx.store, a.id) : null;
+  assertNotMoved(ctx, row, ctx.board);
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   return row;
 }
@@ -193,11 +194,11 @@ function assertOwner(ctx, row) {
 }
 
 // R-REV-2.
-function checkRevision(row, ifRevision) {
+export function checkRevision(row, ifRevision) {
   if (ifRevision !== undefined && ifRevision !== Number(row.revision)) fail('revision_conflict', `${row.id} is at revision ${row.revision}, not ${ifRevision}`, 'read the message again and retry');
 }
 
-function checkIfRevision(v) {
+export function checkIfRevision(v) {
   if (v === undefined || v === null) return undefined;
   if (!Number.isInteger(v) || v < 1) usage('ifRevision must be an integer of at least 1');
   return v;
@@ -268,6 +269,7 @@ export const routes = [
       return ctx.store.read(() => {
         const cursor = cursorOf(ctx.store.head());
         const row = a.id ? messageRow(ctx.store, a.id) : null;
+        assertNotMoved(ctx, row, ctx.board);
         if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
         const replies = row.re ? [] : messageRows(ctx.store, 'SELECT * FROM messages WHERE re = ? ORDER BY seq', row.id).map(messageOf);
         const v = rootView(ctx, row, ctx.clock.now());

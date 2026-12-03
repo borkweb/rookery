@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { iso } from './clock.mjs';
 import { fail } from './errors.mjs';
 import { setLabel } from './labels.mjs';
-import { emit, messageOf, messageRow, qualify } from './model.mjs';
+import { assertNotMoved, emit, messageOf, messageRow, qualify } from './model.mjs';
 
 export const FINISHED = new Set(['completed', 'failed', 'canceled']);
 export const PERSON_RE = /^[a-z][a-z0-9._-]{0,63}$/;
@@ -198,6 +198,7 @@ export function nextLapse(store, boards) {
 // Step 9 for a task operation: the message is a task on this board (message_not_found otherwise, R-PREC-2).
 export function needTask(ctx, a) {
   const row = a.id ? messageRow(ctx.store, a.id) : null;
+  assertNotMoved(ctx, row, ctx.board);
   const t = row && row.board === ctx.board && !row.re ? taskRow(ctx.store, row.id) : null;
   if (!t) fail('message_not_found', `no task ${a.raw} on ${ctx.board}`, 'check the id; GET /boards/{board}/tasks lists the tasks');
   return t;

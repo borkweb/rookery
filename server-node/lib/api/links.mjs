@@ -1,7 +1,7 @@
 // links.mjs — the link routes (R-LINK-1 to R-LINK-9), link notices' resolve (R-INBOX-10) and GET /refs (R-LINK-5).
 import { fail, usage } from '../errors.mjs';
-import { addLink, assertNotMoved, LINK_ID_RE, linkOf, linkRow, linksFrom, parseRef, refTarget, targetOf } from '../links.mjs';
-import { cursorOf, emit, messageRow, permissionsOf } from '../model.mjs';
+import { addLink, LINK_ID_RE, linkOf, linkRow, linksFrom, parseRef, refTarget, targetOf } from '../links.mjs';
+import { assertNotMoved, cursorOf, emit, messageRow, permissionsOf } from '../model.mjs';
 import { personOf } from '../tasks.mjs';
 import { checkText, parsePathId } from './messages.mjs';
 

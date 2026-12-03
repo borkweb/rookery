@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { iso } from './clock.mjs';
 import { PERMS } from './config.mjs';
+import { fail } from './errors.mjs';
 import { labelOf, labelsOf } from './labels.mjs';
 
 export const MESSAGE_ID_RE = /^msg_[0-9a-z]{8,64}$/;
@@ -96,6 +97,15 @@ export function emit(ctx, { type, board, payload = {}, row = null, actor = ctx.a
     if (rootId !== row.id) noticeCheck(ctx, rootId);
   }
   return pos;
+}
+
+// Whether a message's thread left `board` by a move (R-MOVE-4). A move records the root only; a reply goes with it.
+export const movedFrom = (store, row, board) => !!store.get('SELECT 1 FROM moved WHERE id = ? AND board = ?', row.re ?? row.id, board);
+
+// R-MOVE-4: a request that names a message on a board its thread moved away from gets 409 message_moved, with the new
+// qualified ID first in next. Called by every step-9 lookup of a message on a board, before its not-found check.
+export function assertNotMoved(ctx, row, board) {
+  if (row && row.board !== board && movedFrom(ctx.store, row, board)) fail('message_moved', `${row.id} moved to ${row.board}`, qualify(ctx, row.board, row.id));
 }
 
 // R-LINK-7: after an event on a message, each link to it whose target status changed since the last recorded change
