@@ -13,7 +13,7 @@ rookery has no config file of its own. It reads a few environment variables, kee
 | `ROOKERY_READONLY` | unset | Any value but empty or `0` makes every write fail with `read_only`, `rookery ui` included; reads work. For an agent in a read-only sandbox. It does not make the files read-only: a first read still creates the home and `general.db`. |
 | `ROOKERY_NOW` | unset | Freezes rookery's clock at an ISO time or epoch milliseconds. It sets the time that rookery records, not timer lengths. `brief` warns while it is set. For tests and demos. |
 | `ROOKERY_DEBUG` | unset | Any value prints the stack trace of an `internal` error. |
-| `ROOKERY_NET_TIMEOUT_MS` | `10000` | The time-out of each request to a rookery server, in milliseconds. See [Servers](cli.md#servers). |
+| `ROOKERY_NET_TIMEOUT_MS` | `10000` | The time-out of each request to a rookery server, in milliseconds, at most 50000 (below the send lock's 60 s lease). See [Servers](cli.md#servers). |
 | `ROOKERY_JITTER` | unset | `0` turns off the random jitter of the server meta back-off (R-VER-C4). For tests. |
 | `ROOKERY_WATCH_BACKOFF_MS` | `1000,5000,25000` | Test hook, not for normal use: the three retry delays of a failed watcher action. |
 | `ROOKERY_WATCH_LEASE_MS` | `60000` | Test hook, not for normal use: a shorter runner lease for `watch`, from 300 to 60000 ms. |

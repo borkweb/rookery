@@ -1,12 +1,14 @@
 // test_outbox_unit.mjs — B's unit tests of the server outbox (W2-1): op IDs, the held view that brief reads without a send,
-// an op ID that waits in two stores, the two back-off schedules and the contract range. The rule tests are T's
+// an op ID that waits in two stores, the two back-off schedules, the contract range, the send lock's renewal, the holds
+// a failed send keeps, and an invalid config that never echoes a value. The rule tests are T's
 // (test_route*.mjs, test_sync*.mjs, test_e2e_sync.mjs); these pin the module seams those tests reach only through the CLI.
 import assert from 'node:assert';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { enqueue, findOp, listOps, metaDelayMs, openServerStore, rangeAccepts, serversView, transportDelayMs } from './lib/outbox.mjs';
+import { enqueue, findOp, listOps, metaDelayMs, openServerStore, rangeAccepts, sendOutbox, serversView, transportDelayMs } from './lib/outbox.mjs';
 import { parseRouting } from './lib/routing.mjs';
 
 const home = () => realpathSync(mkdtempSync(join(tmpdir(), 'rk-outbox-')));
@@ -67,4 +69,82 @@ test('R-VER-C5 a contract range accepts the client, or says which side must upda
   assert.strictEqual(rangeAccepts({ minimum: '0.4.0', current: '0.5.0' }, '0.3.0'), 'client');
   assert.strictEqual(rangeAccepts({ minimum: '0.1.0', current: '0.2.0' }, '0.3.0'), 'ok', 'a later minor of the same major (R-VER-6)');
   assert.strictEqual(rangeAccepts({ minimum: '0.2.0', current: '0.3.0' }, '1.0.0'), 'server', 'a major the server does not have');
+});
+
+// A scripted server on 127.0.0.1: answer(req, body) returns [status, json]. Every answer carries the contract header.
+async function serve(answer) {
+  const log = [];
+  const srv = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      log.push(req.url);
+      const [status, json] = answer(req, body ? JSON.parse(body) : null);
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Rookery-Contract-Supported': 'min=0.2.0, current=0.3.0' });
+      res.end(JSON.stringify(json));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${srv.address().port}`, log, close: () => new Promise((r) => { srv.closeAllConnections(); srv.close(r); }) };
+}
+const META = (maxBatchOps = 100) => ({ contract: { minimum: '0.2.0', current: '0.3.0' }, server: { name: 'a' }, capabilities: ['batch'], limits: { maxBatchOps } });
+const routeTo = (h, url) => writeFileSync(join(h, 'routing.json'), JSON.stringify({ servers: { a: { url, token: 'env:T' } }, projects: [{ remotes: [KEY], server: 'a', board: 'team-web' }] }));
+
+test('R-ROUTE-C9 the send lock is renewed before each batch, and a send that lost it stops (ruling 19)', async () => {
+  const h = home();
+  queue(h, 'a', ['one', 'two', 'three'], { remoteKey: KEY });
+  const f = await serve((req, body) => {
+    if (req.url === '/meta') return [200, META(1)];
+    // While the first batch is in flight, its lease runs out and another process takes the lock.
+    const s = openServerStore(h, 'a');
+    try { s.tx(() => s.run("UPDATE lock SET holder = 'other', until = ? WHERE id = 1", Date.now() + 60_000)); } finally { s.close(); }
+    return [200, { results: body.ops.map((o, i) => ({ index: i, op: o.op, status: 201, result: { message: { id: o.body.id ?? 'x' } } })) }];
+  });
+  try {
+    routeTo(h, f.url);
+    const r = await sendOutbox({ home: h, server: 'a', env: { T: 'tok' }, mode: 'now' });
+    assert.deepStrictEqual(f.log, ['/meta', '/batch'], 'no second batch after the lock was lost');
+    assert.deepStrictEqual([r.sent, r.queued, r.reason], [1, 2, 'locked']);
+  } finally { await f.close(); }
+});
+
+test('R-SYNC-C3 a failed send keeps the dependency and capability holds, and their reasons', async () => {
+  const h = home();
+  const [post] = queue(h, 'a', ['post'], { remoteKey: KEY });
+  const s = openServerStore(h, 'a');
+  try {
+    const reply = enqueue(s, { op: 'message.reply', board: 'team-web', target: 'msg_0000000000aa', idempotencyKey: `rk-${'9'.repeat(24)}`, body: { text: 'r' } }, { remoteKey: KEY, dependsOn: [post.id] });
+    const move = enqueue(s, { op: 'message.move', board: 'team-web', target: 'msg_0000000000bb', idempotencyKey: `rk-${'8'.repeat(24)}`, body: { to: 'x' } }, { remoteKey: KEY });
+    s.tx(() => {
+      s.run("UPDATE ops SET state = 'refused', reason = 'invalid_request' WHERE id = ?", post.id);
+      s.run("UPDATE ops SET reason = 'dependency' WHERE id = ?", reply.id);
+      s.run("UPDATE ops SET reason = 'capability_missing:move' WHERE id = ?", move.id);
+    });
+  } finally { s.close(); }
+  queue(h, 'a', ['later'], { remoteKey: KEY });
+  const f = await serve((req) => (req.url === '/meta' ? [200, META()] : [503, { reason: 'unavailable' }]));
+  try {
+    routeTo(h, f.url);
+    await sendOutbox({ home: h, server: 'a', env: { T: 'tok' }, mode: 'now' });
+    assert.deepStrictEqual(listOps(h, 'a').map((o) => [o.op, o.state, o.reason]), [
+      ['message.post', 'refused', 'invalid_request'], ['message.reply', 'queued', 'dependency'], ['message.move', 'queued', 'capability_missing:move'], ['message.post', 'queued', 'unreachable'],
+    ]);
+  } finally { await f.close(); }
+});
+
+test('R-ROUTE-C3 a routing config that is not valid names the entry by its position, never by its value', () => {
+  const secret = 'tok-SENTINEL-1';
+  const server = { url: 'https://a.example.test', token: 'env:T' };
+  for (const cfg of [
+    { servers: { a: server }, projects: [{ remotes: [`https://u:${secret}@github.com/org/web`], server: 'a' }] },
+    { servers: { a: server }, pins: [{ path: '/srv/web', remote: `https://u:${secret}@github.com/org/web` }] },
+    { servers: { [`u:${secret}`]: server } },
+    { servers: { a: server }, projects: [{ remotes: [`github.com/u@${secret}`], server: 'a' }, { remotes: [`github.com/u@${secret}`], server: 'a' }] },
+  ]) {
+    const r = parseRouting(JSON.stringify(cfg));
+    assert.strictEqual(r.valid, false);
+    assert.ok(!r.error.includes(secret), r.error);
+  }
+  const dup = parseRouting(JSON.stringify({ servers: { a: server }, projects: [{ remotes: [KEY], server: 'a' }, { remotes: [KEY], server: 'a' }] }));
+  assert.strictEqual(dup.error, `project 2, remote 1 repeats the remote key ${KEY} of project 1, so it is listed under two projects`);
 });

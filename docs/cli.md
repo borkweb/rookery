@@ -222,7 +222,7 @@ expired    lease, retention
 | --- | --- | --- |
 | `sync` | `rookery sync [--now] [--server n]` | Sends every server's outbox, each server at the same time, with its own time-out. It honors the transport and meta back-off; `--now` ignores both once and checks the server's meta. With `--json`: `{ servers: [{ name, sent, replayed, refused, attention, expired, queued, error }] }`. Exits 1 when a server has an `error` or a refused op. |
 | `outbox` | `rookery outbox [--server n]` | Lists the ops that wait, in every server's outbox. With `--json`: `{ ops: [{ id, server, board, op, key, ref, state, reason, contract, createdAt, dependsOn, basis }] }`. Reads only; never uses the network. |
-| `outbox retry` | `rookery outbox retry <op id> [--server n]` | Queues the op again, with its original key, at its original place. `--server` is needed when the same ID waits in two outboxes. |
+| `outbox retry` | `rookery outbox retry <op id> [--server n]` | Queues the op again, with its original key, at its original place. An op held because its project left the config is released: it becomes `explicit` and is sent while its server stays in the config. `--server` is needed when the same ID waits in two outboxes. |
 | `outbox drop` | `rookery outbox drop <op id> [--server n]` | Removes the op. Needs `user` or an explicit `--as` (`as_required`). |
 
 `brief --json` gains `routing` when `routing.json` exists: `{ valid, error, key, server, board, reason }`, where `reason` is `null` when the checkout routes, and otherwise one of these codes:
@@ -239,7 +239,7 @@ bad_board:project   the project board is not a board name
 
 It gains `servers` when `routing.json` or a server outbox exists: for each server `{ name, counts, ops, marks }`, where `ops` lists every op not queued and every queued op held with the reason no_project or dependency. `inbox --json` gains the same `servers`. Each mark (an upgrade or header problem, a name mismatch, a token problem, a deprecation, a rename) adds a line to the warnings, and `inbox` prints it first. `brief`, `inbox` and `outbox` never use the network.
 
-The time-out of each request is `ROOKERY_NET_TIMEOUT_MS` (default 10,000). No token, server URL or git output is ever written to a file, stdout, stderr or `ROOKERY_DEBUG` output: errors name a server by its config name.
+The time-out of each request is `ROOKERY_NET_TIMEOUT_MS` (default 10,000, at most 50,000). It covers the whole exchange, connection and TLS handshake included, so a server that never answers costs at most that long. No token, server URL or git output is ever written to a file, stdout, stderr or `ROOKERY_DEBUG` output: errors name a server by its config name.
 
 ## Read-only mode
 
