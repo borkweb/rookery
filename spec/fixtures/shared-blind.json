@@ -1209,7 +1209,15 @@
                 "by": "bob",
                 "labels": {},
                 "reactions": {},
-                "attachments": [],
+                "attachments": [
+                  {
+                    "id": "file_1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e",
+                    "name": "notes.txt",
+                    "type": "text/plain",
+                    "size": 12,
+                    "sha256": "1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e"
+                  }
+                ],
                 "blocks": [
                   {
                     "schema": "rookery-proof",
@@ -1289,7 +1297,15 @@
               "by": "bob",
               "labels": {},
               "reactions": {},
-              "attachments": [],
+              "attachments": [
+                {
+                  "id": "file_1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e",
+                  "name": "notes.txt",
+                  "type": "text/plain",
+                  "size": 12,
+                  "sha256": "1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e"
+                }
+              ],
               "blocks": [
                 {
                   "schema": "rookery-proof",
@@ -1406,7 +1422,15 @@
                 "by": "bob",
                 "labels": {},
                 "reactions": {},
-                "attachments": [],
+                "attachments": [
+                  {
+                    "id": "file_1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e",
+                    "name": "notes.txt",
+                    "type": "text/plain",
+                    "size": 12,
+                    "sha256": "1445d4465472d5a32523616cd2f3b4d849c37fa9839df5618621b48e0e69239e"
+                  }
+                ],
                 "blocks": [
                   {
                     "schema": "rookery-proof",
