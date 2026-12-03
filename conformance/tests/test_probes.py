@@ -1,4 +1,4 @@
-"""C7: both probes of R-TEST-9 pass against a server that holds 16 requests at once, and each fails against a server that
+"""Both probes of R-TEST-9 pass against a server that holds 16 requests at once, and each fails against a server that
 serializes its requests."""
 import time
 import unittest

@@ -5,7 +5,7 @@
    "rule": "R-VER-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-2",
@@ -15,25 +15,25 @@
    "rule": "R-VER-3",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-6",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-7",
@@ -45,19 +45,19 @@
    "part": "server: every message has exactly the 14 keys",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-8",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-9",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-10",
@@ -69,20 +69,20 @@
    "part": "server: GET /meta reports contract.minimum 0.2.0 or above",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-11",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-VER-12",
    "part": "server: every record validates against its closed schema",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-12",
@@ -94,7 +94,7 @@
    "part": "GET /meta lists every capability of the version",
    "category": "http",
    "status": "pending",
-   "area": "B1",
+   "area": "core",
    "capability": "shared-tasks"
   },
   {
@@ -107,7 +107,7 @@
    "part": "range shapes at POST /test/reset and the deprecation headers",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-VER-14",
@@ -159,13 +159,13 @@
    "rule": "R-TIME-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TIME-2",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TIME-3",
@@ -178,49 +178,49 @@
    "part": "every cursor in every response is a string",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TIME-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TIME-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-AUTH-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-AUTH-2",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-AUTH-3",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-AUTH-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-AUTH-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-AUTH-6",
@@ -230,25 +230,25 @@
    "rule": "R-AUTH-7",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PERM-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PERM-2",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PERM-3",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PERM-4",
@@ -258,7 +258,7 @@
    "rule": "R-PERM-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PERM-6",
@@ -268,31 +268,31 @@
    "rule": "R-ID-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-ID-2",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-ID-3",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-ID-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-ID-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-ID-6",
@@ -302,7 +302,7 @@
    "rule": "R-MSG-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-MSG-2",
@@ -312,61 +312,61 @@
    "rule": "R-MSG-3",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-4",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-5",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-6",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-7",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-8",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-9",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-10",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-11",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-12",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-MSG-13",
@@ -376,139 +376,139 @@
    "rule": "R-MSG-14",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-OWN-1",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-OWN-2",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-OWN-3",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-REV-1",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-REV-2",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-REV-3",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-REV-4",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-IDEM-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-2",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-3",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-6",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-7",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-8",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-IDEM-9",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-LABEL-1",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-LABEL-2",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-LABEL-3",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-LABEL-4",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-LABEL-5",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-LABEL-6",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-LABEL-7",
@@ -518,103 +518,103 @@
    "rule": "R-SCHEMA-1",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-SCHEMA-2",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-SCHEMA-3",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-SCHEMA-4",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-SCHEMA-5",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-SCHEMA-6",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-SCHEMA-7",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-TASK-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-TASK-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-TASK-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-TASK-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-TASK-5",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-TASK-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-TASK-7",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-TASK-8",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PREC-1",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PREC-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PREC-3",
@@ -624,317 +624,317 @@
    "rule": "R-PREC-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PREC-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-PREC-6",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-CLAIM-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CLAIM-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CLAIM-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CLAIM-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CLAIM-5",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CLAIM-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CLAIM-7",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CLAIM-8",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-5",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-7",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-LEASE-8",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-NEEDS-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-NEEDS-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-NEEDS-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-NEEDS-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-NEEDS-5",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-NEEDS-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SHARE-1",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-2",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-3",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-4",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-5",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-6",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-7",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-8",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-9",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-10",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-11",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-12",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-13",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-14",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-15",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-SHARE-16",
    "category": "http",
    "status": "pending",
-   "area": "wave 4",
+   "area": "shared-tasks",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-PROOF-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-5",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-7",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-8",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-9",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-PROOF-10",
@@ -944,31 +944,31 @@
    "rule": "R-PROOF-11",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CARD-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CARD-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CARD-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CARD-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CARD-5",
@@ -978,19 +978,19 @@
    "rule": "R-CARD-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-CARD-7",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-2",
@@ -1002,98 +1002,98 @@
    "part": "a blocked task's item is in the owner's inbox",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-5",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-7",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-8",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-9",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-INBOX-10",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-1",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-2",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-3",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-4",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-5",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-6",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-7",
    "part": "server: GET /inbox lists both cards with their source",
    "category": "http",
    "status": "pending",
-   "area": "B3"
+   "area": "tasks"
   },
   {
    "rule": "R-SOURCE-7",
@@ -1104,49 +1104,49 @@
    "rule": "R-LINK-1",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-2",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-3",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-4",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-5",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-6",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-7",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-8",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-LINK-9",
@@ -1156,37 +1156,37 @@
    "rule": "R-MOVE-1",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-MOVE-2",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-MOVE-3",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-MOVE-4",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-MOVE-5",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-MOVE-6",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-EVT-1",
@@ -1196,25 +1196,25 @@
    "rule": "R-EVT-2",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-3",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-6",
@@ -1224,88 +1224,88 @@
    "rule": "R-EVT-7",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-8",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-9",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-10",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-11",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-12",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-EVT-13",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-SEARCH-1",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-SEARCH-2",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-SEARCH-3",
    "part": "deleted messages and unreadable boards",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-SEARCH-3",
    "part": "a blind result's reply",
    "category": "http",
    "status": "pending",
-   "area": "B4",
+   "area": "cross-board",
    "capability": "shared-tasks"
   },
   {
    "rule": "R-VIEW-1",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-VIEW-2",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-VIEW-3",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-VIEW-4",
@@ -1315,199 +1315,199 @@
    "rule": "R-FILE-1",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-FILE-2",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-FILE-3",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-FILE-4",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-FILE-5",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-FILE-6",
    "category": "http",
    "status": "pending",
-   "area": "B2"
+   "area": "messages"
   },
   {
    "rule": "R-BATCH-1",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-2",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-3",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-4",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-5",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-6",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-7",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-8",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-BATCH-9",
    "category": "http",
    "status": "pending",
-   "area": "B4"
+   "area": "cross-board"
   },
   {
    "rule": "R-MCP-1",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-2",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-3",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-4",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-5",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-6",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-7",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-8",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-9",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-10",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-11",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-12",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-MCP-13",
    "category": "http",
    "status": "pending",
-   "area": "B5"
+   "area": "mcp"
   },
   {
    "rule": "R-TEST-1",
    "category": "http",
    "status": "tested",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-2",
    "category": "http",
    "status": "tested",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-3",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-4",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-5",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-6",
@@ -1526,14 +1526,14 @@
    "rule": "R-TEST-9",
    "category": "http",
    "status": "tested",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-10",
    "part": "the suite refuses a control token shorter than 32 characters",
    "category": "http",
    "status": "tested",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-10",
@@ -1545,7 +1545,7 @@
    "rule": "R-TEST-11",
    "category": "http",
    "status": "pending",
-   "area": "B1"
+   "area": "core"
   },
   {
    "rule": "R-TEST-12",

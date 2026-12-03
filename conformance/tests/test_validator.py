@@ -1,4 +1,4 @@
-"""S-17: schema validation reads a contract `$` as tools/check-spec.py does, and the response checker runs on every body."""
+"""Schema validation reads a contract `$` as tools/check-spec.py does, and the response checker runs on every body."""
 import ast
 import os
 import unittest

@@ -1,4 +1,4 @@
-"""C9 and C10: coverage.json maps every Test line, and the check fails on a deleted entry, a new Test line, an entry
+"""coverage.json maps every Test line, and the check fails on a deleted entry, a new Test line, an entry
 for a rule that is gone, and an http entry marked tested without a test."""
 import json
 import os

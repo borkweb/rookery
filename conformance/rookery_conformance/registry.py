@@ -1,8 +1,8 @@
 """Every named test of the suite outside the fixtures. A test's name contains the rule IDs it checks, and the coverage
 check reads these names: an `http` entry that is not `pending` needs a test here whose name contains its rule ID.
 
-- `startup`: the start-up checks. A failure refuses the run before any test (R-TEST-1, R-TEST-10, S-20).
-- `server`: the server checks that A1 builds: the meta claims, the production-start fence (R-TEST-2) and the
+- `startup`: the start-up checks. A failure refuses the run before any test (R-TEST-1, R-TEST-10).
+- `server`: the server checks: the meta claims, the production-start fence (R-TEST-2) and the
   concurrency probes (R-TEST-9).
 - `rule`: the rule tests from the `Test:` lines, in `rookery_conformance/rules/`. Each has a capability when it needs one.
 """

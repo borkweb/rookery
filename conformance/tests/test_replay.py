@@ -1,5 +1,5 @@
-"""The replayer against the randomizing replay double: every fixture passes (C5), every fixture-schema key is handled and an
-unknown key stops the run (C3)."""
+"""The replayer against the randomizing replay double: every fixture passes, every fixture-schema key is handled and an
+unknown key stops the run."""
 import copy
 import unittest
 from unittest import mock

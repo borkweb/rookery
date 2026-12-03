@@ -44,7 +44,7 @@ The suite substitutes the two tokens into every fixture, so a server may use its
    - `GET /meta` on each start claims the contract version, a server name and `testMode` truthfully (item 1);
    - on the production start, each of the six `/test/` paths, with no token, with the control token and with the probe token, answers as `/no/such/path` does (item 3, R-TEST-2);
    - the write probe and the long-poll probe of R-TEST-9 pass.
-4. **Rule tests.** Each rule test runs. A2 to A5 add them, one area at a time.
+4. **Rule tests.** Each rule test runs. None exists yet; they come one server area at a time.
 
 Every response body also gets these checks: closed records (R-VER-12), the 14 message keys (R-MSG-1), events (R-EVT-11), timestamps (R-TIME-1) and cursors as strings (R-TIME-3). Schema patterns read `$` as the end of the value only, as `tools/check-spec.py` does.
 
@@ -76,7 +76,7 @@ A server conforms to a contract version when a run with both starts, no switch a
 
 | Category | Meaning |
 | --- | --- |
-| `http` | A test over HTTP. `status` is `pending` until a test whose name contains the rule ID exists, then `tested`. `area` names the server part (B1 to B5) whose rules it tests. |
+| `http` | A test over HTTP. `status` is `pending` until a test whose name contains the rule ID exists, then `tested`. `area` names the server area whose rules it tests: core, messages, tasks, cross-board, mcp or shared-tasks. |
 | `covered-by:<targets>` | Another test covers the line. Each target is a rule ID with an `http` entry, or `fixture:<id>`. |
 | `not-http` | Only for a line that says "Not a server test" or "Not black-box testable", or a rule of item 4. `reason` says why. |
 | `review` | A part that the release review checks. |
@@ -103,7 +103,7 @@ A server conforms to a contract version when a run with both starts, no switch a
 | `rookery_conformance/probes.py` | The two probes of R-TEST-9. |
 | `rookery_conformance/production.py` | The meta claims and the production fence. |
 | `rookery_conformance/coverage.py` | The coverage check. |
-| `rookery_conformance/rules/` | The rule tests. A2 to A5 add one module for each area. |
+| `rookery_conformance/rules/` | The rule tests, one module for each server area. |
 | `rookery_conformance/spec.py`, `http.py`, `pointers.py` | The contract files, the HTTP client and JSON Pointers with `*`. |
 | `coverage.json` | The map from `Test:` lines to tests. |
 | `tests/` | The self-tests and the two doubles. |

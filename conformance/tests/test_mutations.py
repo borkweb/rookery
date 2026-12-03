@@ -1,4 +1,4 @@
-"""C6: each wrong answer of S-15 makes the replayer fail. The replay double builds the right answer, a mutation changes
+"""Each wrong answer makes the replayer fail. The replay double builds the right answer, a mutation changes
 it, and the test checks that the fixture fails for that reason. Each failure is printed."""
 import copy
 import unittest

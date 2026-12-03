@@ -1,4 +1,4 @@
-"""C2 (S-20): the suite exits non-zero before any test when the control token is short, when the test start's meta says
+"""The suite exits non-zero before any test when the control token is short, when the test start's meta says
 testMode: false, or when the production start's meta says testMode: true."""
 import copy
 import json
