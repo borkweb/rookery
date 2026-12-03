@@ -130,6 +130,16 @@ failure there names the clause:
 | R-MOVE-4 | A reply, an edit and a task operation on the old path, beside the line's read. |
 | R-MOVE-5 | Links and `GET /refs` name the new board, and completing a moved need readies its waiter. |
 
+The MCP tests check these parts past their lines, each as its own part or check:
+
+| Rule | What the test checks past its line, from the rule's text |
+| --- | --- |
+| R-MCP-3 | D-42: bob's answers with alice's session equal his answers with sessions nobody opened, body and headers, session IDs masked. bob's request does not refresh alice's session: it still expires after `mcpSessionIdleMs` idle. |
+| R-MCP-5 | A success is the sync API's JSON: `rookery_read` equals the thread view, and `rookery_events ids=` equals `GET /events?ids=`. D-42: carol's `rookery_read` and `rookery_events` of bob's labelled task on a board she cannot read equal hers of plain tasks there, up to the ID. |
+| R-MCP-7 | `Rookery-Agent` names the agent when there is no `as`, and `as` wins over it. Client names clean as the rule says: case, characters outside the name set, a leading digit run, an empty name and the length cap. |
+| R-MCP-8 | Inline `contentBase64` one byte over `maxInlineFileBytes` gets `proof_too_large` and writes nothing; a small one is attached. |
+| R-MCP-12 | Keys are scoped per actor, so the same `id` in a second session makes a new post, and the same `as` in both sessions replays. The JSON-RPC `id` is not a key. `rookery_tasks` create keys on `id` and ignores `idempotencyKey`. |
+
 ## Known limits
 
 - R-FILE-4 and R-FILE-5 compare carol's answer for a file she may not read with her answers for files nobody uploaded: two about one unknown hash and one about a second (DEFAULT D-42). The answers may differ only in the hash, in values derived from it (such as an ETag) and in per-request noise, matched token by token. A key or header that a correct server sends on some answers and not on others, such as a sampled trace header, is in none of the unknown answers when it happens to come only with carol's, so the test then fails at random.
@@ -140,6 +150,17 @@ failure there names the clause:
 - `inbox-item.schema.json` describes a `link` item as "the link and its target's current status". R-LINK-7 says
   that a lapse no write has recorded changes the link's status in reads, not the notice, so a notice keeps the
   recorded status, and R-LINK-7 tests that. The description is a wording issue only, for a later contract pass.
+
+- The per-request match budget is a server-node bound that the contract does not state, so the suite does not check
+  whether an MCP call or a batch shares one budget. server-node's own tests cover it.
+- R-MCP-4 removes `$schema`, `$id`, `title` and `x-rookery-changed` from each tool's `inputSchema`. The suite reads
+  that as: at every level, inlined targets included, but only where they are schema keywords. A property named
+  `title` in a `properties`, `patternProperties` or `$defs` map is a name, not a keyword, and stays. The test expects
+  `completion` with no `title`. No tool schema has a property named `title` today, so no test shows that such a
+  property survives.
+- R-MSG-14's MCP part, a body that is not I-JSON on `/mcp`, is proven on the double only by the `mcp-i-json` replay;
+  R-MCP-6 checks the same answers on a server.
+- The double ignores `rookery_events`' `wait`: it answers at once. No MCP test waits.
 
 ## coverage.json
 

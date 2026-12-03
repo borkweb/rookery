@@ -74,7 +74,7 @@
   {
    "rule": "R-VER-11",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
@@ -1413,79 +1413,79 @@
   {
    "rule": "R-MCP-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-4",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-6",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-7",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-8",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-9",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-10",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-11",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-12",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {
    "rule": "R-MCP-13",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "mcp"
   },
   {

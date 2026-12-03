@@ -44,18 +44,19 @@ class Coverage(unittest.TestCase):
         print("\n    " + coverage.describe(counts))
 
     def test_every_landed_entry_is_tested_and_no_other(self):
-        # core, messages, tasks and cross-board have landed whole. A shared-tasks part of a tasks or cross-board rule
-        # stays pending (its area is shared-tasks, or it needs the capability): shared tasks are not served yet.
+        # core, messages, tasks, cross-board and mcp have landed whole. A shared-tasks part of a tasks, cross-board or
+        # mcp rule stays pending (its area is shared-tasks, or it needs the capability): shared tasks are not served
+        # yet.
         http = [e for e in coverage.entries() if e.get("category") == "http"]
 
         def landed(e):
-            return e["area"] in ("core", "messages", "tasks") or (e["area"] == "cross-board" and
+            return e["area"] in ("core", "messages", "tasks") or (e["area"] in ("cross-board", "mcp") and
                                                                   e.get("capability") != "shared-tasks")
 
         self.assertEqual([e["rule"] for e in http if landed(e) and e["status"] != "tested"], [])
         self.assertEqual([e["rule"] for e in http if not landed(e) and e["status"] != "pending"], [])
         self.assertEqual((sum(e["status"] == "tested" for e in http), sum(e["status"] == "pending" for e in http)),
-                         (195, 33))
+                         (209, 19))
 
     def test_a_deleted_entry_fails(self):
         self.edit_coverage(lambda es: es.remove(next(e for e in es if e["rule"] == "R-SHARE-1")))
