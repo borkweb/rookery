@@ -235,19 +235,19 @@
   {
    "rule": "R-PERM-1",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-PERM-2",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
    "rule": "R-PERM-3",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
@@ -257,7 +257,7 @@
   {
    "rule": "R-PERM-5",
    "category": "http",
-   "status": "pending",
+   "status": "tested",
    "area": "core"
   },
   {
