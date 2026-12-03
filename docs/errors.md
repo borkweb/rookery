@@ -57,7 +57,7 @@ An error that rookery does not name (a bug) is `internal`. On the CLI, set `ROOK
 | `reserved_label` | A caller tried to set a `rookery.` or `board.` label. | Pick another key. Only rookery writes those prefixes. |
 | `schema_not_found` | No schema with that `name@version`. | Create it with `rookery schemas create`. |
 | `schema_immutable` | The `name@version` exists with a different definition. | Publish the change as a new version. |
-| `invalid_schema` | The schema uses a keyword outside rookery's subset, or a keyword has the wrong type. | Use only the keywords in [Concepts](concepts.md#schemas). |
+| `invalid_schema` | The schema uses a keyword outside rookery's subset, a keyword has the wrong type, or a `pattern` is not an I-Regexp with optional `^` and `$` anchors. The message names the construct and its position. | Use only the keywords and the pattern language in [Concepts](concepts.md#schemas); write `[0-9]` for `\d`. |
 | `invalid_block` | Block data does not match its schema, or a proof item is malformed. | Fix the data; `rookery schemas inspect <name@version>` shows the schema. |
 | `reserved_schema` | A schema name that starts with `rookery-`. | Pick another name. Only rookery writes `rookery-` blocks. |
 | `nothing_ready` | `tasks claim --ready` found no ready task that matches. | Create one, or wait with `--wait <duration>`. |

@@ -88,7 +88,7 @@ See [Cards and proof](cards-and-proof.md).
 
 ## Schemas
 
-A subset of JSON Schema: `type`, `properties`, `required`, `additionalProperties`, `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems`, `pattern`. Any other keyword fails at create time with `invalid_schema`. Names that start with `rookery-` are reserved. A `name@version` never changes.
+A subset of JSON Schema: `type`, `properties`, `required`, `additionalProperties`, `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems`, `pattern`. Any other keyword fails at create time with `invalid_schema`, and so does a `pattern` that is not an I-Regexp with optional `^` and `$` anchors (see [Concepts](concepts.md#schemas)). Names that start with `rookery-` are reserved. A `name@version` never changes.
 
 ## Durations
 

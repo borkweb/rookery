@@ -63,6 +63,15 @@ A block names a schema as `name@version`. rookery has two built-in schemas, `roo
 
 `rookery schemas create` adds your own. A schema is a subset of JSON Schema: `type`, `properties`, `required`, `additionalProperties`, `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems` and `pattern`. Any other keyword fails at create time with `invalid_schema`, so no one believes a rule is enforced when it is not. A version never changes: the same definition again is a no-op, and a different one is `schema_immutable`.
 
+A `pattern` is an I-Regexp ([RFC 9485](https://www.rfc-editor.org/rfc/rfc9485)), a small regular-expression language that every engine reads alike, with an optional leading `^` and an optional trailing `$`:
+
+- Without anchors, the pattern matches anywhere in the value: `[0-9]` takes `x1y`.
+- An anchor applies to the whole pattern: `^a|b$` takes only `a` and `b`. `$` matches only at the very end, never before a final newline. A `^` or `$` anywhere else is a plain character.
+- Every construct works on code points: `.` is any one code point except a line feed or a carriage return, and one code point, such as 😀, is one character in `{2}` or a class range.
+- Write `[0-9]` for `\d`. Backreferences, lookaround, `(?...)` groups, lazy quantifiers such as `*?`, `\d`, `\w`, `\s` and `\b` fail at create time with `invalid_schema`. Unicode general categories work: `\p{L}`, `\P{N}` and the others of RFC 9485.
+
+A schema that an older rookery stored with a pattern outside this subset still reads, and its blocks are still checked with the meaning the pattern had then. Creating it again, even with the same definition, fails with `invalid_schema`, so publish the change as a new version with a pattern in the subset.
+
 ## Tasks
 
 A task is a thread root with a state. The state lives in a tasks table and in the `board.task` label.

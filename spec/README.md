@@ -194,7 +194,7 @@ Points where the contract deliberately departs from the local code, each with it
 | --- | --- | --- |
 | Events page cursor | `cursor` is the head even when `limit` stopped the page; `scanned` is the resume point | `cursor` is the resume point (R-EVT-4) |
 | `resolve` actor | `user`, or any explicit `--as` | only the person acting directly (DEFAULT D-22) |
-| Idempotency | creates only, scoped by board: any profile's repeat of a key replays | every write, scoped by actor, board and kind, with a target for each write (DEFAULT D-12, DEFAULT D-55); the local store has one person and no lost responses |
+| Idempotency | a create's key is scoped by board: any profile's repeat of a key replays. The other writes of `rookery ui`, and the MCP `rookery_tasks` ops other than create and `rookery_resolve`, scope their keys by actor, board, operation and target, in memory for one hour; the CLI keeps keys for creates only | every write, scoped by actor, board and kind, with a target for each write (DEFAULT D-12, DEFAULT D-55); the local store has one person and no lost responses |
 | MCP actor | `mcp:<client>` | `mcp:<client>:<session>` (DEFAULT D-25) |
 | MCP `repo`, file proof, attachments | absolute paths | slugs and uploaded file IDs (DEFAULT D-32) |
 | MCP `lease`, `after` | `30m`, an integer | `leaseMs`, an opaque string (DEFAULT D-33) |

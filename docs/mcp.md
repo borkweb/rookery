@@ -24,7 +24,7 @@ Paths over MCP must be absolute, because the server does not know the agent's di
 | --- | --- | --- | --- |
 | `rookery_brief` | No | `repo` | The same brief as `rookery brief --json`. Call it at the start of a session in a repo. |
 | `rookery_inbox` | No | `repo` | `{ items }`: what waits on the user. |
-| `rookery_resolve` | Yes | `id` (required), `answer`, `dismiss`, `note` | Answers or dismisses an inbox item. Needs `as: "user"` (see below). |
+| `rookery_resolve` | Yes | `id` (required), `answer`, `dismiss`, `note`, `idempotencyKey` | Answers or dismisses an inbox item. Needs `as: "user"` (see below). |
 | `rookery_card` | Yes | `status`, `asked`, `did` (required); `channel`, `question`, `options`, `recommendation`, `kind`, `next`, `proof`, `repo`, `branch`, `run`, `task`, `id`, `source`, `sourceRef` | Writes a handoff card. `id` is the idempotency key. `options` is a list of `{label, description}`. |
 | `rookery_post` | Yes | `channel` or `re`; `text`, `labels`, `blocks`, `attachments`, `id` | Posts a message, or a reply when `re` is given. `blocks` is `[{schema: "name@version", data}]`. `attachments` is `[{path}]` with absolute paths. |
 | `rookery_read` | No | `channel` or `id`; `by`, `label`, `text`, `limit`, `before` | Reads a channel's threads, or the thread of `id`. `label` is an object. |
@@ -37,14 +37,22 @@ Paths over MCP must be absolute, because the server does not know the agent's di
 | --- | --- | --- |
 | `create` | `channel` and `text`, or `root` (an existing root id) | `needs`, `for`, `labels`, `claim`, `lease`, `requireVerified`, `repo`, `id` (the idempotency key) |
 | `list` | | `channel`, `state` (a list), `for`, `repo` |
-| `claim` | `id`, or `ready` (a channel) | `labels` (with `ready`), `lease` |
-| `renew` | `id` | `lease`, `epoch`, `token` |
-| `release` | `id` | `epoch`, `token` |
-| `complete` | `id`, `proof` | `result`, `epoch`, `token` |
-| `fail` | `id`, `reason` | `epoch`, `token` |
-| `block` | `id`, `reason` | `kind` (`person` or `external`), `epoch`, `token` |
+| `claim` | `id`, or `ready` (a channel) | `labels` (with `ready`), `lease`, `idempotencyKey` |
+| `renew` | `id` | `lease`, `epoch`, `token`, `idempotencyKey` |
+| `release` | `id` | `epoch`, `token`, `idempotencyKey` |
+| `complete` | `id`, `proof` | `result`, `epoch`, `token`, `idempotencyKey` |
+| `fail` | `id`, `reason` | `epoch`, `token`, `idempotencyKey` |
+| `block` | `id`, `reason` | `kind` (`person` or `external`), `epoch`, `token`, `idempotencyKey` |
 
 `lease` is a duration string such as `30m`. Unblock, reopen, cancel, assign and needs are CLI only.
+
+## Idempotency keys
+
+A create keys on `id`: `rookery_post`, `rookery_card` and `rookery_tasks` with `op: "create"`. A repeat by any profile returns what is stored now, with `replayed: true`, for as long as the message or task exists.
+
+The other `rookery_tasks` write ops and `rookery_resolve` take `idempotencyKey` instead, because their `id` names the task or the item. A repeat with the same key, by the same actor, on the same board, op and target, returns the first result with `replayed: true` and does not run again, even when its other arguments differ. The target is the task id, the `ready` channel for a claim of the oldest ready task, and the item id for `rookery_resolve`. The same key on another target, op or actor runs. A call that fails keeps no key, so a retry runs again. A replayed claim result carries its token only while that claim lasts; after a release, a finish or a lapse, the replay has `token: null`.
+
+The MCP server keeps these keys in memory, for one hour and at most 5,000 of them, while it runs. `rookery ui` keeps the keys of its own writes other than a reply the same way, in its own process. A key is a string that matches `^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$`; another value fails with `usage`. `op: "create"` and `op: "list"` ignore `idempotencyKey`.
 
 The input schemas say `additionalProperties: false`, but the server ignores an argument it does not know rather than refusing the call.
 
