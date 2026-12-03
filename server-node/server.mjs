@@ -16,8 +16,10 @@ import { routes as schemaRoutes } from './lib/api/schemas.mjs';
 import { routes as testRoutes } from './lib/api/testmode.mjs';
 import { routes as taskRoutes } from './lib/api/tasks.mjs';
 import { routes as cardRoutes } from './lib/api/cards.mjs';
+import { routes as crossRoutes } from './lib/api/cross.mjs';
 
 export const ROUTES = [...metaRoutes, ...messageRoutes, ...schemaRoutes, ...fileRoutes, ...eventRoutes, ...taskRoutes, ...cardRoutes, ...testRoutes];
+ROUTES.push(...crossRoutes);
 
 // A production start takes its persons, token hashes, boards and grants from the configuration. A test-mode start
 // ignores them: its persons and boards come only from POST /test/reset (R-TEST-7).

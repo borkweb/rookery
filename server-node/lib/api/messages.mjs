@@ -11,6 +11,7 @@ import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, messageR
 import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
+import { linkOf, linksFrom } from '../links.mjs';
 import { rootView, taskRow } from '../tasks.mjs';
 import { cancelTask } from './tasks.mjs';
 
@@ -117,8 +118,8 @@ export function insertMessage(ctx, m) {
   let id = m.id;
   if (!id) do id = newMessageId(ctx.now); while (idTaken(ctx.store, id));
   const seq = ctx.store.run(
-    'INSERT INTO messages (id, board, channel, text, re, reply_to, by, attachments, blocks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    id, ctx.board, m.channel, m.text, m.re ?? null, m.replyTo ?? null, ctx.actor, JSON.stringify(m.attachments ?? []), JSON.stringify(m.blocks ?? []), ctx.now,
+    'INSERT INTO messages (id, board, channel, text, text_fold, re, reply_to, by, attachments, blocks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, ctx.board, m.channel, m.text, simpleFold(m.text), m.re ?? null, m.replyTo ?? null, ctx.actor, JSON.stringify(m.attachments ?? []), JSON.stringify(m.blocks ?? []), ctx.now,
   ).lastInsertRowid;
   setLabels(ctx.store, Number(seq), m.labels);
   return messageRow(ctx.store, id);
@@ -272,7 +273,10 @@ export const routes = [
         const v = rootView(ctx, row, ctx.clock.now());
         const body = { ref: qualify(ctx, ctx.board, row.id), message: v.message, replies };
         if (v.task) body.task = v.task;
-        return { status: 200, body: { ...body, links: [], cursor } };
+        // Every person's links from the root, each with its by (R-LINK-8); a reply is never a source (R-LINK-1).
+        const readable = new Map();
+        const links = row.re ? [] : linksFrom(ctx.store, row.id).map((l) => linkOf(ctx, l, ctx.person, { readable }));
+        return { status: 200, body: { ...body, links, cursor } };
       });
     },
   },
@@ -318,7 +322,7 @@ export const routes = [
       const row = notDeleted(needMessage(ctx, a));
       assertOwner(ctx, row);
       checkRevision(row, a.ifRevision);
-      ctx.store.run('UPDATE messages SET text = ?, revision = revision + 1 WHERE id = ?', a.text, row.id);
+      ctx.store.run('UPDATE messages SET text = ?, text_fold = ?, revision = revision + 1 WHERE id = ?', a.text, simpleFold(a.text), row.id);
       const next = messageRow(ctx.store, row.id);
       return writeResult(ctx, next, emit(ctx, { type: 'message.edited', board: ctx.board, row: next }));
     },
@@ -347,7 +351,7 @@ export const routes = [
       assertOwner(ctx, row);
       checkRevision(row, a.ifRevision);
       setLabels(ctx.store, row.seq, { 'rookery.deleted': 'true', 'rookery.inbox': 'done' });
-      ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', revision = revision + 1, deleted = 1, inbox_for = NULL WHERE id = ?", row.id);
+      ctx.store.run("UPDATE messages SET text = '', text_fold = '', blocks = '[]', attachments = '[]', revision = revision + 1, deleted = 1, inbox_for = NULL WHERE id = ?", row.id);
       // The message no longer attaches its files, so it no longer lets its board's readers read them (R-FILE-5).
       dropFileRefs(ctx, row.id);
       let next = messageRow(ctx.store, row.id);

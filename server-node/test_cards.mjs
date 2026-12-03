@@ -56,8 +56,19 @@ describe('cards (R-CARD)', () => {
     assert.equal((await inbox('', 'alice')).body.items.some((i) => i.id.endsWith(r.body.message.id)), false);
   });
 
-  test('R-CARD-7 (B4): links are refused with 400 usage until links are served', async () => {
-    assert.deepEqual(reason(await card({ links: ['msg_000000000missing00'] })), [400, 'usage']);
+  test('R-CARD-7: a card makes its links in its own step; a bad target, or more than 100 links, refuses the whole card', async () => {
+    const target = (await s.req('POST', '/boards/beta/messages', { person: 'alice', body: { channel: 'c7', text: 't' } })).body.message.id;
+    const h = await head();
+    const r = await card({ channel: 'c7/ok', links: [`beta:${target}`, `test:beta:${target}`] });
+    assert.equal(r.status, 201);
+    const links = (await read(r.body.message.id)).body.links;
+    assert.deepEqual(links.map((l) => [l.to, l.by, l.target.stub]), [[`test:beta:${target}`, 'alice', false]], 'the same target twice is one link (R-LINK-1)');
+    assert.deepEqual(await types(h), ['message.posted', 'link.added']);
+    const h2 = await head();
+    assert.deepEqual(reason(await card({ channel: 'c7/bad', links: [`beta:${target}`, 'beta:msg_000000000missing00'] })), [404, 'message_not_found']);
+    assert.deepEqual(reason(await card({ channel: 'c7/bad', links: Array.from({ length: 101 }, () => `beta:${target}`) })), [400, 'usage']);
+    assert.equal(await head(), h2, 'a refused card writes nothing');
+    assert.equal((await card({ channel: 'c7/cap', links: Array.from({ length: 100 }, () => `beta:${target}`) })).status, 201, '100 links pass');
   });
 
   test('R-PREC-2: a card checks invalid_block, proof_missing_file, proof_required, proof_failed, then message_exists', async () => {

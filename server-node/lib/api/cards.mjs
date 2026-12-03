@@ -1,16 +1,20 @@
 // cards.mjs — cards (R-CARD-1 to R-CARD-6), source cards (R-SOURCE-1 to R-SOURCE-7), resolve (R-INBOX-4 to R-INBOX-9,
-// R-PREC-5) and the inbox (R-INBOX-1 to R-INBOX-3). A card's links (R-CARD-7) and link notices (R-INBOX-10, the `link`
-// items) come with links in B4.
+// R-PREC-5), the inbox (R-INBOX-1 to R-INBOX-3, with link notices, R-LINK-7) and a card's links (R-CARD-7).
+import { simpleFold } from '../../../client/lib/casefold.mjs';
 import { iso } from '../clock.mjs';
 import { BOARD_RE } from '../config.mjs';
 import { fail, usage } from '../errors.mjs';
 import { defineLabel, labelOf, labelSql, replaceLabels, setLabels } from '../labels.mjs';
+import { addLink, linkOf, parseRef, refTarget } from '../links.mjs';
 import { boardRow, cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify } from '../model.mjs';
 import { checkProofList, cut, machineOf, MAX_ATTACHMENTS, MAX_PROOF_ITEMS, prepareProof } from '../proof.mjs';
 import { PERSON_RE, personOf, qualifiedNeeds, taskOf, taskRow } from '../tasks.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { checkAttachments, checkCallerLabels, checkChannel, checkText, insertMessage, parsePathId, replayMessage } from './messages.mjs';
 import { assertOwnerOp, unblockTask } from './tasks.mjs';
+
+// The most links one card makes (see the README, "Resource bounds").
+export const MAX_CARD_LINKS = 100;
 
 const STATUSES = new Set(['done', 'in-progress', 'blocked', 'needs-decision', 'failed']);
 const ASK_KINDS = new Set(['decision', 'review', 'unblock', 'info']);
@@ -52,9 +56,11 @@ function cardArgs(ctx, b) {
     if (typeof b.for !== 'string' || !PERSON_RE.test(b.for)) fail('invalid_profile', `invalid for ${JSON.stringify(String(b.for).slice(0, 80))}`, 'for names a person');
     forPerson = b.for;
   }
+  let links = [];
   if (b.links !== undefined && b.links !== null) {
     if (!Array.isArray(b.links)) usage('links must be a list of message references');
-    if (b.links.length) usage('a card\'s links are not served yet: links come with cross-board in B4', 'write the card without links');
+    if (b.links.length > MAX_CARD_LINKS) usage(`a card takes at most ${MAX_CARD_LINKS} links; this has ${b.links.length}`, 'link the rest from the card afterward');
+    links = b.links.map((x) => parseRef(ctx, x, ctx.board, 'link'));
   }
   if (b.id !== undefined && b.id !== null && (typeof b.id !== 'string' || !MESSAGE_ID_RE.test(b.id))) usage('a proposed id matches ^msg_[0-9a-z]{8,64}$');
   const attachments = checkAttachments(b.attachments);
@@ -99,7 +105,7 @@ function cardArgs(ctx, b) {
     if (b.recommendation !== undefined && b.recommendation !== null) ask.recommendation = b.recommendation;
   }
   return {
-    id: b.id ?? null, channel: channel ?? `cards/${repo}`, labels, key, repo, forPerson, attachments, proof: checkProofList(b.proof, { required: false }),
+    id: b.id ?? null, channel: channel ?? `cards/${repo}`, labels, key, repo, forPerson, attachments, links, proof: checkProofList(b.proof, { required: false }),
     status: b.status, asked: b.asked, did: b.did, next: b.next ?? undefined, ask, extra, machine: machineOf(ctx, ctx.headers),
   };
 }
@@ -125,10 +131,16 @@ function writeCard(ctx, a) {
     if (old.deleted) fail('message_deleted', `the source card ${a.key.source}:${a.key.ref} is deleted`, 'use a new sourceRef for a new card');
     if (old.by !== ctx.actor) fail('message_not_owned', `${old.id} was written by ${old.by}`, 'only the card\'s source actor updates it');
   }
+  // R-CARD-7: every link target is found before anything is written, so a bad one refuses the whole card.
+  const targets = a.links.map((ref) => refTarget(ctx, ref));
   const p = prepareProof(ctx, a.proof, { order: 'card', done: a.status === 'done', requireVerified: false, machine: a.machine });
   const block = { schema: 'rookery-handoff', version: 1, data: blockData(a, p.items) };
   const text = cardText(a);
-  if (old) return updateSourceCard(ctx, old, a, block, text, cardAttachments(ctx, a, p));
+  if (old) {
+    const out = updateSourceCard(ctx, old, a, block, text, cardAttachments(ctx, a, p));
+    cardLinks(ctx, messageRow(ctx.store, old.id), targets);
+    return out;
+  }
   if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
   const atts = cardAttachments(ctx, a, p);
   const labels = { ...a.labels };
@@ -145,7 +157,16 @@ function writeCard(ctx, a) {
   addFileRefs(ctx, row.id, atts);
   const stored = messageRow(ctx.store, row.id);
   const pos = emit(ctx, { type: 'message.posted', board: ctx.board, row: stored });
+  cardLinks(ctx, stored, targets);
   return { status: 201, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(stored), cursor: cursorOf(pos) }, created: { objectId: row.id, cursor: pos } };
+}
+
+// R-CARD-7: the card's links, made as R-LINK-1 makes them, in the card's step. A link the person already has replays.
+function cardLinks(ctx, card, targets) {
+  for (const to of targets) {
+    const { link, created } = addLink(ctx, card, to);
+    if (created) emit(ctx, { type: 'link.added', board: card.board, row: card, payload: { link: linkOf(ctx, link, null, { stub: true }) } });
+  }
 }
 
 // A card's attachments: the request's, then each proof file not among them (R-PROOF-9).
@@ -172,7 +193,7 @@ function updateSourceCard(ctx, old, a, block, text, atts) {
   else labels['rookery.inbox'] = inbox;
   const forPerson = labels['rookery.for'] ?? personOf(old.by);
   replaceLabels(ctx.store, old.seq, labels);
-  ctx.store.run('UPDATE messages SET text = ?, blocks = ?, attachments = ?, revision = revision + 1, inbox_for = ? WHERE id = ?', text, JSON.stringify([block]), JSON.stringify(atts), inbox === 'open' ? forPerson : null, old.id);
+  ctx.store.run('UPDATE messages SET text = ?, text_fold = ?, blocks = ?, attachments = ?, revision = revision + 1, inbox_for = ? WHERE id = ?', text, simpleFold(text), JSON.stringify([block]), JSON.stringify(atts), inbox === 'open' ? forPerson : null, old.id);
   dropFileRefs(ctx, old.id);
   addFileRefs(ctx, old.id, atts);
   const next = messageRow(ctx.store, old.id);
@@ -286,9 +307,27 @@ function inbox(ctx, a) {
       }
     }
     const stuck = stuckRows.map((m) => ({ seq: Number(m.seq), item: taskItem(ctx, m, 'stuck', bad.get(m.id) ?? []) }));
-    const items = [...cards, ...blocked, ...stuck].sort((x, y) => x.seq - y.seq).map((x) => x.item);
+    // Open link notices (R-LINK-7) of this person's links from these boards, each placed after the last message that
+    // existed when it opened; in their own order among themselves (the sort is stable). The link shows the target's
+    // status as last recorded, so a lapse no write has recorded yet does not change it.
+    const readable = new Map();
+    const notices = ctx.store.all(
+      `SELECT l.*, m.board AS board, m.channel AS channel, n.previous, n.after_msg, n.created_at AS opened_at FROM link_notices n
+         JOIN links l ON l.id = n.link_id JOIN messages m ON m.id = l.from_id
+       WHERE n.person = ? AND m.board ${inB} ORDER BY n.seq`,
+      ctx.person, ...boards,
+    ).map((l) => ({ seq: Number(l.after_msg) + 0.5, item: noticeItem(ctx, l, readable) }));
+    const items = [...cards, ...blocked, ...stuck, ...notices].sort((x, y) => x.seq - y.seq).map((x) => x.item);
     return { status: 200, body: { items, cursor } };
   });
+}
+
+function noticeItem(ctx, l, readable) {
+  return {
+    id: qualify(ctx, l.board, l.id), type: 'link', board: l.board, channel: l.channel, by: l.by, for: ctx.person, createdAt: iso(Number(l.opened_at)),
+    question: 'a linked message changed', options: [], recommendation: null, source: null,
+    link: linkOf(ctx, l, ctx.person, { recorded: true, readable }), previousStatus: l.previous,
+  };
 }
 
 function cardItem(ctx, m, labels) {

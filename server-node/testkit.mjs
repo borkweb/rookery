@@ -116,7 +116,7 @@ export function cloneTask(store, src, n, { set = {}, channel = null, prefix = 's
   const ids = [];
   for (let i = 0; i < n; i++) {
     const id = `msg_${prefix}${(cloned++).toString(36).padStart(8, '0')}`;
-    const seq = Number(store.run('INSERT INTO messages (id, board, channel, text, by, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, m.board, channel ?? m.channel, m.text, m.by, m.blocks, m.created_at, m.inbox_for).lastInsertRowid);
+    const seq = Number(store.run('INSERT INTO messages (id, board, channel, text, text_fold, by, blocks, created_at, inbox_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, m.board, channel ?? m.channel, m.text, m.text_fold, m.by, m.blocks, m.created_at, m.inbox_for).lastInsertRowid);
     store.run('INSERT INTO message_labels (msg, key, kv) SELECT ?, key, kv FROM message_labels WHERE msg = ? ORDER BY rowid', seq, m.seq);
     if (t) {
       const row = { ...t, ...set, id };

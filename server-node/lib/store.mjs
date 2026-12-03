@@ -9,6 +9,7 @@
 // change an applied one.
 import { chmodSync, existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { simpleFold } from '../../client/lib/casefold.mjs';
 import { ApiError } from './errors.mjs';
 
 export const TEST_MARKER = 'rookery-server-node test store';
@@ -165,6 +166,43 @@ export const MIGRATIONS = [
     ORDER BY m.seq, j.id;
   ALTER TABLE messages DROP COLUMN labels;
   `,
+  // 5 (B4): links between messages, their notices, the boards that moved messages left, and the folded text search
+  // compares.
+  //   links: one row for each person's link of a (from, to) pair (R-LINK-1, DEFAULT D-65), in insertion order (seq,
+  //     for backlinks). Its board is the board of from now, so a moved source takes its links along (R-MOVE-1). seen is
+  //     the target's status as last recorded by an event, which a notice compares against (R-LINK-7).
+  //   link_notices: the open notice of a link, for the link's person. after_msg is the last message seq when the
+  //     notice opened or was replaced, which places it among the inbox items (R-INBOX-1).
+  //   moved: each board a message moved away from, so the old path answers 409 message_moved (R-MOVE-4).
+  //   messages.text_fold: the text under R-MSG-10's simple case folding (rookery_fold, registered by the store), which
+  //     search matches with instr (R-SEARCH-1).
+  `
+  CREATE TABLE links (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    from_id TEXT NOT NULL,
+    to_id TEXT NOT NULL,
+    by TEXT NOT NULL,
+    person TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    seen TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX links_pair ON links (from_id, to_id, person);
+  CREATE INDEX links_from ON links (from_id, seq);
+  CREATE INDEX links_to ON links (to_id, seq);
+  CREATE TABLE link_notices (
+    seq INTEGER PRIMARY KEY,
+    link_id TEXT NOT NULL UNIQUE,
+    person TEXT NOT NULL,
+    previous TEXT NOT NULL,
+    after_msg INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX link_notices_person ON link_notices (person, seq);
+  CREATE TABLE moved (id TEXT NOT NULL, board TEXT NOT NULL, PRIMARY KEY (id, board));
+  ALTER TABLE messages ADD COLUMN text_fold TEXT NOT NULL DEFAULT '';
+  UPDATE messages SET text_fold = rookery_fold(text);
+  `,
 ];
 
 // The user_version of a store with every migration applied.
@@ -196,6 +234,8 @@ export class Store {
       process.umask(umask);
     }
     this.protect();
+    // R-MSG-10's comparison, for migration 5 and for search (R-SEARCH-1).
+    this.db.function('rookery_fold', { deterministic: true }, (text) => simpleFold(String(text)));
     try {
       this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
       this.db.exec('PRAGMA locking_mode = EXCLUSIVE');
@@ -395,6 +435,11 @@ export class Store {
       this.run('DELETE FROM message_labels WHERE msg IN (SELECT seq FROM messages WHERE board = ?)', name);
       this.run('DELETE FROM label_values WHERE NOT EXISTS (SELECT 1 FROM message_labels WHERE kv = label_values.id)');
       this.run('DELETE FROM held_claims WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
+      // Links from or to the board's messages go, with their notices; so do the board's moved-away records.
+      const gone = 'SELECT id FROM messages WHERE board = ?';
+      this.run(`DELETE FROM link_notices WHERE link_id IN (SELECT id FROM links WHERE from_id IN (${gone}) OR to_id IN (${gone}))`, name, name);
+      this.run(`DELETE FROM links WHERE from_id IN (${gone}) OR to_id IN (${gone})`, name, name);
+      this.run(`DELETE FROM moved WHERE board = ? OR id IN (${gone})`, name, name);
       this.run('DELETE FROM task_needs WHERE task IN (SELECT id FROM tasks WHERE board = ?)', name);
       for (const t of ['tasks', 'source_cards']) this.run(`DELETE FROM ${t} WHERE board = ?`, name);
       // The board's idempotency records go, with any raw claim token in them.

@@ -145,11 +145,34 @@ describe('the store', () => {
     }
   }));
 
+  test('a B3 store (version 4) gains the link tables and the folded text of every message, as R-MSG-10 folds it', () => withDir(async (dir) => {
+    const path = join(dir, 'b3.db');
+    const db = new DatabaseSync(path);
+    db.function('rookery_fold', (t) => t);
+    MIGRATIONS.slice(0, 4).forEach((m) => db.exec(m));
+    db.prepare("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)").run(TEST_MARKER);
+    db.exec('PRAGMA user_version = 4');
+    const add = db.prepare("INSERT INTO messages (id, board, channel, text, by, created_at) VALUES (?, 'alpha', 'c', ?, 'alice', 0)");
+    add.run('msg_00000000000a', 'Straße ΣΑΣ');
+    add.run('msg_00000000000b', '');
+    db.close();
+    const store = new Store(path, { testMode: true });
+    try {
+      assert.equal(Number(store.get('PRAGMA user_version').user_version), STORE_VERSION);
+      const fold = (id) => store.get('SELECT text_fold FROM messages WHERE id = ?', id).text_fold;
+      assert.equal(fold('msg_00000000000a'), 'straße σασ', 'simple folding: ß stays, every sigma folds to σ');
+      assert.equal(fold('msg_00000000000b'), '');
+      for (const t of ['links', 'link_notices', 'moved']) assert.ok(store.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", t), t);
+    } finally {
+      store.close();
+    }
+  }));
+
   test('a store at version 4 without the label tables (written by an earlier B3 build) is refused at start, and the message names the cause', () => withDir(async (dir) => {
     const path = join(dir, 'early-b3.db');
     new Store(path, { testMode: true }).close();
     const db = new DatabaseSync(path);
-    db.exec('DROP TABLE message_labels; DROP TABLE label_values');
+    db.exec('DROP TABLE message_labels; DROP TABLE label_values; PRAGMA user_version = 4');
     db.close();
     assert.throws(() => new Store(path, { testMode: true }), (e) => e instanceof StartError && /store version 4 but has no message_labels table/.test(e.message) && /start a new store/.test(e.message));
   }));

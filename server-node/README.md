@@ -11,9 +11,9 @@ posting and reading a message, idempotency for posts, and the event log with lon
 messages: reply, edit, delete, reactions, labels, the channel read (`threads`) and the channel list, the schema
 registry with block validation, and files with attachments. Part B3 adds single tasks (create, the task list,
 claim, claim-ready, renew, release, complete, fail, block, unblock, reopen, cancel, assign, needs, break), leases and
-their expiry, needs, proof, cards and source cards, the inbox and resolve. Parts B4 (cross-board: moves, links,
-search, batch) and B5 (MCP) come later. A route that a later part serves gets `404 route_not_found` today; a card's
-`links` (R-CARD-7) get `400 usage` until B4 serves links.
+their expiry, needs, proof, cards and source cards, the inbox and resolve. Part B4 (cross-board) adds links with
+their notices and `GET /refs`, a card's links; moves, search, batch and the board views follow in B4. Part B5 (MCP)
+comes later. A route that a later part serves gets `404 route_not_found` today.
 
 server-node does not conform to 0.3.0: it breaks R-SHARE-1 and R-VER-13 until shared tasks land.
 
@@ -643,7 +643,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-CARD-4 | B3 | test_cards.mjs |
 | R-CARD-5 | B3 | test_tasks.mjs |
 | R-CARD-6 | B3 | test_cards.mjs |
-| R-CARD-7 | B4 | Links come with B4. Until then a card with a non-empty `links` gets `400 usage` (test_cards.mjs). |
+| R-CARD-7 | B4 | test_cards.mjs |
 | R-INBOX-1 | B3 | test_cards.mjs |
 | R-INBOX-2 | B3 | test_cards.mjs |
 | R-INBOX-3 | B3 | test_cards.mjs |
@@ -653,7 +653,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-INBOX-7 | B3 | test_cards.mjs |
 | R-INBOX-8 | B3 | test_cards.mjs |
 | R-INBOX-9 | B3 | test_cards.mjs |
-| R-INBOX-10 | B4 | Link notices come with links in B4. |
+| R-INBOX-10 | B4 | test_links.mjs |
 | R-SOURCE-1 | B3 | test_cards.mjs |
 | R-SOURCE-2 | B3 | test_cards.mjs |
 | R-SOURCE-3 | B3 | test_cards.mjs |
@@ -661,15 +661,15 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-SOURCE-5 | B3 | test_cards.mjs |
 | R-SOURCE-6 | B3 | test_cards.mjs |
 | R-SOURCE-7 | B3 | test_cards.mjs |
-| R-LINK-1 | B4 | Not served yet. |
-| R-LINK-2 | B4 | Not served yet. |
-| R-LINK-3 | B4 | Not served yet. |
-| R-LINK-4 | B4 | Not served yet. |
-| R-LINK-5 | B4 | Not served yet. |
-| R-LINK-6 | B1 | test_events.mjs (`ids` pulls and their stubs); links themselves come with B4 |
-| R-LINK-7 | B4 | Not served yet. |
-| R-LINK-8 | B4 | Not served yet. |
-| R-LINK-9 | B4 | Not served yet. |
+| R-LINK-1 | B4 | test_links.mjs |
+| R-LINK-2 | B4 | test_links.mjs |
+| R-LINK-3 | B4 | test_links.mjs |
+| R-LINK-4 | B4 | test_links.mjs |
+| R-LINK-5 | B4 | test_links.mjs |
+| R-LINK-6 | B1 | test_events.mjs (`ids` pulls and their stubs) |
+| R-LINK-7 | B4 | test_links.mjs |
+| R-LINK-8 | B4 | test_links.mjs |
+| R-LINK-9 | B4 | test_links.mjs |
 | R-MOVE-1 | B4 | Not served yet. |
 | R-MOVE-2 | B4 | Not served yet. |
 | R-MOVE-3 | B4 | Not served yet. |

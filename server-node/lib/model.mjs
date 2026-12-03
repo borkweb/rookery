@@ -91,7 +91,26 @@ export function emit(ctx, { type, board, payload = {}, row = null, actor = ctx.a
     JSON.stringify(payload), row ? JSON.stringify(messageOf(row)) : null,
   );
   ctx.emitted = true;
+  if (row) {
+    noticeCheck(ctx, row.id);
+    if (rootId !== row.id) noticeCheck(ctx, rootId);
+  }
   return pos;
+}
+
+// R-LINK-7: after an event on a message, each link to it whose target status changed since the last recorded change
+// opens a notice for the link's person, or replaces the open one. Only an event records a change, so a lapse that no
+// write has recorded yet leaves the notice as it was. One index probe when the message has no links.
+function noticeCheck(ctx, id) {
+  const links = ctx.store.all('SELECT id, person, seen FROM links WHERE to_id = ?', id);
+  if (!links.length) return;
+  const status = targetStatus(messageRow(ctx.store, id), ctx.store);
+  for (const l of links) {
+    if (l.seen === status) continue;
+    const after = Number(ctx.store.get('SELECT MAX(seq) AS s FROM messages').s ?? 0);
+    ctx.store.run('INSERT OR REPLACE INTO link_notices (link_id, person, previous, after_msg, created_at) VALUES (?, ?, ?, ?, ?)', l.id, l.person, l.seen, after, ctx.now);
+    ctx.store.run('UPDATE links SET seen = ? WHERE id = ?', status, l.id);
+  }
 }
 
 // An event as GET /events shows it. On a board the person cannot read, the event carries a stub of its thread root
