@@ -10,6 +10,7 @@ import re
 
 from .http import HttpError, JsonError, json_body
 from .replay import TEST_CLOCK
+from .spec import contract_version
 
 TEST_PATHS = [
     ("POST", "/test/reset", {}),
@@ -41,7 +42,7 @@ def fence_checks(control_token, probe_token):
     for method, path, body in TEST_PATHS:
         for label, token, status, reason in auths:
             def run(client, method=method, path=path, body=body, token=token, status=status, reason=reason):
-                headers = {"Rookery-Contract": "0.3.0"}
+                headers = {"Rookery-Contract": contract_version()}
                 if token is not None:
                     headers["Authorization"] = f"Bearer {token}"
                 data = None

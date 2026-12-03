@@ -1,5 +1,6 @@
 """The production-start checks (item 3, R-TEST-2): pass against a server whose /test/ paths answer as unknown paths, and
 fail against one whose fence leaks."""
+import re
 import unittest
 
 from live_double import LiveDouble
@@ -62,11 +63,11 @@ class Fence(unittest.TestCase):
             d.close()
 
     def test_a_test_path_with_another_contract_header_fails(self):
-        failed = self.leaks(fence_supported="min=0.1.0, current=0.3.0")
+        failed = self.leaks(fence_supported=f"min=0.1.0, current={SPEC.version}")
         self.assertEqual(len(failed), 18)
         for problems in failed.values():
             self.assertEqual(len(problems), 1, problems)
-            self.assertRegex(problems[0], r"^Rookery-Contract-Supported 'min=0.1.0, current=0.3.0' for /test/")
+            self.assertRegex(problems[0], rf"^Rookery-Contract-Supported 'min=0.1.0, current={re.escape(SPEC.version)}' for /test/")
         print("\n    " + next(iter(failed.values()))[0])
 
     def test_a_test_path_401_without_a_challenge_fails(self):

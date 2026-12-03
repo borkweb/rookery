@@ -12,7 +12,9 @@ import re
 import secrets
 import time
 
-from rookery_conformance.spec import SPEC
+from rookery_conformance.spec import SPEC, contract_version
+
+CONTRACT_VERSION = contract_version()
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
 TOOLS = ("rookery_brief", "rookery_inbox", "rookery_resolve", "rookery_card", "rookery_post", "rookery_read",
@@ -302,7 +304,7 @@ class McpMixin:
         """R-VER-3 for the MCP endpoint: (status, error body, headers), or None when the version is accepted."""
         found = VERSION.match(sent)
         parts = tuple(int(x) for x in found.groups()) if found else None
-        contract = {"minimum": "0.2.0", "current": "0.3.0"}
+        contract = {"minimum": "0.2.0", "current": CONTRACT_VERSION}
         if parts is not None and parts[0] > 0:
             return 400, {"reason": "server_upgrade_required", "message": f"this server is older than {sent}",
                          "hint": None, "next": [], "upgrade": "server", "contract": contract,
@@ -311,7 +313,7 @@ class McpMixin:
             return 426, {"reason": "upgrade_required", "message": f"this server accepts contract 0.2.0 and later 0.x "
                          f"versions; the client sent {sent}", "hint": "update the rookery client", "next": [],
                          "upgrade": "client", "contract": contract, "clientVersion": sent}, [
-                ("Upgrade", "rookery-contract/0.3.0")]
+                ("Upgrade", f"rookery-contract/{CONTRACT_VERSION}")]
         return None
 
     # --- sessions ---
@@ -368,9 +370,9 @@ class McpMixin:
         sid = self.open_session(h, params, person)
         result = {"protocolVersion": version, "capabilities": {"tools": {"listChanged": False}},
                   "serverInfo": {"name": "rookery", "version": "0.0.0"},
-                  "instructions": "rookery contract 0.3.0 (minimum 0.2.0). Call rookery_brief at the start of a "
+                  "instructions": f"rookery contract {CONTRACT_VERSION} (minimum 0.2.0). Call rookery_brief at the start of a "
                                   "session.",
-                  "_meta": {"rookery/contract": {"minimum": "0.2.0", "current": "0.3.0"},
+                  "_meta": {"rookery/contract": {"minimum": "0.2.0", "current": CONTRACT_VERSION},
                             "rookery/server": self.server}}
         if "mcp_no_contract_meta" in self.bugs:
             del result["_meta"]["rookery/contract"]

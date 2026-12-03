@@ -227,7 +227,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 1, "\n".join(out))
         at = out.index("FAIL item 1: GET /meta on the production start claims the contract version, a server name and "
                        "testMode")
-        self.assertIn("contract.current is None (contract is '0.3.0'), not 0.3.0", "\n".join(out[at:at + 6]))
+        self.assertIn(f"contract.current is None (contract is '0.3.0'), not {SPEC.version}", "\n".join(out[at:at + 6]))
         self.assertEqual(sum(line.startswith("PASS R-TEST-2 production start") for line in out), 18)
         self.assertEqual(sum(line.startswith("PASS R-TEST-9") for line in out), 2)
         self.assertTrue(out[-4].startswith("SUMMARY "), out[-4])

@@ -11,13 +11,18 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
-SUPPORTED = "min=0.2.0, current=0.3.0"
-CAPABILITIES = ["batch", "checkout", "events.wait", "files", "links", "mcp", "move", "shared-tasks", "test-mode"]
+from rookery_conformance.spec import contract_version
+
+# The doubles claim the contract of spec/VERSION. From 0.4.0 on, a server lists board-snapshot (R-SNAP-5).
+VERSION = contract_version()
+SUPPORTED = f"min=0.2.0, current={VERSION}"
+CAPABILITIES = ["batch"] + (["board-snapshot"] if tuple(int(x) for x in VERSION.split(".")) >= (0, 4, 0) else []) + [
+    "checkout", "events.wait", "files", "links", "mcp", "move", "shared-tasks", "test-mode"]
 
 
 def meta(test_mode, capabilities):
     return {
-        "contract": {"minimum": "0.2.0", "current": "0.3.0"},
+        "contract": {"minimum": "0.2.0", "current": VERSION},
         "server": {"name": "test", "software": "live-double", "softwareVersion": "0.0.0"},
         "capabilities": capabilities,
         "limits": {"maxTextChars": 10000, "maxAttachments": 10, "maxFileBytes": 26214400, "maxInlineFileBytes": 1048576,

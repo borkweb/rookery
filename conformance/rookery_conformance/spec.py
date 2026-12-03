@@ -19,6 +19,12 @@ BASE = "https://rookery.invalid/contract/schemas/"
 RAW_BODY = BASE + "fixture.schema.json#/$defs/rawBody"
 
 
+def contract_version(spec_dir=SPEC):
+    """The contract version in spec/VERSION, which the suite sends as Rookery-Contract."""
+    with open(os.path.join(spec_dir, "VERSION")) as f:
+        return f.read().strip()
+
+
 def end_only(pattern):
     """A trailing `$` that is not escaped becomes `\\Z`, so it matches only at the very end (README "Patterns")."""
     if pattern.endswith("$"):

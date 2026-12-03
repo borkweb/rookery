@@ -25,7 +25,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from live_double import CAPABILITIES, meta
+from live_double import CAPABILITIES, SUPPORTED, VERSION, meta
 from task_double_mcp import MCP_BUGS, McpMixin, McpReply
 from rookery_conformance.http import Response
 from rookery_conformance.replay import CONTROL_LITERAL
@@ -396,7 +396,7 @@ class TaskDouble(McpMixin):
                 extra = extra + [("ETag", '"' + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:16] + '"')]
         else:
             extra = list(self.out_headers)
-        hs = [("Rookery-Contract-Supported", "min=0.2.0, current=0.3.0")] + extra
+        hs = [("Rookery-Contract-Supported", SUPPORTED)] + extra
         if isinstance(out, McpReply):
             hs += out.headers
             if out.body is None:
@@ -468,12 +468,12 @@ class TaskDouble(McpMixin):
             self.who(h, control=True)
             return self.test_route(m, p, self.json_body(raw))
         if p == "/batch" and "batch_no_version" not in self.bugs:
-            version = tuple(int(x) for x in re.findall(r"\d+", h.get("rookery-contract") or "0.3.0")[:3])
+            version = tuple(int(x) for x in re.findall(r"\d+", h.get("rookery-contract") or VERSION)[:3])
             if version < (0, 2, 0):
                 sent = h.get("rookery-contract")
                 raise Err(426, "upgrade_required", "update the rookery client", headers=[
-                    ("Upgrade", "rookery-contract/0.3.0")], extra={
-                    "upgrade": "client", "contract": {"minimum": "0.2.0", "current": "0.3.0"}, "clientVersion": sent},
+                    ("Upgrade", f"rookery-contract/{VERSION}")], extra={
+                    "upgrade": "client", "contract": {"minimum": "0.2.0", "current": VERSION}, "clientVersion": sent},
                     message=f"this server accepts contract 0.2.0 and later 0.x versions; the client sent {sent}")
         if m == "GET" and p == "/meta":
             out = meta(True, CAPABILITIES)

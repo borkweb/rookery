@@ -182,7 +182,7 @@ MUTATIONS = [
      '"replayed": false}: 2 responses, expected 1'),
     ("a captured value that is not carried into a later step", "post", 2, None, "body /message/id"),
     ("a wrong header value", "post", 1, wrong_header_value,
-     "header Rookery-Contract-Supported: 'min=0.2.0, current=9.9.9', expected 'min=0.2.0, current=0.3.0'"),
+     f"header Rookery-Contract-Supported: 'min=0.2.0, current=9.9.9', expected 'min=0.2.0, current={SPEC.version}'"),
     ("a parallel response that only its schema catches", "same-key-claims", 2, parallel_body_missing_a_field,
      "body vs claim.schema.json#/$defs/result: /: 'leaseMs' is a required property"),
     ("a malformed body on a status the recording does not show (the winning claim)", "claim-and-lose", 5,

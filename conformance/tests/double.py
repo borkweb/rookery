@@ -23,6 +23,8 @@ import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from rookery_conformance.spec import contract_version
+
 GEN = re.compile(r"msg_[0-9a-z]{8,64}|lnk_[0-9a-z]{8,64}|\bc[0-9]{10}\b|\b[0-9a-f]{32}\b")
 RAW = "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody"
 CONTROL_LITERAL = "test-control-token-0000000000001"
@@ -471,7 +473,7 @@ class ReplayDouble:
             script, i = entry[0], entry[1]
             if self.not_found and urllib.parse.urlsplit(path).path.startswith(self.not_found):
                 entry[1], entry[2], entry[3] = i + 1, None, 0
-                return 404, {"Rookery-Contract-Supported": "min=0.2.0, current=0.3.0"}, json.dumps(
+                return 404, {"Rookery-Contract-Supported": f"min=0.2.0, current={contract_version()}"}, json.dumps(
                     {"reason": "route_not_found", "message": f"no route for {method} {path}"}).encode()
             st = script.steps[i]
             problem = self.check_request(script, i, method, path, headers, data)

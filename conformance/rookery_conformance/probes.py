@@ -17,8 +17,9 @@ import urllib.parse
 
 from .http import HttpError, JsonError, json_body
 from .replay import TEST_CLOCK
+from .spec import contract_version
 
-CONTRACT = {"Rookery-Contract": "0.3.0"}
+CONTRACT = {"Rookery-Contract": contract_version()}
 GRACE = 0.25  # seconds a thread may take to report; the limits themselves are compared exactly
 HOLD_SLACK = 0.05  # seconds a hold may seem shorter than `ms`, for clock reads on two sides of the socket
 LATE_WAIT = 3  # a long-poll may answer this many limits after the post and still be measured
