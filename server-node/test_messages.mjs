@@ -1,5 +1,6 @@
 // test_messages.mjs — POST /boards/{b}/messages and GET /boards/{b}/messages/{id}: identity, the message object,
-// the argument rules of a post, blocks and attachments, permissions and I-JSON (R-MSG-14).
+// the argument rules of a post, blocks and attachments, permissions and I-JSON (R-MSG-14). test_writes.mjs covers
+// the other message writes and the channel reads.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { testServer } from './testkit.mjs';

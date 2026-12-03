@@ -147,4 +147,16 @@ describe('attachments and reads', () => {
     await put('alice', 'mine alone');
     assert.deepEqual([(await head('bob', h)).status, (await get('bob', h)).status, (await head('dave', h)).status], [404, 404, 404]);
   });
+
+  test('R-FILE-5, R-MSG-8: a reference grants read only while its message holds it: a delete ends it', async () => {
+    const h = sha('until deleted');
+    await put('alice', 'until deleted');
+    const m = await post('alice', 'alpha', { text: 'x', attachments: [{ id: `file_${h}` }] });
+    assert.equal((await head('bob', h)).status, 200);
+    const d = await s.req('DELETE', `/boards/alpha/messages/${m.body.message.id}`, { person: 'alice' });
+    assert.equal(d.status, 200);
+    assert.deepEqual(d.body.message.attachments, []);
+    assert.equal((await head('bob', h)).status, 404);
+    assert.equal((await head('alice', h)).status, 200);
+  });
 });

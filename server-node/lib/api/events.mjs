@@ -6,9 +6,8 @@
 import { fail, usage } from '../errors.mjs';
 import { BOARD_RE } from '../config.mjs';
 import { boardRow, CURSOR_RE, cursorOf, eventOf, MESSAGE_ID_RE, permissionsOf, posOf } from '../model.mjs';
-import { LABEL_KEY_RE } from './messages.mjs';
+import { CHANNEL_FILTER_RE, labelFilters } from './messages.mjs';
 
-const CHANNEL_FILTER_RE = /^[a-z0-9][a-z0-9._-]{0,63}(\/[a-z0-9][a-z0-9._-]{0,63}){0,7}\/?$/;
 const TYPE_RE = /^[a-z]+(\.[a-z_]+)+$/;
 const INT_RE = /^(0|[1-9][0-9]{0,15})$/;
 // A pull scans the log to the head in windows of SCAN_WINDOW positions, each one indexed query (B1R-3). It always
@@ -132,11 +131,7 @@ export const routes = [
       if (channel !== null && !CHANNEL_FILTER_RE.test(channel)) fail('invalid_channel', `invalid channel filter ${JSON.stringify(channel.slice(0, 80))}`, 'a channel, or a channel with a trailing / for its subtree');
       const re = q.get('re') || null;
       if (re !== null && !MESSAGE_ID_RE.test(re)) usage('re takes a message id');
-      const labels = q.getAll('label').map((l) => {
-        const i = l.indexOf('=');
-        if (i < 1 || !LABEL_KEY_RE.test(l.slice(0, i))) usage(`label takes key=value: ${JSON.stringify(l.slice(0, 80))}`);
-        return [l.slice(0, i), l.slice(i + 1)];
-      });
+      const labels = labelFilters(q);
       let after = null;
       if (q.has('after')) {
         const raw = q.get('after');

@@ -1,7 +1,7 @@
 // test_races.mjs — the race groups that B1 serves, each after the two probes of R-TEST-9 (S-7):
 //   R-IDEM-6: 16 posts with one key, 5 times, and a post whose client hangs up after sending it;
-//   R-EVT-3: 8 writers and a paging reader, 3 times.
-// The R-EVT-10 race reads GET /boards/{b}/threads, which B2 serves; it joins this file then.
+//   R-EVT-3: 8 writers and a paging reader, 3 times;
+//   R-EVT-10: 4 writers and a reader that reads threads and then pulls after the read's cursor, 3 times.
 // CI runs this file 5 times in a row (C7).
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -129,6 +129,66 @@ describe('R-EVT-3 race group', () => {
       assert.equal(seen.length, 400, `run ${run}`);
       assert.equal(new Set(seen).size, 400);
       assert.deepEqual(seen, (await postedAfter(start)).map((e) => e.cursor));
+    }
+  });
+});
+
+describe('R-EVT-10 race group', () => {
+  before(probes);
+
+  // Every message.posted event on alpha in (from, to].
+  async function postedBetween(from, to) {
+    const out = [];
+    let c = from;
+    for (;;) {
+      const r = await pull(`boards=alpha&types=message.posted&after=${c}&limit=500`, 'bob');
+      out.push(...r.body.events);
+      c = r.body.cursor;
+      if (!r.body.more) return out.filter((e) => posOf(e.cursor) <= posOf(to));
+    }
+  }
+  const posOf = (cursor) => Number(cursor.slice(1));
+
+  test('R-EVT-10: 4 writers post to c while a reader reads threads?channel=c, then pulls after the read\'s cursor; every post a read misses is in the pull after it (3 runs)', async () => {
+    for (let run = 0; run < 3; run++) {
+      await s.reset();
+      const start = await head();
+      let done = false;
+      const writers = Array.from({ length: 4 }, async (_, w) => {
+        for (let i = 0; i < 40; i++) {
+          const r = await post({ agent: `writer:${w}`, body: { channel: 'c', text: `w${w} m${i}` } });
+          assert.equal(r.status, 201);
+        }
+      });
+      let reads = 0;
+      let missed = 0;
+      const reader = (async () => {
+        for (;;) {
+          const finished = done;
+          const read = await s.req('GET', '/boards/alpha/threads?channel=c&limit=500', { person: 'bob' });
+          assert.equal(read.status, 200);
+          const shown = new Set(read.body.threads.map((t) => t.message.id));
+          const p = await pull(`boards=alpha&types=message.posted&after=${read.body.cursor}&limit=500`, 'bob');
+          assert.equal(p.status, 200);
+          const pulled = new Set(p.body.events.map((e) => e.message.id));
+          // Every post committed by the time of the pull is in the read or in the pull.
+          for (const e of await postedBetween(start, p.body.cursor)) {
+            if (!shown.has(e.message.id)) {
+              missed++;
+              assert.ok(pulled.has(e.message.id), `run ${run}: ${e.message.id} (${e.cursor}) is in neither the read (cursor ${read.body.cursor}) nor the pull after it`);
+            }
+          }
+          reads++;
+          if (finished) break;
+        }
+      })();
+      await Promise.all(writers);
+      done = true;
+      await reader;
+      assert.ok(reads > 1, `run ${run}: only ${reads} reads`);
+      // The last read came after every write, so it shows all 160 posts.
+      assert.equal((await s.req('GET', '/boards/alpha/threads?channel=c&limit=500', { person: 'bob' })).body.threads.length, 160);
+      if (run === 0 && process.env.RACE_VERBOSE) process.stdout.write(`# R-EVT-10 run ${run}: ${reads} reads, ${missed} posts after a read's cursor\n`);
     }
   });
 });

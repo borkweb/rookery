@@ -1,9 +1,13 @@
-// messages.mjs — POST /boards/{board}/messages and GET /boards/{board}/messages/{id}. Blocks name the board's schemas
-// (R-SCHEMA-5); attachments name files the person may read (R-FILE-4). The other message endpoints come next in B2.
+// messages.mjs — the message endpoints: post, reply, edit, delete, react, label, the thread read, the channel read
+// (threads) and the channel list. Blocks name the board's schemas (R-SCHEMA-5); attachments name files the person may
+// read (R-FILE-4). Moves (R-MOVE-*) and the `ids` filter are B4; a task root's cancel on delete and the source card
+// guard are B3.
+import { simpleFold } from '../../../client/lib/casefold.mjs';
+import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
-import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, newMessageId, qualify, SEGMENT_RE } from '../model.mjs';
+import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, newMessageId, permissionsOf, qualify, SEGMENT_RE } from '../model.mjs';
 import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
-import { addFileRefs, resolveAttachments } from './files.mjs';
+import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
 
 export const LABEL_KEY_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
@@ -12,6 +16,10 @@ export const FILE_ID_RE = /^file_[0-9a-f]{64}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 export const MAX_TEXT = 10000;
 export const MAX_ATTACHMENTS = 10;
+export const CHANNEL_FILTER_RE = /^[a-z0-9][a-z0-9._-]{0,63}(\/[a-z0-9][a-z0-9._-]{0,63}){0,7}\/?$/;
+// R-MSG-9: the ECMA-262 whitespace set, spelled out.
+const EMOJI_SPACE = /[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/;
+const POSITIVE_RE = /^[1-9][0-9]{0,15}$/;
 
 export const codePoints = (s) => { let n = 0; for (const _ of s) n++; return n; };
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -151,6 +159,74 @@ export function parsePathId(ctx, raw, board) {
   return id;
 }
 
+// Step 9: the target message, on this board. A reference to another board of this server is not found here.
+function needMessage(ctx, a) {
+  const row = a.id ? messageRow(ctx.store, a.id) : null;
+  if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
+  return row;
+}
+
+// R-MSG-11.
+function notDeleted(row) {
+  if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes');
+  return row;
+}
+
+// R-OWN-1: the author (the exact actor), the author's person acting directly, or a person with manage on the board.
+function assertOwner(ctx, row) {
+  if (row.by === ctx.actor) return;
+  if (ctx.agent === null && row.by.split('/')[0] === ctx.person) return;
+  if (permissionsOf(ctx.store, ctx.board, ctx.person).manage) return;
+  fail('message_not_owned', `${row.id} was written by ${row.by}`, 'only the author, the author\'s person or a person with manage on the board edits or deletes it');
+}
+
+// R-REV-2.
+function checkRevision(row, ifRevision) {
+  if (ifRevision !== undefined && ifRevision !== Number(row.revision)) fail('revision_conflict', `${row.id} is at revision ${row.revision}, not ${ifRevision}`, 'read the message again and retry');
+}
+
+function checkIfRevision(v) {
+  if (v === undefined || v === null) return undefined;
+  if (!Number.isInteger(v) || v < 1) usage('ifRevision must be an integer of at least 1');
+  return v;
+}
+
+// A label key in a condition or an unset list. Conditions may name a reserved key (R-LABEL-5); unset may not (R-LABEL-2).
+function checkKey(k, { reserved }) {
+  if (typeof k !== 'string' || !LABEL_KEY_RE.test(k)) fail('invalid_label', `invalid label key ${JSON.stringify(String(k).slice(0, 80))}`, 'a key matches ^[a-z0-9][a-z0-9_.-]{0,63}$');
+  if (!reserved && (k.startsWith('board.') || k.startsWith('rookery.'))) fail('reserved_label', `the label prefix of ${k} is reserved`, 'board. and rookery. keys are written only by the server');
+  return k;
+}
+
+function keyList(v, what, opts) {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) usage(`${what} must be a list of label keys`);
+  return v.map((k) => checkKey(k, opts));
+}
+
+// The key=value filters of a read (R-LABEL-6).
+export function labelFilters(q) {
+  return q.getAll('label').map((l) => {
+    const i = l.indexOf('=');
+    if (i < 1 || !LABEL_KEY_RE.test(l.slice(0, i))) usage(`label takes key=value: ${JSON.stringify(l.slice(0, 80))}`);
+    return [l.slice(0, i), l.slice(i + 1)];
+  });
+}
+
+const target = (ctx, input) => ({ id: parsePathId(ctx, input.params.id, ctx.board), raw: input.params.id });
+const writeResult = (ctx, row, pos) => ({ status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(pos ?? ctx.store.head()) } });
+const byPath = (op) => (ctx, a) => ({ kind: op, target: a.id ?? '' });
+
+// One thread summary of the channel read (R-MSG-10). The task is B3's.
+function summaryOf(ctx, row) {
+  const n = Number(ctx.store.get('SELECT COUNT(*) AS n FROM messages WHERE re = ?', row.id).n);
+  const last = n ? ctx.store.get('SELECT created_at FROM messages WHERE re = ? ORDER BY seq DESC LIMIT 1', row.id) : null;
+  return { message: messageOf(row), replyCount: n, lastReplyAt: last ? iso(Number(last.created_at)) : null };
+}
+
+// How many roots the channel read takes from the store at a time while a text filter skips some.
+const THREAD_WINDOW = 500;
+
 export const routes = [
   {
     name: 'postMessage',
@@ -181,6 +257,229 @@ export const routes = [
         const replies = row.re ? [] : ctx.store.all('SELECT * FROM messages WHERE re = ? ORDER BY seq', row.id).map(messageOf);
         return { status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), replies, links: [], cursor } };
       });
+    },
+  },
+  {
+    // R-MSG-6: one level deep, in the root's channel.
+    name: 'replyMessage',
+    method: 'POST',
+    path: /^\/boards\/(?<board>[^/]+)\/messages\/(?<id>[^/]+)\/replies$/,
+    board: 'board',
+    perm: 'write',
+    body: 'json',
+    idempotent: true,
+    write: true,
+    // R-IDEM-3: a reply shares the scope `message` with a post.
+    idem: () => ({ kind: 'message', target: '', create: true }),
+    args(ctx, input) {
+      const c = createArgs(input.body, null);
+      return { ...c, proposed: c.id, ...target(ctx, input) };
+    },
+    run(ctx, a) {
+      const t = notDeleted(needMessage(ctx, a));
+      return createMessage(ctx, { ...a, id: a.proposed }, { channel: t.channel, re: t.re ?? t.id, replyTo: t.re ? t.id : null });
+    },
+    replay: replayMessage,
+  },
+  {
+    // R-MSG-7: only the text changes. R-REV-4: not found, deleted, not owned, then the revision.
+    name: 'editMessage',
+    method: 'PATCH',
+    path: /^\/boards\/(?<board>[^/]+)\/messages\/(?<id>[^/]+)$/,
+    board: 'board',
+    perm: 'write',
+    body: 'json',
+    idempotent: true,
+    write: true,
+    idem: byPath('editMessage'),
+    args(ctx, input) {
+      const text = checkText(input.body.text);
+      if (!text) usage('an edit needs text', 'send the new text');
+      return { ...target(ctx, input), text, ifRevision: checkIfRevision(input.body.ifRevision) };
+    },
+    run(ctx, a) {
+      const row = notDeleted(needMessage(ctx, a));
+      assertOwner(ctx, row);
+      checkRevision(row, a.ifRevision);
+      ctx.store.run('UPDATE messages SET text = ?, revision = revision + 1 WHERE id = ?', a.text, row.id);
+      const next = messageRow(ctx.store, row.id);
+      return writeResult(ctx, next, emit(ctx, { type: 'message.edited', board: ctx.board, row: next }));
+    },
+  },
+  {
+    // R-MSG-8: a soft delete. ifRevision is a query parameter (R-REV-2).
+    name: 'deleteMessage',
+    method: 'DELETE',
+    path: /^\/boards\/(?<board>[^/]+)\/messages\/(?<id>[^/]+)$/,
+    board: 'board',
+    perm: 'write',
+    idempotent: true,
+    write: true,
+    idem: byPath('deleteMessage'),
+    args(ctx, input) {
+      let ifRevision;
+      if (input.query.has('ifRevision')) {
+        const raw = input.query.get('ifRevision');
+        if (!POSITIVE_RE.test(raw)) usage('ifRevision must be an integer of at least 1');
+        ifRevision = Number(raw);
+      }
+      return { ...target(ctx, input), ifRevision };
+    },
+    run(ctx, a) {
+      const row = notDeleted(needMessage(ctx, a));
+      assertOwner(ctx, row);
+      checkRevision(row, a.ifRevision);
+      const labels = { ...JSON.parse(row.labels), 'rookery.deleted': 'true', 'rookery.inbox': 'done' };
+      ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', labels = ?, revision = revision + 1, deleted = 1 WHERE id = ?", JSON.stringify(labels), row.id);
+      // The message no longer attaches its files, so it no longer lets its board's readers read them (R-FILE-5).
+      dropFileRefs(ctx, row.id);
+      const next = messageRow(ctx.store, row.id);
+      return writeResult(ctx, next, emit(ctx, { type: 'message.deleted', board: ctx.board, row: next }));
+    },
+  },
+  {
+    // R-MSG-9, R-OWN-3: write is enough; the revision stays.
+    name: 'reactMessage',
+    method: 'POST',
+    path: /^\/boards\/(?<board>[^/]+)\/messages\/(?<id>[^/]+)\/reactions$/,
+    board: 'board',
+    perm: 'write',
+    body: 'json',
+    idempotent: true,
+    write: true,
+    idem: byPath('reactMessage'),
+    args(ctx, input) {
+      const { emoji, remove } = input.body;
+      if (typeof emoji !== 'string' || emoji === '' || Buffer.byteLength(emoji, 'utf8') > 64 || EMOJI_SPACE.test(emoji)) usage('an emoji is 1 to 64 bytes of UTF-8 with no whitespace');
+      if (remove !== undefined && typeof remove !== 'boolean') usage('remove must be true or false');
+      return { ...target(ctx, input), emoji, remove: remove === true };
+    },
+    run(ctx, a) {
+      const row = notDeleted(needMessage(ctx, a));
+      const reactions = JSON.parse(row.reactions);
+      const list = Object.hasOwn(reactions, a.emoji) ? reactions[a.emoji] : [];
+      const has = list.includes(ctx.actor);
+      if (a.remove ? !has : has) return writeResult(ctx, row);
+      const next = a.remove ? list.filter((x) => x !== ctx.actor) : [...list, ctx.actor];
+      if (next.length) Object.defineProperty(reactions, a.emoji, { value: next, enumerable: true, writable: true, configurable: true });
+      else delete reactions[a.emoji];
+      ctx.store.run('UPDATE messages SET reactions = ? WHERE id = ?', JSON.stringify(reactions), row.id);
+      const updated = messageRow(ctx.store, row.id);
+      return writeResult(ctx, updated, emit(ctx, { type: 'reactions.changed', board: ctx.board, row: updated, payload: { emoji: a.emoji, actor: ctx.actor, removed: a.remove } }));
+    },
+  },
+  {
+    // R-LABEL-3 to R-LABEL-5, R-PREC-4, R-OWN-3. The source card guard comes last, with B3's source cards.
+    name: 'labelMessage',
+    method: 'POST',
+    path: /^\/boards\/(?<board>[^/]+)\/messages\/(?<id>[^/]+)\/labels$/,
+    board: 'board',
+    perm: 'write',
+    body: 'json',
+    idempotent: true,
+    write: true,
+    idem: byPath('labelMessage'),
+    args(ctx, input) {
+      const b = input.body;
+      const set = checkCallerLabels(b.set);
+      const unset = keyList(b.unset, 'unset', { reserved: false });
+      const conds = b.if === undefined || b.if === null ? {} : b.if;
+      if (typeof conds !== 'object' || Array.isArray(conds)) usage('if must be an object of key to value');
+      for (const [k, v] of Object.entries(conds)) {
+        checkKey(k, { reserved: true });
+        if (typeof v !== 'string') fail('invalid_label', `the condition on ${k} must be a string`);
+      }
+      const ifUnset = keyList(b.ifUnset, 'ifUnset', { reserved: true });
+      for (const k of unset) if (Object.hasOwn(set, k)) usage(`${k} is both set and unset`, 'set or unset a key, not both');
+      return { ...target(ctx, input), set, unset, conds, ifUnset };
+    },
+    run(ctx, a) {
+      const row = notDeleted(needMessage(ctx, a));
+      const labels = JSON.parse(row.labels);
+      for (const [k, v] of Object.entries(a.conds)) {
+        if (!Object.hasOwn(labels, k) || labels[k] !== v) fail('label_conflict', `${k} is ${Object.hasOwn(labels, k) ? JSON.stringify(labels[k]) : 'not set'}, not ${JSON.stringify(v)}`, 'read the message and retry');
+      }
+      for (const k of a.ifUnset) if (Object.hasOwn(labels, k)) fail('label_conflict', `${k} is already set`, 'read the message and retry');
+      const set = {};
+      const unset = [];
+      for (const [k, v] of Object.entries(a.set)) {
+        if (Object.hasOwn(labels, k) && labels[k] === v) continue;
+        Object.defineProperty(labels, k, { value: v, enumerable: true, writable: true, configurable: true });
+        Object.defineProperty(set, k, { value: v, enumerable: true, writable: true, configurable: true });
+      }
+      for (const k of a.unset) if (Object.hasOwn(labels, k)) { delete labels[k]; unset.push(k); }
+      if (!Object.keys(set).length && !unset.length) return writeResult(ctx, row);
+      ctx.store.run('UPDATE messages SET labels = ? WHERE id = ?', JSON.stringify(labels), row.id);
+      const next = messageRow(ctx.store, row.id);
+      return writeResult(ctx, next, emit(ctx, { type: 'labels.changed', board: ctx.board, row: next, payload: { set, unset } }));
+    },
+  },
+  {
+    // R-MSG-10, R-TIME-5, R-EVT-10: roots newest first by insertion order; the head is read before the rows, in one
+    // snapshot.
+    name: 'readChannel',
+    method: 'GET',
+    path: /^\/boards\/(?<board>[^/]+)\/threads$/,
+    board: 'board',
+    perm: 'read',
+    args(ctx, { query: q }) {
+      const channel = q.get('channel');
+      if (channel === null || channel === '') usage('threads needs a channel', 'send channel=<channel>, or channel=<channel>/ for its subtree');
+      if (!CHANNEL_FILTER_RE.test(channel)) fail('invalid_channel', `invalid channel filter ${JSON.stringify(channel.slice(0, 80))}`, 'a channel, or a channel with a trailing / for its subtree');
+      const by = q.get('by');
+      if (by !== null && !/^[a-z][a-z0-9._-]{0,63}(\/[a-z][a-z0-9:._-]{0,63})?$/.test(by)) usage(`invalid actor ${JSON.stringify(by.slice(0, 80))}`);
+      let limit = 20;
+      if (q.has('limit')) {
+        if (!POSITIVE_RE.test(q.get('limit'))) usage('limit must be an integer of at least 1');
+        limit = Math.min(Number(q.get('limit')), ctx.state.limits.maxPageSize);
+      }
+      const before = q.has('before') ? { id: parsePathId(ctx, q.get('before'), ctx.board), raw: q.get('before') } : null;
+      const text = q.get('text');
+      return { channel, by, labels: labelFilters(q), text: text ? simpleFold(text) : null, limit, before };
+    },
+    run(ctx, a) {
+      return ctx.store.read(() => {
+        const cursor = cursorOf(ctx.store.head());
+        const where = ['board = ?', 're IS NULL'];
+        const params = [ctx.board];
+        if (a.channel.endsWith('/')) {
+          where.push('(channel = ? OR substr(channel, 1, ?) = ?)');
+          params.push(a.channel.slice(0, -1), a.channel.length, a.channel);
+        } else {
+          where.push('channel = ?');
+          params.push(a.channel);
+        }
+        if (a.by) { where.push('by = ?'); params.push(a.by); }
+        // R-LABEL-6 on a root: the root's own labels. Keys match LABEL_KEY_RE, so the JSON path needs no escaping.
+        for (const [k, v] of a.labels) { where.push('json_extract(labels, ?) = ?'); params.push(`$."${k}"`, v); }
+        let below = Number.MAX_SAFE_INTEGER;
+        if (a.before) below = Number(needMessage(ctx, a.before).seq);
+        const sql = `SELECT * FROM messages WHERE ${where.join(' AND ')} AND seq < ? ORDER BY seq DESC LIMIT ?`;
+        const threads = [];
+        for (;;) {
+          const rows = ctx.store.all(sql, ...params, below, a.text === null ? a.limit : THREAD_WINDOW);
+          for (const r of rows) {
+            if (a.text !== null && !simpleFold(r.text).includes(a.text)) continue;
+            threads.push(summaryOf(ctx, r));
+            if (threads.length >= a.limit) break;
+          }
+          if (threads.length >= a.limit || rows.length < (a.text === null ? a.limit : THREAD_WINDOW)) break;
+          below = Number(rows.at(-1).seq);
+        }
+        return { status: 200, body: { threads, cursor } };
+      });
+    },
+  },
+  {
+    // R-MSG-12.
+    name: 'listChannels',
+    method: 'GET',
+    path: /^\/boards\/(?<board>[^/]+)\/channels$/,
+    board: 'board',
+    perm: 'read',
+    run(ctx) {
+      const rows = ctx.store.all('SELECT channel, COUNT(*) AS n FROM messages WHERE board = ? GROUP BY channel ORDER BY channel', ctx.board);
+      return { status: 200, body: { channels: rows.map((r) => ({ channel: r.channel, count: Number(r.n) })) } };
     },
   },
 ];
