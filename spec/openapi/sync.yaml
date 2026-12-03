@@ -909,7 +909,7 @@ paths:
       description: |2-
 
 
-        Only the link's creator, the source message's author, their person acting directly or a manager may remove it (DEFAULT D-61).
+        Only the link's creator, the creator's person acting directly, or a person with `manage` on the source board may remove it; anyone else, the source message's author included, gets `403 message_not_owned` (DEFAULT D-61).
 
         Rules: R-LINK-8
       tags:
