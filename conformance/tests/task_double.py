@@ -60,6 +60,8 @@ REF = re.compile(r"^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,6
 # Each fault breaks one behavior; the rule test that checks that behavior must fail against it.
 BUGS = {
     "ops_not_served": "every task operation route answers 404 route_not_found",
+    "replay_answer_cursor": "a keyed replay of a task create answers with its first answer's cursor (task.ready), not "
+                            "task.created's (R-IDEM-2)",
     "replay_stored": "a replayed task create answers with the stored answer's cursor (task.ready), not task.created's",
     "channels_reversed": "GET /channels lists the channels in reverse order (R-MSG-12)",
     "own_no_manager": "a manager's edit is refused as message_not_owned (R-OWN-1)",
@@ -550,7 +552,7 @@ class TaskDouble:
                 self.keys[scope] = {"error": e}
             raise
         self.keys[scope] = {"status": status, "out": copy.deepcopy(out), "create": m == "POST" and rest in (
-            ["messages"], ["tasks"], ["cards"]) and "token" not in out}
+            ["messages"], ["tasks"], ["cards"]) and "token" not in out, "task": m == "POST" and rest == ["tasks"]}
         return status, out
 
     def replay(self, stored):
@@ -559,7 +561,9 @@ class TaskDouble:
         out = copy.deepcopy(stored["out"])
         if stored["create"] and out.get("ref"):
             rec = self.msgs[out["ref"].rsplit(":", 1)[1]]
-            out = self.write_result(rec, out["cursor"], task=bool(rec["task"]))
+            first = rec["task"]["created"] if stored["task"] and "replay_answer_cursor" not in self.bugs else \
+                out["cursor"]
+            out = self.write_result(rec, first, task=bool(rec["task"]))
         if "token" in out:
             rec = self.msgs[out["ref"].rsplit(":", 1)[1]]
             c = rec["task"]["claim"]

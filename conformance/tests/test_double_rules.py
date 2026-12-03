@@ -32,6 +32,7 @@ FAULTS = {
     "R-FILE-3": [("file_first_name", "bob's name and type: [\"report.txt\", \"text/markdown\"]")],
     "R-FILE-4": LEAKS,
     "R-FILE-5": LEAKS,
+    "R-IDEM-2": [("replay_answer_cursor", "the replay's cursor (the task.created cursor)")],
     "R-IDEM-3": [("idem_kind_by_route", "claim-ready in r/ with key cr is a replay")],
     "R-MSG-1": [("card_extra_key", "card: card: the message's keys: ")],
     "R-LABEL-5": [("reserved_condition_refused", "on the done card: POST")],
