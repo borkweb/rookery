@@ -44,14 +44,22 @@ def reply_texts(r, m):
 
 @rule("R-INBOX-1 the inbox lists the person's open card, task, stuck and link items, once each", area=AREA)
 def inbox_1(r):
+    """Each item is made in its own part, so a write route the server does not serve leaves the other items checked."""
     r.reset()
-    ask_card(r)
-    person_blocked(r, "q/i1")
-    need = mid(r.task(channel="q/i1-need"))
-    r.task(channel="q/i1", needs=[need])
-    r.need(op(r, "alpha", need, "cancel", {"reason": "dropped"}), 200, what="cancel the need")
-    linked_notice(r, "i1")
-    r.eq(sorted(x.get("type") for x in inbox(r)), ["card", "link", "stuck", "task"], "the types in alice's inbox")
+    made = []
+
+    def stuck():
+        need = mid(r.task(channel="q/i1-need"))
+        r.task(channel="q/i1", needs=[need])
+        r.need(op(r, "alpha", need, "cancel", {"reason": "dropped"}), 200, what="cancel the need")
+
+    for kind, fn in (("card", lambda: ask_card(r)), ("task", lambda: person_blocked(r, "q/i1")), ("stuck", stuck),
+                     ("link", lambda: linked_notice(r, "i1"))):
+        def make(kind=kind, fn=fn):
+            fn()
+            made.append(kind)
+        r.part(f"the {kind} item", make)
+    r.eq(sorted(x.get("type") for x in inbox(r)), sorted(made), "the types in alice's inbox")
     r.eq(inbox(r, "bob"), [], "bob's inbox")
 
 
