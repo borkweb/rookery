@@ -1,10 +1,11 @@
 // test_batch.mjs — POST /batch (R-BATCH-1 to R-BATCH-9), the parts the conformance suite does not pin: one match
-// budget for the whole batch (ruling 7), the label cap on each op, an op the server does not serve, link ops by link
-// ID, and an op's own agent and key.
+// budget for the whole batch (ruling 7), the label cap on each op, an op the server does not serve, the shared-task
+// ops, link ops by link ID, and an op's own agent and key.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { MATCH_BUDGET } from '../client/lib/iregexp.mjs';
 import { MAX_LABEL_BYTES, MAX_LABELS } from './lib/labels.mjs';
+import { BATCH_OPS, served } from './lib/api/batch.mjs';
 import { testServer } from './testkit.mjs';
 
 let s;
@@ -49,11 +50,32 @@ describe('the batch (R-BATCH)', () => {
     assert.deepEqual(outcomes(r), [[400, 'invalid_label'], [400, 'invalid_label'], [400, 'invalid_label'], [201, null]]);
   });
 
-  test('R-BATCH-8: an op this server does not serve (task.join, without shared tasks) is a route error that refuses the whole batch', async () => {
-    const h = await head();
-    const r = await batch([op('message.post', { channel: 'j', text: 't' }), op('task.join', {}, { target: 'msg_000000000missing00' })]);
-    assert.deepEqual([r.status, r.body.reason], [404, 'route_not_found']);
-    assert.equal(await head(), h, 'nothing applied');
+  test('R-BATCH-8: an op this server does not serve (task.finish, on a server whose routes lack it) is a route error that refuses the whole batch', async () => {
+    const at = s.app.routes.findIndex((r) => r.name === 'finishTask');
+    const [route] = s.app.routes.splice(at, 1);
+    try {
+      const h = await head();
+      const r = await batch([op('message.post', { channel: 'j', text: 't' }), op('task.finish', { outcome: 'completed' }, { target: 'msg_000000000missing00' })]);
+      assert.deepEqual([r.status, r.body.reason], [404, 'route_not_found']);
+      assert.equal(await head(), h, 'nothing applied');
+    } finally {
+      s.app.routes.splice(at, 0, route);
+    }
+  });
+
+  test('R-BATCH-5, R-SHARE-16: this server serves every op, task.join and task.finish included, and their results equal the single endpoints\'', async () => {
+    assert.deepEqual(Object.keys(BATCH_OPS).filter((name) => !served({ app: s.app }, name)), []);
+    const mk = async () => (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'q/share', text: 't', participation: 'shared', completion: 'owner' })).body.message.id;
+    const [a, b] = [await mk(), await mk()];
+    const one = await as('bob', 'POST', `/boards/alpha/tasks/${a}/join`, {});
+    const r = await batch([op('task.join', {}, { target: b })], { person: 'bob' });
+    assert.deepEqual(outcomes(r), [[200, null]]);
+    const shape = (x) => ({ ...x, ref: null, message: { ...x.message, id: null }, token: typeof x.token, cursor: null });
+    assert.deepEqual(shape(r.body.results[0].result), shape(one.body));
+    const fin = (await as('alice', 'POST', `/boards/alpha/tasks/${a}/finish`, { outcome: 'failed', reason: 'no' })).body;
+    const f = await batch([op('task.finish', { outcome: 'failed', reason: 'no' }, { target: b })]);
+    assert.deepEqual(outcomes(f), [[200, null]]);
+    assert.deepEqual(shape(f.body.results[0].result), shape(fin));
   });
 
   test('R-BATCH-5: link.remove and link.resolve take a link ID as target and answer as their single endpoints', async () => {

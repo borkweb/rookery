@@ -305,6 +305,28 @@ describe('the envelope and the tools', () => {
     assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'fail', board: 'alpha', id: 'msg_x0000000' })).text, /^usage: rookery_tasks op=fail needs: reason/);
   });
 
+  test('R-SHARE-16, R-MCP-10: rookery_tasks creates a shared task, joins and finishes it as the sync routes do; a missing argument names itself', async () => {
+    const sid = await init('alice');
+    const bob = await init('bob');
+    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'join' })).text, /^usage: rookery_tasks op=join needs: id/);
+    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'finish', board: 'alpha', id: 'msg_x0000000' })).text, /^usage: rookery_tasks op=finish needs: outcome/);
+    assert.match((await tool('alice', sid, 'rookery_tasks', { op: 'finish', board: 'alpha', id: 'msg_x0000000', outcome: 'failed' })).text, /^usage: rookery_tasks op=finish needs: reason/);
+    const c = (await tool('alice', sid, 'rookery_tasks', { op: 'create', board: 'alpha', channel: 'mcp/share', text: 't', participation: 'shared', max: 2, completion: 'owner', blind: true })).json;
+    assert.deepEqual([c.task.participation, c.task.max, c.task.completion, c.task.blind], ['shared', 2, 'owner', true]);
+    const id = c.message.id;
+    const j = await tool('bob', bob, 'rookery_tasks', { op: 'join', board: 'alpha', id, leaseMs: 60000 });
+    assert.equal(j.isError, false, j.text);
+    assert.deepEqual([j.json.epoch, j.json.leaseMs, j.json.task.participants.length], [1, 60000, 1]);
+    assert.match(j.json.task.participants[0].by, /^bob\/mcp:/, 'the session\'s agent');
+    assert.match((await tool('bob', bob, 'rookery_tasks', { op: 'join', board: 'alpha', id })).text, /^task_claimed: /);
+    const single = (await tool('alice', sid, 'rookery_tasks', { op: 'create', board: 'alpha', channel: 'mcp/share', text: 's' })).json.message.id;
+    assert.match((await tool('bob', bob, 'rookery_tasks', { op: 'join', board: 'alpha', id: single })).text, /^task_not_shared: /);
+    const f = await tool('alice', sid, 'rookery_tasks', { op: 'finish', board: 'alpha', id, outcome: 'failed', reason: 'enough' });
+    assert.equal(f.isError, false, f.text);
+    assert.deepEqual([f.json.task.state, f.json.task.reason, f.json.task.participants], ['failed', 'enough', []]);
+    assert.deepEqual(f.json.task, (await s.req('GET', `/boards/alpha/messages/${id}`, { person: 'alice' })).body.task);
+  });
+
   test('R-MCP-9: rookery_brief gives the actor and its step, the open tasks of the repo, and the latest cards, with no claim token', async () => {
     const sid = await init('bob', 'Brief Client');
     const t = await tool('bob', sid, 'rookery_tasks', { op: 'create', board: 'alpha', channel: 'brief/x', text: 'line one\nline two', repo: 'demo', claim: true });

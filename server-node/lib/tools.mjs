@@ -315,18 +315,20 @@ function resolve(call, args) {
 }
 
 // R-MCP-10: the arguments each op needs, in the order the usage error names them.
-const NEEDS = { claim: ['id'], renew: ['id'], release: ['id'], complete: ['id', 'proof'], fail: ['id', 'reason'], block: ['id', 'reason'] };
-const TASK_OPS = ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block'];
+const NEEDS = {
+  claim: ['id'], join: ['id'], renew: ['id'], release: ['id'], complete: ['id', 'proof'], fail: ['id', 'reason'], block: ['id', 'reason'],
+  finish: ['id', 'outcome'],
+};
+const TASK_OPS = ['create', 'list', 'claim', 'join', 'renew', 'release', 'complete', 'fail', 'block', 'finish'];
 const CREATE_KEYS = ['channel', 'text', 'root', 'needs', 'for', 'labels', 'claim', 'checkout', 'requireVerified', 'leaseMs', 'participation', 'max', 'completion', 'blind'];
 
 async function tasks(call, args) {
   const op = args.op;
-  if (op === 'join' || op === 'finish') {
-    // S-1: this server serves no shared tasks, so the sync routes of join and finish are not served either.
-    fail('route_not_found', `rookery_tasks op=${op} is not served: this server does not serve shared tasks`, 'GET /meta lists shared-tasks on a server that serves them');
-  }
   if (!TASK_OPS.includes(op)) usage(`rookery_tasks needs op: ${TASK_OPS.join(', ')}`, 'pass op');
-  const names = op === 'create' ? (given(args.root) ? [] : ['channel', 'text']) : op === 'claim' && given(args.ready) ? [] : NEEDS[op] ?? [];
+  // R-SHARE-16: finish names reason too when its outcome is failed.
+  const names = op === 'create' ? (given(args.root) ? [] : ['channel', 'text'])
+    : op === 'claim' && given(args.ready) ? []
+      : op === 'finish' && args.outcome === 'failed' ? ['id', 'outcome', 'reason'] : NEEDS[op] ?? [];
   const missing = names.filter((n) => !given(args[n]) || args[n] === '' || (Array.isArray(args[n]) && !args[n].length));
   if (missing.length) usage(`rookery_tasks op=${op} needs: ${missing.join(', ')}`, `pass ${missing.join(', ')}`);
   const board = boardArg(args, 'rookery_tasks');
@@ -348,6 +350,8 @@ async function tasks(call, args) {
   }
   const params = { board, id: strArg(args.id, 'id') };
   if (op === 'claim') return run(call, 'claimTask', { params, body: pick(args, ['leaseMs', 'checkout']), key });
+  if (op === 'join') return run(call, 'joinTask', { params, body: pick(args, ['leaseMs', 'checkout']), key });
+  if (op === 'finish') return run(call, 'finishTask', { params, body: pick(args, ['outcome', 'reason']), key });
   if (op === 'renew') return run(call, 'renewTask', { params, body: { ...creds, ...pick(args, ['leaseMs']) }, key });
   if (op === 'release') return run(call, 'releaseTask', { params, body: creds, key });
   if (op === 'complete') {

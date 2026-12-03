@@ -80,9 +80,10 @@ function resolve(ctx, o) {
   return new ApiError('route_not_found', `no route ${method} ${full}`, 'this server does not serve the op');
 }
 
-// The ops whose single endpoint this server does not serve (task.join and task.finish without shared tasks): a route
-// error, which refuses the whole batch (R-BATCH-8).
-function served(ctx, name) {
+// Whether this server serves an op's single endpoint. An op whose route it does not serve is a route error, which
+// refuses the whole batch (R-BATCH-8). Every op of BATCH_OPS has a route here, so the check guards a server whose
+// routes lack one (test_batch.mjs builds one).
+export function served(ctx, name) {
   const probe = resolve(ctx, { op: name, board: 'b', target: 'msg_00000000' });
   return !(probe instanceof ApiError && probe.reason === 'route_not_found');
 }
