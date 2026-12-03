@@ -126,8 +126,11 @@ def long_poll_probe(client, control_token, n=15, wait_ms=10000, settle=1.0, limi
     threads = [threading.Thread(target=poll, args=(k,), daemon=True) for k in range(n)]
     for t in threads:
         t.start()
+    sent_by = time.monotonic() + 10
     for e in sent:
-        e.wait(10)
+        e.wait(max(0.0, sent_by - time.monotonic()))
+    if not all(e.is_set() for e in sent):
+        return [f"{sum(not e.is_set() for e in sent)} of {n} long-polls could not be sent within 10 s"]
     time.sleep(settle)
     post_result = []
 

@@ -3,6 +3,7 @@ serializes its requests."""
 import time
 import unittest
 
+import support  # noqa: F401  (puts the suite on the import path)
 from live_double import LiveDouble
 from rookery_conformance.http import Client
 from rookery_conformance.probes import long_poll_probe, write_probe
@@ -29,7 +30,7 @@ class Probes(unittest.TestCase):
         finally:
             d.close()
         self.assertTrue(problems)
-        self.assertTrue(any("within 3" in p or "over 3" in p for p in problems), problems)
+        self.assertRegex(problems[0], r"^1[0-9] of 16 holds had no answer within 3.0 s$")
         print("\n    write probe: " + "\n    ".join(problems))
 
     def test_the_long_poll_probe_fails_against_a_serializing_server(self):
@@ -38,7 +39,5 @@ class Probes(unittest.TestCase):
             problems = long_poll_probe(Client(d.url, timeout=10), CONTROL)
         finally:
             d.close()
-        # The post either waits behind the long-polls or is refused at the full listen queue; either way it fails.
-        self.assertTrue(problems)
-        self.assertTrue(all(p.startswith(("the post", "long-poll", "setup")) for p in problems), problems)
+        self.assertEqual(problems, ["the post had no answer within 1.0 s while 15 long-polls waited"])
         print("\n    long-poll probe: " + "\n    ".join(problems))

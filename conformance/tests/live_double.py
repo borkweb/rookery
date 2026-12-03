@@ -81,7 +81,7 @@ class LiveDouble:
 
         class Server(base):
             daemon_threads = True
-            request_queue_size = 5 if serialized else 64
+            request_queue_size = 64  # every connection is accepted; a serialized server then answers one at a time
 
         self.server = Server(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
