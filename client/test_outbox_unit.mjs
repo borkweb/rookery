@@ -148,3 +148,25 @@ test('R-ROUTE-C3 a routing config that is not valid names the entry by its posit
   const dup = parseRouting(JSON.stringify({ servers: { a: server }, projects: [{ remotes: [KEY], server: 'a' }, { remotes: [KEY], server: 'a' }] }));
   assert.strictEqual(dup.error, `project 2, remote 1 repeats the remote key ${KEY} of project 1, so it is listed under two projects`);
 });
+
+test('R-ROUTE-C9 a response body over 8 MB is a transport failure, and the request is destroyed at once', async () => {
+  const h = home();
+  queue(h, 'a', ['one'], { remoteKey: KEY });
+  // The server sends 9 MB and never ends the answer: only the cap ends the request before the 20 s time-out.
+  let closedAfter = null;
+  const srv = createServer((req, res) => {
+    const t = Date.now();
+    res.on('close', () => { closedAfter = Date.now() - t; });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Rookery-Contract-Supported': 'min=0.2.0, current=0.3.0' });
+    res.write('{"pad":"');
+    res.write('x'.repeat(9 * 1024 * 1024));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    routeTo(h, `http://127.0.0.1:${srv.address().port}`);
+    const r = await sendOutbox({ home: h, server: 'a', env: { T: 'tok', ROOKERY_NET_TIMEOUT_MS: '20000' }, mode: 'now' });
+    assert.deepStrictEqual([r.sent, r.queued, r.reason], [0, 1, 'unreachable']);
+    await new Promise((r2) => setTimeout(r2, 50));
+    assert.ok(closedAfter !== null && closedAfter < 10_000, `the client closed the request at the cap, not at the time-out: ${closedAfter} ms`);
+  } finally { srv.closeAllConnections(); await new Promise((r) => srv.close(r)); }
+});

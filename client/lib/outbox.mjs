@@ -249,6 +249,7 @@ export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_
 // and the process can exit at once (C8). fetch could not: after its abort, undici's own 10 s connect time-out kept a
 // stalled TLS handshake, and so the process, alive. Redirects are never followed (a 3xx is an answer, step 7). Any failure
 // is { transport }, a fixed value: an error can hold the URL.
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
   let u;
   try {
@@ -276,7 +277,13 @@ function request(url, path, { method = 'GET', headers = {}, body, timeoutMs }) {
         headers: { Accept: 'application/json', ...headers, ...(data ? { 'Content-Length': data.length } : {}) },
       }, (res) => {
         const chunks = [];
-        res.on('data', (c) => chunks.push(c));
+        let size = 0;
+        res.on('data', (c) => {
+          // N-2: a body over the cap is a transport failure, and the request is destroyed at once.
+          size += c.length;
+          if (size > MAX_BODY_BYTES) { finish({ transport: 'too_large' }); return; }
+          chunks.push(c);
+        });
         res.on('error', () => finish({ transport: 'failed' }));
         res.on('end', () => {
           const h = res.headers;
@@ -409,7 +416,9 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
   const inBackoff = mode !== 'now' && backoff && backoff.until > now;
   const startBackoff = (min = 0) => {
     const step = (kvGet(store, 'backoff')?.step ?? 0) + 1;
-    store.tx(() => kvSet(store, 'backoff', { step, until: now + Math.max(jitter(env, transportDelayMs(step)), min) }));
+    const until = now + Math.max(jitter(env, transportDelayMs(step)), min);
+    store.tx(() => kvSet(store, 'backoff', { step, until }));
+    return until;
   };
 
   // The meta check (R-VER-C4, R-VER-C5, R-VER-C10) and the name check (R-ROUTE-C10): both read GET /meta, so one request
@@ -430,7 +439,17 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
     const r = await request(entry.url, '/meta', { timeoutMs });
     const m = r.json;
     if (r.transport || r.status !== 200 || !m || typeof m.server?.name !== 'string' || !m.contract) {
-      startBackoff();
+      const until = startBackoff();
+      // N-1: the due check ran and the server did not answer, so each due mark's next check waits for the back-off.
+      // Otherwise the mark stays due, and every later write inside the back-off would ask for meta again and wait for
+      // its time-out. The mark's step does not change: the check was not answered.
+      store.tx(() => {
+        for (const mk of [upgrade, stripped]) {
+          if (!mk || !markDue(mk) || !(Date.parse(mk.nextCheckAt) < until)) continue;
+          const { kind, ...data } = mk;
+          setMark(store, kind, { ...data, nextCheckAt: iso(until) });
+        }
+      });
       stop('unreachable', `${name} did not answer`, `${name} did not answer GET /meta`);
       return;
     }
