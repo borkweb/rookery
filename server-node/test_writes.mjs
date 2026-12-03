@@ -1,8 +1,10 @@
 // test_writes.mjs — reply, edit, delete, react and label (R-MSG-6 to R-MSG-9, R-MSG-11, R-OWN, R-REV, R-LABEL-3 to
 // R-LABEL-5, R-PREC-3, R-PREC-4, R-IDEM-4), and the channel reads (R-MSG-10, R-MSG-12, R-TIME-5, R-LABEL-6).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { testServer } from './testkit.mjs';
+import { HERE, ROOT, testServer } from './testkit.mjs';
 
 let s;
 before(async () => { s = await testServer(); });
@@ -144,6 +146,24 @@ describe('edit and delete', () => {
     const d2 = await del(id2, { key: 'd1' });
     assert.deepEqual([d2.status, d2.body.replayed, d2.body.message.revision], [200, true, d1.body.message.revision]);
   });
+
+  test('R-IDEM-4: a reaction or a label repeated with its key returns the stored answer, changes nothing and emits nothing', async () => {
+    const id = await idOf({});
+    const a = await react(id, { emoji: '+1' }, { key: 'k:react' });
+    await react(id, { emoji: '+1', remove: true });
+    let h = await head();
+    const b = await react(id, { emoji: '+1' }, { key: 'k:react' });
+    assert.deepEqual([b.status, b.body.replayed, b.body.message, b.body.cursor], [a.status, true, a.body.message, a.body.cursor]);
+    assert.equal(await head(), h, 'no event');
+    assert.deepEqual((await msg(id)).body.message.reactions, {}, 'the removal stands: the replay added nothing');
+    const l = await label(id, { set: { k: '1' } }, { key: 'k:label' });
+    await label(id, { set: { k: '2' } });
+    h = await head();
+    const m = await label(id, { set: { k: '1' } }, { key: 'k:label' });
+    assert.deepEqual([m.status, m.body.replayed, m.body.message, m.body.cursor], [l.status, true, l.body.message, l.body.cursor]);
+    assert.equal(await head(), h, 'no event');
+    assert.deepEqual((await msg(id)).body.message.labels, { k: '2' }, 'the later label stands: the replay set nothing');
+  });
 });
 
 describe('reactions and labels', () => {
@@ -214,6 +234,7 @@ describe('reactions and labels', () => {
     const d = await idOf({});
     await del(d);
     assert.equal((await label(d, { set: { x: 'y' }, if: { 'rookery.deleted': 'true' } })).body.reason, 'message_deleted');
+    // Not a card, so it has no rookery.status and the condition fails; the Test line's done card comes with B3.
     const card = await idOf({});
     assert.equal((await label(card, { set: { x: 'y' }, if: { 'rookery.status': 'done' } })).body.reason, 'label_conflict');
   });
@@ -315,5 +336,48 @@ describe('channel reads', () => {
     assert.deepEqual(r.body.channels.filter((c) => ['x', 'y'].includes(c.channel)), [{ channel: 'x', count: 2 }, { channel: 'y', count: 1 }]);
     const names = r.body.channels.map((c) => c.channel);
     assert.deepEqual(names, [...names].sort());
+  });
+});
+
+// Validates [schema file, instance] pairs against spec/schemas with ci/check_shapes.py (Python jsonschema, as the
+// conformance suite uses). Returns the errors of each pair, or null when uv is not installed.
+function checkShapes(cases) {
+  const r = spawnSync('uv', ['run', '--quiet', '--with', 'jsonschema>=4.23,<5', 'python', '-B', '-I', join(HERE, 'ci', 'check_shapes.py'), join(ROOT, 'spec', 'schemas')], { input: JSON.stringify(cases), encoding: 'utf8', timeout: 120000 });
+  if (r.error?.code === 'ENOENT') return null;
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+describe('the events of B2', () => {
+  test('R-EVT-11, R-EVT-12: each new event type matches event.schema.json, and an event carries the message as it was after the change', async (t) => {
+    const c0 = await head();
+    const id = await idOf({});
+    await edit(id, { text: 'edited' });
+    await react(id, { emoji: '+1' });
+    await react(id, { emoji: '+1', remove: true });
+    await label(id, { set: { k: 'v' } });
+    await del(id);
+    assert.equal((await s.req('POST', '/boards/alpha/schemas', { person: 'alice', body: { schema: 'ev@1', definition: { type: 'string' } } })).status, 201);
+    const events = await eventsAfter(c0);
+    const ofId = events.filter((e) => e.message?.id === id);
+    assert.deepEqual(ofId.map((e) => [e.type, e.message.revision]), [['message.posted', 1], ['message.edited', 2], ['reactions.changed', 2], ['reactions.changed', 2], ['labels.changed', 2], ['message.deleted', 3]]);
+    const edited = ofId.find((e) => e.type === 'message.edited');
+    assert.deepEqual([edited.message.text, edited.message.revision], ['edited', 2]);
+    assert.deepEqual(ofId.filter((e) => e.type === 'reactions.changed').map((e) => e.message.reactions), [{ '+1': ['alice'] }, {}]);
+    assert.deepEqual(ofId.find((e) => e.type === 'labels.changed').message.labels, { k: 'v' });
+    assert.equal(ofId.find((e) => e.type === 'message.deleted').message.text, '');
+    const created = events.find((e) => e.type === 'schema.created');
+    assert.ok(created && !('message' in created), 'schema.created has no message');
+    const sample = [...ofId, created];
+    // Negative controls, so the check cannot pass by checking nothing.
+    const broken = [
+      { ...ofId[2], payload: { emoji: '+1', actor: 'alice' } },
+      { ...created, payload: { ...created.payload, version: '1' } },
+      { ...edited, message: { ...edited.message, reactions: undefined } },
+    ].map((e) => JSON.parse(JSON.stringify(e)));
+    const results = checkShapes([...sample, ...broken].map((e) => ['event.schema.json', e]));
+    if (results === null) return void t.skip('uv is not installed, so the contract schemas were not checked');
+    assert.deepEqual(results.slice(0, sample.length), sample.map(() => []), JSON.stringify(results));
+    assert.ok(results.slice(sample.length).every((errs) => errs.length > 0), `a broken event passed: ${JSON.stringify(results.slice(sample.length))}`);
   });
 });

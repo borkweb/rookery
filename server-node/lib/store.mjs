@@ -108,6 +108,7 @@ const MIGRATIONS = [
     PRIMARY KEY (sha256, person)
   );
   CREATE TABLE file_refs (sha256 TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (sha256, message_id));
+  CREATE INDEX file_refs_message ON file_refs (message_id);
   `,
 ];
 
@@ -178,8 +179,14 @@ export class Store {
 
   // A test-mode store gets its marker in the transaction of the first migration, so a crash cannot leave the tables
   // without the marker (B1R-14).
+  // A store from a newer server is refused, not served: this server does not know the newer tables, so a purge would
+  // leave rows behind (a rollback after a later part's start).
   migrate({ testMode }) {
     const have = Number(this.db.prepare('PRAGMA user_version').get().user_version);
+    if (have > MIGRATIONS.length) {
+      this.db.close();
+      throw new StartError(`refusing to start: the store ${this.path} has store version ${have}, newer than this server's ${MIGRATIONS.length}; run the server that wrote it, or a newer one`);
+    }
     for (let v = have; v < MIGRATIONS.length; v++) {
       this.db.exec('BEGIN IMMEDIATE');
       try {

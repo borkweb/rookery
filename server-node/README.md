@@ -141,6 +141,10 @@ transaction as the first migration, so a crash cannot leave the tables without t
 
 Tests: `test_testmode.mjs`, "start-up refusals", each through a child process that must exit non-zero.
 
+Any start also refuses a store whose `user_version` is above this server's migrations, a store written by a later
+server: this server does not know its newer tables, so a purge would leave rows behind. Test: `test_store.mjs`, "a store
+written by a newer server".
+
 ## The deprecation window (R-VER-14)
 
 The operator sets the range in `contract`. The server checks it at start, and `POST /test/reset` checks it with the
@@ -278,6 +282,7 @@ change.
 | The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"); a class counts one for each of its items. The contract names no limit, so another server may accept a pattern that server-node refuses. |
 | The matching work of one block. The contract names no limit on the length of a string that a pattern is matched against. | A block whose pattern matches would take more than 20,000,000 steps ((code points + 1) times pattern size, summed over the block) gets `422 invalid_block`, with a message that names the budget (see "Schema patterns"). Another server may accept such a block. |
 | The matching work of one message. A message may hold any number of blocks, and the budget is for each block. | No limit of its own: a post of 200 blocks, each just inside the budget, holds the event loop for about 15 s. A limit on blocks for each message, or one budget for each request, would close this; both are contract choices. |
+| R-FILE-3 says an upload never shows whether another person uploaded the file. The store keeps one copy of each file, by its SHA-256. | One copy for each SHA-256: an upload of bytes the server already holds skips the write, so it answers faster (about 25 ms against 70 ms for 20 MiB). The answer itself is the uploader's own record either way. Per-uploader copies would close the timing difference at the cost of storage. |
 | R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
 | How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |
 | `GET /boards/{b}/schemas/{ref}` for a schema the board lacks. | `422 schema_not_found`. |
@@ -368,7 +373,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-IDEM-1 | B1 | test_idempotency.mjs |
 | R-IDEM-2 | B1 | test_idempotency.mjs; fixture `idempotent-replay` |
 | R-IDEM-3 | B1 | test_idempotency.mjs, test_writes.mjs, test_schemas.mjs, test_files.mjs; fixture `idempotent-replay` |
-| R-IDEM-4 | B2 | test_writes.mjs, test_schemas.mjs (edit, delete, react, label, schema create); the claim replay comes with B3 |
+| R-IDEM-4 | B2 | test_writes.mjs (edit, delete, and a react and a label replayed with their keys), test_schemas.mjs (schema create); the claim replay comes with B3 |
 | R-IDEM-5 | B1 | test_idempotency.mjs |
 | R-IDEM-6 | B1 | test_races.mjs |
 | R-IDEM-7 | B1 | test_idempotency.mjs |
@@ -378,7 +383,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-LABEL-2 | B1 | test_messages.mjs (caller labels on a post) |
 | R-LABEL-3 | B2 | test_writes.mjs |
 | R-LABEL-4 | B2 | test_writes.mjs |
-| R-LABEL-5 | B2 | test_writes.mjs |
+| R-LABEL-5 | B2 | test_writes.mjs: a reserved key in `ifUnset` passes and in `if` fails on a message that is not a card. The Test line's done card comes with B3. |
 | R-LABEL-6 | B2 | test_events.mjs (events), test_writes.mjs (`threads`, on the root) |
 | R-LABEL-7 | B2 | test_writes.mjs (`rookery.deleted` and `rookery.inbox` on delete); the card, source and proof labels come with B3 |
 | R-SCHEMA-1 | B2 | test_schemas.mjs |
@@ -484,8 +489,8 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-EVT-8 | B1 | test_events.mjs; fixture `idempotent-replay` |
 | R-EVT-9 | B1 | test_messages.mjs, test_events.mjs; fixture `post` |
 | R-EVT-10 | B2 | test_messages.mjs, test_events.mjs, test_writes.mjs (thread and `threads` reads), test_races.mjs (the race) |
-| R-EVT-11 | B1 | test_events.mjs (B1 emits `message.posted` only) |
-| R-EVT-12 | B1 | test_events.mjs |
+| R-EVT-11 | B1 | test_events.mjs (`message.posted`); test_writes.mjs (B2's `message.edited`, `message.deleted`, `reactions.changed`, `labels.changed` and `schema.created`, each checked against `event.schema.json` with `ci/check_shapes.py`, skipped when `uv` is not installed) |
+| R-EVT-12 | B1 | test_events.mjs; test_writes.mjs (the `message.edited` event's message has the new text and revision 2, and each B2 event carries the message after its change) |
 | R-EVT-13 | B1 | test_events.mjs; fixtures `cursor-expired`, `cursor-pruned` |
 | R-SEARCH-1 | B4 | Not served yet. |
 | R-SEARCH-2 | B4 | Not served yet. |

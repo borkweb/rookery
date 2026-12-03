@@ -3,9 +3,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 import { run as admin } from './admin.mjs';
 import { checkConfig, loadConfig } from './lib/config.mjs';
+import { STORE_VERSION } from './lib/store.mjs';
 import { client, CONTROL, PROBE, productionConfig, scratchDir, spawnServer, start, testModeConfig, TOKENS } from './testkit.mjs';
 
 const files = (db) => [db, `${db}-wal`, `${db}-shm`].filter((f) => existsSync(f));
@@ -101,6 +103,32 @@ describe('the store', () => {
     }
     assert.equal(checkConfig({ serverName: 'x', proofPolicy: { origins: ['server', 'client'] } }).proofPolicy.origins.length, 2);
   });
+
+  test('a store written by a newer server (user_version above this server\'s migrations) is refused at start, and left as it was', () => withDir(async (dir) => {
+    const cfg = productionConfig(dir);
+    await (await spawnServer(cfg, join(dir, 'a.json'))).stop();
+    let db = new DatabaseSync(cfg.store);
+    db.exec('PRAGMA user_version = 99');
+    db.close();
+    const e = await spawnServer(cfg, join(dir, 'b.json')).then(async (srv) => { await srv.stop(); return null; }, (x) => x);
+    assert.ok(e, 'the server started');
+    assert.notEqual(e.code, 0);
+    assert.match(e.stderr, new RegExp(`store version 99, newer than this server's ${STORE_VERSION}`));
+    db = new DatabaseSync(cfg.store);
+    assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 99);
+    db.close();
+  }));
+
+  test('a delete or a purge finds the file references of a message through an index, not a scan of file_refs', () => withDir(async (dir) => {
+    const s = await start(testModeConfig(dir));
+    try {
+      const plan = (sql) => s.app.store.all(`EXPLAIN QUERY PLAN ${sql}`, 'm').map((r) => r.detail).join('; ');
+      assert.match(plan('DELETE FROM file_refs WHERE message_id = ?'), /USING (COVERING )?INDEX file_refs_message/);
+      assert.match(plan('DELETE FROM file_refs WHERE message_id IN (SELECT id FROM messages WHERE board = ?)'), /file_refs USING (COVERING )?INDEX file_refs_message/);
+    } finally {
+      await s.close();
+    }
+  }));
 });
 
 describe('a board that leaves the config (B1R-4)', () => {

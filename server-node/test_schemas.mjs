@@ -178,9 +178,9 @@ describe('R-SCHEMA-7 over HTTP', () => {
     assert.deepEqual([await statusOf('alt@1', 'b'), await statusOf('alt@1', 'xb'), await statusOf('alt@1', 'ax')], [201, 422, 422]);
   });
 
-  test('^.$: U+1F600 201, U+2028 201; "\\n" and two code points 422', async () => {
+  test('^.$: U+1F600 201, U+2028 201, U+2029 201; "\\n", "\\r" and two code points 422', async () => {
     assert.equal((await create('dot@1', { type: 'string', pattern: '^.$' })).status, 201);
-    assert.deepEqual([await statusOf('dot@1', '😀'), await statusOf('dot@1', ' '), await statusOf('dot@1', '\n'), await statusOf('dot@1', 'ab')], [201, 201, 422, 422]);
+    assert.deepEqual([await statusOf('dot@1', '😀'), await statusOf('dot@1', ' '), await statusOf('dot@1', '\u2029'), await statusOf('dot@1', '\n'), await statusOf('dot@1', '\r'), await statusOf('dot@1', 'ab')], [201, 201, 201, 422, 422, 422]);
   });
 
   test(`a pattern that compiles to more than ${MAX_PROGRAM} instructions is invalid_schema at once, and the message names the limit`, async () => {

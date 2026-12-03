@@ -50,9 +50,9 @@ function readBody(req, limit, tooLarge = jsonTooLarge(limit)) {
 
 class ClientGone extends Error {}
 
-// A refusal is sent after the rest of the request body has been read and dropped, up to DRAIN_MAX_BYTES, so that a
-// client still sending a body too large for its route reads the 413 instead of a broken pipe. Past that, the refusal
-// goes at once and the connection closes.
+// A 413 (request_too_large, proof_too_large) is sent after the rest of the request body has been read and dropped, up
+// to DRAIN_MAX_BYTES, so that a client still sending a body too large for its route reads the 413 instead of a broken
+// pipe. Past that, the refusal goes at once and the connection closes.
 export const DRAIN_MAX_BYTES = 64 * 1024 * 1024;
 function drain(req) {
   return new Promise((resolve) => {
@@ -179,7 +179,8 @@ export function createHandler(app, routes) {
       send(res, version, out.status, out.raw ?? out.body, out.headers);
     } catch (e) {
       if (e instanceof ClientGone) return void res.destroy();
-      if (!req.readableEnded) await drain(req);
+      // Only a body too large for its route is drained, so that its sender reads the 413; any other refusal answers at once.
+      if (!req.readableEnded && (e?.reason === 'request_too_large' || e?.reason === 'proof_too_large')) await drain(req);
       sendError(res, version, e, req);
     } finally {
       release?.();

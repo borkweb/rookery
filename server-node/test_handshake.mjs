@@ -162,6 +162,22 @@ describe('transport', () => {
     assert.equal((await s.req('GET', '/boards', { person: 'alice' })).status, 200);
   });
 
+  test('a refusal other than a body that is too large answers at once, without waiting for the rest of the body', async () => {
+    const { port, hostname } = new URL(s.url);
+    const sock = connect(Number(port), hostname);
+    try {
+      await new Promise((r) => sock.once('connect', r));
+      const t0 = Date.now();
+      const answer = new Promise((r) => { let got = ''; sock.on('data', (d) => { got += d; if (got.includes('\r\n\r\n')) r({ head: got.split('\r\n')[0], ms: Date.now() - t0 }); }); });
+      sock.write('POST /boards/alpha/messages HTTP/1.1\r\nHost: x\r\nRookery-Contract: 0.3.0\r\nAuthorization: Bearer not-a-token-0000000000000\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"channel"');
+      const r = await Promise.race([answer, sleep(3000).then(() => ({ head: 'no answer', ms: Date.now() - t0 }))]);
+      assert.equal(r.head, 'HTTP/1.1 401 Unauthorized', `${r.head} after ${r.ms} ms`);
+      assert.ok(r.ms < 1000, `${r.ms} ms`);
+    } finally {
+      sock.destroy();
+    }
+  });
+
   test('R-TEST-9 (B1R-10, R2-2): headers within 5 s, the request within 60 s, and no server-wide connection cap', () => {
     assert.deepEqual([s.server.headersTimeout, s.server.requestTimeout, s.server.keepAliveTimeout], [5000, 60000, 5000]);
     // The request timer stops once the request has arrived, so it must not be shorter than the longest long-poll wait.
