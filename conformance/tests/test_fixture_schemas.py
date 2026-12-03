@@ -5,9 +5,9 @@ declared schema that no recorded body can pass, such as a oneOf whose branches o
 there, so this test catches it in the contract.
 
 A step that records no response body leaves the body to the contract (the replayer checks the live body against the
-declared one), and a raw body is bytes, so neither has a recorded body to check. A request is checked against the declared request body only when its step succeeds: a step that is refused may send
-a body that breaks the schema on purpose (test-hold's 10,001 ms, test-mode-fence's empty reset), and names its own
-requestSchema for it."""
+declared one), and a raw body is bytes, so neither has a recorded body to check. A request is checked against the
+declared request body only when its step succeeds: a step that is refused may send a body that breaks the schema on
+purpose (test-hold's 10,001 ms, test-mode-fence's empty reset), and names its own requestSchema for it."""
 import json
 import unittest
 
