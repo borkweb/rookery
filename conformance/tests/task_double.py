@@ -302,6 +302,9 @@ class TaskDouble(McpMixin):
         if unknown:
             raise ValueError(f"unknown bugs {sorted(unknown)}")
         self.base_url = "http://double.invalid"
+        # The double serves no shared tasks, as a server with the shared-tasks capability off: join and finish are
+        # routes it does not serve. With it on, every task here is a single task, so they get task_not_shared.
+        self.shared_tasks = False
         self.out_headers = []  # headers that a route adds to a success
         self.lock = threading.RLock()
         self.reset({})
@@ -1432,9 +1435,12 @@ class TaskDouble(McpMixin):
     def claim_guard(self, actor, rec):
         self.guard(rec, "claim")
         state = rec["task"]["state"]
-        for s, reason in (("waiting", "task_waiting"), ("blocked", "task_blocked"), ("claimed", "task_claimed")):
-            if state == s:
-                raise Err(409, reason)
+        if state == "waiting":
+            raise Err(409, "task_waiting")
+        if state == "blocked":
+            raise Err(409, "task_blocked")
+        if state == "claimed":
+            raise Err(409, "task_claimed")
         if not self.may_claim(actor, rec["task"]):
             raise Err(403, "task_assigned")
 
@@ -1534,6 +1540,10 @@ class TaskDouble(McpMixin):
         return self.head()
 
     def task_op(self, actor, b, mid, op, body, h):
+        if op in ("join", "finish") and self.shared_tasks:
+            self.need_perm(actor, b, "claim" if op == "join" else "write")
+            self.task_rec(b, mid)
+            raise Err(409, "task_not_shared", "claim it instead, or use the single-task operations")
         if op not in ("claim", "break", *HOLDER, *OWNER):
             raise Err(404, "route_not_found")
         manage = "claim" if "break_no_manage" in self.bugs else "manage"

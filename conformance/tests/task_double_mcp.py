@@ -577,7 +577,10 @@ class McpMixin:
         from task_double import Err
         op = args.get("op")
         if op in ("join", "finish"):
-            raise Err(409, "not_shared", "this server serves no shared tasks")
+            # The op's sync route: 404 route_not_found with shared tasks off, task_not_shared for a single task with
+            # them on (R-MCP-12).
+            b = self.board_arg(args, "rookery_tasks")
+            return self.op(h, agent, "POST", f"/boards/{b}/tasks/{args.get('id')}/{op}", {}, None)
         names = ([] if args.get("root") else ["channel", "text"]) if op == "create" else \
             ([] if op == "claim" and args.get("ready") else NEEDS.get(op, []))
         missing = [n for n in names if args.get(n) in (None, "", [])]
