@@ -262,7 +262,6 @@ change.
 | `^` followed by a quantifier, such as `^*a`. RFC 9485 has no anchors; R-SCHEMA-7 adds them, and engines differ on a quantified anchor. | `invalid_schema`: a quantifier needs something to repeat. |
 | The size of a compiled pattern. | More than 2,000 instructions gets `invalid_schema` (see "Schema patterns"). The contract names no limit, so another server may accept a pattern that server-node refuses. |
 | R-SCHEMA-4 says the built-ins are exactly the definitions in `proof-item.schema.json` and `handoff-block.schema.json`. Those use `$ref`, `title`, `description` and `$defs`, which the subset of `user-schema.schema.json` does not allow in a schema response, and the Test line compares with the local built-in, which differs from them (`file` and `outputFile` are plain objects there). | Serves the local built-ins, which are in the subset. |
-| R-FILE-5 lets a person read a file attached to a message they can read. In fixture `file-attach-needs-read`, bob attaches the file on `beta`, which carol reads, yet carol must get `422` when she attaches it and `404` when she fetches it. | Follows R-FILE-5, so carol may attach and read the file: steps 7, 9 and 10 answer 201, 200 and 200 where the fixture expects 422, 404 and 404. With uploaders as the only readers the fixture passes, but R-FILE-5's Test line fails. `ci/fixtures.txt` leaves the fixture out until the contract settles this. |
 | How deeply a definition or block data may nest. | More than 100 levels: `invalid_schema` for a definition, `usage` for block data, so the server answers instead of overflowing its stack. |
 | `GET /boards/{b}/schemas/{ref}` for a schema the board lacks. | `422 schema_not_found`. |
 | A label request that sets and unsets the same key. | `400 usage`. |
@@ -478,12 +477,12 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-VIEW-2 | B4 | Not served yet. |
 | R-VIEW-3 | B4 | Not served yet. |
 | R-VIEW-4 | B4 | Not served yet. |
-| R-FILE-1 | B2 | test_files.mjs |
+| R-FILE-1 | B2 | test_files.mjs; fixture `file-attach-needs-read` |
 | R-FILE-2 | B2 | test_files.mjs |
-| R-FILE-3 | B2 | test_files.mjs |
-| R-FILE-4 | B2 | test_messages.mjs, test_files.mjs. Proof items come with B3. |
-| R-FILE-5 | B2 | test_files.mjs. See "Spec questions" for fixture `file-attach-needs-read`. |
-| R-FILE-6 | B2 | test_files.mjs |
+| R-FILE-3 | B2 | test_files.mjs; fixture `file-attach-needs-read` |
+| R-FILE-4 | B2 | test_messages.mjs, test_files.mjs; fixture `file-attach-needs-read`. Proof items come with B3. |
+| R-FILE-5 | B2 | test_files.mjs; fixture `file-attach-needs-read` |
+| R-FILE-6 | B2 | test_files.mjs; fixture `file-attach-needs-read` |
 | R-BATCH-1 | B4 | Not served yet. |
 | R-BATCH-2 | B4 | Not served yet. |
 | R-BATCH-3 | B4 | Not served yet. |
