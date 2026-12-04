@@ -47,6 +47,15 @@ test('L5 create: checks, view keys, single has none, claim joins, root replay', 
   assert.ok(c.token && c.epoch === 1 && c.task.participants.length === 1 && c.task.claim === null);
   const root = M.createMessage(u, { channel: 'work', text: 'root' }).message.id;
   const made = T.createTask(u, { id: root, participation: 'shared' });
+  assert.ok(!('notShared' in made));
+  assert.ok(!('notShared' in T.createTask(u, { id: root, participation: 'shared' })), 'a shared task asked for again is no notShared');
+  const singleRoot = M.createMessage(u, { channel: 'work', text: 'single root' }).message.id;
+  T.createTask(u, { id: singleRoot });
+  const again = T.createTask(u, { id: singleRoot, participation: 'shared' });
+  assert.equal(again.notShared, true);
+  assert.equal(again.replayed, true);
+  assert.ok(!('participation' in again.task));
+  assert.ok(!('notShared' in T.createTask(u, { id: singleRoot })), 'a single create of a single task is no notShared');
   assert.equal(T.createTask(u, { id: root }).task.participation, 'shared');
   assert.equal(made.task.state, 'ready');
 });

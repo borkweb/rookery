@@ -235,7 +235,9 @@ export function createTask(ctx, o) {
     if (id) {
       const row = needMessage(ctx, id);
       if (row.re || row.deleted) fail('invalid_needs', `${id} is not a thread root`, 'a task is a thread root');
-      if (taskRow(ctx.store, id)) return createReplay(ctx, id);
+      // A root that is already a task returns it (R-IDEM-8). A shared create whose task is single says so (L5).
+      const prior = taskRow(ctx.store, id);
+      if (prior) return share && !isShared(prior) ? { ...createReplay(ctx, id), notShared: true } : createReplay(ctx, id);
       if (jparse(row.labels, {})['rookery.card']) fail('invalid_card', `${id} is a card, not a task root`, 'a card is answered with resolve; create a task from a plain message');
     }
     const needs = checkNeeds(ctx, id ?? null, o.needs ?? []);
