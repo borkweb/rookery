@@ -280,7 +280,7 @@ snapshot_incomplete  the snapshot never ended, or repeated a page
 unreadable           the pull failed on this machine, usually because the local copy could not be used; the send still ran
 ```
 
-A thread is set aside when its read is over 20 MiB, or when the server answers 200 with a body that is not a thread view. The copy keeps the thread's last record and does not read it again in each sync; a later task or link event on it gives it one more read, and a read that succeeds ends it. The board still counts as pulled. While any of its threads is set aside, every sync reports its reason: thread_too_large when one is too large, else thread_invalid.
+A thread is set aside when its read is over 20 MiB, or when the server answers 200 with a body that is not a thread view (not a JSON object, or a root or reply whose fields have the wrong types). The copy keeps the thread's last record and does not read it again in each sync; a later task or link event on it gives it one more read, and a read that succeeds ends it. The board still counts as pulled. While any of its threads is set aside, every sync reports its reason: thread_too_large when one is too large, else thread_invalid.
 
 `sync` exits 1 when any server's `inbox` is `unreachable` or `unreadable`. For `unreadable`, a line on stderr names the cause: store_too_new, store_busy, store_corrupt, disk_full, store_unwritable or internal.
 

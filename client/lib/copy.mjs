@@ -136,7 +136,19 @@ export function validInboxItem(it) {
 }
 
 const MSG_ID = /^msg_[0-9a-z]{8,64}$/;
-export const isMessage = (m) => isObj(m) && typeof m.id === 'string' && MSG_ID.test(m.id);
+// A2 (follow-ups): a message the copy keeps must have the field types that `read`, `brief` and `inbox` render, so a
+// server that sends `text: 1` cannot make them throw. Only the types are checked, not the patterns, so a valid record
+// from a newer server is never refused. An absent field is fine; null is fine where the schema allows it.
+const isStr = (v) => typeof v === 'string';
+const strOrNull = (v) => v === undefined || v === null || isStr(v);
+const strMap = (v) => v === undefined || (isObj(v) && Object.values(v).every(isStr));
+const objList = (v) => v === undefined || (Array.isArray(v) && v.every(isObj));
+const reactionMap = (v) => v === undefined || (isObj(v) && Object.values(v).every((a) => Array.isArray(a) && a.every(isStr)));
+export const isMessage = (m) => isObj(m) && isStr(m.id) && MSG_ID.test(m.id)
+  && (m.text === undefined || isStr(m.text)) && (m.channel === undefined || isStr(m.channel)) && (m.by === undefined || isStr(m.by))
+  && strOrNull(m.re) && strOrNull(m.replyTo) && (m.createdAt === undefined || isStr(m.createdAt))
+  && (m.revision === undefined || Number.isInteger(m.revision)) && strMap(m.labels) && reactionMap(m.reactions)
+  && objList(m.attachments) && objList(m.blocks);
 export const rootOf = (m) => (typeof m.re === 'string' && MSG_ID.test(m.re) ? m.re : m.id);
 // R-MSG-8: a delete is soft, and leaves the label rookery.deleted=true.
 export const isDeleted = (m) => m?.labels?.['rookery.deleted'] === 'true';

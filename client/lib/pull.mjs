@@ -91,7 +91,8 @@ function validThread(view, root) {
   if (!isObj(view)) return false;
   const m = cleanMessage(view.message);
   if (!isMessage(m) || m.id !== root) return false;
-  if (view.replies !== undefined && !Array.isArray(view.replies)) return false;
+  // A2: every reply must be a message too; one bad reply makes the whole read invalid, and the stored thread stays.
+  if (view.replies !== undefined && !(Array.isArray(view.replies) && view.replies.every((x) => isMessage(cleanMessage(x))))) return false;
   if (view.links !== undefined && !Array.isArray(view.links)) return false;
   return view.task === undefined || view.task === null || isObj(view.task);
 }
@@ -341,6 +342,11 @@ class Pull {
         continue;
       }
       if (r.http === 403) return this.setStatus(board, gen, 'forbidden');
+      // A2: a 200 whose body is not an object (not JSON, an array, null) is an invalid thread read too.
+      if (r.http === 200) {
+        if (!this.txGen(board, gen, () => setAside(this.copy, board, root, 'invalid'))) return { gone: true };
+        continue;
+      }
       if (r.http) return this.httpStatus(board, gen, r);
       // A2: a 200 whose body is not a thread view keeps the stored thread and sets the root aside as invalid.
       const valid = validThread(r.body, root);
