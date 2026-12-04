@@ -123,6 +123,13 @@ function checkTaskArgs(args) {
   } else if (op === 'renew' || op === 'release') need(args, op, ['id']);
   else if (op === 'complete') need(args, op, ['id', 'proof']);
   else if (op === 'fail' || op === 'block') need(args, op, ['id', 'reason']);
+  // R-SHARE-16: join needs id; finish needs id and outcome, and reason when outcome is failed. checkSharedArgs checks
+  // their values after checkShapes.
+  else if (op === 'join') need(args, op, ['id']);
+  else if (op === 'finish') {
+    need(args, op, ['id', 'outcome']);
+    if (args.outcome === 'failed') need(args, op, ['reason']);
+  }
 }
 
 // R6: a read of a server board is a thread read from the copy by qualified id; any other read with one is usage.
