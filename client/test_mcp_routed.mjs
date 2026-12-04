@@ -7,7 +7,9 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { errorBody, HANG, metaBody, startFake } from './fakeserver.mjs';
-import { ALICE, briefJson, call, env, INIT, MCP, mcpSession, mkRepo, newRook, NODE, outboxOps, rk, rkAsync, tokenEnv, writeRouting } from './testkit.mjs';
+import { ALICE, briefJson, call, env, INIT, MCP, mcpSession, mkRepo, newRook, NODE, outboxOps, rk, rkAsync, syncAsync, tokenEnv, writeAsync, writeRouting } from './testkit.mjs';
+import { BASE_CAPS } from './test_pull_kit.mjs';
+import { serveShared } from './test_shared_kit.mjs';
 
 const KEY = 'git.example.test/org/web';
 const OTHER_KEY = 'git.example.test/org/other';
@@ -348,7 +350,17 @@ test('B17 R-ROUTE-C3 stdout holds only JSON-RPC, and a write that stays local be
   const [o] = s.out;
   assert.deepStrictEqual([o.isError, o.json?.where], [false, 'local'], o.text);
   assert.ok(Array.isArray(o.json.notes) && o.json.notes.some((n) => /routing stays local/.test(n)), `notes name why: ${o.text}`);
-  const plain = await mcp(b, [['rookery_post', { channel: 'c', text: 'no notes' }]]);
+  // A valid config whose projects this checkout does not match: local, with no note. No config at all: no note either.
+  const { b: b2, close } = await routed();
+  try {
+    const loose = mkRepo(b2, 'loose', { origin: 'https://git.example.test/org/unrouted.git' });
+    const s2 = await mcp(b2, [['rookery_post', { channel: 'c', text: 'no project', repo: loose }], ['rookery_post', { channel: 'c', text: 'no repo' }]]);
+    for (const o2 of s2.out) {
+      assert.deepStrictEqual([o2.isError, o2.json?.where], [false, 'local'], o2.text);
+      assert.ok(!('notes' in o2.json), `notes only when there are some: ${o2.text}`);
+    }
+  } finally { await close(); }
+  const plain = await mcp(newRook(), [['rookery_post', { channel: 'c', text: 'no notes' }]]);
   assert.ok(!('notes' in plain.out[0].json), 'notes only when there are some');
 });
 
@@ -384,17 +396,26 @@ test('B20 R10 R-ROUTE-C9 ping, a read and a write to another server do not wait 
 test('B19 R10 the deadline: no round starts after 2 x the time-out, a cut-off op says so, and no pull follows', async () => {
   const { b, f, repo, close } = await routed();
   try {
-    f.meta.limits.maxBatchOps = 1;
+    // A write sends one round unless a reply is over 20 MiB; then it sends halves until each op has an outcome (wave 4).
+    // Every reply to more than one op is 21 MiB, and each takes 250 ms, so the halves run past 2 x 500 ms.
     f.answer = () => HANG;
-    // Three ops queued while the server is down; the MCP write is the fourth.
-    for (const t of ['q1', 'q2', 'q3']) assert.strictEqual((await rkAsync(b, ['post', 'c', t, '--json'], tokenEnv(ALICE, { ...at(T0), ...SHORT }), { cwd: repo })).code, 0);
-    f.answer = (e) => (e.method === 'POST' ? { status: 200, delayMs: 400, body: { results: e.body.ops.map((op, i) => ({ index: i, op: op.op, status: 201, result: { message: { id: op.body?.id ?? 'x' } } })) } } : null);
+    for (const t of ['q1', 'q2']) assert.strictEqual((await rkAsync(b, ['post', 'c', t, '--json'], tokenEnv(ALICE, { ...at(T0), ...SHORT }), { cwd: repo })).code, 0);
+    const pad = 'y'.repeat(21 * 1024 * 1024);
+    f.answer = (e) => (e.method === 'POST' ? {
+      status: 200, delayMs: 250,
+      body: { results: e.body.ops.map((op, i) => ({ index: i, op: op.op, status: 201, result: { message: { id: op.body?.id ?? 'x' } } })), ...(e.body.ops.length > 1 ? { pad } : {}) },
+    } : null);
     f.clear();
+    const t0 = Date.now();
     const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'cut off', repo }]], { ...at(T0 + 3_600_000), ROOKERY_NET_TIMEOUT_MS: '500' });
     const [o] = s.out;
-    assert.deepStrictEqual([o.json?.state, o.json?.reason, o.json?.detail], ['queued', 'unreachable', 'example did not answer in time'], o.text);
-    assert.ok(f.batches().length < 4, `the deadline stopped the rounds: ${f.batches().length} batches`);
+    assert.deepStrictEqual([o.json?.state, o.json?.reason, o.json?.detail], ['queued', 'unreachable', 'example did not answer'], o.text);
+    const rounds = f.batches().map((ops) => ops.map((x) => x.body?.text));
+    assert.deepStrictEqual(rounds.slice(0, 3), [['q1', 'q2', 'cut off'], ['q1', 'q2'], ['q1']], 'the halves');
+    assert.ok(rounds.length <= 4, `no round starts after the deadline: ${JSON.stringify(rounds)}`);
+    assert.ok(Date.now() - t0 < 8000, 'the write returned');
     assert.deepStrictEqual(f.log.filter((e) => e.method === 'GET' && !e.path.startsWith('/meta')), [], 'no pull after the write');
+    assert.deepStrictEqual(outboxOps(b).filter((x) => x.state === 'queued').map((x) => x.body?.text ?? x.op).length, 2, 'q2 and the write wait for sync');
   } finally { await close(); }
 });
 
@@ -443,5 +464,167 @@ test('R13 B8 a token the MCP process cannot read: queued with reason token, and 
     assert.deepStrictEqual(f.log, [], 'nothing goes out');
     const marks = briefJson(b, {}, repo).servers.find((x) => x.name === 'example')?.marks ?? [];
     assert.deepStrictEqual(marks.filter((x) => x.kind === 'token'), [], 'no token mark for the other processes');
+  } finally { await close(); }
+});
+
+// A box whose server `example` lists shared-tasks and answers joins with an epoch and a fresh token (f.tokens).
+async function sharedRouted() {
+  const box = await routed({ meta: metaBody('example', { capabilities: BASE_CAPS }) });
+  serveShared(box.f);
+  return box;
+}
+const SMILE = '\u{1F600}';
+const noId = ({ id, ...rest }) => rest;
+
+test('B12 R-SHARE-16 R-SHARE-2 R-SHARE-8 routed join, finish and shared create send the bodies the CLI sends', async () => {
+  const { b, f, repo, close } = await sharedRouted();
+  try {
+    const cases = [
+      [['tasks', 'create', 'q', 'plain shared', '--shared'], { op: 'create', channel: 'q', text: 'plain shared', participation: 'shared', repo }],
+      [['tasks', 'create', 'q', 'every field', '--shared', '--max', '3', '--completion', 'quorum:2', '--blind'],
+        { op: 'create', channel: 'q', text: 'every field', participation: 'shared', max: 3, completion: 'quorum:2', blind: true, repo }],
+      [['tasks', 'create', 'q', 'single'], { op: 'create', channel: 'q', text: 'single', participation: 'single', max: 3, completion: 'all', blind: true, repo }],
+      [['tasks', 'join', QID], { op: 'join', id: QID }],
+      [['tasks', 'join', QID, '--lease', '2h'], { op: 'join', id: QID, lease: '2h' }],
+      [['tasks', 'finish', QID, '--outcome', 'completed'], { op: 'finish', id: QID, outcome: 'completed' }],
+      [['tasks', 'finish', QID, '--outcome', 'completed', '--reason', 'ignored'], { op: 'finish', id: QID, outcome: 'completed', reason: 'ignored' }],
+      [['tasks', 'finish', QID, '--outcome', 'failed', '--reason', 'no'], { op: 'finish', id: QID, outcome: 'failed', reason: 'no' }],
+      [['tasks', 'finish', QID, '--outcome', 'failed', '--reason', SMILE.repeat(1000)], { op: 'finish', id: QID, outcome: 'failed', reason: SMILE.repeat(1000) }],
+    ];
+    for (const [argv, args] of cases) {
+      f.clear();
+      const w = await writeAsync(b, argv, {}, repo);
+      assert.strictEqual(w.result?.state, 'sent', `${argv.join(' ')}: ${w.err}`);
+      const [cli] = sentOps(f);
+      f.clear();
+      const s = await mcp(b, [['rookery_tasks', args]]);
+      assert.deepStrictEqual([s.out[0].isError, s.out[0].json?.state], [false, 'sent'], s.out[0].text);
+      const [tool] = sentOps(f);
+      assert.deepStrictEqual([tool.op, tool.board, tool.target, noId(tool.body)], [cli.op, cli.board, cli.target, noId(cli.body)], `${argv.join(' ')}: the same op and body`);
+    }
+    f.clear();
+    const s = await mcp(b, [['rookery_tasks', { op: 'create', channel: 'q', text: 'joined at once', participation: 'shared', claim: true, lease: '10m', id: 'k-shared-1', repo }]]);
+    assert.strictEqual(s.out[0].json?.state, 'sent', s.out[0].text);
+    const ops = sentOps(f);
+    assert.deepStrictEqual(ops.map((o) => o.op), ['task.create', 'task.join'], 'claim: true on a shared create joins; it never claims');
+    assert.deepStrictEqual([ops[1].target.split(':').pop(), ops[1].body, ops[1].dependsOn], [ops[0].body.id, { leaseMs: 600_000 }, [0]], 'the join names the new task and depends on its create');
+    assert.deepStrictEqual([ops[0].idempotencyKey, ops[1].idempotencyKey], ['k-shared-1', 'k-shared-1:join']);
+    f.clear();
+    const bad = await mcp(b, [['rookery_tasks', { op: 'finish', id: QID, outcome: 'failed', reason: SMILE.repeat(1001) }]]);
+    usageText(bad.out[0], 'a finish reason is at most 1000 characters');
+    assert.deepStrictEqual(sentOps(f), [], 'nothing sent');
+  } finally { await close(); }
+});
+
+test('B15 R-SHARE-14 R-CLAIM-6 a holder op with no credentials uses its agent\'s claim; the result never holds that token', async () => {
+  const { b, f, close } = await sharedRouted();
+  try {
+    const j = await mcp(b, [['rookery_tasks', { op: 'join', id: QID }]]);
+    assert.strictEqual(j.out[0].json?.state, 'sent', j.out[0].text);
+    const [token] = f.tokens;
+    assert.ok(token && j.out[0].json.token === token, 'the join result carries its own token');
+    // A renew that is sent: the server's result, with no token in it.
+    f.clear();
+    const sent = await mcp(b, [['rookery_tasks', { op: 'renew', id: QID }]]);
+    assert.strictEqual(sent.out[0].json?.state, 'sent', sent.out[0].text);
+    assert.ok(!sent.out[0].text.includes(token), `the sent result holds no token: ${sent.out[0].text}`);
+    assert.deepStrictEqual(sentOps(f).map((x) => [x.op, x.body.epoch, x.body.token]), [['task.renew', 1, token]], 'the claim went on the wire');
+    // A later session of the same agent (the profile): the renew waits on a hanging server, with the claim filled in.
+    f.answer = () => HANG;
+    const r = await mcp(b, [['rookery_tasks', { op: 'renew', id: QID }]], SHORT);
+    const [o] = r.out;
+    assert.deepStrictEqual([o.isError, o.json?.state], [false, 'queued'], o.text);
+    assert.ok(!o.text.includes(token), `the result holds no token: ${o.text}`);
+    const row = opsIn(b).find((x) => x.id === o.json.op);
+    assert.deepStrictEqual([JSON.parse(row.body).epoch, JSON.parse(row.body).token], [1, token], 'the op body in state.db has the claim');
+    // Another agent's renew never takes this claim.
+    const other = await mcp(b, [['rookery_tasks', { op: 'renew', id: QID, as: 'someone' }]], SHORT);
+    assert.ok(!other.out[0].text.includes(token), other.out[0].text);
+    const otherRow = opsIn(b).find((x) => x.id === other.out[0].json?.op);
+    assert.ok(!otherRow || !otherRow.body.includes(token), `another agent's op does not carry the token: ${otherRow?.body}`);
+  } finally { await close(); }
+});
+
+test('B15 R-SHARE-14 a renew sent before its join is answered depends on the queued join and carries no credentials', async () => {
+  const { b, f, close } = await sharedRouted();
+  try {
+    f.answer = () => HANG;
+    const s = await mcp(b, [['rookery_tasks', { op: 'join', id: QID }], ['rookery_tasks', { op: 'renew', id: QID }]], SHORT);
+    const [jo, ro] = s.out;
+    assert.deepStrictEqual([jo.json?.state, ro.json?.state], ['queued', 'queued'], `${jo.text} ${ro.text}`);
+    assert.notStrictEqual(jo.json.op, ro.json.op, 'each write has its own op');
+    const rows = opsIn(b);
+    const renew = rows.find((x) => x.id === ro.json.op);
+    assert.deepStrictEqual([JSON.parse(renew.depends_on), 'epoch' in JSON.parse(renew.body), 'token' in JSON.parse(renew.body)], [[jo.json.op], false, false], renew.body);
+    f.answer = null;
+    f.clear();
+    const y = await syncAsync(b, ['--now'], SHORT);
+    assert.strictEqual(y.code, 0, y.err);
+    assert.deepStrictEqual(f.batches().map((ops) => ops.map((x) => [x.op, x.dependsOn ?? null, 'epoch' in x.body || 'token' in x.body])),
+      [[['task.join', null, false], ['task.renew', [0], false]]], 'one batch: the renew depends on the join by index, with no credentials');
+  } finally { await close(); }
+});
+
+test('B15 R10 pipelined holder ops each get their own server result, and no result holds a filled-in token', async () => {
+  const { b, f, close } = await sharedRouted();
+  const m = liveMcp(b, { ROOKERY_NET_TIMEOUT_MS: '5000' });
+  try {
+    await m.init();
+    f.delay = 300;
+    const [jo, ro, co] = await Promise.all([
+      m.call('rookery_tasks', { op: 'join', id: QID }),
+      m.call('rookery_tasks', { op: 'renew', id: QID }),
+      m.call('rookery_tasks', { op: 'complete', id: QID, proof: [{ kind: 'url', summary: 'done', url: 'https://example.test/ok' }] }),
+    ]);
+    for (const o of [jo, ro, co]) assert.deepStrictEqual([o.isError, o.json?.state], [false, 'sent'], o.text);
+    assert.strictEqual(new Set([jo.json.op, ro.json.op, co.json.op]).size, 3, 'three ops');
+    const [token] = f.tokens;
+    assert.deepStrictEqual([jo.json.token, jo.json.epoch], [token, 1], `the join result is the server's claim result: ${jo.text}`);
+    for (const o of [ro, co]) {
+      assert.ok(o.json.task, `its own server result: ${o.text}`);
+      assert.ok(!o.text.includes(token), `no token: ${o.text}`);
+    }
+    const wire = sentOps(f);
+    for (const op of wire.filter((x) => x.op !== 'task.join')) {
+      const joinAt = wire.findIndex((x) => x.op === 'task.join');
+      const sameBatch = f.batches().some((ops) => ops.includes(op) && ops.includes(wire[joinAt]));
+      if (sameBatch) assert.ok(op.dependsOn && !('token' in op.body), `${op.op} in the join's batch depends on it: ${JSON.stringify(op)}`);
+      else assert.deepStrictEqual([op.body.epoch, op.body.token], [1, token], `${op.op} after the join's reply carries the claim`);
+    }
+  } finally { await m.end(); await close(); }
+});
+
+test('B24 R-SYNC-C4 a routed MCP join or claim queued while the server is down expires past its own lease and is never sent', async () => {
+  const { b, f, repo, close } = await sharedRouted();
+  try {
+    f.answer = () => ({ status: 503, body: errorBody('unavailable') });
+    const s = await mcp(b, [['rookery_tasks', { op: 'join', id: QID, lease: '10m' }], ['rookery_tasks', { op: 'claim', id: 'example:team-web:msg_0000000000bb', lease: '10m' }]], at(T0));
+    for (const o of s.out) assert.strictEqual(o.json?.state, 'queued', o.text);
+    f.answer = null;
+    f.clear();
+    await syncAsync(b, ['--now'], at(T0 + 11 * 60_000), repo);
+    assert.deepStrictEqual(sentOps(f).map((o) => o.op), [], 'never sent');
+    const ops = outboxOps(b, at(T0 + 11 * 60_000));
+    for (const o of s.out) {
+      const op = ops.find((x) => x.id === o.json.op);
+      assert.deepStrictEqual([op?.state, op?.reason], ['expired', 'lease'], JSON.stringify(op));
+    }
+  } finally { await close(); }
+});
+
+test('R-MCP-10 a rookery_tasks write names its missing arguments before routing, on every route', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    const cases = [
+      [{ op: 'complete' }, 'proof'], [{ op: 'fail' }, 'reason'], [{ op: 'block' }, 'reason'],
+    ];
+    const calls = [];
+    for (const [args, missing] of cases) {
+      for (const where of [{ id: QID }, { id: 'msg_0000000000cc', repo }, { id: 'msg_0000000000cc' }]) calls.push([{ ...args, ...where }, `rookery_tasks op=${args.op} needs: ${missing}`]);
+    }
+    for (const where of [{ repo }, {}]) calls.push([{ op: 'claim', ...where }, 'rookery_tasks op=claim needs: id']);
+    const s = await mcp(b, calls.map(([a]) => ['rookery_tasks', a]));
+    calls.forEach(([a, text], i) => usageText(s.out[i], text));
+    assert.deepStrictEqual([f.log, opsIn(b)], [[], []], 'no request and no op');
   } finally { await close(); }
 });
