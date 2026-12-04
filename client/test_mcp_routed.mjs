@@ -432,6 +432,27 @@ test('B10 R-SHARE-2 max, completion or blind without participation shared is usa
   } finally { await close(); }
 });
 
+test('R-MCP-10 B10 missing arguments come before shape errors, and a bad participation before its fields, locally and routed', async () => {
+  const cases = [
+    ['create with bad labels and no channel or text', { op: 'create', labels: 'x' }, 'rookery_tasks op=create needs: channel, text\nhint: pass channel, text'],
+    ['complete with bad proof and no id', { op: 'complete', proof: {} }, 'rookery_tasks op=complete needs: id\nhint: pass id'],
+    ['an unknown participation with a bad max', { op: 'create', channel: 'q', text: 'x', participation: 'SHARED', max: 0 }, 'participation is single or shared\nhint: pass participation "shared", or leave it out for a single task'],
+    ['bad labels with a channel and text', { op: 'create', channel: 'q', text: 'x', labels: 'x' }, 'labels is an object\nhint: pass labels as a JSON object, or leave it out'],
+  ];
+  const local = await mcp(newRook(), cases.map(([, a]) => ['rookery_tasks', a]));
+  const { b, f, repo, close } = await routed();
+  try {
+    const out = (await mcp(b, cases.map(([, a]) => ['rookery_tasks', { ...a, repo }]))).out;
+    cases.forEach(([what, , message], i) => {
+      for (const [where, o] of [['local', local.out[i]], ['routed', out[i]]]) {
+        assert.strictEqual(o.isError, true, `${what}, ${where}: ${o.text}`);
+        assert.strictEqual(o.text, `usage: ${message}`, `${what}, ${where}`);
+      }
+    });
+    assert.deepStrictEqual([opsIn(b), f.log], [[], []], 'nothing is queued and nothing is sent');
+  } finally { await close(); }
+});
+
 test('B11 R-LOCAL-C1 read-only mode refuses every write tool in every route form, with no request and no row', async () => {
   const { b, f, repo, close } = await routed();
   try {
