@@ -372,6 +372,34 @@ test('B10 R-MCP-5 R-ROUTE-C7 an error before the queue is isError with code, mes
   } finally { await close(); }
 });
 
+// B10: each object or list argument of a write tool has its schema's type, checked before the route step.
+const OBJECT_HINT = (k) => `pass ${k} as a JSON object, or leave it out`;
+const LIST_HINT = (k) => `pass ${k} as a JSON array, or leave it out`;
+const BAD_SHAPES = [
+  ['post labels', 'rookery_post', { channel: 'c1', text: 'x', labels: 'not a map' }, 'labels is an object', OBJECT_HINT('labels')],
+  ['post blocks', 'rookery_post', { channel: 'c1', text: 'x', blocks: {} }, 'blocks is a list of {schema, data} objects', LIST_HINT('blocks')],
+  ['post attachments', 'rookery_post', { channel: 'c1', text: 'x', attachments: {} }, 'attachments is a list of objects', LIST_HINT('attachments')],
+  ['tasks create labels', 'rookery_tasks', { op: 'create', channel: 'c1', text: 'x', labels: 'not a map' }, 'labels is an object', OBJECT_HINT('labels')],
+  ['tasks create needs', 'rookery_tasks', { op: 'create', channel: 'c1', text: 'x', needs: 'x' }, 'needs is a list of strings', LIST_HINT('needs')],
+  ['claim-ready labels', 'rookery_tasks', { op: 'claim', ready: 'c1', labels: 'x' }, 'labels is an object', OBJECT_HINT('labels')],
+  ['card proof', 'rookery_card', { channel: 'c1', status: 'done', asked: 'a', did: 'd', proof: {} }, 'proof is a list of proof items', 'a url, file or command item; a note alone is not proof'],
+];
+
+test('B10 R-MCP-5 a wrongly typed object or list argument is usage, locally and before the queue on a route; nothing is queued or sent', async () => {
+  const local = await mcp(newRook(), BAD_SHAPES.map(([, tool, args]) => [tool, args]));
+  const { b, f, repo, close } = await routed();
+  try {
+    const routedOut = (await mcp(b, BAD_SHAPES.map(([, tool, args]) => [tool, { ...args, repo }]))).out;
+    BAD_SHAPES.forEach(([what, , , message, hint], i) => {
+      for (const [where, o] of [['local', local.out[i]], ['routed', routedOut[i]]]) {
+        assert.strictEqual(o.isError, true, `${what}, ${where}: ${o.text.slice(0, 200)}`);
+        assert.strictEqual(o.text, `usage: ${message}\nhint: ${hint}`, `${what}, ${where}`);
+      }
+    });
+    assert.deepStrictEqual([opsIn(b), f.log], [[], []], 'nothing is queued and nothing is sent');
+  } finally { await close(); }
+});
+
 test('B11 R-LOCAL-C1 read-only mode refuses every write tool in every route form, with no request and no row', async () => {
   const { b, f, repo, close } = await routed();
   try {
