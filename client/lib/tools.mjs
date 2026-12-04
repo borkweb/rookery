@@ -155,6 +155,8 @@ export function makeServer(env, getClientName) {
     if (routed.result) return routed.result;
     // R9, B17: a local write result says where it lives, and why it stayed local when routing had a reason.
     const out = await run(name, args, actor);
+    // R-SHARE-2, B17: a shared create from a root that is already a single task returns that task, as on a server.
+    if (out?.notShared && out.message?.id) routed.notes.push(`${out.message.id} was already a single task; it is not shared`);
     return { ...out, where: 'local', ...(routed.notes.length ? { notes: routed.notes } : {}) };
   }
 

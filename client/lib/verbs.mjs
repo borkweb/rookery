@@ -238,10 +238,13 @@ export const VERBS = {
     run: (c) => {
       const isId = MSG.test(c.pos[0]);
       const slug = slugOf(c);
-      return T.createTask(c.ctx, {
+      const r = T.createTask(c.ctx, {
         ...(isId ? { id: c.pos[0] } : { channel: c.pos[0], text: textOf(c.o, c.pos[1]) }), needs: c.o.needs ?? [], for: c.o.for, labels: { ...kv(c.o.label), ...(slug ? { repo: slug } : {}) },
         claim: !!c.o.claim, lease: lease(c.o), requireVerified: !!c.o['require-verified'], idem: c.o['idempotency-key'], ...(sharedFields(c.o) ?? {}),
       });
+      // R-SHARE-2: a shared create from a root that is already a single task returns that task. Say so, as a routed write does.
+      if (r.notShared) process.stderr.write(`rookery: ${r.message.id} was already a single task; it is not shared\n`);
+      return r;
     },
     human: (r) => (r.epoch ? `${r.message.id}\nclaimed ${r.message.id} epoch ${r.epoch} until ${r.until}` : r.message.id),
   },
