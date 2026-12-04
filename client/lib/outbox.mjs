@@ -152,6 +152,11 @@ export function enqueue(store, op, { contract = CONTRACT, remoteKey = null, basi
   const b = basis ?? (remoteKey ? 'project' : 'explicit');
   const now = clock(env)();
   return store.tx(() => {
+    // R12 (follow-ups): a repeat of an op that is not sent yet, with the same agent, board, op, target and key, is that
+    // op. The server would replay the second, but only after both went out.
+    const same = store.get("SELECT id FROM ops WHERE state != 'sent' AND board = ? AND op = ? AND COALESCE(target, '') = ? AND key = ? AND COALESCE(agent, '') = ? ORDER BY seq LIMIT 1",
+      op.board, op.op, op.target ?? '', op.idempotencyKey, op.agent && op.agent !== 'user' ? op.agent : '');
+    if (same) return opJson(store.board, opRow(store, same.id));
     const res = store.run(
       `INSERT INTO ops (id, op, board, target, key, agent, body, contract, created_at, age_from, state, ref, basis, remote_key, depends_on, names, proposes, lease_ms)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`,
@@ -329,7 +334,9 @@ const QUALIFIED = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63}):(msg
 // { name, url, token }. mode: 'write' (the immediate send of a write: a due meta check, a name check and one batch at
 // most), 'sync' (honors both back-offs) or 'now' (sync --now: ignores both, once). Returns one `sync --json` server
 // entry; its non-enumerable `outcomes` maps each op ID this send decided to { state, reason, detail, result }.
-export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync', own = [] } = {}) {
+// deadline (an epoch ms, the routed MCP write, R10): no batch round starts after it, and each batch request waits only for
+// the time left. tokenMark false (the MCP process, R13): a token that cannot be read sets no mark.
+export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync', own = [], deadline = null, tokenMark = true } = {}) {
   const e = { ...env, ROOKERY_HOME: home ?? rookeryHome(env) };
   const config = loadRouting(e);
   const name = typeof server === 'string' ? server : server?.name;
@@ -355,7 +362,7 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
       }
     } else {
       try {
-        await sendLocked({ store, name, entry, config, env: e, migrations, mode, out, outcomes, holder });
+        await sendLocked({ store, name, entry, config, env: e, migrations, mode, out, outcomes, holder, deadline, tokenMark });
       } finally { releaseLock(store, holder); }
     }
     out.queued = Number(store.get("SELECT COUNT(*) AS n FROM ops WHERE state = 'queued'").n);
@@ -363,7 +370,7 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
   return out;
 }
 
-async function sendLocked({ store, name, entry, config, env, migrations, mode, out, outcomes, holder }) {
+async function sendLocked({ store, name, entry, config, env, migrations, mode, out, outcomes, holder, deadline = null, tokenMark = true }) {
   const now = clock(env)();
   const ours = CONTRACT;
   const meta = kvGet(store, 'meta');
@@ -417,7 +424,7 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
   if (kvGet(store, 'url_hash') !== urlHash(entry.url)) store.tx(() => kvSet(store, 'url_hash', urlHash(entry.url)));
   if (!store.get("SELECT 1 AS x FROM ops WHERE state = 'queued' AND COALESCE(reason, '') != 'no_project' LIMIT 1")) return;
 
-  const pre = await preflight({ store, name, entry, env, mode, now });
+  const pre = await preflight({ store, name, entry, env, mode, now, tokenMark });
   out.pre = pre;
   if (!pre.ok) {
     stop(pre.reason, pre.detail, pre.error);
@@ -448,6 +455,11 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
     const max = probe ? 1 : cap;
     const batch = buildBatch(store, { caps, limits, maxOps: max, outcomes });
     if (!batch.length) return;
+    if (deadline !== null && Date.now() >= deadline) {
+      // R10: the write's time is up; what is left stays queued for `sync`.
+      stop('unreachable', `${name} did not answer in time`);
+      return;
+    }
     if (!renewLock(store, holder)) {
       // The lease ran out and another process took the lock: it sends what is left.
       out.reason = 'locked';
@@ -455,7 +467,7 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
       return;
     }
     const res = await request(entry.url, '/batch', {
-      method: 'POST', timeoutMs, maxBytes: BATCH_MAX_BYTES,
+      method: 'POST', timeoutMs: deadline === null ? timeoutMs : Math.max(1, Math.min(timeoutMs, deadline - Date.now())), maxBytes: BATCH_MAX_BYTES,
       headers: { 'Content-Type': 'application/json', 'Rookery-Contract': ours, Authorization: `Bearer ${tok.token}` },
       body: JSON.stringify({ ops: batch.map((b) => b.wire) }),
     });
@@ -489,7 +501,7 @@ export function backoffStart(store, env, now, min = 0) {
 // the name check (R-ROUTE-C10) and the range check (R-VER-C4, R-VER-C5, R-VER-C10), and the stop on a blocking mark.
 // Returns { ok: true, tok, timeoutMs, probe } or { ok: false, reason, detail, error }. It stores marks, meta and the
 // back-off, and never changes an op: the caller decides what a stop means for its ops.
-export async function preflight({ store, name, entry, env, mode = 'sync', now = clock(env)() }) {
+export async function preflight({ store, name, entry, env, mode = 'sync', now = clock(env)(), tokenMark = true }) {
   const ours = CONTRACT;
   const no = (reason, detail, error = null) => ({ ok: false, reason, detail, error });
   const meta = kvGet(store, 'meta');
@@ -498,7 +510,7 @@ export async function preflight({ store, name, entry, env, mode = 'sync', now = 
   // even GET /meta (brief "Sending" step 3, C14).
   const tok = readToken(env, entry.token);
   if (tok.error) {
-    store.tx(() => setMark(store, 'token', { source: tok.source, blocking: true }));
+    if (tokenMark) store.tx(() => setMark(store, 'token', { source: tok.source, blocking: true }));
     return no('token', `the token of ${name} cannot be read from its ${tok.source} source`);
   }
   if (getMark(store, 'token')?.blocking) store.tx(() => clearMark(store, 'token'));

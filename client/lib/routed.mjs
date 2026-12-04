@@ -58,6 +58,9 @@ export const QUALIFIED_RE = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0
 const NOT_YET = 'not supported for a server route yet';
 const agentOf = (actor) => (actor === 'user' ? undefined : actor);
 const clientKey = () => `rk-${randomBytes(12).toString('hex')}`;
+// A note the CLI writes to stderr. The MCP server collects it into the tool result instead (B17): its stdout is the
+// JSON-RPC channel, and a note on stderr reaches no one.
+const note = (c, text) => { if (Array.isArray(c.notes)) c.notes.push(text); else process.stderr.write(`rookery: ${text}\n`); };
 const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 // ---- shared tasks (wave 4, R-SHARE) ---------------------------------------------------------------------------
@@ -130,7 +133,7 @@ function routeCreate(c, config, { label }) {
   }
   if (!config.valid) {
     if (explicit !== undefined) parseExplicit(explicit, config);
-    process.stderr.write(`rookery: routing stays local: the routing config is not valid: ${config.error}\n`);
+    note(c, `routing stays local: the routing config is not valid: ${config.error}`);
     return null;
   }
   const r = routeCheckout(c.env, c.cwd, config, { label });
@@ -142,7 +145,7 @@ function routeCreate(c, config, { label }) {
     return { server: x.server, board: x.board, basis: 'explicit', remoteKey: null };
   }
   if (r.failed) {
-    process.stderr.write(`rookery: routing stays local (${r.reason}): ${r.detail}\n`);
+    note(c, `routing stays local (${r.reason}): ${r.detail}`);
     return null;
   }
   if (!r.server) return null;
@@ -172,8 +175,9 @@ function routedProof(o) {
   if (o.run?.length || o['proof-file']?.length) usage(`--run and --proof-file are ${NOT_YET}`, 'add proof with --url, or --proof with a url, note or command item');
   const items = (o.url ?? []).map((url) => ({ kind: 'url', url }));
   for (const s of o.proof ?? []) {
-    const j = jparse(s, undefined);
-    if (j === undefined || j === null || typeof j !== 'object' || Array.isArray(j)) usage('--proof is not valid JSON');
+    // The MCP tool passes items as objects; the CLI as JSON text.
+    const j = typeof s === 'string' ? jparse(s, undefined) : s;
+    if (j === undefined || j === null || typeof j !== 'object' || Array.isArray(j)) usage(typeof s === 'string' ? '--proof is not valid JSON' : 'a proof item must be an object');
     if (j.kind === 'file') usage(`a file proof item is ${NOT_YET}`);
     const { verified: _v, ...rest } = j;
     items.push(rest);
@@ -186,6 +190,7 @@ function routedProof(o) {
 function messageBody(c, positional) {
   const { o } = c;
   if (o.attach?.length) usage(`--attach is ${NOT_YET}`);
+  if (o.attachments?.length) usage(`attachments are ${NOT_YET}`); // the MCP form
   let text;
   let blocks;
   if (o.schema !== undefined) {
@@ -195,9 +200,14 @@ function messageBody(c, positional) {
     blocks = [{ schema: o.schema, data }];
     text = o.file === undefined ? '' : readText(o.file);
   } else text = textOf(o, positional);
+  // The MCP form: blocks as [{schema, data}], labels as an object.
+  if (Array.isArray(o.blocks) && o.blocks.length) {
+    for (const blk of o.blocks) { if (blk === null || typeof blk !== 'object' || Array.isArray(blk)) usage('a block must be an object {schema, data}'); parseSchemaRef(blk.schema); }
+    blocks = o.blocks.map((blk) => ({ schema: blk.schema, data: blk.data }));
+  }
   text = checkText(text);
   if (!text && !blocks) usage('a message needs text, a block or an attachment');
-  const labels = checkLabels(kv(o.label));
+  const labels = checkLabels(o.labels ?? kv(o.label));
   return drop({ text, labels: Object.keys(labels).length ? labels : undefined, blocks });
 }
 
@@ -208,7 +218,7 @@ const creds = (o) => drop({ epoch: int('epoch', o.epoch), token: o.token });
 // where route is null for a local write. label: the board label of a create.
 const BUILD = {
   post(c, config) {
-    const labels = kv(c.o.label);
+    const labels = c.o.labels ?? kv(c.o.label);
     const route = routeCreate(c, config, { label: labels.board });
     if (!route) return null;
     const body = messageBody(c, c.pos[1]);
@@ -251,7 +261,7 @@ const BUILD = {
     const answer = textOf(c.o, c.o.answer, 'answer-file');
     resolveArgs({ actor: c.actor.actor, explicit: c.actor.explicit }, { answer, dismiss: !!c.o.dismiss, note: c.o.note });
     const body = c.o.dismiss ? drop({ dismiss: true, note: c.o.note }) : { answer };
-    return { route, ops: [{ op: 'message.resolve', target: route.target, body, key: clientKey(), names: [route.target] }] };
+    return { route, ops: [{ op: 'message.resolve', target: route.target, body, key: idemOf(c), names: [route.target] }] };
   },
   card(c, config) {
     const labels = checkLabels(kv(c.o.label));
@@ -298,11 +308,11 @@ const BUILD = {
   'tasks create'(c, config) {
     const { o } = c;
     const qualified = QUALIFIED_RE.test(String(c.pos[0]));
-    const route = qualified ? routeTarget(c.pos[0], config) : MESSAGE_ID_RE.test(String(c.pos[0])) ? null : routeCreate(c, config, { label: kv(o.label).board });
+    const route = qualified ? routeTarget(c.pos[0], config) : MESSAGE_ID_RE.test(String(c.pos[0])) ? null : routeCreate(c, config, { label: (o.labels ?? kv(o.label)).board });
     if (!route) return null;
     const needs = serverIds(o.needs ?? [], route.server);
     const slug = repoSlug(c.env, { path: o.repo });
-    const labels = checkLabels({ ...kv(o.label), ...(slug ? { repo: slug } : {}) });
+    const labels = checkLabels({ ...(o.labels ?? kv(o.label)), ...(slug ? { repo: slug } : {}) });
     const leaseMs = lease(o);
     const common = drop({ needs: needs.length ? needs.map((n) => n.ref) : undefined, for: o.for, labels: Object.keys(labels).length ? labels : undefined, requireVerified: o['require-verified'] ? true : undefined });
     const shared = sharedFields(o) ?? {};
@@ -332,26 +342,26 @@ const BUILD = {
     if (c.pos[0]) {
       const route = routeTarget(c.pos[0], config);
       if (!route) return null;
-      return { route, ops: [{ op: 'task.claim', target: route.target, body: drop({ leaseMs }), key: clientKey(), leaseMs, names: [route.target] }] };
+      return { route, ops: [{ op: 'task.claim', target: route.target, body: drop({ leaseMs }), key: idemOf(c), leaseMs, names: [route.target] }] };
     }
     const route = routeCreate(c, config, {});
     if (!route) return null;
     if (o.wait !== undefined) usage(`--wait is ${NOT_YET}`);
-    const labels = kv(o.label);
-    return { route, ops: [{ op: 'task.claimReady', body: drop({ channel: o.ready, labels: Object.keys(labels).length ? labels : undefined, from: o.from, leaseMs }), key: clientKey(), leaseMs }] };
+    const labels = o.labels ?? kv(o.label);
+    return { route, ops: [{ op: 'task.claimReady', body: drop({ channel: o.ready, labels: Object.keys(labels).length ? labels : undefined, from: o.from, leaseMs }), key: idemOf(c), leaseMs }] };
   },
   // R-SHARE-4: a join by the task's qualified ID. It takes a lease like a claim and never carries credentials.
   'tasks join'(c, config) {
     const route = routeTarget(c.pos[0], config);
     if (!route) return null;
     const leaseMs = lease(c.o);
-    return { route, ops: [{ op: 'task.join', target: route.target, body: drop({ leaseMs }), key: clientKey(), leaseMs, names: [route.target] }] };
+    return { route, ops: [{ op: 'task.join', target: route.target, body: drop({ leaseMs }), key: idemOf(c), leaseMs, names: [route.target] }] };
   },
   // R-SHARE-8: an owner operation, not a holder one, so no epoch or token is filled in.
   'tasks finish'(c, config) {
     const route = routeTarget(c.pos[0], config);
     if (!route) return null;
-    return { route, ops: [{ op: 'task.finish', target: route.target, body: finishBody(c), key: clientKey(), names: [route.target] }] };
+    return { route, ops: [{ op: 'task.finish', target: route.target, body: finishBody(c), key: idemOf(c), names: [route.target] }] };
   },
   'tasks renew': (c, config) => holderOp(c, config, 'task.renew', (o) => drop({ leaseMs: lease(o) }), true),
   'tasks release': (c, config) => holderOp(c, config, 'task.release', () => ({})),
@@ -377,7 +387,7 @@ const BUILD = {
 function plainTaskOp(c, config, op, bodyOf) {
   const route = routeTarget(c.pos[0], config);
   if (!route) return null;
-  return { route, ops: [{ op, target: route.target, body: bodyOf(c.o), key: clientKey(), names: [route.target] }] };
+  return { route, ops: [{ op, target: route.target, body: bodyOf(c.o), key: idemOf(c), names: [route.target] }] };
 }
 
 // A holder op: --epoch and --token win; else the held claim of this agent (filled in at enqueue); else the server's own
@@ -386,7 +396,7 @@ function holderOp(c, config, op, bodyOf, isRenew = false) {
   const route = routeTarget(c.pos[0], config);
   if (!route) return null;
   const leaseMs = isRenew ? lease(c.o) : undefined;
-  return { route, ops: [{ op, target: route.target, body: { ...bodyOf(c.o), ...creds(c.o) }, key: clientKey(), names: [route.target], holder: true, leaseMs }] };
+  return { route, ops: [{ op, target: route.target, body: { ...bodyOf(c.o), ...creds(c.o) }, key: idemOf(c), names: [route.target], holder: true, leaseMs }] };
 }
 
 // ---- the write ------------------------------------------------------------------------------------------------
@@ -409,6 +419,10 @@ export async function routeWrite(c) {
   return null;
 }
 
+// The MCP server's route step (Part B): the CLI's routing and builders, with no local refusal (tools.mjs keeps its own).
+// c gains surface 'mcp', notes (an array) and mcp: { deadline }. Returns { result, exit } or null for a local write.
+export const routeMcp = (c) => routeOne(c);
+
 async function routeOne(c) {
   const kind = ROUTING[c.key];
   if (!kind || kind === 'local' || kind === 'outbox') return null;
@@ -425,11 +439,25 @@ async function routeOne(c) {
   if (!config && c.o.board === undefined && !QUALIFIED_RE.test(String(c.pos[0] ?? ''))) return null;
   const plan = BUILD[c.key](c, config);
   if (!plan) return null;
-  if (c.o.name !== undefined) usage('--name picks a local board; a routed write goes to its server board', 'leave out --name');
+  if (c.o.name !== undefined) {
+    if (c.surface === 'mcp') usage(`board ${JSON.stringify(cut(String(c.o.name), 64))} picks a local board; a routed write goes to its server board`, 'leave out board, or pass board as <server>:<board>');
+    usage('--name picks a local board; a routed write goes to its server board', 'leave out --name');
+  }
   return sendWrite(c, config, plan);
 }
 
+// The MCP server (R10) commits the ops in arrival order, then lets the next message run (c.mcp.release) while this
+// write waits for its server: one send at a time for each server, and sends to different servers at the same time.
+// The deadline starts when this write's turn comes.
 async function sendWrite(c, config, plan) {
+  const ids = enqueueWrite(c, config, plan);
+  if (!c.mcp) return finishWrite(c, plan, ids, null);
+  c.mcp.release();
+  return c.mcp.serialize(plan.route.server, () => finishWrite(c, plan, ids, Date.now() + c.mcp.budgetMs));
+}
+
+// The ops are committed, with their keys, before any request (R-SYNC-C2).
+function enqueueWrite(c, config, plan) {
   const home = rookeryHome(c.env);
   const { server, board } = plan.route;
   reconcileStores(home, config);
@@ -459,16 +487,24 @@ async function sendWrite(c, config, plan) {
       }
     });
   } finally { store.close(); }
-  const entry = await sendOutbox({ home, server, env: c.env, mode: 'write', own: ids });
+  return ids;
+}
+
+async function finishWrite(c, plan, ids, deadline) {
+  const home = rookeryHome(c.env);
+  const { server, board } = plan.route;
+  // The MCP server (R10, R13): one deadline for the write, and no token mark from a process that may not see the variable.
+  const entry = await sendOutbox({ home, server, env: c.env, mode: 'write', own: ids, deadline, tokenMark: !c.mcp });
   const out = writeResult({ home, server, board, ids, entry, plan });
   // R-SHARE-2, R-IDEM-8: a create from a root that is already a single task returns that task. Say so.
   if (plan.shared && out.result.state === 'sent' && out.result.task && out.result.task.participation !== 'shared') {
     out.result.notShared = true;
-    process.stderr.write(`rookery: ${out.result.ref} was already a single task; it is not shared\n`);
+    note(c, `${out.result.ref} was already a single task; it is not shared`);
   }
   // G18: a write that reached the server (an op-level result in a 200 batch) pulls its own board once, bounded. It
   // never changes the write's result, its JSON, its line or its exit code: a failure shows only in the copy's status.
-  if (ids.some((id) => ['sent', 'refused', 'attention'].includes(entry.outcomes.get(id)?.state))) {
+  // R10: no pull after a routed MCP write; the next `sync` pulls.
+  if (!c.mcp && ids.some((id) => ['sent', 'refused', 'attention'].includes(entry.outcomes.get(id)?.state))) {
     try { await pullServer({ home, name: server, env: c.env, mode: 'write', sent: entry, board }); } catch { /* the copy keeps its status */ }
   }
   return out;
@@ -534,18 +570,23 @@ export async function runSync(c) {
       s.pulled = await pullServer({ home, name, env: c.env, mode, sent: s });
     } catch (e) {
       s.pulled = { boards: [], inbox: 'unreadable' };
-      // R2-N3: a node:sqlite error names its SQLite result code (busy 5, corrupt 11 or not a database 26, full 13).
-      const SQLITE = { 5: 'store_busy', 11: 'store_corrupt', 13: 'disk_full', 26: 'store_corrupt' };
-      // A transaction that cannot start because another process holds the file is store_unwritable, "the store is
-      // busy" (store.mjs tx): that one is store_busy too.
-      const why = Number.isInteger(e?.errcode) && SQLITE[e.errcode & 0xff] ? SQLITE[e.errcode & 0xff]
-        : e?.code === 'store_unwritable' && /\bbusy\b/.test(String(e.message)) ? 'store_busy'
-          : typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : 'internal';
+      const why = storeReason(e) ?? (typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : 'internal');
       process.stderr.write(`rookery: the local copy of ${name} could not be used (${why}); its pull was skipped\n`);
     }
     return s;
   }));
   return { servers };
+}
+
+// R2-N3, A9, R26: the code of a store failure. A node:sqlite error names its SQLite result code (busy 5, corrupt 11 or
+// not a database 26, full 13), also when openPrivateStore wrapped it. A transaction that cannot start because another
+// process holds the file is store_unwritable, "the store is busy" (store.mjs tx): that one is store_busy too. null for
+// anything else.
+const SQLITE = { 5: 'store_busy', 11: 'store_corrupt', 13: 'disk_full', 26: 'store_corrupt' };
+export function storeReason(e) {
+  if (Number.isInteger(e?.errcode) && SQLITE[e.errcode & 0xff]) return SQLITE[e.errcode & 0xff];
+  if (e?.code === 'store_unwritable' && /\bbusy\b/.test(String(e.message))) return 'store_busy';
+  return null;
 }
 
 // G23: a pull that could not reach its server, or whose copy could not be used, fails the sync, as a send does. Board

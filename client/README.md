@@ -1,6 +1,6 @@
 # The local client
 
-`client/rookery.mjs` is the `rookery` CLI. [docs/cli.md](../docs/cli.md) lists its verbs. This page covers the client's part of wave 2. Slice W2-1 routes a project's writes to that project's server and sends them through an outbox for each server. Slice W2-2 pulls the boards a machine syncs into a local copy of each server, which `read <server>:<board>:<id>`, `inbox` and `brief` show offline ([CLI: Servers](../docs/cli.md#servers)). Wave 4 sends shared tasks to a server: `tasks create --shared`, `tasks join` and `tasks finish` ([CLI: Shared tasks](../docs/cli.md#shared-tasks)). A local board refuses them.
+`client/rookery.mjs` is the `rookery` CLI. [docs/cli.md](../docs/cli.md) lists its verbs. This page covers the client's part of wave 2. Slice W2-1 routes a project's writes to that project's server and sends them through an outbox for each server. Slice W2-2 pulls the boards a machine syncs into a local copy of each server, which `read <server>:<board>:<id>`, `inbox` and `brief` show offline ([CLI: Servers](../docs/cli.md#servers)). Wave 4 sends shared tasks to a server: `tasks create --shared`, `tasks join` and `tasks finish` ([CLI: Shared tasks](../docs/cli.md#shared-tasks)). A local board refuses them. The follow-ups' Part B routes the MCP server's write tools as the CLI routes its write verbs ([MCP: Server boards](../docs/mcp.md#server-boards)).
 
 ## Modules
 
@@ -11,6 +11,7 @@
 | `lib/outbox.mjs` | Keeps one SQLite outbox for each server, `<home>/servers/<name>/state.db`, with the ops, marks, held claims and the send lock. `sendOutbox` sends it with `POST /batch` and applies the outcome of each answer. Also holds `MIGRATIONS` and `migrateOp`. |
 | `lib/routed.mjs` | `ROUTING`, the route kind of each write verb. Builds each routed verb's ops. Implements `sync` (send, then pull), the post-write pull, `outbox`, `outbox retry` and `outbox drop`, and the `routing` and `servers` parts of `brief` and `inbox`. |
 | `lib/copy.mjs` | The local copy of each server, `<home>/servers/<name>/copy.db`: its schema, the synced set, `follow` and `unfollow`, and the offline reads (`read <server>:<board>:<id>`, the server inbox items, `brief`'s `copy`). Reads open the file read-only and only when it exists. |
+| `lib/mcproute.mjs` | The MCP server's routed writes: turns each write tool call into its CLI verb's arguments and runs it through `routed.mjs`'s route step and builders, with the notes, the refused error and the deadline of an MCP write. |
 | `lib/pull.mjs` | `pullServer`: the snapshot, events and thread reads of each synced board, and the server inbox, under the copy's own lease. It reuses `outbox.mjs`'s preflight, `request()`, answer checks and back-off. |
 
 `cli.mjs` decides the route of a write before any local store opens. With no `routing.json`, no `--board` and no qualified ID, no git runs and the write is exactly as before.
@@ -60,7 +61,7 @@ Each place where W2-1 departs from the contract, the brief, or the files it was 
 | --- | --- | --- |
 | R-ROUTE-C8: `local` in a result | A local write's result and its human line are unchanged and do not say `local`. Only a routed result has `where`. | `client/test_integration.mjs` pins the local output, and `INTEGRATION_VERSION` may not change (brief N2). |
 | R-ROUTE-C8: brief keys on a fresh home | `brief --json` has `routing` only when `routing.json` exists. `brief --json` and `inbox --json` have `servers` only when `routing.json` or a server outbox exists. | The integration test pins the exact keys of `brief --json` and `inbox --json` (ruling 9). |
-| R-ROUTE-C5: every write | The web UI, the MCP server and `watch` stay local. A plain or board-qualified ID is local (R-ROUTE-C8). | Brief "Out of scope". |
+| R-ROUTE-C5: every write | The web UI and `watch` stay local. A plain or board-qualified ID is local (R-ROUTE-C8). The MCP server routes since the follow-ups' Part B (below). | Brief "Out of scope". |
 | R-ROUTE-C5: uploads | On a routed write, `--attach`, `--run`, `--proof-file`, a `--proof` item of kind `file`, `tasks run` and `tasks claim --ready --wait` are `usage`. | Uploads, `--run` and `tasks run` are a later slice (ruling 13). |
 | R-ROUTE-C8: `--needs` | On a routed write, `--needs` and `tasks needs` take only IDs qualified to the same server. Anything else is `usage`. | Ruling 13. |
 | R-ROUTE-C6: the `board` label | A routed `post` or `card` also sends its `board` label to the server, as one of its labels. | The label is part of the write. The server needs no rule for it. |
@@ -90,10 +91,27 @@ Each place where the wave 4 client decides what the brief and its rulings leave 
 | A finish reason | The client checks the 1,000 code point cap of a `failed` reason itself, as `usage`. A reason on `completed` is neither checked nor sent, in the CLI and the MCP check, because the server ignores it. | Ruling 2; ruling 13. |
 | The held claim of a participation | A join result with an epoch and a token is kept in `claims`, and a rejoin replaces it. A sent `finish`, `release`, `complete`, `fail` or `cancel` drops the agent's row. A pulled `task.stopped` drops the row whose epoch it names: an epoch names one participation, so only its holder's row matches. | Rulings 17 and R-SHARE-14. |
 | Tokens in the copy | The copy drops `token` from a task's `claim` and from each entry of `participants`. Everything else in `participants` and `results` is kept as the server sent it, hidden entries included. | C13. |
-| The client's MCP | `rookery_tasks` checks `join`, `finish` and a shared `create` (R-MCP-10 names), then refuses them with `usage`, before any store opens. A create with `participation: "single"`, or none, ignores `max`, `completion` and `blind`. | Ruling 6. |
+| The client's MCP | `rookery_tasks` checks `join`, `finish` and a shared `create` (R-MCP-10 names). On a server board they are sent (follow-ups Part B). On a local board they are refused with `usage`, before any store opens. A create with `participation: "single"`, or none, ignores `max`, `completion` and `blind`. | Ruling 6. |
 | `brief` and capability holds | `brief` warns once for each server and capability that holds queued ops: "`<server>`: n ops wait for the capability `<cap>`, which the server does not list". This covers every capability, not only `shared-tasks`. | R-VER-C8: the Test line asks for a warning. |
 | A `/batch` reply over 20 MiB | The send splits the batch in halves, with the original keys, down to one op. One op whose reply is still too large goes to attention as too_large, with the detail "<server>'s reply to this op is over 20 MiB", and the next ops go on. The batch size is full again after a reply that fits. A write's own send goes on until every op of the oversized batch has an outcome. Ops that the server applied before the split come back as replays, so `sync --json` counts them in `replayed`. Ops that depend on a too_large op stay queued with `dependency`. | Team-lead addition: a reply over the cap must not stick the outbox. |
 | Not in the CLI | `--checkout` on a join, and a `break` verb. A `task.break` op with an epoch is still held for `shared-tasks`. | Rulings 18 and 19. |
+
+### Follow-ups Part B: routed MCP
+
+Each place where Part B decides what the spec review's rulings (R6 to R15, R25, R26) leave open.
+
+| Topic | What the client does | Why |
+| --- | --- | --- |
+| The route step | Each write tool call becomes its CLI verb's parsed arguments and goes through `routed.mjs`'s `routeOne` and builders, so the op is the CLI's op for the same arguments. A `board` with a colon is the CLI's `--board`; a plain `board` is `--name`. The routing config is read for each call. | B2, B18. |
+| The checkout | Only `repo` is a checkout. Without it, `checkoutKey` runs no git and a create never routes by checkout. A checkout that routes to no project stays local with no note, as in the CLI; a failed check (`no_board`, `bad_board:*`) or a config that is not valid gives a note. | B4, B17. |
+| R15 | With no `repo`, an explicit `board` may name any server in the config: the R-ROUTE-C7 check needs a checkout. | Ruling R15. |
+| A plain ID with a server board | `re`, `id` or `root` that is not qualified, together with `board: "<server>:<board>"`, is `usage`: the ID must name its server and board (R-ROUTE-C8). | R6. |
+| The order of calls | `mcp.mjs` runs messages in arrival order, so a read sees the local writes sent before it and replies keep their order. A routed write lets the next message start once its ops are committed. Its send then waits in a chain for its server, and its reply comes when the send ends. | R10, B20. |
+| Pipelined holder ops | A holder op that a client sends before the reply to its join or claim depends on that queued op, and goes in the same batch with `dependsOn` and no credentials. A client that waits for each reply gets the credentials from `claims`. | B15. |
+| The deadline | The deadline starts when the write's turn in its server's chain comes. Each batch request waits only for the time left, and no round starts after it. The cut op stays queued with `unreachable`, and the detail is the send's own (for a server that never answers, "<server> did not answer"). | R10, B19. |
+| The token mark | The MCP process sets no `token` mark, not even the one that blocks: its environment may lack a variable that the shell has. | R13. |
+| `enqueue` repeats | A repeat with the same agent, board, op, target and key returns the op that is not sent yet, in the CLI too. A repeat after the op was sent queues a new op, which the server replays. | R12. |
+| Store errors | A SQLite error from a server store in a routed MCP write maps as `sync` maps it (`store_busy`, `store_corrupt`, `disk_full`), never `internal`. | R26. |
 
 ### W2-2
 

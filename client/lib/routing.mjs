@@ -148,6 +148,8 @@ export function boardSetting(env, top) {
 
 // The key of the checkout at cwd: a pin on its real top-level path first (R-ROUTE-C4), else origin. { top, key, pinned }.
 export function checkoutKey(env, cwd, config) {
+  // No checkout at all (an MCP call without `repo`, B4): no git runs and nothing routes by checkout.
+  if (cwd === null || cwd === undefined) return { top: null, key: null, pinned: false };
   const top = checkoutTop(env, cwd);
   if (!top) return { top: null, key: null, pinned: false };
   for (const p of config.pins) if (real(p.path) === top) return { top, key: p.remote, pinned: true };

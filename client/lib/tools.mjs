@@ -14,9 +14,17 @@ import { openStore } from './store.mjs';
 import * as T from './tasks.mjs';
 import { createReplays } from './replays.mjs';
 import { charCount, checkChannel, checkIdemKey, checkLabels, checkText, parseDuration } from './util.mjs';
+import { readCopy } from './copy.mjs';
+import { routeTool } from './mcproute.mjs';
+import { QUALIFIED_RE, inboxServers, routingBrief, serverItems } from './routed.mjs';
 
 const STR = { type: 'string' };
-const common = { as: { type: 'string', description: 'Act as this profile; pass "user" only to relay the user\'s own words, unchanged.' }, board: STR };
+const common = {
+  as: { type: 'string', description: 'Act as this profile; pass "user" only to relay the user\'s own words, unchanged. On a server board, a write without as acts as mcp:<client>:<this process>, so pass as (and the same --as in the CLI) to act on a claim made through the other surface.' },
+  board: { type: 'string', description: 'A local board name, or <server>:<board> to send a create to that server board.' },
+};
+// B26: how a write reaches a server board.
+const ROUTES = ' A write goes to a server board by a qualified ID (<server>:<board>:<id>), by board: "<server>:<board>", or by repo when routing.json routes that checkout; else it is local. A server write result has where, state (sent, queued, attention or expired) and op; a refused op is an error that names it.';
 const REPO = { type: 'string', description: 'Absolute path of the repo this is about; a relative path fails with invalid_path.' };
 const KEY = { type: 'string', description: 'An optional idempotency key, so a retry is safe: a repeat with the same key, by the same actor, on the same target, returns the first result with replayed: true and does not run again. Kept for an hour while this server runs.' };
 const PROOF = { type: 'array', description: 'Proof items: {kind: command|file|url|note, summary, ...}. A command item is always unverified here (run `rookery tasks complete <id> --run \'<cmd>\'` for verified proof); a file item needs an absolute path and is copied and hashed.', items: { type: 'object' } };
@@ -24,13 +32,13 @@ const PROOF = { type: 'array', description: 'Proof items: {kind: command|file|ur
 export const TOOLS = [
   { name: 'rookery_brief', write: false, description: 'Call at the start of a session in a repo. Returns your actor, what waits on the user, open tasks and the latest cards.', properties: { repo: REPO } },
   { name: 'rookery_inbox', write: false, description: 'List the items that wait on the user, oldest first, each with the exact command that answers it. A card that an outside tool mirrors (source is set) has no command: it is answered in that tool.', properties: { repo: REPO } },
-  { name: 'rookery_resolve', write: true, description: 'Answer or dismiss an inbox item. Pass as "user" and the user\'s words unchanged when you relay an answer. Pass idempotencyKey to make a retry safe.', required: ['id'], properties: { id: STR, answer: STR, dismiss: { type: 'boolean' }, note: STR, idempotencyKey: KEY } },
-  { name: 'rookery_card', write: true, description: 'Write a handoff card when a task ends, blocks, or needs a decision. status: done needs command, file or url proof. An outside tool that mirrors its own items passes source and sourceRef: the card for that key is created, or updated in place, and written as source:<source>.', required: ['status', 'asked', 'did'], properties: { source: { type: 'string', description: 'The name of the tool that owns this card (with sourceRef).' }, sourceRef: { type: 'string', description: 'The tool\'s own key for this card (with source).' }, channel: STR, status: { enum: ['done', 'in-progress', 'blocked', 'needs-decision', 'failed'] }, asked: STR, did: STR, question: STR, options: { type: 'array', items: { type: 'object' } }, recommendation: STR, kind: STR, next: STR, proof: PROOF, repo: REPO, branch: STR, run: STR, task: STR, id: { type: 'string', description: 'Idempotency key.' } } },
-  { name: 'rookery_post', write: true, description: 'Post a message to a channel, or a reply when re is given. rookery-* schemas are reserved.', properties: { channel: STR, re: { type: 'string', description: 'Message id to reply to.' }, text: STR, labels: { type: 'object' }, blocks: { type: 'array', items: { type: 'object' }, description: '[{schema: "name@version", data}]' }, attachments: { type: 'array', items: { type: 'object' }, description: '[{path}] absolute paths' }, id: { type: 'string', description: 'Idempotency key.' } } },
-  { name: 'rookery_read', write: false, description: 'Read a channel (threads, newest first), or a thread when id is given.', properties: { channel: STR, id: STR, by: STR, label: { type: 'object' }, text: STR, limit: { type: 'integer' }, before: STR } },
+  { name: 'rookery_resolve', write: true, description: `Answer or dismiss an inbox item. Pass as "user" and the user's words unchanged when you relay an answer. Pass idempotencyKey to make a retry safe.${ROUTES}`, required: ['id'], properties: { id: STR, answer: STR, dismiss: { type: 'boolean' }, note: STR, idempotencyKey: KEY } },
+  { name: 'rookery_card', write: true, description: `Write a handoff card when a task ends, blocks, or needs a decision. status: done needs command, file or url proof. An outside tool that mirrors its own items passes source and sourceRef: the card for that key is created, or updated in place, and written as source:<source>.${ROUTES}`, required: ['status', 'asked', 'did'], properties: { source: { type: 'string', description: 'The name of the tool that owns this card (with sourceRef).' }, sourceRef: { type: 'string', description: 'The tool\'s own key for this card (with source).' }, channel: STR, status: { enum: ['done', 'in-progress', 'blocked', 'needs-decision', 'failed'] }, asked: STR, did: STR, question: STR, options: { type: 'array', items: { type: 'object' } }, recommendation: STR, kind: STR, next: STR, proof: PROOF, repo: REPO, branch: STR, run: STR, task: STR, id: { type: 'string', description: 'Idempotency key.' } } },
+  { name: 'rookery_post', write: true, description: `Post a message to a channel, or a reply when re is given. rookery-* schemas are reserved.${ROUTES}`, properties: { repo: REPO, channel: STR, re: { type: 'string', description: 'Message id to reply to.' }, text: STR, labels: { type: 'object' }, blocks: { type: 'array', items: { type: 'object' }, description: '[{schema: "name@version", data}]' }, attachments: { type: 'array', items: { type: 'object' }, description: '[{path}] absolute paths' }, id: { type: 'string', description: 'Idempotency key.' } } },
+  { name: 'rookery_read', write: false, description: 'Read a channel (threads, newest first), or a thread when id is given. A qualified id (<server>:<board>:<id>) reads that server thread from the local copy, offline; run rookery sync to refresh it.', properties: { channel: STR, id: STR, by: STR, label: { type: 'object' }, text: STR, limit: { type: 'integer' }, before: STR } },
   {
-    name: 'rookery_tasks', write: true, description: 'Tasks. op: create | list | claim | renew | release | complete | fail | block | join | finish. Each op names its missing arguments. join, finish and a create with participation: shared need a board on a server, so this local server checks their arguments and refuses them. A claim stays with your profile, so rookery tasks complete <id> --run <cmd> finishes it. Some clients (Codex) give the MCP server no session id, so the actor is mcp:<client>, not the profile your shell uses: pass as on a claim you will finish through the CLI, and use the same name there (--as).',
-    required: ['op'], properties: { op: { enum: ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block', 'join', 'finish'] }, id: { type: 'string', description: 'The task id (create: the idempotency key).' }, idempotencyKey: { ...KEY, description: `Every op but create and list. ${KEY.description} On create it is ignored; id is the key.` }, root: { type: 'string', description: 'create: an existing root message id to turn into a task.' }, channel: STR, text: STR, needs: { type: 'array', items: STR }, for: STR, labels: { type: 'object' }, claim: { type: 'boolean' }, requireVerified: { type: 'boolean' }, lease: { type: 'string', description: 'Duration such as 30m.' }, ready: { type: 'string', description: 'claim: the channel to take the oldest ready task from.' }, reason: STR, result: STR, kind: { enum: ['person', 'external'] }, proof: PROOF, epoch: { type: 'integer' }, token: STR, state: { type: 'array', items: STR }, repo: REPO, outcome: { enum: ['completed', 'failed'], description: 'finish: the outcome; failed needs reason.' }, participation: { enum: ['single', 'shared'], description: 'create: shared lets several agents join (server boards only).' }, max: { type: 'integer', description: 'create, shared only: the most active participations, 1 to 100.' }, completion: { type: 'string', description: 'create, shared only: any, all, owner or quorum:<n>.' }, blind: { type: 'boolean', description: 'create, shared only: hide each result from other participants.' } },
+    name: 'rookery_tasks', write: true, description: `Tasks. op: create | list | claim | renew | release | complete | fail | block | join | finish. Each op names its missing arguments. join, finish and a create with participation: shared work on a server board; on a local board they are refused. A claim stays with your profile, so rookery tasks complete <id> --run <cmd> finishes it. Some clients (Codex) give the MCP server no session id, so the actor is mcp:<client>, not the profile your shell uses: pass as on a claim you will finish through the CLI, and use the same name there (--as).${ROUTES}`,
+    required: ['op'], properties: { op: { enum: ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block', 'join', 'finish'] }, id: { type: 'string', description: 'The task id (create: the idempotency key).' }, idempotencyKey: { ...KEY, description: `Every op but create and list. ${KEY.description} On create it is ignored; id is the key.` }, root: { type: 'string', description: 'create: an existing root message id to turn into a task.' }, channel: STR, text: STR, needs: { type: 'array', items: STR }, for: STR, labels: { type: 'object' }, claim: { type: 'boolean' }, requireVerified: { type: 'boolean' }, lease: { type: 'string', description: 'Duration such as 30m.' }, ready: { type: 'string', description: 'claim: the channel to take the oldest ready task from.' }, reason: STR, result: STR, kind: { enum: ['person', 'external'] }, proof: PROOF, epoch: { type: 'integer' }, token: STR, state: { type: 'array', items: STR }, repo: REPO, outcome: { enum: ['completed', 'failed'], description: 'finish: the outcome; failed needs reason.' }, participation: { enum: ['single', 'shared'], description: 'create: shared lets several agents join (a server board).' }, max: { type: 'integer', description: 'create, shared only: the most active participations, 1 to 100.' }, completion: { type: 'string', description: 'create, shared only: any, all, owner or quorum:<n>.' }, blind: { type: 'boolean', description: 'create, shared only: hide each result from other participants.' } },
   },
   { name: 'rookery_events', write: false, description: 'Events after a cursor, oldest first.', properties: { after: { type: 'integer' }, type: { type: 'array', items: STR }, channel: STR, re: STR, limit: { type: 'integer' } } },
 ];
@@ -50,7 +58,7 @@ const slugOf = (env, args) => {
 // refuses them, as the CLI does on a local board. A create with participation single, or none, ignores max, completion
 // and blind, as R-SHARE-2 says.
 const COMPLETION_RE = /^(any|all|owner|quorum:([1-9]|[1-9][0-9]|100))$/;
-function refuseShared(args) {
+function checkShared(args) {
   const op = args.op;
   if (op === 'join') need(args, op, ['id']);
   else if (op === 'finish') {
@@ -68,8 +76,18 @@ function refuseShared(args) {
     if (args.max !== undefined && args.max !== null && !(Number.isInteger(args.max) && args.max >= 1 && args.max <= 100)) usage('max takes an integer from 1 to 100');
     if (args.completion !== undefined && !(typeof args.completion === 'string' && COMPLETION_RE.test(args.completion))) usage('completion takes any, all, owner or quorum:<n> with n from 1 to 100');
     if (args.blind !== undefined && typeof args.blind !== 'boolean') usage('blind takes true or false');
-  } else return;
-  usage(`rookery_tasks op=${op}: shared tasks need a board on a server; this MCP server works on local boards only`, 'use rookery tasks with a <server>:<board>:<id> task, or a project routed to a server');
+  } else return false;
+  return true;
+}
+
+// A shared-task op that did not route: refused before any local store opens (W4 C11; G3 until Part C lands).
+function refuseShared(args) {
+  usage(`rookery_tasks op=${args.op}: shared tasks need a board on a server; this MCP server works on local boards only`, 'use a <server>:<board>:<id> task, board: "<server>:<board>", or a repo routed to a server');
+}
+
+// R6: a read of a server board is a thread read from the copy by qualified id; any other read with one is usage.
+function checkReadBoard(name, args) {
+  if (typeof args.board === 'string' && args.board.includes(':')) usage(`${name} reads local boards; read a server thread from the copy with rookery_read and its qualified id`, 'pass id as <server>:<board>:<id> to rookery_read');
 }
 
 const need = (args, op, names) => {
@@ -87,22 +105,63 @@ export function makeServer(env, getClientName) {
     if (!stores.has(key)) stores.set(key, await openStore({ env, board }));
     return stores.get(key);
   };
+  // R10: routed sends run one at a time for each server, and sends to different servers at the same time. Everything
+  // else runs in arrival order in mcp.mjs, which lets the next message start once a routed write has committed its ops.
+  const chains = new Map();
+  const serialize = (key, fn) => {
+    const prev = chains.get(key) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.then(() => {}, () => {});
+    chains.set(key, tail);
+    tail.then(() => { if (chains.get(key) === tail) chains.delete(key); });
+    return run;
+  };
 
-  async function call(name, args = {}) {
+  // release: called once this call no longer needs to hold back the next message (a routed write, after its commit).
+  async function call(name, args = {}, release = () => {}) {
     const tool = TOOLS.find((t) => t.name === name);
     if (!tool) fail('usage', `unknown tool ${JSON.stringify(String(name).slice(0, 40))}`);
     if (args === null || typeof args !== 'object' || Array.isArray(args)) usage('arguments must be an object');
     const isWrite = tool.write && !(name === 'rookery_tasks' && args.op === 'list');
     if (isWrite) guardReadOnly(env, name);
-    if (name === 'rookery_tasks') refuseShared(args); // before any store opens: nothing is written
-    const store = await storeOf(args.board);
     const actor = resolveActor(env, { as: args.as, source: name === 'rookery_card' ? args.source : undefined, surface: 'mcp', clientName: getClientName() });
+    if (!isWrite) {
+      // R6, B22: a qualified id reads the copy offline; every other read of a server board is usage. Reads never route.
+      if (name === 'rookery_read' && QUALIFIED_RE.test(String(args.id ?? ''))) return readCopy(env, args.id);
+      checkReadBoard(name, args);
+      return run(name, args, actor);
+    }
+    // The arguments first (R-MCP-10, R-PREC-1), then the route, before any local store opens (B5).
+    repoArg(args.repo);
+    const shared = name === 'rookery_tasks' && checkShared(args);
+    const routed = await routeTool(env, name, args, actor, serialize, release);
+    if (routed.result) return routed.result;
+    if (shared) refuseShared(args);
+    // R9, B17: a local write result says where it lives, and why it stayed local when routing had a reason.
+    const out = await run(name, args, actor);
+    return { ...out, where: 'local', ...(routed.notes.length ? { notes: routed.notes } : {}) };
+  }
+
+  async function run(name, args, actor) {
+    const store = await storeOf(args.board);
     const ctx = makeCtx({ store, env, ...actor, surface: 'mcp' });
     const home = store.home;
     const openGeneral = () => openStore({ env, board: 'general', create: false });
     switch (name) {
-      case 'rookery_brief': return briefOf(ctx, { slug: slugOf(env, args), openGeneral });
-      case 'rookery_inbox': { const slug = args.repo ? slugOf(env, args) : null; return { items: await inboxAll(ctx, slug ? { repo: slug } : {}, openGeneral) }; }
+      case 'rookery_brief': {
+        // R14, B23: what `rookery brief --json` adds when routing exists, offline: the routing of `repo`, the servers and
+        // the server items after the local ones.
+        const b = await briefOf(ctx, { slug: slugOf(env, args), openGeneral });
+        Object.assign(b, routingBrief(env, args.repo ?? null, b.warnings));
+        if (b.servers) b.inbox.push(...serverItems(env));
+        return b;
+      }
+      case 'rookery_inbox': {
+        const slug = args.repo ? slugOf(env, args) : null;
+        const servers = inboxServers(env);
+        const items = [...await inboxAll(ctx, slug ? { repo: slug } : {}, openGeneral), ...(servers ? serverItems(env) : [])];
+        return { items, ...(servers ? { servers } : {}) };
+      }
       case 'rookery_resolve': {
         const key = checkIdemKey(args.idempotencyKey);
         const o = { answer: args.answer, dismiss: !!args.dismiss, note: args.note };
@@ -207,9 +266,9 @@ export function makeServer(env, getClientName) {
   }
 
   // Returns the MCP tool result for one call.
-  async function toolResult(name, args) {
+  async function toolResult(name, args, release) {
     try {
-      const r = await call(name, args);
+      const r = await call(name, args, release);
       return { content: [{ type: 'text', text: JSON.stringify(r) }], isError: false };
     } catch (e) {
       const err = e instanceof RookeryError ? e : new RookeryError('internal', e?.message ?? String(e));
