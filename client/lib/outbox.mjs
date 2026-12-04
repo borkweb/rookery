@@ -335,8 +335,9 @@ const QUALIFIED = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63}):(msg
 // most), 'sync' (honors both back-offs) or 'now' (sync --now: ignores both, once). Returns one `sync --json` server
 // entry; its non-enumerable `outcomes` maps each op ID this send decided to { state, reason, detail, result }.
 // deadline (an epoch ms, the routed MCP write, R10): no batch round starts after it, and each batch request waits only for
-// the time left. tokenMark false (the MCP process, R13): a token that cannot be read sets no mark.
-export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync', own = [], deadline = null, tokenMark = true } = {}) {
+// the time left. tokenMark false (the MCP process, R13): a token that cannot be read sets no mark. sink (a Map): every
+// outcome of this send is also put there, so a later write of the same process whose ops this send took finds them.
+export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync', own = [], deadline = null, tokenMark = true, sink = null } = {}) {
   const e = { ...env, ROOKERY_HOME: home ?? rookeryHome(env) };
   const config = loadRouting(e);
   const name = typeof server === 'string' ? server : server?.name;
@@ -363,7 +364,10 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
     } else {
       try {
         await sendLocked({ store, name, entry, config, env: e, migrations, mode, out, outcomes, holder, deadline, tokenMark });
-      } finally { releaseLock(store, holder); }
+      } finally {
+        releaseLock(store, holder);
+        if (sink) for (const [id, oc] of outcomes) { sink.delete(id); sink.set(id, oc); }
+      }
     }
     out.queued = Number(store.get("SELECT COUNT(*) AS n FROM ops WHERE state = 'queued'").n);
   } finally { store.close(); }

@@ -494,7 +494,16 @@ async function finishWrite(c, plan, ids, deadline) {
   const home = rookeryHome(c.env);
   const { server, board } = plan.route;
   // The MCP server (R10, R13): one deadline for the write, and no token mark from a process that may not see the variable.
-  const entry = await sendOutbox({ home, server, env: c.env, mode: 'write', own: ids, deadline, tokenMark: !c.mcp });
+  const sink = c.mcp ? c.mcp.outcomesOf(server) : null;
+  const sent = await sendOutbox({ home, server, env: c.env, mode: 'write', own: ids, deadline, tokenMark: !c.mcp, sink });
+  // MCP (R10): an earlier write's send may have taken this write's ops, which were already committed. Their outcomes
+  // are in the process's sink for this server.
+  let entry = sent;
+  if (sink) {
+    const mine = new Map();
+    for (const id of ids) { if (sink.has(id)) { mine.set(id, sink.get(id)); sink.delete(id); } }
+    entry = { outcomes: mine, reason: sent.reason, detail: sent.detail };
+  }
   const out = writeResult({ home, server, board, ids, entry, plan });
   // R-SHARE-2, R-IDEM-8: a create from a root that is already a single task returns that task. Say so.
   if (plan.shared && out.result.state === 'sent' && out.result.task && out.result.task.participation !== 'shared') {
@@ -505,7 +514,7 @@ async function finishWrite(c, plan, ids, deadline) {
   // never changes the write's result, its JSON, its line or its exit code: a failure shows only in the copy's status.
   // R10: no pull after a routed MCP write; the next `sync` pulls.
   if (!c.mcp && ids.some((id) => ['sent', 'refused', 'attention'].includes(entry.outcomes.get(id)?.state))) {
-    try { await pullServer({ home, name: server, env: c.env, mode: 'write', sent: entry, board }); } catch { /* the copy keeps its status */ }
+    try { await pullServer({ home, name: server, env: c.env, mode: 'write', sent, board }); } catch { /* the copy keeps its status */ }
   }
   return out;
 }

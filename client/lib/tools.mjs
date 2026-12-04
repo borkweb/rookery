@@ -80,6 +80,20 @@ function checkShared(args) {
   return true;
 }
 
+// R-MCP-10 on every route: each rookery_tasks write op names its missing arguments in MCP terms before the route step,
+// so a routed op never gets a CLI flag name in its error.
+const TASK_OPS = ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block', 'join', 'finish'];
+function checkTaskArgs(args) {
+  const op = args.op;
+  if (!TASK_OPS.includes(op)) usage('rookery_tasks needs op: create, list, claim, renew, release, complete, fail, block, join or finish');
+  if (op === 'create') need(args, op, args.root ? [] : ['channel', 'text']);
+  else if (op === 'claim') {
+    if (args.ready !== undefined && args.ready !== null) { if (typeof args.ready !== 'string') usage('ready is a channel'); } else need(args, op, ['id']);
+  } else if (op === 'renew' || op === 'release') need(args, op, ['id']);
+  else if (op === 'complete') need(args, op, ['id', 'proof']);
+  else if (op === 'fail' || op === 'block') need(args, op, ['id', 'reason']);
+}
+
 // A shared-task op that did not route: refused before any local store opens (W4 C11; G3 until Part C lands).
 function refuseShared(args) {
   usage(`rookery_tasks op=${args.op}: shared tasks need a board on a server; this MCP server works on local boards only`, 'use a <server>:<board>:<id> task, board: "<server>:<board>", or a repo routed to a server');
@@ -116,6 +130,15 @@ export function makeServer(env, getClientName) {
     tail.then(() => { if (chains.get(key) === tail) chains.delete(key); });
     return run;
   };
+  // The outcomes of each server's sends in this process, until the write whose ops they are reads them (mcproute.mjs).
+  // Outcomes of ops that no call of this process waits for (another process's) are dropped past 5,000.
+  const sinks = new Map();
+  const outcomesOf = (server) => {
+    if (!sinks.has(server)) sinks.set(server, new Map());
+    const sink = sinks.get(server);
+    while (sink.size > 5000) sink.delete(sink.keys().next().value);
+    return sink;
+  };
 
   // release: called once this call no longer needs to hold back the next message (a routed write, after its commit).
   async function call(name, args = {}, release = () => {}) {
@@ -133,8 +156,9 @@ export function makeServer(env, getClientName) {
     }
     // The arguments first (R-MCP-10, R-PREC-1), then the route, before any local store opens (B5).
     repoArg(args.repo);
+    if (name === 'rookery_tasks') checkTaskArgs(args);
     const shared = name === 'rookery_tasks' && checkShared(args);
-    const routed = await routeTool(env, name, args, actor, serialize, release);
+    const routed = await routeTool(env, name, args, actor, serialize, release, outcomesOf);
     if (routed.result) return routed.result;
     if (shared) refuseShared(args);
     // R9, B17: a local write result says where it lives, and why it stayed local when routing had a reason.

@@ -73,7 +73,7 @@ export function cliForm(name, args) {
 // for a local one. Throws a RookeryError for a refused op (R8) or an error before the queue (B10).
 // actor: resolveActor's result; serialize(server, fn): runs fn after the earlier sends to that server (R10); release():
 // lets the next MCP message start, once the ops are committed.
-export async function routeTool(env, name, args, actor, serialize, release = () => {}) {
+export async function routeTool(env, name, args, actor, serialize, release = () => {}, outcomesOf = () => new Map()) {
   const form = cliForm(name, args);
   if (!form) return { local: true, notes: [] };
   const ref = targetOf(name, args);
@@ -89,7 +89,7 @@ export async function routeTool(env, name, args, actor, serialize, release = () 
   const notes = [];
   const c = {
     key: form.key, o: form.o, pos: form.pos, rest: [], env, cwd: args.repo ?? null, actor: routedActor, surface: 'mcp', notes,
-    mcp: { budgetMs: 2 * netTimeoutMs(env), serialize, release },
+    mcp: { budgetMs: 2 * netTimeoutMs(env), serialize, release, outcomesOf },
   };
   let routed;
   try {
