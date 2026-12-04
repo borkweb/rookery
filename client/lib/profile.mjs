@@ -548,7 +548,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     boardGraph: (r) => {
       const ctx = ctxOf(r.store, r.profile);
       const limit = intParam(r.q, 'limit', { def: 500, max: 2000 });
-      const data = buildGraph(ctx, { repo: r.q.get('repo') ?? undefined, run: r.q.get('run') ?? undefined, since: r.q.get('since') ?? undefined, limit });
+      const data = buildGraph(ctx, { repo: r.q.get('repo') ?? undefined, run: r.q.get('run') ?? undefined, root: r.q.get('root') ?? undefined, since: r.q.get('since') ?? undefined, limit });
       return { board: r.board, ...data, cursor: log.head() };
     },
 

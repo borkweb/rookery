@@ -33,7 +33,7 @@ function stripBoardPrefix(ref) {
   return parts[parts.length - 1];
 }
 
-export function buildGraph(ctx, { repo, run, since, limit = 500 } = {}) {
+export function buildGraph(ctx, { repo, run, root, since, limit = 500 } = {}) {
   const now = ctx.now();
   const sinceMs = parseSinceMs(since, now);
   const cap = Math.min(2000, Math.max(1, Number(limit) || 500));
@@ -49,14 +49,14 @@ export function buildGraph(ctx, { repo, run, since, limit = 500 } = {}) {
     if (r.re && hiddenFor(ctx.store, r.id, ctx.actor)) continue;
     const m = messageOf(ctx, r);
     const created = Date.parse(m.createdAt);
-    if (sinceMs !== null && Number.isFinite(created) && created < sinceMs) continue;
+    if (!root && sinceMs !== null && Number.isFinite(created) && created < sinceMs) continue;
     if (m.re) {
       replies.push(m);
       continue;
     }
-    if (repo && m.labels.repo !== repo) continue;
-    if (run && m.labels.run !== run) continue;
-    if (roots.length < cap) roots.push(m);
+    if (!root && repo && m.labels.repo !== repo) continue;
+    if (!root && run && m.labels.run !== run) continue;
+    if (root || roots.length < cap) roots.push(m);
   }
 
   const rootIds = new Set(roots.map((m) => m.id));
@@ -131,5 +131,33 @@ export function buildGraph(ctx, { repo, run, since, limit = 500 } = {}) {
     if (runId) addEdge(runId, m.id, 'join');
   }
 
-  return { nodes, edges };
+  if (root) {
+    const focus = stripBoardPrefix(root);
+    if (!byId.has(focus)) return { root: focus, nodes: [], edges: [] };
+    const adj = new Map();
+    for (const e of edges) {
+      if (!adj.has(e.from)) adj.set(e.from, []);
+      if (!adj.has(e.to)) adj.set(e.to, []);
+      adj.get(e.from).push(e.to);
+      adj.get(e.to).push(e.from);
+    }
+    const visited = new Set([focus]);
+    const queue = [focus];
+    while (queue.length && visited.size < cap) {
+      const cur = queue.shift();
+      for (const next of adj.get(cur) ?? []) {
+        if (!visited.has(next) && visited.size < cap) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    return {
+      root: focus,
+      nodes: nodes.filter((n) => visited.has(n.id)),
+      edges: edges.filter((e) => visited.has(e.from) && visited.has(e.to)),
+    };
+  }
+
+  return { root: null, nodes, edges };
 }

@@ -1,5 +1,5 @@
 // One board: its counts, what waits on the person, and its tasks, threads or cards, filtered by channel.
-import { CircleCheck, CircleDot, Clock, FileText, GitFork, Hand, Inbox, ListTodo, MessagesSquare, OctagonAlert, StickyNote, TriangleAlert, XCircle } from 'lucide-react';
+import { CircleCheck, CircleDot, Clock, FileText, Hand, Inbox, ListTodo, MessagesSquare, OctagonAlert, StickyNote, TriangleAlert, XCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { seg } from '../api';
 import { InboxList } from '../components/InboxList';
@@ -10,7 +10,6 @@ import { useApi } from '../hooks';
 import { useThreadPages } from '../pages';
 import { permsOf, useRefusedWrites } from '../perm';
 import { href, type Route } from '../router';
-import { GraphView } from './Graph';
 import type { Board, Channel, Counts, InboxItem, TaskItem, TaskState, ThreadSummary } from '../types';
 
 type BoardRoute = Extract<Route, { name: 'board' }>;
@@ -81,9 +80,9 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
 
       <section className="filters" aria-label="Filters">
         <nav className="seg" aria-label="Show">
-          {(['tasks', 'threads', 'cards', 'graph'] as const).map((v) => (
+          {(['tasks', 'threads', 'cards'] as const).map((v) => (
             <a key={v} aria-current={route.view === v ? 'page' : undefined} href={link({ view: v, state: v === 'tasks' ? route.state : null })}>
-              {v === 'tasks' ? <ListTodo size={13} aria-hidden="true" /> : v === 'threads' ? <MessagesSquare size={13} aria-hidden="true" /> : v === 'cards' ? <FileText size={13} aria-hidden="true" /> : <GitFork size={13} aria-hidden="true" />}
+              {v === 'tasks' ? <ListTodo size={13} aria-hidden="true" /> : v === 'threads' ? <MessagesSquare size={13} aria-hidden="true" /> : <FileText size={13} aria-hidden="true" />}
               {v}
             </a>
           ))}
@@ -105,7 +104,7 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
       </section>
       {channels.error ? <ErrorBanner error={channels.error} /> : null}
 
-      {route.view === 'tasks' ? <TaskList board={route.board} channel={route.channel} state={route.state} /> : route.view === 'graph' ? <GraphView board={route.board} /> : (
+      {route.view === 'tasks' ? <TaskList board={route.board} channel={route.channel} state={route.state} /> : (
         <ThreadList key={`${route.board}|${route.channel ?? ''}|${route.view}|${openCards}`} board={route.board} channel={route.channel}
           cards={route.view === 'cards'} open={openCards} channels={channels.data?.channels ?? null} />
       )}

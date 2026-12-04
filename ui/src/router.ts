@@ -5,8 +5,9 @@ import { hasLaunchFragment, takeLaunch } from './token';
 
 export type Route =
   | { name: 'boards' }
-  | { name: 'board'; board: string; channel: string | null; view: 'tasks' | 'threads' | 'cards' | 'graph'; state: string | null }
+  | { name: 'board'; board: string; channel: string | null; view: 'tasks' | 'threads' | 'cards'; state: string | null }
   | { name: 'thread'; board: string; id: string }
+  | { name: 'graph'; board: string; id: string }
   | { name: 'search'; q: string; board: string | null }
   | { name: 'inbox' }
   | { name: 'reports'; board: string }
@@ -24,9 +25,10 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'search' && parts.length === 1) return { name: 'search', q: q.get('q') ?? '', board: q.get('board') };
   if (parts[0] === 'b' && parts.length === 2) {
     const v = q.get('view');
-    return { name: 'board', board: parts[1], channel: q.get('channel'), view: v === 'threads' || v === 'cards' || v === 'graph' ? v : 'tasks', state: q.get('state') };
+    return { name: 'board', board: parts[1], channel: q.get('channel'), view: v === 'threads' || v === 'cards' ? v : 'tasks', state: q.get('state') };
   }
   if (parts[0] === 'b' && parts.length === 4 && parts[2] === 'm') return { name: 'thread', board: parts[1], id: parts[3] };
+  if (parts[0] === 'b' && parts.length === 5 && parts[2] === 'm' && parts[4] === 'graph') return { name: 'graph', board: parts[1], id: parts[3] };
   return { name: 'missing', path };
 }
 
@@ -45,6 +47,7 @@ export const href = {
   board: (board: string, o: { channel?: string | null; view?: string | null; state?: string | null } = {}) =>
     `#/b/${enc(board)}${query({ channel: o.channel, view: o.view === 'tasks' ? null : o.view, state: o.state })}`,
   thread: (board: string, id: string) => `#/b/${enc(board)}/m/${enc(id)}`,
+  graph: (board: string, id: string) => `#/b/${enc(board)}/m/${enc(id)}/graph`,
   search: (q: string, board?: string | null) => `#/search${query({ q, board })}`,
 };
 

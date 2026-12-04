@@ -9,6 +9,7 @@ import { RefreshContext, WroteContext } from './hooks';
 import { useRoute } from './router';
 import { BoardScreen } from './screens/Board';
 import { BoardsScreen } from './screens/Boards';
+import { GraphScreen } from './screens/Graph';
 import { InboxScreen } from './screens/Inbox';
 import { ReportsScreen } from './screens/Reports';
 import { SearchScreen } from './screens/Search';
@@ -45,6 +46,7 @@ export function App() {
               {route.name === 'boards' ? <BoardsScreen /> : null}
               {route.name === 'board' ? <BoardScreen route={route} /> : null}
               {route.name === 'thread' ? <ThreadScreen board={route.board} id={route.id} onChanged={wrote} /> : null}
+              {route.name === 'graph' ? <GraphScreen board={route.board} id={route.id} /> : null}
               {route.name === 'search' ? <SearchScreen q={route.q} board={route.board} /> : null}
               {route.name === 'inbox' ? <InboxScreen /> : null}
               {route.name === 'reports' ? <ReportsScreen board={route.board} /> : null}

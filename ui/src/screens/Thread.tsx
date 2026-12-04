@@ -1,6 +1,6 @@
 // A thread, card or task: the root and its replies as Markdown, labels, blocks and proof, the task with its history
 // (R-VIEW-2), the backlinks (R-VIEW-3) and the actions the profile allows.
-import { ArrowLeft, History as HistoryIcon, Inbox, Link as LinkIcon, ListTodo, MessageSquare } from 'lucide-react';
+import { ArrowLeft, GitFork, History as HistoryIcon, Inbox, Link as LinkIcon, ListTodo, MessageSquare } from 'lucide-react';
 import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { api, ApiError, seg } from '../api';
 import { Attachments, Blocks } from '../components/Blocks';
@@ -199,6 +199,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
           {t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['waystone.status']} /> : <span className="pill plain">message</span>}
           <a className="repo-pill" href={href.board(board, { channel: m.channel, view: t.task ? 'tasks' : 'threads' })}>{m.channel}</a>
           <span className="mono muted small">{t.ref}</span>
+          <a className="chip-btn" href={href.graph(board, rootId)}><GitFork size={13} aria-hidden="true" />Open in graph</a>
         </div>
       </div>
       {notice ? <div className="notice" role="status">{notice}</div> : null}

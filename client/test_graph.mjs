@@ -63,6 +63,13 @@ test('buildGraph links tasks, runs, slices, reviews, questions, answers and sess
     assert.ok(hasEdge(run, q, 'parent'), 'run -> q parent-ref');
     assert.ok(hasEdge(q, ans, 'reply'), 'q -> ans reply');
     assert.ok(hasEdge(run, sess, 'join'), 'run -> sess join');
+
+    // Scoped root graph returns only the connected component around slice, excluding unrelated c1/c2.
+    const focused = buildGraph(u.ctx, { root: slice });
+    const focusedIds = new Set(focused.nodes.map((n) => n.id));
+    assert.equal(focused.root, slice);
+    for (const id of [t1, t2, run, slice, rev, q, ans, sess]) assert.ok(focusedIds.has(id), `focused missing ${id}`);
+    assert.ok(!focusedIds.has(c1) && !focusedIds.has(c2), 'unrelated cycle excluded from focused graph');
   } finally {
     u.close();
   }

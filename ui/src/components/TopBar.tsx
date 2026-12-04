@@ -10,7 +10,7 @@ export function TopBar({ route, theme, onToggleTheme, onRefresh, busy, locked }:
   const routeQ = route.name === 'search' ? route.q : '';
   const [q, setQ] = useState(routeQ);
   useEffect(() => setQ(routeQ), [routeQ]);
-  const board = route.name === 'board' || route.name === 'thread' || route.name === 'reports' ? route.board : null;
+  const board = route.name === 'board' || route.name === 'thread' || route.name === 'graph' || route.name === 'reports' ? route.board : null;
   // A search from a board or a thread searches that board; the search page's "All boards" widens it.
   const scope = route.name === 'search' ? route.board : board;
   const submit = (e: FormEvent) => {
