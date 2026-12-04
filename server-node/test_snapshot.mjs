@@ -368,10 +368,11 @@ describe('page size (R-SNAP-6, R-SNAP-7)', () => {
     const atBound = await sizeAt(grow(PAGE_BYTES - slack));
     assert.equal(atBound.size, PAGE_BYTES - slack);
     assert.deepEqual(atBound.ids, [fill, ...small, task, T], `a body of ${atBound.size} bytes (the estimate exactly ${PAGE_BYTES}) keeps T`);
-    // One byte more on the page itself past the bound: the page ends before T.
-    const over = await sizeAt(grow(PAGE_BYTES + 1));
+    // One byte more, so that the estimate is exactly 1 byte over the bound: the page ends before T. A bound loosened by
+    // even 1 byte would keep T here.
+    const over = await sizeAt(grow(PAGE_BYTES - slack + 1));
     assert.ok(over.size <= PAGE_BYTES, `${over.size} bytes`);
-    assert.deepEqual(over.ids, [fill, ...small, task], 'a body that would be 1 byte over 4 MiB ends before T');
+    assert.deepEqual(over.ids, [fill, ...small, task], 'a body whose estimate would be 1 byte over 4 MiB ends before T');
     const rest = (await snap('alpha', `limit=43&after=${over.r.body.next}`)).body;
     assert.deepEqual(rest.messages.map((m) => m.id), [T, tail]);
   });
