@@ -74,6 +74,8 @@ export const SHARED_TEXT = {
   completion: (name) => [`${name} takes any, all, owner or quorum:<n> with n from 1 to 100`, `leave ${name} out for any`],
   outcome: (name) => [`${name} takes completed or failed`, 'a failed finish needs a reason'],
   reasonLong: () => [`a finish reason is at most ${MAX_FINISH_REASON} characters`, 'shorten the reason'],
+  // names: the shared-only arguments given; shared: how this surface asks for a shared task.
+  needsShared: (names, shared) => [`${joinWords(names)} ${names.length > 1 ? 'need' : 'needs'} ${shared}`, `add ${shared} to create a shared task`],
 };
 export const finishReasonLong = (r) => charCount(r) > MAX_FINISH_REASON;
 
@@ -82,7 +84,7 @@ export const finishReasonLong = (r) => charCount(r) > MAX_FINISH_REASON;
 export function sharedFields(o) {
   const extra = [['max', o.max !== undefined], ['completion', o.completion !== undefined], ['blind', !!o.blind]].filter(([, on]) => on).map(([n]) => `--${n}`);
   if (!o.shared) {
-    if (extra.length) usage(`${joinWords(extra)} ${extra.length > 1 ? 'need' : 'needs'} --shared`, 'add --shared to create a shared task');
+    if (extra.length) usage(...SHARED_TEXT.needsShared(extra, '--shared'));
     return null;
   }
   let max;

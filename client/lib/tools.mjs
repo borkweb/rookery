@@ -70,7 +70,13 @@ function checkSharedArgs(args) {
       if (finishReasonLong(args.reason)) usage(...SHARED_TEXT.reasonLong()); // the CLI's text
     }
   } else if (op === 'create') {
-    if (args.participation === undefined || args.participation === null || args.participation === 'single') return false;
+    if (args.participation === undefined || args.participation === null || args.participation === 'single') {
+      // Ruling (w6): max, completion and blind without participation shared are usage, as on the CLI.
+      const set = (v) => v !== undefined && v !== null && v !== false;
+      const extra = ['max', 'completion', 'blind'].filter((n) => set(args[n]));
+      if (extra.length) usage(...SHARED_TEXT.needsShared(extra, 'participation shared'));
+      return false;
+    }
     need(args, op, args.root ? [] : ['channel', 'text']);
     // max and completion with the CLI's texts (only the name differs), then S's check (R-SHARE-2) for the rest.
     const set = (v) => v !== undefined && v !== null;
