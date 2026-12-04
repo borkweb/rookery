@@ -297,6 +297,9 @@ class Pull {
         this.copy.run('UPDATE boards SET cursor = ? WHERE board = ?', b.cursor, board);
         // C20's test seam: fail after the page is written and before it commits.
         if (this.env.ROOKERY_TEST_FAIL_AT === 'apply') throw new Error('ROOKERY_TEST_FAIL_AT=apply');
+        // A9's test seam: a node:sqlite error with the result code <n> (5 busy, 11 corrupt, 13 full, 26 not a database).
+        const sq = /^sqlite:(\d{1,4})$/.exec(this.env.ROOKERY_TEST_FAIL_AT ?? '');
+        if (sq) throw Object.assign(new Error(`ROOKERY_TEST_FAIL_AT=sqlite:${sq[1]}`), { errcode: Number(sq[1]) });
       });
       if (!ok) return { gone: true };
       this.dropStopped(board, b.events);

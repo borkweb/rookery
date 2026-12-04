@@ -6,7 +6,7 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fail } from './errors.mjs';
+import { RookeryError, fail } from './errors.mjs';
 import { BOARD_RE } from './util.mjs';
 
 export const SCHEMA_VERSION = 1;
@@ -255,7 +255,7 @@ export function openPrivateStore(dir, file, name, schema, { busyMs = 5000 } = {}
   } catch (e) {
     try { db?.close(); } catch { /* not open */ }
     if (e.exit) throw e;
-    fail('store_unwritable', `cannot open the store of ${name}: ${e.code ?? 'error'}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home');
+    throw keepErrcode(e, new RookeryError('store_unwritable', `cannot open the store of ${name}: ${e.code ?? 'error'}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home'));
   }
   const store = new Store(db, file, dir, name);
   store.busyMs = busyMs;
@@ -265,7 +265,14 @@ export function openPrivateStore(dir, file, name, schema, { busyMs = 5000 } = {}
   } catch (e) {
     store.close();
     if (e.exit) throw e;
-    fail('store_unwritable', `cannot write the store of ${name}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home');
+    throw keepErrcode(e, new RookeryError('store_unwritable', `cannot write the store of ${name}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home'));
   }
   return store;
+}
+
+// Follow-up A9: the wrapped error keeps node:sqlite's result code, so a caller can tell a busy file (5), a corrupt one
+// (11) or one that is not a database (26) from a plain write failure.
+function keepErrcode(cause, err) {
+  if (Number.isInteger(cause?.errcode)) err.errcode = cause.errcode;
+  return err;
 }
