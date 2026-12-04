@@ -16,7 +16,7 @@ import { RefreshContext, useApi, useThreadRead } from '../hooks';
 import { cutNote } from '../threadread';
 import { permsOf, useRefusedWrites } from '../perm';
 import { href, refHref } from '../router';
-import type { Backlinks, Board, Event, History, Message, Task } from '../types';
+import type { Backlinks, Board, Event, GraphData, History, Message, Task } from '../types';
 import { asApiError } from '../write';
 
 const HIDDEN_LABELS = ['board.task'];
@@ -169,6 +169,7 @@ function BacklinksView({ board, id }: { board: string; id: string }) {
 export function ThreadScreen({ board, id, onChanged }: { board: string; id: string; onChanged: () => void }) {
   const thread = useThreadRead(`/boards/${seg(board)}/messages/${seg(id)}`);
   const boardInfo = useApi<Board>(`/boards/${seg(board)}`);
+  const graph = useApi<GraphData>(`/boards/${seg(board)}/graph?root=${seg(id)}`);
   const refused = useRefusedWrites();
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => setNotice(null), [id]);
@@ -199,7 +200,11 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
           {t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['waystone.status']} /> : <span className="pill plain">message</span>}
           <a className="repo-pill" href={href.board(board, { channel: m.channel, view: t.task ? 'tasks' : 'threads' })}>{m.channel}</a>
           <span className="mono muted small">{t.ref}</span>
-          <a className="chip-btn" href={href.graph(board, rootId)}><GitFork size={13} aria-hidden="true" />Open in graph</a>
+          <a className="chip-btn" href={href.graph(board, rootId)}>
+            <GitFork size={13} aria-hidden="true" />
+            Open in graph
+            {graph.data ? <span className="count">{graph.data.nodes.length}</span> : null}
+          </a>
         </div>
       </div>
       {notice ? <div className="notice" role="status">{notice}</div> : null}
