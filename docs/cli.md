@@ -152,7 +152,7 @@ A shared task takes several agents at once: each one joins it, and each join is 
 - `tasks finish <id> --outcome completed|failed` is for the task's owner. `completed` needs a completed result in the round; `failed` needs `--reason` (at most 1,000 characters); a reason with `completed` is not sent. It ends every participation.
 - A create from a root that is already a single task returns that task. Then the result has `notShared: true`, and stderr says `rookery: <ref> was already a single task; it is not shared`.
 - A plain ID is a task on a local board; name a server task as `<server>:<board>:<id>`. On a local board, a join and a finish take no `--idempotency-key`, as a local claim takes none.
-- Blind results on a local board are hidden by profile: the owner's profile and the author's profile see a result, and `user` acting directly sees every result. A `watcher:<id>` is a profile of its own. This is not access control: any local process can act as any profile.
+- Blind results on a local board are hidden by profile: the owner's profile and the author's profile see a result, and `user` acting directly sees every result. A `watcher:<id>` is a profile of its own. A stored file that only hidden replies use is hidden too: `download` gives such a profile message_not_found. This is not access control: any local process can act as any profile.
 - A server that does not list `shared-tasks` keeps these writes in the outbox, queued with `capability_missing:shared-tasks`, and `brief` says so. They are sent, with their original keys, after the server lists it.
 - A join that the task cannot take fails with `task_full`, and a join or finish on a single task with `task_not_shared`. From a server, both come back as a `refused` routed write.
 

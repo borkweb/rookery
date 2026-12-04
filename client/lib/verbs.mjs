@@ -16,9 +16,10 @@ import * as T from './tasks.mjs';
 import { runTask } from './taskrun.mjs';
 import { runUi } from './ui.mjs';
 import { versions } from './version.mjs';
+import { hiddenFor } from './shared.mjs';
 import { fail, usage } from './errors.mjs';
-import { cut, jparse, parseDuration } from './util.mjs';
-import { chmodSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
+import { BOARD_RE, cut, jparse, parseDuration } from './util.mjs';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -86,6 +87,28 @@ export function cardOpts(c) {
 }
 
 // ---- the table ------------------------------------------------------------------------------------------------
+
+// R-SHARE-15 (7), ruling R18, as the profile's fileHiddenSync: a stored file that only replies hidden from the actor use is
+// hidden from it. A file with no use at all is not, and the uses on every board count, as the file store is shared.
+async function fileHidden(c, sha) {
+  const reader = c.ctx.actor;
+  if (reader === 'user') return false;
+  const like = `%${sha}%`;
+  let names = [];
+  try { names = readdirSync(c.ctx.store.home).filter((f) => f.endsWith('.db')).map((f) => f.slice(0, -3)).filter((n) => BOARD_RE.test(n)); } catch { /* no home */ }
+  let used = false;
+  for (const name of names.sort()) {
+    const store = name === c.ctx.store.board ? c.ctx.store : await c.open(name, false);
+    if (!store) continue;
+    try {
+      for (const row of store.all('SELECT id, re FROM messages WHERE attachments LIKE ? OR blocks LIKE ?', like, like)) {
+        if (!row.re || !hiddenFor(store, row.id, reader)) return false;
+        used = true;
+      }
+    } finally { if (store !== c.ctx.store) store.close(); }
+  }
+  return used;
+}
 
 export const VERBS = {
   whoami: { summary: 'Print the actor and how it was resolved.', args: '', pos: [0, 0], noStore: true, run: (c) => ({ actor: c.ctx.actor, step: c.ctx.step }), human: (r) => `${r.actor} (${r.step})` },
@@ -381,12 +404,13 @@ export const VERBS = {
 
   download: {
     summary: 'Write an attachment to a file or stdout; for a message id, list its attachments.', args: '<file id | message id> [--out path]', pos: [1, 1], vals: ['out'],
-    run: (c) => {
+    run: async (c) => {
       if (MSG.test(c.pos[0])) return { attachments: readThread(c.ctx, c.pos[0]).message.attachments };
       const path = stored(c.ctx.store.home, c.pos[0]);
       if (!path) usage('a file id looks like file_<64 hex>');
       let buf;
       try { buf = readFileSync(path); } catch { fail('message_not_found', `no stored file ${c.pos[0]}`); }
+      if (await fileHidden(c, c.pos[0].slice(5))) fail('message_not_found', `no stored file ${c.pos[0]}`);
       if (c.o.out) { writeFileSync(c.o.out, buf, { mode: 0o600 }); return { id: c.pos[0], out: c.o.out, size: buf.length }; }
       process.stdout.write(buf);
       return { id: c.pos[0], size: buf.length, quiet: true };
