@@ -16,6 +16,7 @@ import * as T from './tasks.mjs';
 import { runTask } from './taskrun.mjs';
 import { runUi } from './ui.mjs';
 import { versions } from './version.mjs';
+import { BOARD_SCHEMA_VERSION, loadSqliteSync, Store } from './store.mjs';
 import { hiddenFor } from './shared.mjs';
 import { fail, usage } from './errors.mjs';
 import { BOARD_RE, cut, jparse, parseDuration } from './util.mjs';
@@ -98,16 +99,43 @@ async function fileHidden(c, sha) {
   try { names = readdirSync(c.ctx.store.home).filter((f) => f.endsWith('.db')).map((f) => f.slice(0, -3)).filter((n) => BOARD_RE.test(n)); } catch { /* no home */ }
   let used = false;
   for (const name of names.sort()) {
-    const store = name === c.ctx.store.board ? c.ctx.store : await c.open(name, false);
+    const own = name === c.ctx.store.board;
+    const store = own ? c.ctx.store : openBoardRead(c.ctx.store.home, name);
     if (!store) continue;
+    let rows;
     try {
-      for (const row of store.all('SELECT id, re FROM messages WHERE attachments LIKE ? OR blocks LIKE ?', like, like)) {
+      rows = store.all('SELECT id, re FROM messages WHERE attachments LIKE ? OR blocks LIKE ?', like, like);
+      for (const row of rows) {
         if (!row.re || !hiddenFor(store, row.id, reader)) return false;
         used = true;
       }
-    } finally { if (store !== c.ctx.store) store.close(); }
+    } catch (e) {
+      if (own) throw e;
+      // Review r2: another board that cannot be read holds no use this actor can see; skip it.
+    } finally { if (!own) store.close(); }
   }
   return used;
+}
+
+// Review r2: another board, opened only to look for uses of a file. Read-only, so it never creates, migrates or
+// changes a file, even under ROOKERY_READONLY. A board that cannot be opened, is empty (version 0) or is newer than
+// this rookery gives null. A v1 board has no shared tables, so Store.shared() is false and nothing in it is hidden.
+function openBoardRead(home, name) {
+  const file = join(home, `${name}.db`);
+  let db;
+  try {
+    const { DatabaseSync } = loadSqliteSync();
+    db = new DatabaseSync(file, { readOnly: true });
+    db.exec('PRAGMA busy_timeout=5000');
+    const store = new Store(db, file, home, name);
+    store.maxVersion = BOARD_SCHEMA_VERSION;
+    const v = store.userVersion();
+    if (v === 0 || v > BOARD_SCHEMA_VERSION) { store.close(); return null; }
+    return store;
+  } catch {
+    try { db?.close(); } catch { /* not open */ }
+    return null;
+  }
 }
 
 export const VERBS = {
