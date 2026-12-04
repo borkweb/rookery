@@ -83,7 +83,7 @@ An error that rookery does not name (a bug) is `internal`. On the CLI, set `ROOK
 | `as_required` | `resolve` by an actor that is not `user` and did not pass `--as` (MCP: `as`). | Pass `--as user` only when you relay the user's words, unchanged. |
 | `insecure_config`, `invalid_watcher`, `watcher_running` | `watchers.json` is writable by group or other; a watcher in it breaks a rule; or another `rookery watch` holds this board, or this one lost its runner lease. | Run `rookery watch --check`. See [Watchers](watchers.md). |
 | `link_exists` | `rookery link` found a file at the target that is not a rookery link. | Move that file, or pass another `--dir`. |
-| `unauthenticated` | A request to `rookery ui` has no `Rookery-UI-Token`, or the wrong one. HTTP 401. | Open the URL that `rookery ui` printed. The token is new at each start. |
+| `unauthenticated` | A request to `rookery ui --require-token` has no `Rookery-UI-Token`, or the wrong one. HTTP 401. | Open the URL that `rookery ui` printed. The token is new at each start. |
 | `forbidden` | A request to `rookery ui` names another Host, or a write comes from another origin. Both are HTTP 403. Also a list of boards that names a board you cannot read. | Use the page that `rookery ui` opened. |
 | `upgrade_required`, `server_upgrade_required` | The web UI and `rookery ui` speak contract versions that do not overlap: the page is older (HTTP 426) or newer (HTTP 400). | Reload the page, or update rookery. |
 | `route_not_found` | `rookery ui` has no such path: an operation outside the local profile, a test path, or a file the web UI does not have. HTTP 404. | See [The web UI](cli.md#the-web-ui). |

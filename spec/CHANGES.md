@@ -81,6 +81,12 @@ What a 0.2.0 or 0.3.0 client sees. The bounds hold at every contract version a r
 - A channel page, search, backlinks, events and history page of more than 4 MiB comes back shorter than `limit`, with the key that already told a client to read on.
 - `GET /refs` of 101 to 500 IDs, which server-node answered, gets `400 usage`; the client sends the IDs in parts. The contract named no limit, so another server could also have refused it, and no client in this repo sends `GET /refs`.
 
+### Local profile: the access token is opt-in
+
+| Change | Where |
+| --- | --- |
+| `rookery ui` needs no access token by default. The `Host` check on every path, the `Origin` check on every write and the absence of CORS headers still keep pages on other origins out; `--require-token` restores the token of 0.3.0 for a machine that other OS users share. Amended in place, as 0.4.0 has no tag and no release. | R-UI-C3, D-92, `profiles/local.md` |
+
 ### Version and fixtures
 
 - `VERSION` is `0.4.0`. A 0.4.0 server publishes `minimum: 0.2.0, current: 0.4.0`, so it serves 0.2.0 and 0.3.0 clients, which see none of the additions.

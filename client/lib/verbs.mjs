@@ -207,8 +207,8 @@ export const VERBS = {
   },
 
   ui: {
-    summary: 'Serve the web UI and the local API on 127.0.0.1 until Ctrl-C.', args: '[--port n] [--no-open] [--board b]', pos: [0, 0], noStore: true,
-    vals: ['port', 'board'], bools: ['no-open'],
+    summary: 'Serve the web UI and the local API on 127.0.0.1 until Ctrl-C.', args: '[--port n] [--no-open] [--board b] [--require-token]', pos: [0, 0], noStore: true,
+    vals: ['port', 'board'], bools: ['no-open', 'require-token'],
     run: (c) => runUi(c),
     exitOf: (r) => r.exit,
     human: () => '',

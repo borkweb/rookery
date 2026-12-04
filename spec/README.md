@@ -28,7 +28,7 @@ spec/
   profiles/
     local.md             the local profile: the subset of the API that the local client serves to the web UI
   vectors/
-    local-access.json    Host, token and Origin cases for R-UI-C2 and R-UI-C3
+    local-access.json    Host, token and Origin cases for R-UI-C2 and R-UI-C3, for a profile started with --require-token
     markdown.json        Markdown rendering cases for R-UI-C8
     remote-keys.json     remote key cases for R-ROUTE-C1
                          (each vectors file has its own schema in schemas/ and its own check-spec section)

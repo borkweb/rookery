@@ -40,7 +40,7 @@ The MCP server never uses `CLAUDECODE` or `CODEX_*`: without a session id or a p
 
 The full event is on the child's stdin as JSON. See [Watchers](watchers.md#exec).
 
-`rookery ui` starts one child, the browser opener (`open` on macOS, else `xdg-open`), with only the launch file's path as its argument and an allowlisted environment: `PATH`, `HOME`, `TMPDIR`, `LANG`, `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` when they are set. The access token is in neither. See [The web UI](cli.md#the-web-ui).
+`rookery ui` starts one child, the browser opener (`open` on macOS, else `xdg-open`), with one argument (the plain URL, or under `--require-token` the launch file's path) and an allowlisted environment: `PATH`, `HOME`, `TMPDIR`, `LANG`, `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` when they are set. The access token is in neither. See [The web UI](cli.md#the-web-ui).
 
 ## Files
 
@@ -54,7 +54,7 @@ The full event is on the child's stdin as JSON. See [Watchers](watchers.md#exec)
 | `<home>/routing.json` | Optional. The routing config: servers, projects and pins. Without it every write stays local. See [Servers](cli.md#servers). |
 | `<home>/servers/<name>/state.db` | One SQLite file for each configured server: its outbox, send lock, marks and held claims, and the SHA-256 of its URL. Never a URL or a token. |
 | `<home>/servers/<name>/copy.db` | The local copy of that server's synced boards: their cursors and status, messages, task views, links and inbox items, the follows, and the pull lease. The SHA-256 of the URL and of the token, never either one. Created by `sync` or `follow`; reads never create it. |
-| `<home>/ui-<port>.html` | While `rookery ui` runs and opened the browser: the launch file that holds the URL with its access token. Removed at stop. See [The web UI](cli.md#the-web-ui). |
+| `<home>/ui-<port>.html` | While `rookery ui --require-token` runs and opened the browser: the launch file that holds the URL with its access token. Removed at stop. See [The web UI](cli.md#the-web-ui). |
 
 The store's schema version is 1. A store written by a newer rookery fails with `store_too_new`.
 

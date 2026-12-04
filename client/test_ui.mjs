@@ -22,7 +22,8 @@ before(async () => {
   const { ctx, close } = await inproc(b, { as: 'user' });
   createMessage(ctx, { channel: 'vectors', text: 'the vectors write to this thread', id: MSG });
   close();
-  ui = await startUi({ env: env(b) });
+  // The shared server requires a token, so the access cases of R-UI-C3 hold; the tokenless default has its own tests.
+  ui = await startUi({ env: env(b), requireToken: true });
 });
 after(async () => { await ui?.close(); });
 
@@ -188,10 +189,10 @@ async function withCommand(extra, args, fn, signal = 'SIGTERM') {
   try {
     const url = await new Promise((resolve, reject) => {
       const t = setTimeout(() => reject(new Error(`no URL: ${err}`)), 20_000);
-      p.stdout.on('data', (d) => { out += d; const m = /^(http:\/\/127\.0\.0\.1:[0-9]+\/#token=[0-9a-f]{32}\S*)\n/.exec(out); if (m) { clearTimeout(t); resolve(m[1]); } });
+      p.stdout.on('data', (d) => { out += d; const m = /^(http:\/\/127\.0\.0\.1:[0-9]+\/\S*)\n/.exec(out); if (m) { clearTimeout(t); resolve(m[1]); } });
     });
     const u = new URL(url);
-    const view = { port: Number(u.port), token: /token=([0-9a-f]{32})/.exec(u.hash)[1], url };
+    const view = { port: Number(u.port), token: /token=([0-9a-f]{32})/.exec(u.hash)?.[1] ?? null, url };
     await fn(view);
   } finally {
     p.kill(signal);
@@ -199,8 +200,8 @@ async function withCommand(extra, args, fn, signal = 'SIGTERM') {
   return { code: await closed, out, err };
 }
 
-test('rookery ui prints its URL on 127.0.0.1 with a 32-hex token, serves until SIGTERM, then exits 143', async () => {
-  const r = await withCommand({}, ['--no-open', '--port', '0'], async (v) => {
+test('rookery ui --require-token prints its URL on 127.0.0.1 with a 32-hex token, serves until SIGTERM, then exits 143', async () => {
+  const r = await withCommand({}, ['--no-open', '--port', '0', '--require-token'], async (v) => {
     assert.match(v.url, /^http:\/\/127\.0\.0\.1:[0-9]+\/#token=[0-9a-f]{32}$/);
     const meta = await uiRequest(v, { path: '/meta' });
     assert.equal(meta.status, 200);
@@ -209,12 +210,17 @@ test('rookery ui prints its URL on 127.0.0.1 with a 32-hex token, serves until S
   assert.equal(r.code, 143, r.err);
 });
 
-test('rookery ui --board names the board in the fragment, and stops on SIGINT with 130', async () => {
+test('rookery ui --board names the board in the URL, and stops on SIGINT with 130', async () => {
   rk(b, ['post', 'x', 'hi', '--name', 'side', '--ensure']);
-  const r = await withCommand({}, ['--no-open', '--port', '0', '--board', 'side'], async (v) => {
+  const r = await withCommand({}, ['--no-open', '--port', '0', '--board', 'side', '--require-token'], async (v) => {
     assert.match(v.url, /#token=[0-9a-f]{32}&board=side$/);
   }, 'SIGINT');
   assert.equal(r.code, 130, r.err);
+  // Without a token the board is the page's own route.
+  const plain = await withCommand({}, ['--no-open', '--port', '0', '--board', 'side'], async (v) => {
+    assert.match(v.url, /^http:\/\/127\.0\.0\.1:[0-9]+\/#\/b\/side$/);
+  });
+  assert.equal(plain.code, 143, plain.err);
   const missing = rk(b, ['ui', '--no-open', '--board', 'nowhere']);
   assert.equal(missing.code, 1);
   assert.match(missing.err, /board_not_found/);
@@ -268,7 +274,7 @@ test('the browser opens through a 0600 launch file: the token is never in the op
   const opener = `#!${NODE}\nconst fs = require('node:fs');\nconst f = process.argv[2];\nfs.writeFileSync(${JSON.stringify(log + '.tmp')}, JSON.stringify({ argv: process.argv.slice(2), env: process.env, mode: fs.statSync(f).mode & 0o777, body: fs.readFileSync(f, 'utf8') }));\nfs.renameSync(${JSON.stringify(log + '.tmp')}, ${JSON.stringify(log)});\n`;
   for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), opener, { mode: 0o755 });
   let launch;
-  const r = await withCommand({ PATH: `${bin}:${env(b).PATH}`, SECRET_ELSEWHERE: 'not passed on' }, ['--port', '0'], async (v) => {
+  const r = await withCommand({ PATH: `${bin}:${env(b).PATH}`, SECRET_ELSEWHERE: 'not passed on' }, ['--port', '0', '--require-token'], async (v) => {
     for (let i = 0; i < 200 && !existsSync(log); i++) await new Promise((res) => setTimeout(res, 50));
     const seen = JSON.parse(readFileSync(log, 'utf8'));
     assert.equal(seen.argv.length, 1);
@@ -284,9 +290,47 @@ test('the browser opens through a 0600 launch file: the token is never in the op
   assert.equal(existsSync(launch), false, 'the launch file is removed at stop');
 });
 
+test('without --require-token the browser opener gets the plain URL directly, and no launch file is written', async () => {
+  const bin = join(b.root, 'opener-bin-plain');
+  mkdirSync(bin, { recursive: true });
+  const log = join(b.root, 'opener-plain.json');
+  const opener = `#!${NODE}\nconst fs = require('node:fs');\nfs.writeFileSync(${JSON.stringify(log + '.tmp')}, JSON.stringify({ argv: process.argv.slice(2) }));\nfs.renameSync(${JSON.stringify(log + '.tmp')}, ${JSON.stringify(log)});\n`;
+  for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), opener, { mode: 0o755 });
+  const r = await withCommand({ PATH: `${bin}:${env(b).PATH}` }, ['--port', '0'], async (v) => {
+    for (let i = 0; i < 200 && !existsSync(log); i++) await new Promise((res) => setTimeout(res, 50));
+    assert.deepEqual(JSON.parse(readFileSync(log, 'utf8')).argv, [`http://127.0.0.1:${v.port}/`]);
+    assert.equal(existsSync(join(b.rk, `ui-${v.port}.html`)), false, 'no launch file');
+  });
+  assert.equal(r.code, 143, r.err);
+});
+
+test('by default rookery ui needs no token: reads and same-origin writes work without one; Host and Origin still guard it', async () => {
+  const open = await startUi({ env: env(b) });
+  try {
+    assert.equal(open.token, null);
+    assert.equal(open.url, `http://127.0.0.1:${open.port}/`);
+    for (const path of ['/meta', '/me', '/boards', '/inbox']) {
+      const r = await uiRequest(open, { path, token: null });
+      assert.equal(r.status, 200, `${path}: ${r.text.slice(0, 120)}`);
+    }
+    // A stray or wrong token header is ignored, not refused.
+    assert.equal((await uiRequest(open, { path: '/boards', token: 'f'.repeat(32) })).status, 200);
+    const reply = await uiRequest(open, { method: 'POST', path: `/boards/general/messages/${MSG}/replies`, token: null, body: { text: 'a tokenless reply' } });
+    assert.ok(reply.status >= 200 && reply.status < 300, `same-origin write: ${reply.status} ${reply.text.slice(0, 200)}`);
+    const cross = await uiRequest(open, { method: 'POST', path: `/boards/general/messages/${MSG}/replies`, token: null, origin: 'http://evil.example.test', body: { text: 'from another site' } });
+    assert.deepEqual([cross.status, cross.json?.reason], [403, 'forbidden']);
+    const noOrigin = await uiRequest(open, { method: 'POST', path: `/boards/general/messages/${MSG}/replies`, token: null, origin: null, body: { text: 'no origin' } });
+    assert.deepEqual([noOrigin.status, noOrigin.json?.reason], [403, 'forbidden']);
+    const rebound = await uiRequest(open, { path: '/boards', token: null, host: `rebind.example.test:${open.port}` });
+    assert.deepEqual([rebound.status, rebound.json?.reason], [403, 'forbidden']);
+    const page = await uiRequest(open, { path: '/boards', token: null });
+    assert.equal(page.headers['access-control-allow-origin'], undefined, 'no CORS header, so another site cannot read a response');
+  } finally { await open.close(); }
+});
+
 test('the server binds 127.0.0.1 only, and each start makes a new token (R-UI-C1, R-UI-C3)', async () => {
   assert.equal(ui.server.address().address, '127.0.0.1');
-  const again = await startUi({ env: env(b) });
+  const again = await startUi({ env: env(b), requireToken: true });
   try {
     assert.equal(again.server.address().address, '127.0.0.1');
     assert.notEqual(again.token, ui.token);

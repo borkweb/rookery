@@ -1,8 +1,8 @@
 // ui.mjs — `rookery ui`: one loopback origin that serves the web UI's files and the local profile of the server contract
-// (spec/profiles/local.md). The threat model (DEFAULT D-92): the store's file permissions are the boundary, so the server
-// must not widen it to another OS user or to a process without the access token. Every request is checked in this order:
-// Host on every path (R-UI-C2), then for the API the version handshake (R-UI-C6), the token (R-UI-C3), the Origin of a
-// write (R-UI-C3) and the route (R-UI-C7). There is no flag that skips a check.
+// (spec/profiles/local.md). The threat model (DEFAULT D-92): web pages in the browser never reach the store, and with
+// --require-token neither does another OS user or a process without the access token. Every request is checked in this
+// order: Host on every path (R-UI-C2), then for the API the version handshake (R-UI-C6), the token when the server
+// requires one (R-UI-C3), the Origin of a write (R-UI-C3) and the route (R-UI-C7). No flag skips the Host or Origin check.
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -62,8 +62,9 @@ function checkVersion(header) {
 }
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
-// R-UI-C3: the token, compared in constant time.
+// R-UI-C3: the token, compared in constant time, when the server requires one (token is null otherwise).
 function checkToken(given, token) {
+  if (token === null) return;
   if (typeof given !== 'string' || !timingSafeEqual(digest(given), digest(token))) fail('unauthenticated', 'this request has no valid Rookery-UI-Token', 'open the URL that rookery ui printed');
 }
 
@@ -205,14 +206,15 @@ async function handle(req, res, s) {
 
 // ---- the server ----------------------------------------------------------------------------------------------------
 
-// Start serving. Resolves to { port, token, url, close() }. The token is new at each start (R-UI-C3).
+// Start serving. Resolves to { port, token, url, close() }. With requireToken the token is new at each start and the URL
+// carries it in its fragment; without it, token is null and the URL is the plain origin (R-UI-C3).
 // Slow or idle clients: a request's headers must arrive within 10 s and the whole request within 60 s (a waiting pull lasts
 // at most 30 s), and at most 256 connections are open at once. A test may pass shorter limits, never longer ones.
 export const LIMITS = { headersTimeout: 10_000, requestTimeout: 60_000, maxConnections: 256, checkEveryMs: 1_000 };
 
-export async function startUi({ env, port = 0, root = UI_DIR, links, limits = {} } = {}) {
+export async function startUi({ env, port = 0, root = UI_DIR, links, limits = {}, requireToken = false } = {}) {
   const lim = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, Math.min(v, limits[k] ?? v)]));
-  const token = randomBytes(16).toString('hex');
+  const token = requireToken ? randomBytes(16).toString('hex') : null;
   const profile = createProfile({ env, links });
   await profile.openBoards();
   const s = { token, profile, root, port: 0 };
@@ -235,7 +237,8 @@ export async function startUi({ env, port = 0, root = UI_DIR, links, limits = {}
     server.closeAllConnections();
     await new Promise((done) => server.close(() => done()));
   };
-  return { port: s.port, token, url: `http://${LOOPBACK}:${s.port}/#token=${token}`, close, server };
+  const url = token === null ? `http://${LOOPBACK}:${s.port}/` : `http://${LOOPBACK}:${s.port}/#token=${token}`;
+  return { port: s.port, token, url, close, server };
 }
 
 // ---- the command ---------------------------------------------------------------------------------------------------
@@ -245,20 +248,30 @@ const OPEN_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'DISPLAY', 'WAYLAND_DISPLAY'
 
 // Open the URL through a launch file only the person's OS user can read (mode 0600 under the home), so the token is never in
 // a command line or a child's environment (R-UI-C3, DEFAULT D-92). Returns the launch file's path.
-function openBrowser(env, home, port, url) {
+function openBrowser(env, home, port, url, secret) {
+  if (!secret) {
+    // No token: the URL holds no secret, so the opener gets it directly.
+    spawnOpener(env, url);
+    return null;
+  }
   const file = join(home, `ui-${port}.html`);
   rmSync(file, { force: true });
   const attr = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   writeFileSync(file, `<!DOCTYPE html>\n<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">\n<meta http-equiv="refresh" content="0; url=${attr}">\n<title>rookery</title>\n<a href="${attr}">Open rookery</a>\n`, { mode: 0o600, flag: 'wx' });
+  spawnOpener(env, file);
+  return file;
+}
+
+// Start the platform's opener on one argument, with the allowlisted environment.
+function spawnOpener(env, arg) {
   const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
   const childEnv = {};
   for (const k of OPEN_ENV) if (env[k] !== undefined) childEnv[k] = env[k];
   try {
-    const p = spawn(cmd, [file], { env: childEnv, stdio: 'ignore', detached: true });
+    const p = spawn(cmd, [arg], { env: childEnv, stdio: 'ignore', detached: true });
     p.on('error', () => process.stderr.write(`rookery ui: could not start ${cmd}; open the URL above yourself\n`));
     p.unref();
   } catch { process.stderr.write(`rookery ui: could not start ${cmd}; open the URL above yourself\n`); }
-  return file;
 }
 
 // The port `rookery ui` tries when no --port is given. If it is in use, rookery ui serves on a free port instead.
@@ -271,7 +284,7 @@ export function parsePort(v) {
   return Number(v);
 }
 
-// `rookery ui [--port n] [--no-open] [--board b]`: serve until SIGINT or SIGTERM, then stop cleanly.
+// `rookery ui [--port n] [--no-open] [--board b] [--require-token]`: serve until SIGINT or SIGTERM, then stop cleanly.
 export async function runUi(c) {
   const { env, o } = c;
   // The handlers come first, so a signal at any moment stops rookery ui through the same cleanup.
@@ -294,6 +307,7 @@ export async function runUi(c) {
 async function serveUntilStopped(c, stopped, signalled) {
   const { env, o } = c;
   const port = parsePort(o.port);
+  const requireToken = !!o['require-token'];
   const board = o.board ?? o.name ?? env.ROOKERY_BOARD ?? 'general';
   if (!BOARD_RE.test(board)) usage(`invalid board name ${JSON.stringify(String(board).slice(0, 80))}`, 'a board name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
   const home = rookeryHome(env);
@@ -303,19 +317,21 @@ async function serveUntilStopped(c, stopped, signalled) {
   (await openStore({ env, board, ensure: !!o.ensure })).close();
   let ui;
   try {
-    ui = await startUi({ env, port });
+    ui = await startUi({ env, port, requireToken });
   } catch (e) {
     // Only the default port falls back; a --port that is in use stays an error.
     if (o.port !== undefined || e?.code !== 'EADDRINUSE') throw e;
     process.stderr.write(`rookery ui: port ${DEFAULT_UI_PORT} is in use; serving on a free port\n`);
-    ui = await startUi({ env, port: 0 });
+    ui = await startUi({ env, port: 0, requireToken });
   }
   let launch = null;
   if (signalled() === null) {
-    const url = board === 'general' && o.board === undefined ? ui.url : `${ui.url}&board=${board}`;
+    // With a token the page reads the board from the launch fragment; without one the board is the page's own route.
+    const named = !(board === 'general' && o.board === undefined);
+    const url = !named ? ui.url : ui.token === null ? `${ui.url}#/b/${board}` : `${ui.url}&board=${board}`;
     process.stdout.write(c.json ? `${JSON.stringify({ url, port: ui.port, contract: CONTRACT })}\n` : `${url}\n`);
     process.stderr.write(`rookery ui: serving ${home} on http://${LOOPBACK}:${ui.port}/ until Ctrl-C\n`);
-    launch = o['no-open'] ? null : openBrowser(env, home, ui.port, url);
+    launch = o['no-open'] ? null : openBrowser(env, home, ui.port, url, ui.token !== null);
   }
   const code = await stopped;
   if (launch) rmSync(launch, { force: true });

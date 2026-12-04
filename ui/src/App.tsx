@@ -1,4 +1,4 @@
-// The web UI: the top bar, then the screen of the route, or the token page when the page has no valid token.
+// The web UI: the top bar, then the screen of the route, or the token page after a 401 (a server started with --require-token).
 import { useCallback, useEffect, useState } from 'react';
 import { isLocked, onUnauthorized, unlock } from './api';
 import { onNewToken } from './token';

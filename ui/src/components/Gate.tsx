@@ -1,5 +1,5 @@
-// The page for a request without a valid token (401), or a page opened without one: the token lives only in memory, so a
-// reload, a bookmark or a new tab needs the URL that `rookery ui` printed (R-UI-C3).
+// The page for a request refused with 401: this rookery ui was started with --require-token, and the page has no token
+// or a wrong one. The token lives only in memory, so a reload, a bookmark or a new tab needs the printed URL (R-UI-C3).
 import { KeyRound } from 'lucide-react';
 
 export function Gate() {
@@ -9,8 +9,9 @@ export function Gate() {
         <KeyRound size={40} aria-hidden="true" />
         <h1>Open the URL that rookery ui printed</h1>
         <p>
-          This page needs the access token from that URL. It keeps the token in memory only, so a reload, a bookmark or a
-          new tab cannot reuse it, and the token changes each time <code>rookery ui</code> starts.
+          This <code>rookery ui</code> was started with <code>--require-token</code>, so this page needs the access token
+          from that URL. It keeps the token in memory only, so a reload, a bookmark or a new tab cannot reuse it, and the
+          token changes each time <code>rookery ui</code> starts. Without <code>--require-token</code>, no token is needed.
         </p>
         <p>
           Go back to the terminal where <code>rookery ui</code> runs and open the URL it printed, which looks like{' '}
