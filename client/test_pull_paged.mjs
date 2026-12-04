@@ -190,6 +190,23 @@ test('Part D R-BOUND-3 a later page over 20 MiB sets the root aside as too_large
   } finally { await f.close(); }
 });
 
+test('Part D R-BOUND-3 a read whose pages are each under 20 MiB but over it in all sets the root aside as too_large', async () => {
+  const { b, f, r, root } = await storedThread();
+  try {
+    const kept = stored(b, root);
+    // Six pages of about 4 MiB each: 40 replies of 100 KiB on each page, about 24 MiB in all.
+    const page = (k) => Array.from({ length: 40 }, (_, i) => msg(`${k}.${i} ${'x'.repeat(100 * 1024)}`, { re: root, replyTo: root }));
+    paged(f, root, (after) => {
+      if (after === null) return ok({ ...first(root, f), replies: page(0), next: 'p1' });
+      const k = Number(after.slice(1));
+      return ok(later(root, f, { replies: page(k), ...(k < 5 ? { next: `p${k + 1}` } : {}) }));
+    });
+    const s = await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(reasonOf(s), ['ok', 'thread_too_large'], `${s.out.slice(0, 400)} ${s.err}`);
+    assert.deepStrictEqual([aside(b), stored(b, root)], [[[root, 'too_large']], kept], 'set aside, and the stored thread stays');
+  } finally { await f.close(); }
+});
+
 test('Part D R-BOUND-3 a 404 or 409 on a later page drops the thread, as on page 1', async () => {
   for (const [status, body] of [[404, errorBody('message_not_found')], [409, errorBody('message_moved', { location: `example:ops:x` })]]) {
     const { b, f, r, root } = await storedThread();
