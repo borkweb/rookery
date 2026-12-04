@@ -223,7 +223,7 @@ A routed result, with `--json`:
 
 A `/batch` reply may be up to 20 MiB. When one is larger, the client sends the same ops again, with their keys, in two halves, and halves again down to one op; the server returns its stored result for an op it already applied. An op whose reply alone is still over 20 MiB waits in attention with the reason too_large, and the ops after it go on. The next batch after a reply that fits is full size again.
 
-A write that makes two ops (`tasks create --claim`) adds `ops`, the list of its op IDs; `op` is the first. Without `--json` the line is `<ref> → <where> (<state>[: <reason>])`. `sent`, `queued` and `attention` exit 0, `refused` exits 1, `usage` exits 2. Op IDs are `op_` and a 12-digit sequence for each server, so their order is the order of the writes.
+A write that makes two ops (`tasks create --claim`) adds `ops`, the list of its op IDs; `op` is the first. Without `--json` the line is `<ref> → <where> (<state>[: <reason>])`. `sent`, `queued` and `attention` exit 0, `refused` exits 1, `usage` exits 2. If the outbox store fails after the write's ops are committed (store_busy, store_corrupt, disk_full), the write is `queued` with the store's reason in `detail` and on stderr, and exits 0: the op is in the outbox, and a retry would queue it twice. Op IDs are `op_` and a 12-digit sequence for each server, so their order is the order of the writes.
 
 The reasons:
 

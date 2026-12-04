@@ -445,19 +445,22 @@ async function routeOne(c) {
 // The deadline starts when this write's turn comes.
 async function sendWrite(c, config, plan) {
   const ids = enqueueWrite(c, config, plan);
-  if (!c.mcp) return finishWrite(c, plan, ids, null);
-  c.mcp.release();
-  return c.mcp.serialize(plan.route.server, async () => {
+  // Review r1: the ops are committed, so a store error from here on must not read as a write that failed. A retry with
+  // no key would queue the op again. The result says queued, exit 0; the store's reason goes in detail (and on stderr).
+  const after = async (deadline) => {
     try {
-      return await finishWrite(c, plan, ids, Date.now() + c.mcp.budgetMs);
+      return await finishWrite(c, plan, ids, deadline);
     } catch (e) {
-      // Review r1: the ops are committed, so a store error from here on must not read as a write that failed. A retry
-      // with no key would queue the op again. The result says queued, and the store's reason goes in detail.
       const why = storeReason(e);
       if (!why) throw e;
-      return committedResult(plan, ids, why);
+      const out = committedResult(plan, ids, why);
+      if (!c.mcp) process.stderr.write(`rookery: ${out.result.op}: ${out.result.detail}\n`);
+      return out;
     }
-  });
+  };
+  if (!c.mcp) return after(null);
+  c.mcp.release();
+  return c.mcp.serialize(plan.route.server, () => after(Date.now() + c.mcp.budgetMs));
 }
 
 function committedResult(plan, ids, why) {
