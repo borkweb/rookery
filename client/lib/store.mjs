@@ -11,9 +11,11 @@ import { BOARD_RE } from './util.mjs';
 
 // The schema version of the private stores (the routing state, the copy). A board store has its own version below.
 export const SCHEMA_VERSION = 1;
-// A board store: version 1, and version 2 adds shared tasks (R-SHARE-1 to R-SHARE-16). openStore moves a version 1
-// store to version 2 in one transaction; a rookery that knows only version 1 refuses a version 2 store (store_too_new),
-// so it never runs a single-task operation on a shared task.
+// A board store: version 1, and version 2 adds shared tasks (R-SHARE-1 to R-SHARE-16). A new board store starts at
+// version 2. A version 1 store is read as it is, every task a single task, and moves to version 2 in the transaction of
+// its first write, which reads user_version again first, so a read and a read-only process never write it (ruling R4).
+// A rookery that knows only version 1 refuses a version 2 store (store_too_new), so it never runs a single-task
+// operation on a shared task; a board that no new client has written stays readable to it.
 export const BOARD_SCHEMA_VERSION = 2;
 export const DEFAULT_BOARD = 'general';
 
@@ -53,7 +55,8 @@ CREATE TABLE IF NOT EXISTS runner (name TEXT PRIMARY KEY, holder TEXT NOT NULL, 
 // (participation), its max (max_part, null for none), its completion rule, blind and its round; a single task keeps the
 // defaults, so every task of a version 1 store reads as the single task it was. A participation is the held claim of one
 // actor on a shared task (its token only as a hash); a result belongs to a round. participations_lapse finds the lapses
-// of the store in until order.
+// of the store in until order. hidden_replies records each reply that a blind result wrote: it is shown only to its
+// task's owner profile, its author profile and user (R-SHARE-15, ruling R2).
 const BOARD_MIGRATIONS = [
   `
 ALTER TABLE tasks ADD COLUMN participation TEXT NOT NULL DEFAULT 'single';
@@ -72,11 +75,13 @@ CREATE TABLE IF NOT EXISTS results (
   epoch INTEGER NOT NULL, at INTEGER NOT NULL, outcome TEXT NOT NULL, result TEXT, reason TEXT
 );
 CREATE INDEX IF NOT EXISTS results_task ON results(task, round, seq);
+CREATE TABLE IF NOT EXISTS hidden_replies (id TEXT PRIMARY KEY, root TEXT NOT NULL, owner TEXT NOT NULL, author TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS hidden_replies_root ON hidden_replies(root);
 `,
 ];
 
 // Creates a new board store, or moves an older one to BOARD_SCHEMA_VERSION, inside the caller's transaction.
-function migrateBoard(db, from) {
+export function migrateBoard(db, from) {
   if (from === 0) db.exec(SCHEMA_SQL);
   for (let v = Math.max(from, 1); v < BOARD_SCHEMA_VERSION; v++) db.exec(BOARD_MIGRATIONS[v - 1]);
   db.exec(`PRAGMA user_version=${BOARD_SCHEMA_VERSION}`);
@@ -152,7 +157,12 @@ export class Store {
     this.busyMs = 5000;
     this.stmts = new Map();
     this.maxVersion = SCHEMA_VERSION;
+    this.migrate = null;
   }
+
+  // Whether this store has the tables of shared tasks (a board store at version 2 or later). Read each time: another
+  // process may move the store between two reads.
+  shared() { return this.maxVersion >= 2 && this.userVersion() >= 2; }
 
   stmt(sql) {
     let s = this.stmts.get(sql);
@@ -198,6 +208,7 @@ export class Store {
     this.inTx = true;
     try {
       this.assertVersion();
+      if (this.migrate) this.migrate();
       const r = fn();
       this.db.exec('COMMIT');
       return r;
@@ -242,12 +253,11 @@ export async function openStore({ env = process.env, board, ensure = false, crea
   store.maxVersion = BOARD_SCHEMA_VERSION;
   try {
     store.assertVersion();
-    if (store.userVersion() < BOARD_SCHEMA_VERSION) {
-      store.tx(() => {
-        const v = store.userVersion();
-        if (v < BOARD_SCHEMA_VERSION) migrateBoard(db, v);
-      });
+    // A new store is created at the current version. An older one moves in its first write's transaction (ruling R4).
+    if (store.userVersion() === 0) {
+      store.tx(() => { if (store.userVersion() === 0) migrateBoard(db, 0); });
     }
+    store.migrate = () => { const v = store.userVersion(); if (v < BOARD_SCHEMA_VERSION) migrateBoard(db, v); };
   } catch (e) {
     store.close();
     if (e.exit) throw e;
