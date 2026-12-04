@@ -9,12 +9,14 @@ import { simpleFold } from './casefold.mjs';
 import { fail, usage } from './errors.mjs';
 import { EventLog } from './eventlog.mjs';
 import { stored } from './files.mjs';
+import { buildGraph } from './graph.mjs';
 import { inboxOf, resolveItem } from './inbox.mjs';
 import { createMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { nextLapse } from './events.mjs';
 import { iso, makeCtx, messageOf, messageRow, sweepExpired, taskRow, taskView } from './model.mjs';
 import { callerItem } from './proof.mjs';
 import { createReplays, MAX_REPLAYS, REPLAY_MS } from './replays.mjs';
+import { buildReports } from './reports.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { hiddenFor, stateAt } from './shared.mjs';
 import { openStore, waystoneHome } from './store.mjs';
@@ -543,6 +545,19 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       return { board: r.board, tasks, cards: { open }, cursor };
     },
 
+    boardGraph: (r) => {
+      const ctx = ctxOf(r.store, r.profile);
+      const limit = intParam(r.q, 'limit', { def: 500, max: 2000 });
+      const data = buildGraph(ctx, { repo: r.q.get('repo') ?? undefined, run: r.q.get('run') ?? undefined, since: r.q.get('since') ?? undefined, limit });
+      return { board: r.board, ...data, cursor: log.head() };
+    },
+
+    boardReports: (r) => {
+      const ctx = ctxOf(r.store, r.profile);
+      const data = buildReports(ctx, { repo: r.q.get('repo') ?? undefined, since: r.q.get('since') ?? undefined });
+      return { board: r.board, ...data, cursor: log.head() };
+    },
+
     // The events of a task's thread from the event log, as GET /events?ids=<task> shows them (R-VIEW-2). The local store never
     // deletes an event, so the history is never truncated.
     taskHistory: (r) => {
@@ -798,6 +813,8 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     ['GET', /^\/boards\/([^/]+)\/messages\/([^/]+)\/links$/, 'listLinks', ['board', 'id']],
     ['GET', /^\/boards\/([^/]+)\/tasks$/, 'listTasks', ['board']],
     ['GET', /^\/boards\/([^/]+)\/counts$/, 'boardCounts', ['board']],
+    ['GET', /^\/boards\/([^/]+)\/graph$/, 'boardGraph', ['board']],
+    ['GET', /^\/boards\/([^/]+)\/reports$/, 'boardReports', ['board']],
     ['GET', /^\/boards\/([^/]+)\/tasks\/([^/]+)\/history$/, 'taskHistory', ['board', 'id']],
     ['GET', /^\/boards\/([^/]+)\/messages\/([^/]+)\/backlinks$/, 'listBacklinks', ['board', 'id']],
     ['GET', /^\/search$/, 'searchMessages', []],

@@ -10,6 +10,7 @@ import { useRoute } from './router';
 import { BoardScreen } from './screens/Board';
 import { BoardsScreen } from './screens/Boards';
 import { InboxScreen } from './screens/Inbox';
+import { ReportsScreen } from './screens/Reports';
 import { SearchScreen } from './screens/Search';
 import { ThreadScreen } from './screens/Thread';
 import { useTheme } from './theme';
@@ -46,6 +47,7 @@ export function App() {
               {route.name === 'thread' ? <ThreadScreen board={route.board} id={route.id} onChanged={wrote} /> : null}
               {route.name === 'search' ? <SearchScreen q={route.q} board={route.board} /> : null}
               {route.name === 'inbox' ? <InboxScreen /> : null}
+              {route.name === 'reports' ? <ReportsScreen board={route.board} /> : null}
               {route.name === 'missing' ? <Empty>No page here. <a href="#/">Show the boards</a>.</Empty> : null}
             </ErrorBoundary>
           </main>

@@ -11,6 +11,7 @@ import { followText, readCopy, runFollow, runUnfollow } from './copy.mjs';
 import { createMessage, deleteMessage, editMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { lastCursor } from './model.mjs';
 import { prepareProof } from './proof.mjs';
+import { buildReports, reportText } from './reports.mjs';
 import { createSchema, listSchemas, needSchema } from './schemas.mjs';
 import * as T from './tasks.mjs';
 import { runTask } from './taskrun.mjs';
@@ -447,6 +448,22 @@ export const VERBS = {
       return { id: c.pos[0], size: buf.length, quiet: true };
     },
     human: (r) => (r.quiet ? undefined : r.attachments ? r.attachments.map((a) => `${a.id} ${a.name} ${a.size}`).join('\n') : `wrote ${r.out}`),
+  },
+
+  report: {
+    summary: 'Show waiting-on-me, rework, and stage time reports.', args: '[wait|rework|stages] [--repo p] [--since d]', pos: [0, 1], vals: ['repo', 'since'],
+    run: (c) => {
+      const which = c.pos[0] ?? 'all';
+      if (!['all', 'wait', 'rework', 'stages'].includes(which)) usage('report section must be wait, rework, or stages');
+      const repo = c.o.repo ? slugOf(c) : undefined;
+      const data = buildReports(c.ctx, { repo, since: c.o.since });
+      return which === 'all' ? data : { [which]: data[which] };
+    },
+    human: (r, c) => {
+      const which = c.pos[0] ?? 'all';
+      const full = which === 'all' ? r : { wait: r.wait ?? { totalMs: 0, openMs: 0, openCount: 0, closedCount: 0, medianMs: 0, p90Ms: 0, slowest: [] }, rework: r.rework ?? { totalSlices: 0, rejectedCount: 0, reworkRate: 0, reworkMs: 0, byModel: [] }, stages: r.stages ?? { totalsMs: {}, medianMs: {}, untrackedCount: 0, runCount: 0 } };
+      return reportText(full, which);
+    },
   },
 
   link: {

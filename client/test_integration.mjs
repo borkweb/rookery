@@ -13,7 +13,7 @@ import test from 'node:test';
 import { INTEGRATION_VERSION } from './lib/version.mjs';
 import { HERE, newRook, NODE, rk, rkAsync, sleep } from './testkit.mjs';
 
-const PINS = { '1.0.0': '865c352b' };
+const PINS = { '1.0.0': '865c352b', '1.1.0': 'da0a1220' };
 
 // Keys whose values are free-form maps or lists of free-form items: only their kind is pinned.
 const FREE = new Set(['labels', 'reactions', 'payload', 'blocks', 'attachments', 'options', 'data', 'fix', 'needs', 'proof', 'warnings', 'claim', 'next']);
@@ -44,7 +44,7 @@ const SURFACE = {
   taskComplete: ['cursor', 'message', 'result', 'task'],
   inbox: ['cursor', 'items'],
   inboxItem: { age: 'string', answer: 'null', board: 'string', by: 'string', channel: 'string', createdAt: 'string', id: 'string', options: 'array', question: 'string', recommendation: 'string', source: 'string', type: 'string' },
-  brief: ['actor', 'board', 'cards', 'inbox', 'repo', 'tasks', 'warnings', 'watcherFailures'],
+  brief: ['actor', 'board', 'cards', 'inMotion', 'inbox', 'repo', 'tasks', 'warnings', 'watcherFailures'],
   exitCodes: { ok: 0, error: 1, usage: 2 },
   execEnv: ['HOME', 'PATH', 'WAYSTONE_EVENT_CURSOR', 'WAYSTONE_EVENT_TYPE', 'WAYSTONE_HOME', 'WAYSTONE_MESSAGE_ID', 'WAYSTONE_PROFILE'],
 };

@@ -127,20 +127,34 @@ export async function briefOf(ctx, { slug, openGeneral }) {
   const tasks = tasksAll.filter(({ message: m, task }) => ['claimed', 'blocked', 'ready'].includes(task.state) || stuckIds.has(m.id))
     .map(({ message: m, task }) => ({ id: m.id, channel: m.channel, state: stuckIds.has(m.id) ? 'stuck' : task.state, text: cut(m.text.split('\n')[0], 100), by: task.claim?.by ?? task.owner }));
   const cardRows = ctx.store.all(`SELECT * FROM messages WHERE deleted = 0 AND json_extract(labels, '$."waystone.card"') = 'handoff' ORDER BY seq DESC`);
+  const inMotion = [];
   const cards = [];
   for (const r of cardRows) {
     const m = messageOf(ctx, r);
     if (!slug || m.labels.repo !== slug) continue;
     const d = handoffBlock(m);
-    cards.push({ id: m.id, channel: m.channel, status: d?.status ?? m.labels['waystone.status'], next: d?.next ?? null, proofKinds: [...new Set((d?.proof ?? []).map((p) => p.kind))], createdAt: m.createdAt });
-    if (cards.length >= 5) break;
+    const status = d?.status ?? m.labels['waystone.status'];
+    if (status === 'in-progress') {
+      if (inMotion.length < 5) {
+        inMotion.push({
+          id: m.id, channel: m.channel, status, source: m.labels['waystone.source'] ?? null,
+          stage: m.labels.stage ?? null, run: m.labels.run ?? null, session: m.labels.session ?? null,
+          model: m.labels.model ?? null, did: cut(d?.did?.split('\n')[0] ?? '', 80), createdAt: m.createdAt,
+        });
+      }
+      if (m.labels['waystone.source']) continue;
+    }
+    if (cards.length < 5) {
+      cards.push({ id: m.id, channel: m.channel, status, next: d?.next ?? null, proofKinds: [...new Set((d?.proof ?? []).map((p) => p.kind))], createdAt: m.createdAt });
+    }
+    if (cards.length >= 5 && inMotion.length >= 5) break;
   }
   const watcherFailures = Number(ctx.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND channel = ? AND json_extract(labels, '$."waystone.inbox"') = 'open'`, WATCHER_CHANNEL).n);
   const warnings = [];
   if (ctx.env.WAYSTONE_NOW) warnings.push(`WAYSTONE_NOW is set to ${ctx.env.WAYSTONE_NOW}; waystone time is frozen`);
   const pw = pathWarning(ctx.env);
   if (pw) warnings.push(pw);
-  return { actor: { name: ctx.actor, step: ctx.step }, board: ctx.store.board, repo: slug ?? null, inbox, tasks, cards, watcherFailures, warnings };
+  return { actor: { name: ctx.actor, step: ctx.step }, board: ctx.store.board, repo: slug ?? null, inbox, tasks, inMotion, cards, watcherFailures, warnings };
 }
 
 // The human text: under 60 lines whatever the store holds.
@@ -159,6 +173,8 @@ export function briefText(b, extra = [], pinned = []) {
   if (b.tasks.length) L.push(`tasks (${b.tasks.length})`);
   b.tasks.slice(0, 8).forEach((t) => L.push(`  ${t.state} ${t.id} ${t.channel} by ${t.by}: ${t.text}`));
   if (b.tasks.length > 8) L.push(`  ... ${b.tasks.length - 8} more: waystone tasks`);
+  if (b.inMotion?.length) L.push(`in motion (${b.inMotion.length})`);
+  (b.inMotion ?? []).forEach((c) => L.push(`  ${c.stage ?? c.status} ${c.id} ${c.channel}${c.model ? ` [${c.model}]` : ''}${c.did ? `: ${c.did}` : ''}`));
   if (b.cards.length) L.push('latest cards');
   b.cards.forEach((c) => L.push(`  ${c.status} ${c.id}${c.proofKinds.length ? ` proof: ${c.proofKinds.join(',')}` : ''}${c.next ? ` next: ${cut(c.next.split('\n')[0], 80)}` : ''}`));
   if (b.watcherFailures) L.push(`${b.watcherFailures} open watcher failure${b.watcherFailures === 1 ? '' : 's'}`);

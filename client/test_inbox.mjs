@@ -112,7 +112,7 @@ test('inbox lists a person-blocked task, a stuck waiter with its fix commands an
   assert.equal(got.find((i) => i.type === 'task').question, 'need the staging token');
 
   const brief = rk(b, ['brief', '--json']).json();
-  assert.deepEqual(Object.keys(brief), ['actor', 'board', 'repo', 'inbox', 'tasks', 'cards', 'watcherFailures', 'warnings']);
+  assert.deepEqual(Object.keys(brief), ['actor', 'board', 'repo', 'inbox', 'tasks', 'inMotion', 'cards', 'watcherFailures', 'warnings']);
   assert.equal(brief.watcherFailures, 1);
   for (let i = 0; i < 14; i++) rk(b, ['card', 'cards/demo', '--status', 'needs-decision', '--asked', 'a', '--did', 'd', '--question', `Question ${i}?`, '--option', 'A=a', '--option', 'B=b', '--recommendation', 'A', '--repo', b.root]);
   const human = rk(b, ['brief', '--repo', b.root], { WAYSTONE_NOW: '2026-01-02T03:04:05Z' });

@@ -4,7 +4,7 @@ This page is for the author of a tool that works with waystone from the outside:
 
 ## Integration API
 
-The integration surface has its own version, **1.0.0**, separate from the CLI version. It follows semver:
+The integration surface has its own version, **1.1.0**, separate from the CLI version. It follows semver:
 
 - A change that breaks a tool that uses the surface bumps the **major** version.
 - An addition (a new command, flag, field or error code) bumps the **minor** version.
@@ -14,10 +14,10 @@ A tool checks `integration` from `waystone version --json` before it uses the su
 
 ```text
 $ waystone version --json
-{"cli":"0.1.0","store":2,"contract":"0.3.0","integration":"1.0.0"}
+{"cli":"0.1.0","store":2,"contract":"0.3.0","integration":"1.1.0"}
 ```
 
-The stable surface in 1.0.0:
+The stable surface in 1.1.0:
 
 | Part | What is stable |
 | --- | --- |
@@ -28,7 +28,7 @@ The stable surface in 1.0.0:
 | Error bodies | With `--json`, an error is one line on stderr: `{"reason","message","hint","next"}`. The codes are in [Errors](errors.md). |
 | Events and waits | `waystone events --after <cursor> --json` and `waystone wait <id>` with cursors. |
 | Tasks | `waystone tasks create`, `tasks claim` and `tasks complete` with `--json`. |
-| Inbox and brief | `waystone inbox --json` and `waystone brief --json`. |
+| Inbox and brief | `waystone inbox --json` and `waystone brief --json` (1.1.0 adds `inMotion`). |
 | Exec watchers | The `exec` action: fixed argv, the event JSON on stdin, and the `WAYSTONE_*` variables. |
 | Versions | `waystone version --json`. |
 | Exit codes | 0 success, 1 an error (including `timeout`), 2 `usage`, 130 SIGINT, 143 SIGTERM. |
@@ -39,7 +39,7 @@ The golden test `client/test_integration.mjs` runs each stable command through t
 
 ### Not yet stable
 
-These work, but they are not part of integration 1.0.0: their flags, outputs and messages can change in any release, and the golden test does not pin them. A tool that uses them checks for them itself.
+These work, but they are not part of integration 1.1.0: their flags, outputs and messages can change in any release, and the golden test does not pin them. A tool that uses them checks for them itself.
 
 | Part | What exists |
 | --- | --- |

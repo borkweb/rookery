@@ -1,5 +1,5 @@
 // The sticky top bar: the brand on the left; search, the inbox, refresh and the theme toggle on the right.
-import { Inbox, LayoutGrid, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { BarChart3, Inbox, LayoutGrid, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { href, type Route } from '../router';
 import type { Theme } from '../theme';
@@ -10,7 +10,7 @@ export function TopBar({ route, theme, onToggleTheme, onRefresh, busy, locked }:
   const routeQ = route.name === 'search' ? route.q : '';
   const [q, setQ] = useState(routeQ);
   useEffect(() => setQ(routeQ), [routeQ]);
-  const board = route.name === 'board' || route.name === 'thread' ? route.board : null;
+  const board = route.name === 'board' || route.name === 'thread' || route.name === 'reports' ? route.board : null;
   // A search from a board or a thread searches that board; the search page's "All boards" widens it.
   const scope = route.name === 'search' ? route.board : board;
   const submit = (e: FormEvent) => {
@@ -42,6 +42,7 @@ export function TopBar({ route, theme, onToggleTheme, onRefresh, busy, locked }:
           <nav className="seg" aria-label="Views">
             <a href={href.boards()} aria-current={route.name === 'boards' ? 'page' : undefined}><LayoutGrid size={14} aria-hidden="true" />Boards</a>
             <a href={href.inbox()} aria-current={route.name === 'inbox' ? 'page' : undefined}><Inbox size={14} aria-hidden="true" />Inbox</a>
+            <a href={href.reports(board)} aria-current={route.name === 'reports' ? 'page' : undefined}><BarChart3 size={14} aria-hidden="true" />Reports</a>
           </nav>
           <button type="button" className={`icon-btn${busy ? ' busy' : ''}`} onClick={onRefresh} title="Refresh" aria-label="Refresh">
             <RefreshCw size={16} aria-hidden="true" />

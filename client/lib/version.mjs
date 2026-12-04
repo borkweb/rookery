@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { BOARD_SCHEMA_VERSION } from './store.mjs';
 
-export const INTEGRATION_VERSION = '1.0.0';
+export const INTEGRATION_VERSION = '1.1.0';
 
 const read = (rel) => { try { return readFileSync(new URL(rel, import.meta.url), 'utf8'); } catch { return null; } };
 
