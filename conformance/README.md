@@ -24,7 +24,7 @@ npm run conformance -- --base-url http://127.0.0.1:8080 --production-url http://
 | `--control-token <t>` | The test control token. Default: `test-control-token-0000000000001`, the fixtures' value. |
 | `--probe-token <t>` | The probe person's token on the production start. Default: `probe-token-000000000001`. |
 | `--without-capability shared-tasks` | Skip the tests of shared tasks, for a server that does not list `shared-tasks` yet. |
-| `--without-capability board-snapshot` | Skip the tests of the board snapshot (R-SNAP), for a 0.3.0 server that does not list `board-snapshot`. |
+| `--without-capability board-snapshot` | Skip the tests of the board snapshot (R-SNAP), and the R-BOUND-2 test that sends a snapshot `next` to the task list, for a 0.3.0 server that does not list `board-snapshot`. |
 | `--fixtures-only` | Replay the fixtures and skip the other tests. |
 | `--fixture <id>` | Replay only this fixture. Repeat it to select more. |
 | `--area <area>` | Run only the rule tests of this `coverage.json` area (`core`, `messages`, `tasks`, `cross-board`, `mcp`, `shared-tasks`). Repeat it to select more. The run is then not a claim. |
@@ -96,6 +96,9 @@ its rule, a server can break the rest of the rule and still pass. These are foll
 
 | Rule | What the rule says that the Test line does not check |
 | --- | --- |
+| R-BOUND-1 | No page passes the bound, and the envelope, the commas and the page's `next` count toward it. The line's tasks are about 45,000 bytes each, so a server that leaves the envelope out passes it unless a page lands within a few hundred bytes of the bound. The suite tests it in a part past the line: on `gamma`, a task from a root with a `big@1` block of 4,185,304 bytes, then two short tasks. It sizes the second task's text in ASCII, measured on the page itself, so that the page of the first two would be 1 byte over the bound. That page must hold only the first task, with `more: true` and a `next` that gives the other two. |
+| R-BOUND-3 | The root and its task view count toward the first page's bound. The line's root is short. The suite tests it in a part past the line: a root with a `big@1` block of 3,000,000 bytes and 40 replies of 40,000 bytes pages with every body at most 4 MiB, and gives each reply once, in order. |
+| R-BOUND-4 | The bound holds at every contract version a request names (R-VER-10, DEFAULT D-113). The line sends the current version only. The suite tests it in a part past the line: 101 IDs sent with `Rookery-Contract: 0.2.0` get `400 usage`. |
 | R-CARD-7 | A card's write result carries the cursor of the last event it emitted, its `link.added` events included (R-EVT-9). The line checks only the links. The suite tests it in a part past the line: a card with two links answers the head after it. |
 | R-CLAIM-7 | Claim-ready takes the oldest matching ready task. The line never has two ready tasks that the actor may claim, so it cannot see the order. The suite tests the rule here: a part past the line makes two ready tasks in `o/` and expects claim-ready to take the older. |
 | R-INBOX-6 | A resolve with neither `answer` nor `dismiss` gets `400 usage`. The line checks only a dismiss. The suite tests the clause on the link notice route in a part past the line: `{}` gets `400 usage` for a notice and for an unknown link, before `link_not_found`, as `errors.md` orders it. That part needs the link routes (`POST .../links`), so a server that does not serve them fails R-INBOX-6 there with "route not served". |

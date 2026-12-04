@@ -578,7 +578,8 @@ class TaskDouble(McpMixin):
             mine = [lk for lk in self.links.values() if lk["from"] == rec["id"]]
             if "links_thread_header" in self.bugs:
                 self.out_headers.append(("X-Thread-Size", str(sum(self.replies_of(lk["to"]) for lk in mine))))
-            return 200, {"links": [self.view_link(lk, actor) for lk in mine], "cursor": self.head()}
+            # The double never pages a link list: its links are small (R-BOUND-5).
+            return 200, {"links": [self.view_link(lk, actor) for lk in mine], "cursor": self.head(), "more": False}
         if len(rest) == 3 and rest[0] == "tasks" and rest[2] == "history":
             rec = self.task_rec(b, rest[1])
             after = max(int((q.get("after") or "c0")[1:] or 0), self.pruned)

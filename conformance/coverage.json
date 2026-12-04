@@ -1330,6 +1330,54 @@
    "capability": "board-snapshot"
   },
   {
+   "rule": "R-BOUND-1",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
+   "rule": "R-BOUND-2",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
+   "rule": "R-BOUND-3",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
+   "rule": "R-BOUND-4",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
+   "rule": "R-BOUND-5",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
+   "rule": "R-BOUND-6",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
+   "rule": "R-BOUND-7",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
+   "rule": "R-BOUND-8",
+   "category": "http",
+   "status": "tested",
+   "area": "core"
+  },
+  {
    "rule": "R-SEARCH-1",
    "category": "http",
    "status": "tested",

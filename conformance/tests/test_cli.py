@@ -63,8 +63,8 @@ class Cli(unittest.TestCase):
         self.assertEqual(sum(line.startswith("PASS R-TEST-1") or line.startswith("PASS R-TEST-10") for line in out), 3)
         self.assertFalse(any(line.startswith("SKIP") for line in out))
         # Every coverage entry is tested (wave 4), so the run claims. The doubles run no rule test (NO_RULE_TESTS).
-        self.assertTrue(out[-2].startswith("coverage: 292 Test lines"), out[-2])
-        self.assertIn("(236 tested, 0 pending)", out[-2])
+        self.assertTrue(out[-2].startswith("coverage: 300 Test lines"), out[-2])
+        self.assertIn("(244 tested, 0 pending)", out[-2])
         self.assertRegex(out[-1], r"^CONFORMS to rookery contract \d+\.\d+\.\d+$")
         print("\n    " + "\n    ".join(out[:4] + ["..."] + out[-6:]))
 
@@ -132,7 +132,7 @@ class Cli(unittest.TestCase):
             shutil.copy(SPEC.behavior_path(), beh)
             code, out = cli(["--check-coverage", "--behavior", beh])
             self.assertEqual(code, 0, out)
-            self.assertTrue(out[0].startswith("coverage: 292 Test lines"), out)
+            self.assertTrue(out[0].startswith("coverage: 300 Test lines"), out)
             with open(beh, "a") as f:
                 f.write("\n**R-TEST-99** A new rule.\nTest: Something new.\n")
             code, out = cli(["--check-coverage", "--behavior", beh])
