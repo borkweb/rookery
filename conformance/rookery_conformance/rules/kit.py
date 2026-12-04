@@ -28,8 +28,13 @@ class Stop(Exception):
     """Ends a test early: what follows depends on an answer that was wrong. The reason is already a problem."""
 
 
+# The teams of the reset in the test preamble (spec/rules/behavior.md), the fixtures and server-node/testkit.mjs:
+# alpha is team a and beta team b; any other board's team is its name.
+TEAMS = {"alpha": "a", "beta": "b"}
+
+
 def board(name, grants=None, team=None):
-    return {"name": name, "title": name.title(), "team": team or name,
+    return {"name": name, "title": name.title(), "team": team or TEAMS.get(name, name),
             "grants": grants if grants is not None else {"*": ["read", "write", "claim", "resolve"], "dave": EVERY}}
 
 
