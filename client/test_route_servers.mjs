@@ -6,7 +6,7 @@ import test from 'node:test';
 import { errorBody, HANG, startFake } from './fakeserver.mjs';
 import { api, assertLocal, board, briefJson, mkRepo, newRook, outboxOps, resetBody, rk, serverOf, startServerNode, syncAsync, tokenEnv, write, writeAsync, writeRouting } from './testkit.mjs';
 
-const SHORT = { ROOKERY_NET_TIMEOUT_MS: '500' };
+const SHORT = { WAYSTONE_NET_TIMEOUT_MS: '500' };
 
 test('R-ROUTE-C9 one server down', async () => {
   const b = newRook();
@@ -16,7 +16,7 @@ test('R-ROUTE-C9 one server down', async () => {
     a.answer = () => HANG;
     a.metaAnswer = () => HANG;
     const config = (withA = true) => ({
-      servers: { a: { url: a.url, token: 'env:ROOKERY_TOKEN' }, b: { url: other.url, token: 'env:ROOKERY_TOKEN' } },
+      servers: { a: { url: a.url, token: 'env:WAYSTONE_TOKEN' }, b: { url: other.url, token: 'env:WAYSTONE_TOKEN' } },
       projects: [...(withA ? [{ remotes: ['git.example.test/org/a'], server: 'a', board: 'general' }] : []), { remotes: ['git.example.test/org/b'], server: 'b', board: 'general' }],
     });
     writeRouting(b, config());
@@ -67,7 +67,7 @@ test("R-ROUTE-C9 a write for one server sends nothing to another server's outbox
   const other = await startFake({ name: 'b' });
   try {
     writeRouting(b, {
-      servers: { a: { url: a.url, token: 'env:ROOKERY_TOKEN' }, b: { url: other.url, token: 'env:ROOKERY_TOKEN' } },
+      servers: { a: { url: a.url, token: 'env:WAYSTONE_TOKEN' }, b: { url: other.url, token: 'env:WAYSTONE_TOKEN' } },
       projects: [{ remotes: ['git.example.test/org/a'], server: 'a', board: 'general' }, { remotes: ['git.example.test/org/b'], server: 'b', board: 'general' }],
     });
     const ra = mkRepo(b, 'a', { origin: 'https://git.example.test/org/a.git' });
@@ -93,12 +93,12 @@ test('R-ROUTE-C9 sync asks two hanging servers before either time-out ends', asy
   const other = await startFake({ name: 'b' });
   try {
     writeRouting(b, {
-      servers: { a: { url: a.url, token: 'env:ROOKERY_TOKEN' }, b: { url: other.url, token: 'env:ROOKERY_TOKEN' } },
+      servers: { a: { url: a.url, token: 'env:WAYSTONE_TOKEN' }, b: { url: other.url, token: 'env:WAYSTONE_TOKEN' } },
       projects: [{ remotes: ['git.example.test/org/a'], server: 'a', board: 'general' }, { remotes: ['git.example.test/org/b'], server: 'b', board: 'general' }],
     });
     const ra = mkRepo(b, 'a', { origin: 'https://git.example.test/org/a.git' });
     const rb = mkRepo(b, 'b', { origin: 'https://git.example.test/org/b.git' });
-    const HOLD = { ROOKERY_NET_TIMEOUT_MS: '1000' };
+    const HOLD = { WAYSTONE_NET_TIMEOUT_MS: '1000' };
     for (const f of [a, other]) { f.answer = () => HANG; f.metaAnswer = () => HANG; }
     for (const [r, text] of [[ra, 'for a'], [rb, 'for b']]) {
       const w = await writeAsync(b, ['post', 'c9', text], HOLD, r);
@@ -121,7 +121,7 @@ test('R-ROUTE-C10 a URL change checks the name again', async () => {
   const f = await startFake({ name: 'example' });
   const g = await startFake({ name: 'other' });
   try {
-    const project = (url) => ({ servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
+    const project = (url) => ({ servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
     writeRouting(b, project(f.url));
     const r = mkRepo(b, 'web', { origin: 'https://git.example.test/org/web.git' });
     const first = await writeAsync(b, ['post', 'c10', 'to example'], {}, r);
@@ -139,7 +139,7 @@ test('R-ROUTE-C10 rename keeps the outbox', async () => {
   const b = newRook();
   const s = await startServerNode(b, { reset: resetBody({ serverName: 'acme.example', boards: [board('team-web')] }) });
   try {
-    const project = (name) => ({ servers: { [name]: { url: s.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: name, board: 'team-web' }] });
+    const project = (name) => ({ servers: { [name]: { url: s.url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: name, board: 'team-web' }] });
     writeRouting(b, project('acme'));
     const r = mkRepo(b, 'web', { origin: 'https://git.example.test/org/web.git' });
     const w = write(b, ['post', 'c10', 'to acme'], {}, r);
@@ -164,7 +164,7 @@ test('R-ROUTE-C10 rename keeps the outbox', async () => {
   const b2 = newRook();
   const f = await startFake({ name: 'local' });
   try {
-    writeRouting(b2, { servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
+    writeRouting(b2, { servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
     const r = mkRepo(b2, 'web', { origin: 'https://git.example.test/org/web.git' });
     const w = await writeAsync(b2, ['post', 'c10', 'to a server named local'], {}, r);
     assert.deepStrictEqual([w.result?.state, w.result?.reason], ['queued', 'name_mismatch'], w.err);

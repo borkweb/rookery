@@ -1,7 +1,7 @@
 // threadread.ts — one thread read, every page of it (contract 0.4.0, R-BOUND-3). A server splits a large thread into a
 // first page (the root, its task and the first replies and links) and continuations read with `after=<next>`, which
 // carry only `replies`, `links` and `next`. The thread screen follows `next` until it is absent and shows the thread
-// once it is whole. The local profile never pages, so against `rookery ui` this is one request.
+// once it is whole. The local profile never pages, so against `waystone ui` this is one request.
 //
 // The whole read, over all its pages, is held to 20 MiB, as client/lib/pull.mjs holds it. A read that stops early
 // returns what it has with `cut` set, and the screen says so: it never drops later replies in silence.

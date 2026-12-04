@@ -86,7 +86,7 @@ describe('a test-mode server', () => {
   test('R-VER-8, R-VER-14, R-TEST-4: a consistent range is accepted, and the reset answers under it', async () => {
     const r = await s.req('POST', '/test/reset', { token: CONTROL, version: '0.2.0', body: { ...RESET, contract: DEPRECATED } });
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get('rookery-contract-supported'), 'min=0.2.0, current=0.4.0, deprecated-below=0.3.0');
+    assert.equal(r.headers.get('waystone-contract-supported'), 'min=0.2.0, current=0.4.0, deprecated-below=0.3.0');
     assert.equal(r.headers.get('deprecation'), '@1796083200');
     assert.equal(r.headers.get('sunset'), 'Mon, 01 Mar 2027 00:00:00 GMT');
     assert.match(r.headers.get('link'), /rel="deprecation"/);
@@ -105,7 +105,7 @@ describe('a test-mode server', () => {
     assert.equal(cur.headers.get('sunset'), null);
     const plain = await s.reset();
     assert.equal(plain.headers.get('deprecation'), null);
-    assert.equal(plain.headers.get('rookery-contract-supported'), 'min=0.2.0, current=0.4.0');
+    assert.equal(plain.headers.get('waystone-contract-supported'), 'min=0.2.0, current=0.4.0');
   });
 
   test('R-TEST-5, R-TIME-4: freeze, advance, read and unfreeze the clock', async () => {
@@ -180,7 +180,7 @@ describe('a production start', () => {
         const b = await p.req('POST', '/no/such/path', { token, body: {} });
         assert.equal(a.status, b.status, `${path} ${token}`);
         assert.equal(a.body.reason, b.body.reason);
-        assert.equal(a.headers.get('rookery-contract-supported'), b.headers.get('rookery-contract-supported'));
+        assert.equal(a.headers.get('waystone-contract-supported'), b.headers.get('waystone-contract-supported'));
         assert.equal(a.status, token === PROBE ? 404 : 401);
         if (a.status === 401) assert.match(a.headers.get('www-authenticate'), /^Bearer/);
         else assert.equal(a.headers.get('www-authenticate'), null);
@@ -240,7 +240,7 @@ describe('start-up refusals (R-TEST-10), each a non-zero exit', () => {
     const db = new DatabaseSync(cfg.store);
     try {
       assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), STORE_VERSION);
-      assert.equal(db.prepare("SELECT value FROM store_meta WHERE key = 'test_marker'").get().value, 'rookery-server-node test store');
+      assert.equal(db.prepare("SELECT value FROM store_meta WHERE key = 'test_marker'").get().value, 'waystone-server-node test store');
     } finally {
       db.close();
     }

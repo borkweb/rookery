@@ -1,14 +1,14 @@
 {
-  "name": "rookery",
+  "name": "waystone",
   "version": "0.1.0",
   "description": "A local handoff ledger for coding agents: cards with proof, tasks with claims, and an inbox of what waits on the user.",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "repository": "github:borkweb/rookery",
+  "repository": "github:borkweb/waystone",
   "bin": {
-    "rookery": "client/rookery.mjs",
-    "rookery-mcp": "client/mcp.mjs"
+    "waystone": "client/waystone.mjs",
+    "waystone-mcp": "client/mcp.mjs"
   },
   "engines": {
     "node": ">=22.13"

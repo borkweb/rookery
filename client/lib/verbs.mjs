@@ -25,7 +25,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MSG = /^msg_[0-9a-z]+$/;
-const CLI = fileURLToPath(new URL('../rookery.mjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../waystone.mjs', import.meta.url));
 
 export const readText = (p) => {
   try { return readFileSync(p === '-' ? 0 : p, 'utf8'); } catch (e) { return usage(`cannot read ${p === '-' ? 'stdin' : p}: ${e.code ?? e.message}`); }
@@ -118,8 +118,8 @@ async function fileHidden(c, sha) {
 }
 
 // Review r2: another board, opened only to look for uses of a file. Read-only, so it never creates, migrates or
-// changes a file, even under ROOKERY_READONLY. A board that cannot be opened, is empty (version 0) or is newer than
-// this rookery gives null. A v1 board has no shared tables, so Store.shared() is false and nothing in it is hidden.
+// changes a file, even under WAYSTONE_READONLY. A board that cannot be opened, is empty (version 0) or is newer than
+// this waystone gives null. A v1 board has no shared tables, so Store.shared() is false and nothing in it is hidden.
 function openBoardRead(home, name) {
   const file = join(home, `${name}.db`);
   let db;
@@ -203,7 +203,7 @@ export const VERBS = {
   version: {
     summary: 'Print the CLI version, and with --json the store, contract and integration versions.', args: '', pos: [0, 0], noStore: true,
     run: () => versions(),
-    human: (r) => `rookery ${r.cli} (integration ${r.integration}, store ${r.store}, contract ${r.contract ?? 'none'})`,
+    human: (r) => `waystone ${r.cli} (integration ${r.integration}, store ${r.store}, contract ${r.contract ?? 'none'})`,
   },
 
   ui: {
@@ -256,7 +256,7 @@ export const VERBS = {
     run: (c) => T.listTasks(c.ctx, { channel: c.pos[0], states: c.o.state?.split(','), forProfile: c.o.for, repo: c.o.repo ? slugOf(c) : undefined }),
     human: (r) => {
       // R20: a list stops at 500 tasks; say so, once, on stderr.
-      if (r.more) process.stderr.write(`rookery: the list stopped at ${T.MAX_LIST} tasks; narrow it with a channel, --state or --for\n`);
+      if (r.more) process.stderr.write(`waystone: the list stopped at ${T.MAX_LIST} tasks; narrow it with a channel, --state or --for\n`);
       return r.tasks.map(({ message: m, task }) => `${task.state} ${m.id} ${m.channel} ${cut(m.text.split('\n')[0], 80)}`).join('\n');
     },
   },
@@ -271,7 +271,7 @@ export const VERBS = {
         claim: !!c.o.claim, lease: lease(c.o), requireVerified: !!c.o['require-verified'], idem: c.o['idempotency-key'], ...(sharedFields(c.o) ?? {}),
       });
       // R-SHARE-2: a shared create from a root that is already a single task returns that task. Say so, as a routed write does.
-      if (r.notShared) process.stderr.write(`rookery: ${r.message.id} was already a single task; it is not shared\n`);
+      if (r.notShared) process.stderr.write(`waystone: ${r.message.id} was already a single task; it is not shared\n`);
       return r;
     },
     human: (r) => (r.epoch ? `${r.message.id}\nclaimed ${r.message.id} epoch ${r.epoch} until ${r.until}` : r.message.id),
@@ -450,7 +450,7 @@ export const VERBS = {
   },
 
   link: {
-    summary: 'Symlink rookery into a directory on PATH (default ~/.local/bin). Run it again if the checkout moves.', args: '[--dir d]', pos: [0, 0], vals: ['dir'], noStore: true,
+    summary: 'Symlink waystone into a directory on PATH (default ~/.local/bin). Run it again if the checkout moves.', args: '[--dir d]', pos: [0, 0], vals: ['dir'], noStore: true,
     run: (c) => link(c),
     human: (r) => `linked ${r.link} -> ${r.target}${r.replaced ? ` (was ${r.replaced})` : ''}`,
   },
@@ -459,13 +459,13 @@ delete VERBS.schemas;
 
 function link(c) {
   const dir = resolve(c.o.dir ?? join(c.env.HOME ?? '', '.local', 'bin'));
-  const path = join(dir, 'rookery');
+  const path = join(dir, 'waystone');
   mkdirSync(dir, { recursive: true });
   let replaced = null;
   let st = null;
   try { st = lstatSync(path); } catch { /* nothing there */ }
   if (st) {
-    if (!st.isSymbolicLink() || basename(readlinkSync(path)) !== 'rookery.mjs') fail('link_exists', `${path} exists and is not a rookery link`, path);
+    if (!st.isSymbolicLink() || basename(readlinkSync(path)) !== 'waystone.mjs') fail('link_exists', `${path} exists and is not a waystone link`, path);
     replaced = readlinkSync(path);
     rmSync(path);
   }

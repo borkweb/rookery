@@ -1,4 +1,4 @@
-// test_proof.mjs — the proof rules: what counts, what rookery verifies, and that commands run outside every transaction.
+// test_proof.mjs — the proof rules: what counts, what waystone verifies, and that commands run outside every transaction.
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -38,7 +38,7 @@ test('a failing command fails complete and a done card with proof_failed, and a 
   assert.equal(kept.json().message.blocks[0].data.proof[0].exitCode, 2);
 });
 
-test('a caller never sets verified; rookery verifies only what it ran, copied or hashed', async () => {
+test('a caller never sets verified; waystone verifies only what it ran, copied or hashed', async () => {
   const b = newRook();
   const file = join(b.root, 'report.txt');
   writeFileSync(file, 'report body');
@@ -51,10 +51,10 @@ test('a caller never sets verified; rookery verifies only what it ran, copied or
   assert.equal(reply.blocks[0].data.verified, false);
 
   // MCP: a command item is unverified; a file item with an absolute path is copied, hashed and verified
-  const make = (n) => call(n, 'rookery_tasks', { op: 'create', channel: 'ci', text: `mcp task ${n}`, claim: true });
+  const make = (n) => call(n, 'waystone_tasks', { op: 'create', channel: 'ci', text: `mcp task ${n}`, claim: true });
   const tasks = await mcpSession(b, [INIT(), make(2), make(3), make(4), make(5)]);
   const [t1, t2, t3, t4] = tasks.replies.slice(1).map((r) => toolJson(r).message.id);
-  const done = (n, id, p) => call(n, 'rookery_tasks', { op: 'complete', id, proof: [p] });
+  const done = (n, id, p) => call(n, 'waystone_tasks', { op: 'complete', id, proof: [p] });
   const mcp = await mcpSession(b, [
     INIT(),
     done(2, t1, { kind: 'command', summary: 's', command: 'x', exitCode: 0, verified: true }),
@@ -71,7 +71,7 @@ test('a caller never sets verified; rookery verifies only what it ran, copied or
   assert.deepEqual([stored.kind, stored.verified, stored.file.sha256, stored.file.size], ['file', true, digest, 11]);
 });
 
-test('--require-verified needs a command that rookery ran: a file alone is proof_unverified', () => {
+test('--require-verified needs a command that waystone ran: a file alone is proof_unverified', () => {
   const b = newRook();
   const file = join(b.root, 'shot.txt');
   writeFileSync(file, 'x');
@@ -81,14 +81,14 @@ test('--require-verified needs a command that rookery ran: a file alone is proof
   assert.equal(rk(b, ['tasks', 'complete', id, '--proof-file', file, '--run', 'true']).code, 0);
 });
 
-test('a raw post or reply with a rookery-* schema fails with reserved_schema through the CLI and MCP', async () => {
+test('a raw post or reply with a waystone-* schema fails with reserved_schema through the CLI and MCP', async () => {
   const b = newRook();
   const id = rk(b, ['post', 'c/x', 'root']).out.trim();
   const data = JSON.stringify({ kind: 'note', summary: 's' });
-  for (const args of [['post', 'c/x', data, '--schema', 'rookery-proof@1'], ['reply', id, data, '--schema', 'rookery-handoff@1']]) {
+  for (const args of [['post', 'c/x', data, '--schema', 'waystone-proof@1'], ['reply', id, data, '--schema', 'waystone-handoff@1']]) {
     assert.equal(rk(b, [...args, '--json']).errJson().reason, 'reserved_schema', args[0]);
   }
-  const mcp = await mcpSession(b, [INIT(), call(2, 'rookery_post', { channel: 'c/x', blocks: [{ schema: 'rookery-proof@1', data: { kind: 'note', summary: 's' } }] })]);
+  const mcp = await mcpSession(b, [INIT(), call(2, 'waystone_post', { channel: 'c/x', blocks: [{ schema: 'waystone-proof@1', data: { kind: 'note', summary: 's' } }] })]);
   assert.match(mcp.replies[1].result.content[0].text, /^reserved_schema:/);
   assert.equal(rk(b, ['read', 'c/x', '--json']).json().threads.length, 1);
 });
@@ -103,7 +103,7 @@ test('--run runs outside every transaction: another process posts while the comm
   for (let i = 0; i < 100 && !existsSync(started); i++) await sleep(50);
   assert.ok(existsSync(started), 'the command is running');
   const t0 = Date.now();
-  const during = rk(b, ['post', 'c/x', 'posted during the run'], { ROOKERY_PROFILE: 'other' });
+  const during = rk(b, ['post', 'c/x', 'posted during the run'], { WAYSTONE_PROFILE: 'other' });
   assert.equal(during.code, 0, during.err);
   assert.ok(Date.now() - t0 < 4000, 'the post did not wait for the command');
   writeFileSync(release, '');

@@ -1,5 +1,5 @@
 // eventlog.mjs — one server-wide event order for the local profile (contract R-EVT-2, DEFAULT D-9). Each board file numbers
-// its own events. `rookery ui` puts every event of every board in one list, in the order it first sees them: the events
+// its own events. `waystone ui` puts every event of every board in one list, in the order it first sees them: the events
 // already in the store at start are merged by time (then board name, then board cursor), and each later batch the same way,
 // always after everything seen before. A position never moves, so a reader never sees an earlier event appear later
 // (R-EVT-3). A cursor names a position in this list and the process that made it: `<start id>.<position>`. A cursor of
@@ -59,7 +59,7 @@ export class EventLog {
   parse(cursor) {
     if (cursor === undefined || cursor === null) return 0;
     const m = CURSOR_RE.exec(String(cursor));
-    if (!m || m[1] !== this.start || Number(m[2]) > this.ingest()) fail('usage', `the cursor ${JSON.stringify(String(cursor).slice(0, 40))} was not issued by this rookery ui`, 'read the boards again and continue from the cursor of that read');
+    if (!m || m[1] !== this.start || Number(m[2]) > this.ingest()) fail('usage', `the cursor ${JSON.stringify(String(cursor).slice(0, 40))} was not issued by this waystone ui`, 'read the boards again and continue from the cursor of that read');
     return Number(m[2]);
   }
 

@@ -1,6 +1,6 @@
 // bounds_mcp.mjs — the resource bounds of the MCP endpoint, timed at full size (the B4/B5 brief's first ruling; see
 // the README, "Resource bounds (B5)"): the request size, the sessions of one person, the fan-out of one tool call, the
-// waits that rookery_events holds, and the card read of rookery_brief. As in bounds_tasks.mjs, no assertion is a fixed
+// waits that waystone_events holds, and the card read of waystone_brief. As in bounds_tasks.mjs, no assertion is a fixed
 // number of milliseconds, except a hang guard of 5 s:
 //   - each timed case is the median of 3 runs, set against a baseline in the same run, the median of 5 runs of the
 //     same request at a tenth of the size, within the growth it expects;
@@ -90,7 +90,7 @@ before(async () => {
     assert.match(refusedPlans[2], /SEARCH mcp_prefixes USING COVERING INDEX mcp_prefixes_opened/, refusedPlans[2]);
     const { callTool } = await import('./lib/tools.mjs');
     st.trace = [];
-    await callTool({ app: s.app, person: 'alice', session: { agent: 'mcp:plan:00000000' } }, 'rookery_brief', { board: 'alpha', repo: 'big' });
+    await callTool({ app: s.app, person: 'alice', session: { agent: 'mcp:plan:00000000' } }, 'waystone_brief', { board: 'alpha', repo: 'big' });
     const trace = st.trace;
     st.trace = null;
     const cardSql = trace.filter(([sql]) => /message_labels l WHERE l.kv/.test(sql));
@@ -149,7 +149,7 @@ const initBody = rpcBody('initialize', { protocolVersion: '2025-06-18', capabili
 describe('the bounds of the MCP endpoint', () => {
   test(`request size: a body of ${MAX_JSON_BYTES} bytes is read and answered; one byte more is 413 request_too_large`, async () => {
     const sid = await m.init('alice');
-    const at = JSON.stringify(rpcBody('tools/call', { name: 'rookery_post', arguments: { board: 'alpha', channel: 'size/x', text: '' } }));
+    const at = JSON.stringify(rpcBody('tools/call', { name: 'waystone_post', arguments: { board: 'alpha', channel: 'size/x', text: '' } }));
     const pad = (n) => at.replace('"text":""', `"text":"${'x'.repeat(n - at.length)}"`);
     const fits = await beside(() => m.rpc('alice', sid, undefined, { raw: pad(MAX_JSON_BYTES) }), `a tools/call of ${MAX_JSON_BYTES} bytes`);
     assert.equal(fits.status, 200);
@@ -203,7 +203,7 @@ describe('the bounds of the MCP endpoint', () => {
     const sid = await m.init('bob');
     const item = (i, size = 64) => ({ kind: 'file', contentBase64: Buffer.alloc(size, i + 1).toString('base64'), name: `f${i}.txt` });
     const url = (i) => ({ kind: 'url', url: `https://ci.example.test/${i}` });
-    const card = (proof) => m.tool('bob', sid, 'rookery_card', { board: 'alpha', channel: 'cards/x', status: 'done', asked: 'a', did: 'd', proof });
+    const card = (proof) => m.tool('bob', sid, 'waystone_card', { board: 'alpha', channel: 'cards/x', status: 'done', asked: 'a', did: 'd', proof });
     const files = async (items) => {
       let n = 0;
       for (const it of items) n += (await srv.req('HEAD', `/files/${createHash('sha256').update(Buffer.from(it.contentBase64, 'base64')).digest('hex')}`, { person: 'bob' })).status === 200 ? 1 : 0;
@@ -222,37 +222,37 @@ describe('the bounds of the MCP endpoint', () => {
     const most = (await srv.req('GET', '/meta', { version: null })).body.limits.maxInlineFileBytes;
     const fit = Math.min(MAX_ATTACHMENTS, Math.floor((MAX_JSON_BYTES - 4096) / (Math.ceil(most / 3) * 4 + 64)));
     const big = Array.from({ length: fit }, (_, i) => item(100 + i, most));
-    const body = rpcBody('tools/call', { name: 'rookery_card', arguments: { board: 'alpha', channel: 'cards/x', status: 'done', asked: 'a', did: 'd', proof: big } });
+    const body = rpcBody('tools/call', { name: 'waystone_card', arguments: { board: 'alpha', channel: 'cards/x', status: 'done', asked: 'a', did: 'd', proof: big } });
     const r = await beside(() => m.rpc('bob', sid, body), `a card with ${fit} inline files of ${most} bytes`);
     assert.equal(r.status, 200);
     assert.equal(r.body.result.isError, false, r.body.result.content[0].text);
     assert.ok(r.metaMs < r.ms / 2, `GET /meta took ${r.metaMs} ms beside a call of ${r.ms} ms`);
   });
 
-  test(`waits: rookery_events with wait counts against the ${MAX_WAITS_PER_PERSON} open long-polls of a person, shared with GET /events`, async () => {
+  test(`waits: waystone_events with wait counts against the ${MAX_WAITS_PER_PERSON} open long-polls of a person, shared with GET /events`, async () => {
     const sid = await m.init('carol');
     const headOf = async () => (await srv.req('GET', '/events/head', { person: 'carol' })).body.cursor;
     const after_ = await headOf();
     const ctl = new AbortController();
     const held = Array.from({ length: MAX_WAITS_PER_PERSON }, (_, i) => srv.req('POST', '/mcp', {
       version: null, person: 'carol', signal: ctl.signal, headers: { 'Mcp-Session-Id': sid },
-      body: rpcBody('tools/call', { name: 'rookery_events', arguments: { boards: ['beta'], after: after_, wait: 3000 } }, i + 1),
+      body: rpcBody('tools/call', { name: 'waystone_events', arguments: { boards: ['beta'], after: after_, wait: 3000 } }, i + 1),
     }).catch(() => null));
     await sleep(300);
-    const over = await beside(() => m.tool('carol', sid, 'rookery_events', { boards: ['beta'], after: after_, wait: 3000 }), `rookery_events past ${MAX_WAITS_PER_PERSON} waits`);
+    const over = await beside(() => m.tool('carol', sid, 'waystone_events', { boards: ['beta'], after: after_, wait: 3000 }), `waystone_events past ${MAX_WAITS_PER_PERSON} waits`);
     assert.match(over.text, /^rate_limited: /);
     const http = await srv.req('GET', `/events?boards=beta&after=${after_}&wait=1000`, { person: 'carol' });
     assert.deepEqual([http.status, http.body.reason], [429, 'rate_limited'], 'GET /events shares the count');
-    assert.equal((await m.tool('carol', sid, 'rookery_events', { boards: ['beta'], after: after_ })).isError, false, 'a pull without wait is not counted');
+    assert.equal((await m.tool('carol', sid, 'waystone_events', { boards: ['beta'], after: after_ })).isError, false, 'a pull without wait is not counted');
     const done = await Promise.all(held);
     ctl.abort();
     assert.ok(done.every((r) => r?.status === 200), 'each held call answered after its wait');
-    assert.equal((await m.tool('carol', sid, 'rookery_events', { boards: ['beta'], after: after_, wait: 1 })).isError, false, 'the waits were released');
+    assert.equal((await m.tool('carol', sid, 'waystone_events', { boards: ['beta'], after: after_, wait: 1 })).isError, false, 'the waits were released');
   });
 
   test(`the brief's cards: it reads at most the newest ${BRIEF_CARD_SCAN} messages of the repo, so over ${BIG} it costs at most 3 times over ${BIG / 10}, and says what it did not read`, async () => {
     const sid = await m.init('alice');
-    const brief = (repo) => () => m.rpc('alice', sid, rpcBody('tools/call', { name: 'rookery_brief', arguments: { board: 'alpha', repo } }));
+    const brief = (repo) => () => m.rpc('alice', sid, rpcBody('tools/call', { name: 'waystone_brief', arguments: { board: 'alpha', repo } }));
     const tiny = JSON.parse((await brief('tiny')()).body.result.content[0].text);
     assert.equal(tiny.cards.length, 5, 'under the scan, the cards are listed');
     assert.deepEqual(tiny.warnings, []);

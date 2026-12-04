@@ -11,20 +11,20 @@ export const MESSAGE_ID_RE = /^msg_[0-9a-z]{8,64}$/;
 const isUser = (ctx) => ctx.actor === 'user';
 // Edit and delete: the author or user; a source card only by its own source actor (contract R-SOURCE-4).
 function assertMayChange(ctx, row, id) {
-  const source = jparse(row.labels, {})['rookery.source'];
-  if (source && row.by !== ctx.actor) fail('message_not_owned', `${id} is mirrored by the source ${source}; only ${row.by} edits or deletes it`, `run it as the source: rookery edit ${id} <text> --source ${source}, or rookery delete ${id} --source ${source}`);
+  const source = jparse(row.labels, {})['waystone.source'];
+  if (source && row.by !== ctx.actor) fail('message_not_owned', `${id} is mirrored by the source ${source}; only ${row.by} edits or deletes it`, `run it as the source: waystone edit ${id} <text> --source ${source}, or waystone delete ${id} --source ${source}`);
   if (row.by !== ctx.actor && !isUser(ctx)) fail('message_not_owned', `${id} was written by ${row.by}`, 'only the author or user can edit or delete a message');
 }
 const notDeleted = (row) => { if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes'); return row; };
 
 export const blockSummary = (b) => `${b.schema}@${b.version}: ${headChars(JSON.stringify(b.data), 160)}`;
 
-// Raw blocks from a caller: [{ schema: 'name@v', data }]. A rookery-* schema is reserved (C6e). The blocks of one write
+// Raw blocks from a caller: [{ schema: 'name@v', data }]. A waystone-* schema is reserved (C6e). The blocks of one write
 // share one match budget, as on a server (R-SCHEMA-7; see iregexp.mjs).
 export function userBlocks(store, raw, budget = matchBudget()) {
   return (raw ?? []).map((b) => {
     const { name, version } = parseSchemaRef(b.schema);
-    if (isReservedName(name)) fail('reserved_schema', `${name} is reserved`, 'only card and tasks complete write rookery- blocks');
+    if (isReservedName(name)) fail('reserved_schema', `${name} is reserved`, 'only card and tasks complete write waystone- blocks');
     const schema = needSchema(store, b.schema);
     checkBlockData(schema, b.data, budget);
     return { schema: name, version, data: b.data };
@@ -49,7 +49,7 @@ const replayOf = (ctx, row) => {
   return { message: messageOf(ctx, row), cursor: Number(c?.c ?? lastCursor(ctx.store)), replayed: true };
 };
 
-// post (channel) and reply (replyTo id). labels: user labels. internalLabels: rookery.* / board.* set by rookery. id: a proposed
+// post (channel) and reply (replyTo id). labels: user labels. internalLabels: waystone.* / board.* set by waystone. id: a proposed
 // message id (contract R-ID-2): used when free, else message_exists, unless the idempotency key replays the write that used it.
 export function createMessage(ctx, o) {
   const text = checkText(o.text);
@@ -100,7 +100,7 @@ export function deleteMessage(ctx, id, { ifRevision } = {}) {
     assertMayChange(ctx, row, id);
     if (ifRevision !== undefined && Number(ifRevision) !== row.revision) fail('revision_conflict', `${id} is at revision ${row.revision}, not ${ifRevision}`, 'read it again and retry');
     ctx.store.run("UPDATE messages SET text = '', blocks = '[]', attachments = '[]', revision = revision + 1, deleted = 1 WHERE id = ?", id);
-    applyLabels(ctx, id, { 'rookery.deleted': 'true', 'rookery.inbox': 'done' });
+    applyLabels(ctx, id, { 'waystone.deleted': 'true', 'waystone.inbox': 'done' });
     emit(ctx, 'message.deleted', { row: messageRow(ctx.store, id) });
     cancelTaskRow(ctx, id, 'the task message was deleted');
     return { message: messageOf(ctx, messageRow(ctx.store, id)), cursor: ctx.cursor };

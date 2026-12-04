@@ -1,5 +1,5 @@
 // test_shared_local.mjs — shared tasks on a local board (follow-ups Part C, lane S): the L criteria of the Part C spec
-// review and its mutants, against the local engine in process, the profile that `rookery ui` serves, and processes that
+// review and its mutants, against the local engine in process, the profile that `waystone ui` serves, and processes that
 // race on one store. Rules R-SHARE-1 to R-SHARE-16 with the D-112 caps, and the rulings R1 to R23 of the follow-ups.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -19,7 +19,7 @@ import { env, HERE, newRook, uiRequest } from './testkit.mjs';
 let clockMs = Date.parse('2026-12-03T10:00:00Z');
 async function board(board = 'general') {
   const b = newRook();
-  const e = env(b, { ROOKERY_PROFILE: undefined });
+  const e = env(b, { WAYSTONE_PROFILE: undefined });
   const store = await openStore({ env: e, board, ensure: true });
   const as = (actor) => { const c = makeCtx({ store, env: e, actor }); c.now = () => clockMs; return c; };
   return { b, e, store, as };
@@ -323,7 +323,7 @@ test('L1 L4: a v1 store reads as single tasks unmigrated and migrates on the fir
   const readsBefore = reads();
   assert.equal(s2.userVersion(), 1);
   JSON.stringify(M.readChannel(c, 'work'));
-  sweepExpired(makeCtx({ store: s2, env: { ...e, ROOKERY_READONLY: '1' }, actor: 'alice' }));
+  sweepExpired(makeCtx({ store: s2, env: { ...e, WAYSTONE_READONLY: '1' }, actor: 'alice' }));
   assert.equal(s2.userVersion(), 1);
   M.createMessage(c, { channel: 'x', text: 'first write' });
   assert.equal(s2.userVersion(), 2);
@@ -452,7 +452,7 @@ let b; let e; let store; let ui; const s = {};
 const as = (actor) => makeCtx({ store, env: e, actor });
 before(async () => {
   b = newRook();
-  e = env(b, { ROOKERY_PROFILE: undefined });
+  e = env(b, { WAYSTONE_PROFILE: undefined });
   store = await openStore({ env: e });
   s.blind = T.createTask(as('owner'), { channel: 'work', text: 'blind', participation: 'shared', blind: true, labels: { area: 'x' } }).message.id;
   const j = T.joinTask(as('claude:x'), s.blind);
@@ -563,8 +563,8 @@ test('L23 R18 a file that only hidden replies use is 404 and proof_missing_file 
 
 test('L4 R17 a read-only sweep writes nothing, and reads still show the lapse', async () => {
   const later = Date.now() + 5000;
-  const e2 = { ...e, ROOKERY_NOW: String(later) };
-  const ro = makeCtx({ store, env: { ...e2, ROOKERY_READONLY: '1' }, actor: 'user' });
+  const e2 = { ...e, WAYSTONE_NOW: String(later) };
+  const ro = makeCtx({ store, env: { ...e2, WAYSTONE_READONLY: '1' }, actor: 'user' });
   const fresh = T.createTask(as('owner'), { channel: 'work', text: 'ro', participation: 'shared' }).message.id;
   T.joinTask(as('claude:ro'), fresh, { lease: 1000 });
   const n = Number(store.get('SELECT MAX(cursor) AS c FROM events').c);
@@ -585,7 +585,7 @@ const { makeCtx } = await import(process.env.RK_LIB + '/model.mjs');
 const T = await import(process.env.RK_LIB + '/tasks.mjs');
 const M = await import(process.env.RK_LIB + '/messages.mjs');
 const [op, home, id, actor] = process.argv.slice(1);
-const env = { ...process.env, ROOKERY_HOME: home };
+const env = { ...process.env, WAYSTONE_HOME: home };
 try {
   const store = await openStore({ env });
   const ctx = makeCtx({ store, env, actor });
@@ -607,9 +607,9 @@ const runOne = (op, home, id, actor, extra = {}) => new Promise((done) => {
 });
 async function setup() {
   const b = newRook();
-  const e = env(b, { ROOKERY_PROFILE: undefined });
+  const e = env(b, { WAYSTONE_PROFILE: undefined });
   const store = await openStore({ env: e });
-  return { e, store, home: e.ROOKERY_HOME ?? b.rk, as: (a) => makeCtx({ store, env: e, actor: a }) };
+  return { e, store, home: e.WAYSTONE_HOME ?? b.rk, as: (a) => makeCtx({ store, env: e, actor: a }) };
 }
 
 test('L24 join race: max 3, 16 joiners, 10 rounds', async () => {
@@ -644,7 +644,7 @@ test('L26 one lapse, one record across 16 writers', async () => {
     T.joinTask(as('bob'), id, { lease: 1000 });
     T.joinTask(as('carl'), id, { lease: 1000 });
     const later = String(Date.now() + 5000 * (round + 1));
-    const res = await Promise.all(Array.from({ length: 16 }, (_, i) => runOne('post', home, id, `w${i}`, { ROOKERY_NOW: later })));
+    const res = await Promise.all(Array.from({ length: 16 }, (_, i) => runOne('post', home, id, `w${i}`, { WAYSTONE_NOW: later })));
     assert.ok(res.every((r) => r.ok), JSON.stringify(res));
     assert.equal(store.get("SELECT COUNT(*) AS n FROM events WHERE type = 'task.expired' AND message_id = ?", id).n, 2);
   }
@@ -659,7 +659,7 @@ test('L2 migration race: eight processes write a v1 store at once', async () => 
   store.close();
   const res = await Promise.all(Array.from({ length: 8 }, (_, i) => runOne(i % 2 ? 'post' : 'read', home, '-', `p${i}`)));
   assert.ok(res.every((r) => r.ok), JSON.stringify(res));
-  const s2 = await openStore({ env: { ...process.env, ROOKERY_HOME: home } });
+  const s2 = await openStore({ env: { ...process.env, WAYSTONE_HOME: home } });
   assert.equal(s2.userVersion(), 2);
   s2.close();
 });

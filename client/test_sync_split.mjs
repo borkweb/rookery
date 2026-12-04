@@ -129,8 +129,8 @@ test('W4 a write that splits goes on until every op of the oversized batch has a
   try {
     await queuePosts(b, f, r, ['a', 'b', 'c']);
     f.clear();
-    // A day later by the rookery clock, the cached meta (without batch) is stale, so the write reads meta again.
-    const later = { ROOKERY_NOW: new Date(Date.now() + 25 * 3_600_000).toISOString(), ROOKERY_JITTER: '0' };
+    // A day later by the waystone clock, the cached meta (without batch) is stale, so the write reads meta again.
+    const later = { WAYSTONE_NOW: new Date(Date.now() + 25 * 3_600_000).toISOString(), WAYSTONE_JITTER: '0' };
     const w = await writeAsync(b, ['post', 'c', 'huge'], later, r);
     assert.equal(w.code, 0, w.err);
     assert.deepEqual(textsOf(f), [['a', 'b', 'c', 'huge'], ['a', 'b'], ['c', 'huge'], ['c'], ['huge']]);

@@ -62,7 +62,7 @@ class Refusals(unittest.TestCase):
                 with open(path, "w") as f:
                     json.dump(fx, f)
                 paths = [p for p in SPEC.fixture_paths() if not p.endswith("/post.json")] + [path]
-                with mock.patch("rookery_conformance.spec.Spec.fixture_paths", lambda self: paths):
+                with mock.patch("waystone_conformance.spec.Spec.fixture_paths", lambda self: paths):
                     code, out = cli(["--base-url", d.url, "--fixtures-only"])
         finally:
             d.close()

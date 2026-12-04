@@ -42,7 +42,7 @@ export const messageRow = (store, id) => store.get('SELECT * FROM messages WHERE
 export function needMessage(ctx, id) {
   const found = typeof id === 'string' ? messageRow(ctx.store, id) : null;
   const row = found && found.re && hiddenFor(ctx.store, found.id, ctx.actor) ? null : found;
-  if (!row) fail('message_not_found', `no message ${JSON.stringify(String(id).slice(0, 60))}`, 'ids look like msg_...; list a channel with rookery read <channel>');
+  if (!row) fail('message_not_found', `no message ${JSON.stringify(String(id).slice(0, 60))}`, 'ids look like msg_...; list a channel with waystone read <channel>');
   return row;
 }
 
@@ -70,14 +70,14 @@ export const eventOf = (r, ctx = null) => {
   return e;
 };
 
-// The one rule for who may change a label on an existing message. A source card (rookery.source=<name>) belongs to the
-// outside tool that mirrors it, so only its actor source:<name> changes its caller labels. rookery's own reserved labels
-// (rookery.*, board.*) are set by rookery itself on paths that check their own rules (delete, the close of a source card).
+// The one rule for who may change a label on an existing message. A source card (waystone.source=<name>) belongs to the
+// outside tool that mirrors it, so only its actor source:<name> changes its caller labels. waystone's own reserved labels
+// (waystone.*, board.*) are set by waystone itself on paths that check their own rules (delete, the close of a source card).
 // Every path that sets or removes a label on an existing message reaches this through applyLabels; the table test in
 // test_inbox.mjs ("no write path lets another actor change a source card's labels") walks them all.
-const RESERVED = /^(rookery|board)\./;
+const RESERVED = /^(waystone|board)\./;
 export function assertLabelWritable(ctx, existing, keys) {
-  const source = existing['rookery.source'];
+  const source = existing['waystone.source'];
   if (source && ctx.actor !== `source:${source}` && keys.some((k) => !RESERVED.test(k))) {
     fail('message_not_owned', `this card is mirrored by the source ${source}; only source:${source} changes its labels`, `answer it in ${source}, which closes this card`);
   }
@@ -160,7 +160,7 @@ function recordLapses(ctx) {
 }
 
 // The sweep of a process that reads and waits (wait, watch, the profile's waiting pull): records the lapses in a
-// transaction of its own, only when the probe finds one. With ROOKERY_READONLY set it writes nothing (ruling R17); the
+// transaction of its own, only when the probe finds one. With WAYSTONE_READONLY set it writes nothing (ruling R17); the
 // reads still show each lapse.
 export function sweepExpired(ctx) {
   if (readOnly(ctx.env ?? {})) return 0;

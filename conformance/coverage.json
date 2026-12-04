@@ -1106,7 +1106,7 @@
   },
   {
    "rule": "R-SOURCE-7",
-   "part": "client: rookery inbox --json",
+   "part": "client: waystone inbox --json",
    "category": "client"
   },
   {

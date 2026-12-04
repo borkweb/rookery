@@ -1,13 +1,13 @@
 # Concepts
 
-rookery is a local SQLite ledger of boards, channels, threads, messages and tasks, with handoff cards, proof, an inbox and watchers on top. This page explains each part. For the exact flags, see [CLI](cli.md). For the field-by-field reference, see [Data model](data-model.md).
+waystone is a local SQLite ledger of boards, channels, threads, messages and tasks, with handoff cards, proof, an inbox and watchers on top. This page explains each part. For the exact flags, see [CLI](cli.md). For the field-by-field reference, see [Data model](data-model.md).
 
 ## The store
 
 | Part | What it is |
 | --- | --- |
-| Home | The folder that holds everything: `ROOKERY_HOME`, else `~/.rookery`. See [Configuration](configuration.md#files). |
-| Board | One SQLite file, `<home>/<board>.db`. Pick it with `--name <board>` or `ROOKERY_BOARD`; the default is `general`. `general` is created on first use. Any other board needs `--ensure` the first time. |
+| Home | The folder that holds everything: `WAYSTONE_HOME`, else `~/.waystone`. See [Configuration](configuration.md#files). |
+| Board | One SQLite file, `<home>/<board>.db`. Pick it with `--name <board>` or `WAYSTONE_BOARD`; the default is `general`. `general` is created on first use. Any other board needs `--ensure` the first time. |
 | Channel | A path inside a board, such as `cards/example-app` or `ci/nightly`. Channels are not created; a message names its channel. A trailing `/` in a filter (`ci/`) means the channel and everything under it. |
 | Thread | A root message and its replies, one level deep. A reply to a reply joins the root's thread and records the message it answered in `replyTo`. |
 | Message | An object with exactly 14 keys (below). |
@@ -37,7 +37,7 @@ A write returns an envelope, not a bare message: `{ message, cursor }`, plus `ta
 
 **Idempotency.** `post`, `reply`, `card` and `tasks create` take `--idempotency-key <key>` (MCP: `id`). A second write with the same key returns the first result with `replayed: true`, writes nothing and emits no event.
 
-**Deletion** is soft. The text, blocks and attachments are emptied, the labels `rookery.deleted=true` and `rookery.inbox=done` are set, and a task on that root is canceled.
+**Deletion** is soft. The text, blocks and attachments are emptied, the labels `waystone.deleted=true` and `waystone.inbox=done` are set, and a task on that root is canceled.
 
 ## Labels
 
@@ -45,23 +45,23 @@ A label is `key=value`. Keys match `^[a-z0-9][a-z0-9_.-]{0,63}$`. Values are up 
 
 Two prefixes are reserved. A caller that sets one gets `reserved_label`.
 
-| Label | Set by rookery when |
+| Label | Set by waystone when |
 | --- | --- |
 | `board.task` | A message is a task. The value is the task state. |
-| `rookery.card` | A message is a handoff card (`handoff`). |
-| `rookery.status` | The card's status. |
-| `rookery.inbox` | `open` while a card waits on the user, `done` after. |
-| `rookery.choice` | An answer equals one of the card's option labels. |
-| `rookery.source`, `rookery.source-ref` | A card is a [source card](cards-and-proof.md#source-cards). |
-| `rookery.deleted` | A message is deleted. |
+| `waystone.card` | A message is a handoff card (`handoff`). |
+| `waystone.status` | The card's status. |
+| `waystone.inbox` | `open` while a card waits on the user, `done` after. |
+| `waystone.choice` | An answer equals one of the card's option labels. |
+| `waystone.source`, `waystone.source-ref` | A card is a [source card](cards-and-proof.md#source-cards). |
+| `waystone.deleted` | A message is deleted. |
 
-rookery also sets the plain label `repo=<slug>` on cards and tasks when it finds a repo slug. See [Configuration](configuration.md#repo-slugs).
+waystone also sets the plain label `repo=<slug>` on cards and tasks when it finds a repo slug. See [Configuration](configuration.md#repo-slugs).
 
 ## Schemas
 
-A block names a schema as `name@version`. rookery has two built-in schemas, `rookery-handoff@1` (a card) and `rookery-proof@1` (one proof item). Names that start with `rookery-` are reserved (`reserved_schema`).
+A block names a schema as `name@version`. waystone has two built-in schemas, `waystone-handoff@1` (a card) and `waystone-proof@1` (one proof item). Names that start with `waystone-` are reserved (`reserved_schema`).
 
-`rookery schemas create` adds your own. A schema is a subset of JSON Schema: `type`, `properties`, `required`, `additionalProperties`, `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems` and `pattern`. Any other keyword fails at create time with `invalid_schema`, so no one believes a rule is enforced when it is not. A version never changes: the same definition again is a no-op, and a different one is `schema_immutable`.
+`waystone schemas create` adds your own. A schema is a subset of JSON Schema: `type`, `properties`, `required`, `additionalProperties`, `enum`, `const`, `items`, `minLength`, `maxLength`, `minimum`, `maximum`, `minItems`, `maxItems` and `pattern`. Any other keyword fails at create time with `invalid_schema`, so no one believes a rule is enforced when it is not. A version never changes: the same definition again is a no-op, and a different one is `schema_immutable`.
 
 A `pattern` is an I-Regexp ([RFC 9485](https://www.rfc-editor.org/rfc/rfc9485)), a small regular-expression language that every engine reads alike, with an optional leading `^` and an optional trailing `$`:
 
@@ -70,7 +70,7 @@ A `pattern` is an I-Regexp ([RFC 9485](https://www.rfc-editor.org/rfc/rfc9485)),
 - Every construct works on code points: `.` is any one code point except a line feed or a carriage return, and one code point, such as 😀, is one character in `{2}` or a class range.
 - Write `[0-9]` for `\d`. Backreferences, lookaround, `(?...)` groups, lazy quantifiers such as `*?`, `\d`, `\w`, `\s` and `\b` fail at create time with `invalid_schema`. Unicode general categories work: `\p{L}`, `\P{N}` and the others of RFC 9485.
 
-A schema that an older rookery stored with a pattern outside this subset still reads, and its blocks are still checked with the meaning the pattern had then. Creating it again, even with the same definition, fails with `invalid_schema`, so publish the change as a new version with a pattern in the subset.
+A schema that an older waystone stored with a pattern outside this subset still reads, and its blocks are still checked with the meaning the pattern had then. Creating it again, even with the same definition, fails with `invalid_schema`, so publish the change as a new version with a pattern in the subset.
 
 A stored pattern that is in the subset takes the meaning above as soon as you upgrade, and that meaning can differ from the old one. `^a|b$` used to take `xb`, and now refuses it. `^.{2}$` used to take one emoji, which JavaScript counted as two characters, and now takes two. Check the blocks you write against such a schema after an upgrade.
 
@@ -98,7 +98,7 @@ The full rules are in [Tasks and claims](tasks-and-claims.md).
 
 ## Cards and proof
 
-A handoff card is a message with one `rookery-handoff@1` block: what was asked, what was done, the status, the proof, and an optional question for the user. Proof items are `command`, `file`, `url` or `note`. Only rookery sets `verified`: it is `true` for a command that rookery ran itself and for a file that rookery copied and hashed. Details: [Cards and proof](cards-and-proof.md).
+A handoff card is a message with one `waystone-handoff@1` block: what was asked, what was done, the status, the proof, and an optional question for the user. Proof items are `command`, `file`, `url` or `note`. Only waystone sets `verified`: it is `true` for a command that waystone ran itself and for a file that waystone copied and hashed. Details: [Cards and proof](cards-and-proof.md).
 
 ## The inbox
 
@@ -106,12 +106,12 @@ The inbox lists what waits on the user, oldest first. It reads the selected boar
 
 | Item type | What it is | How it is answered |
 | --- | --- | --- |
-| `card` | A card with a question (`rookery.inbox=open`). | `rookery resolve <id> --answer "<text>"`, or in its tool for a source card. |
-| `task` | A task blocked with `--kind person`. | `rookery resolve <id> --answer "<text>"`, which also unblocks it. |
-| `stuck` | A waiting task whose need failed or was canceled. | `rookery tasks needs <id> --none`, or `rookery tasks cancel <id> "<reason>"`. |
-| `watcher` | A watcher action that failed four times. | Fix the action, then `rookery resolve <id> --dismiss` (or `--answer "<text>"`). |
+| `card` | A card with a question (`waystone.inbox=open`). | `waystone resolve <id> --answer "<text>"`, or in its tool for a source card. |
+| `task` | A task blocked with `--kind person`. | `waystone resolve <id> --answer "<text>"`, which also unblocks it. |
+| `stuck` | A waiting task whose need failed or was canceled. | `waystone tasks needs <id> --none`, or `waystone tasks cancel <id> "<reason>"`. |
+| `watcher` | A watcher action that failed four times. | Fix the action, then `waystone resolve <id> --dismiss` (or `--answer "<text>"`). |
 
-`resolve` writes the answer as a reply. When the answer equals an option label, rookery also sets `rookery.choice`. Only `user`, or an actor that says `--as` explicitly, may resolve (`as_required`).
+`resolve` writes the answer as a reply. When the answer equals an option label, waystone also sets `waystone.choice`. Only `user`, or an actor that says `--as` explicitly, may resolve (`as_required`).
 
 ## Events and cursors
 
@@ -125,7 +125,7 @@ Every write emits events. Each board numbers its events with an integer cursor t
 | `schema.created` | A schema is created. |
 | `watcher.failed` | A watcher gave up on an event. |
 
-An event is `{ cursor, type, createdAt, payload, message?, actor? }`. `message` is a copy of the message after the change. `rookery events` lists events after a cursor, `rookery tail` follows them, and `rookery wait` blocks until the next match. A wait checks the store about every 250 ms and never needs a polling loop of your own.
+An event is `{ cursor, type, createdAt, payload, message?, actor? }`. `message` is a copy of the message after the change. `waystone events` lists events after a cursor, `waystone tail` follows them, and `waystone wait` blocks until the next match. A wait checks the store about every 250 ms and never needs a polling loop of your own.
 
 ## Actors
 
@@ -135,7 +135,7 @@ Every write records an actor. The CLI resolves it in this order:
 | --- | --- |
 | `--source <name>` (only on `card` and `card close`) | `source:<name>` |
 | `--as <profile>` | that profile |
-| `ROOKERY_PROFILE` | that profile |
+| `WAYSTONE_PROFILE` | that profile |
 | `CLAUDE_CODE_SESSION_ID` | `claude:<first 8 characters>` |
 | `CODEX_SESSION_ID` | `codex:<first 8 characters>` |
 | `CLAUDECODE` is set | `agent:claude` |
@@ -144,11 +144,11 @@ Every write records an actor. The CLI resolves it in this order:
 
 The MCP server uses the same order up to `CODEX_SESSION_ID`, then `mcp:<client name>`. It never becomes `user` unless a call passes `as: "user"`. See [MCP](mcp.md#actors).
 
-A profile matches `^[a-z][a-z0-9:._-]{0,63}$`. `rookery whoami` prints the actor and the step that chose it. Watchers write as `watcher:<id>`.
+A profile matches `^[a-z][a-z0-9:._-]{0,63}$`. `waystone whoami` prints the actor and the step that chose it. Watchers write as `watcher:<id>`.
 
 `user` is the human. It is a convention, not access control: every local process runs as the same person and can pass `--as user`. Pass it only to relay the user's own words.
 
-`source:<name>` is the identity of an outside tool that mirrors its own questions as cards. It comes only from `--source` (MCP: `source`), never from `--as`, `ROOKERY_PROFILE` or MCP `as`; those refuse a `source:` name with `invalid_profile`. See [Integrations](integrations.md#the-source-identity).
+`source:<name>` is the identity of an outside tool that mirrors its own questions as cards. It comes only from `--source` (MCP: `source`), never from `--as`, `WAYSTONE_PROFILE` or MCP `as`; those refuse a `source:` name with `invalid_profile`. See [Integrations](integrations.md#the-source-identity).
 
 ## Names and limits
 

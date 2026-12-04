@@ -6,21 +6,21 @@ import { fileIdOf, storeBuffer, storeFile } from './files.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { cut, MAX_ATTACHMENTS, MAX_FILE_BYTES, tailChars } from './util.mjs';
 
-const PROOF = BUILTIN['rookery-proof@1'];
+const PROOF = BUILTIN['waystone-proof@1'];
 const OUTPUT_TAIL = 4000;
 export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60_000;
 const FILE_KINDS = ['diff', 'screenshot', 'log', 'report'];
 
-export const proofBlock = (item) => ({ schema: 'rookery-proof', version: 1, data: item });
+export const proofBlock = (item) => ({ schema: 'waystone-proof', version: 1, data: item });
 
 // Rules 1, 2 and 5. status 'done' covers complete and a done card; a failed or blocked card keeps failing evidence.
 export function checkProofRules(items, { requireVerified = false, status = 'done' } = {}) {
   if (status !== 'done') return;
   if (!items.some((i) => ['command', 'file', 'url'].includes(i.kind))) fail('proof_required', 'completing needs proof of kind command, file or url; a note does not count', "add --run '<your test command>'");
   const failing = items.find((i) => i.kind === 'command' && i.exitCode !== 0);
-  if (failing) fail('proof_failed', `the command ${JSON.stringify(cut(failing.command, 80))} exited ${failing.exitCode}`, 'fix it and rerun, or report the failure with rookery tasks fail');
+  if (failing) fail('proof_failed', `the command ${JSON.stringify(cut(failing.command, 80))} exited ${failing.exitCode}`, 'fix it and rerun, or report the failure with waystone tasks fail');
   if (requireVerified && !items.some((i) => i.kind === 'command' && i.verified === true && i.exitCode === 0)) {
-    fail('proof_unverified', 'this task needs a command that rookery ran and that exited 0', "add --run '<your test command>'");
+    fail('proof_unverified', 'this task needs a command that waystone ran and that exited 0', "add --run '<your test command>'");
   }
 }
 
@@ -50,7 +50,7 @@ export function runCommand(command, { env = process.env, timeoutMs = DEFAULT_RUN
   });
 }
 
-// A command rookery ran itself: the item is verified and its full output becomes an attachment.
+// A command waystone ran itself: the item is verified and its full output becomes an attachment.
 export async function commandItem(home, command, opts) {
   let r;
   try { r = await runCommand(command, opts); } catch (e) {
@@ -109,7 +109,7 @@ export function callerItem(home, raw, surface) {
 
 // The shape of a caller's proof items, checked with the other arguments, before the idempotency lookup and before any file
 // is copied (contract R-PREC-1, step 7). A file item's path gets its own rules here; prepareProof copies the file later.
-// Every other item is built and checked against rookery-proof@1, which reads no file. The file items may name at most
+// Every other item is built and checked against waystone-proof@1, which reads no file. The file items may name at most
 // MAX_ATTACHMENTS distinct files, each counted once by its ID, as prepareProof keeps them (R-PROOF-9).
 export function checkProofShapes(home, list, surface) {
   if (!Array.isArray(list)) usage('proof is a list of proof items', 'a url, file or command item; a note alone is not proof');

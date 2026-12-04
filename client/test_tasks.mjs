@@ -6,12 +6,12 @@ import * as T from './lib/tasks.mjs';
 import { call, INIT, inproc, mcpSession, newRook, rk, rkAsync, toolJson } from './testkit.mjs';
 
 const proof = [{ kind: 'command', summary: 'ran true', command: 'true', exitCode: 0, verified: true }];
-const claimJson = (b, id, profile, extra = []) => rk(b, ['tasks', 'claim', id, '--json', ...extra], { ROOKERY_PROFILE: profile });
+const claimJson = (b, id, profile, extra = []) => rk(b, ['tasks', 'claim', id, '--json', ...extra], { WAYSTONE_PROFILE: profile });
 
 test('eight processes claim one ready task: exactly one wins and seven get task_claimed', async () => {
   const b = newRook();
   const id = rk(b, ['tasks', 'create', 'race', 'one task']).out.trim();
-  const runs = await Promise.all(Array.from({ length: 8 }, (_, i) => rkAsync(b, ['tasks', 'claim', id, '--json'], { ROOKERY_PROFILE: `p${i}` })));
+  const runs = await Promise.all(Array.from({ length: 8 }, (_, i) => rkAsync(b, ['tasks', 'claim', id, '--json'], { WAYSTONE_PROFILE: `p${i}` })));
   const won = runs.filter((r) => r.code === 0);
   assert.equal(won.length, 1);
   assert.equal(won[0].json().epoch, 1);
@@ -29,25 +29,25 @@ test('a holder op with a wrong token fails with claim_lost and changes nothing',
   const wrong = 'f'.repeat(32);
   const ops = [['renew'], ['release'], ['complete', '--run', 'true'], ['fail', 'because'], ['block', 'because']];
   for (const [op, ...rest] of ops) {
-    const r = rk(b, ['tasks', op, id, ...rest, '--epoch', String(epoch), '--token', wrong, '--json'], { ROOKERY_PROFILE: 'p2' });
+    const r = rk(b, ['tasks', op, id, ...rest, '--epoch', String(epoch), '--token', wrong, '--json'], { WAYSTONE_PROFILE: 'p2' });
     assert.equal(r.code, 1, op);
     assert.equal(r.errJson().reason, 'claim_lost', op);
   }
   assert.deepEqual(view(), before);
   // the right pair, passed explicitly by a different profile, still works: the check never looks at the actor
-  assert.equal(rk(b, ['tasks', 'renew', id, '--epoch', String(epoch), '--token', token], { ROOKERY_PROFILE: 'p2' }).code, 0);
+  assert.equal(rk(b, ['tasks', 'renew', id, '--epoch', String(epoch), '--token', token], { WAYSTONE_PROFILE: 'p2' }).code, 0);
 });
 
 test('a lapsed claim reads as ready without a write, and the next write sweeps it', async () => {
   const b = newRook();
   const t0 = '2030-01-01T00:00:00.000Z';
-  const id = rk(b, ['tasks', 'create', 'ci', 'lapses'], { ROOKERY_NOW: t0 }).out.trim();
-  assert.equal(rk(b, ['tasks', 'claim', id, '--lease', '30m'], { ROOKERY_NOW: t0 }).code, 0);
+  const id = rk(b, ['tasks', 'create', 'ci', 'lapses'], { WAYSTONE_NOW: t0 }).out.trim();
+  assert.equal(rk(b, ['tasks', 'claim', id, '--lease', '30m'], { WAYSTONE_NOW: t0 }).code, 0);
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(join(b.rk, 'general.db'), { readOnly: true });
   const stats = () => ({ events: db.prepare('SELECT COUNT(*) AS n FROM events').get().n, version: db.prepare('PRAGMA data_version').get().data_version });
   const before = stats();
-  const later = { ROOKERY_NOW: '2030-01-01T01:00:00.000Z' };
+  const later = { WAYSTONE_NOW: '2030-01-01T01:00:00.000Z' };
   const read = rk(b, ['read', id, '--json'], later).json();
   assert.equal(read.message.labels['board.task'], 'ready');
   assert.equal(read.task.state, 'ready');
@@ -63,9 +63,9 @@ test('a lapsed claim reads as ready without a write, and the next write sweeps i
 test('an expiry names the expired holder as its actor, not the actor whose write recorded it', () => {
   const b = newRook();
   const t0 = '2030-01-01T00:00:00.000Z';
-  const id = rk(b, ['tasks', 'create', 'ci', 'lapses'], { ROOKERY_NOW: t0 }).out.trim();
-  assert.equal(rk(b, ['tasks', 'claim', id, '--lease', '1m'], { ROOKERY_NOW: t0, ROOKERY_PROFILE: 'holder' }).code, 0);
-  assert.equal(rk(b, ['post', 'other', 'a write by someone else'], { ROOKERY_NOW: '2030-01-01T00:02:00.000Z', ROOKERY_PROFILE: 'stranger' }).code, 0);
+  const id = rk(b, ['tasks', 'create', 'ci', 'lapses'], { WAYSTONE_NOW: t0 }).out.trim();
+  assert.equal(rk(b, ['tasks', 'claim', id, '--lease', '1m'], { WAYSTONE_NOW: t0, WAYSTONE_PROFILE: 'holder' }).code, 0);
+  assert.equal(rk(b, ['post', 'other', 'a write by someone else'], { WAYSTONE_NOW: '2030-01-01T00:02:00.000Z', WAYSTONE_PROFILE: 'stranger' }).code, 0);
   const events = rk(b, ['events', '--json']).json().events;
   const expiry = events.slice(events.findIndex((e) => e.type === 'task.expired'));
   assert.deepEqual(expiry.slice(0, 2).map((e) => [e.type, e.actor]), [['task.expired', 'holder'], ['task.ready', 'holder']]);
@@ -87,7 +87,7 @@ test('the claim token appears only in the claim result and in local_claims', asy
     'inbox': rk(b, ['inbox', '--json']).out,
     'wait': rk(b, ['wait', '--after', '0', '--timeout', '5s']).out,
   };
-  const mcp = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'list' }), call(3, 'rookery_read', { id }), call(4, 'rookery_events', { after: 0 }), call(5, 'rookery_brief', {}), call(6, 'rookery_inbox', {})], { ROOKERY_PROFILE: 'p1' });
+  const mcp = await mcpSession(b, [INIT(), call(2, 'waystone_tasks', { op: 'list' }), call(3, 'waystone_read', { id }), call(4, 'waystone_events', { after: 0 }), call(5, 'waystone_brief', {}), call(6, 'waystone_inbox', {})], { WAYSTONE_PROFILE: 'p1' });
   outputs.mcp = mcp.lines.join('\n');
   for (const [name, out] of Object.entries(outputs)) { assert.ok(out.length > 20, name); assert.ok(!out.includes(token), `${name} leaks the token`); }
   const { DatabaseSync } = await import('node:sqlite');

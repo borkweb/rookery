@@ -1,8 +1,8 @@
-// cli.mjs — argument handling, the read-only guard, store opening, output and error formatting for rookery.mjs.
+// cli.mjs — argument handling, the read-only guard, store opening, output and error formatting for waystone.mjs.
 import { fileURLToPath } from 'node:url';
 import { guardReadOnly, resolveActor } from './actor.mjs';
 import { GLOBAL, checkPos, helpText, parseArgs } from './args.mjs';
-import { RookeryError, errorText, fail, usage } from './errors.mjs';
+import { WaystoneError, errorText, fail, usage } from './errors.mjs';
 import { storeFile } from './files.mjs';
 import { makeCtx } from './model.mjs';
 import { openStore } from './store.mjs';
@@ -10,14 +10,14 @@ import { VERBS, WRITE_VERBS } from './verbs.mjs';
 import { QUALIFIED_RE, ROUTING, routeWrite, writeLine } from './routed.mjs';
 import { versions } from './version.mjs';
 
-const RUNNER = fileURLToPath(new URL('../rookery.mjs', import.meta.url));
+const RUNNER = fileURLToPath(new URL('../waystone.mjs', import.meta.url));
 const TASK_SUBS = new Set(['create', 'list', 'claim', 'run', 'renew', 'release', 'complete', 'fail', 'block', 'unblock', 'reopen', 'assign', 'needs', 'cancel', 'join', 'finish']);
 const SCHEMA_SUBS = new Set(['create', 'inspect', 'list']);
 
-const TOP_HELP = () => `usage: rookery <verb> [args] [--json] [--name <board>] [--ensure] [--as <profile>]
+const TOP_HELP = () => `usage: waystone <verb> [args] [--json] [--name <board>] [--ensure] [--as <profile>]
 verbs:
 ${[...new Set(Object.keys(VERBS).map((k) => k.split(' ')[0]))].map((v) => `  ${v}`).join('\n')}
-Run rookery <verb> --help for a verb's options.
+Run waystone <verb> --help for a verb's options.
 `;
 
 function findVerb(argv) {
@@ -31,7 +31,7 @@ function findVerb(argv) {
 
 function printError(e, json) {
   if (json) process.stderr.write(`${JSON.stringify({ reason: e.code, message: e.message, hint: e.hint ?? null, next: e.hint ? [e.hint] : [] })}\n`);
-  else process.stderr.write(`rookery: ${e.code}: ${e.message}${e.hint ? `\nhint: ${e.hint}` : ''}\n`);
+  else process.stderr.write(`waystone: ${e.code}: ${e.message}${e.hint ? `\nhint: ${e.hint}` : ''}\n`);
 }
 
 // Returns the exit code. Never throws.
@@ -43,7 +43,7 @@ export async function main(argv, env = process.env) {
     if (argv[0] === '--version') { process.stdout.write(`${versions().cli}\n`); return 0; }
     const { key, args } = findVerb(argv);
     const verb = VERBS[key];
-    if (!verb) usage(`unknown verb ${JSON.stringify(String(key).slice(0, 40))}`, 'rookery --help');
+    if (!verb) usage(`unknown verb ${JSON.stringify(String(key).slice(0, 40))}`, 'waystone --help');
     const { o, pos, rest } = parseArgs(verb, args);
     if (o.help) { process.stdout.write(helpText(key, verb)); return 0; }
     checkPos(verb, pos, key);
@@ -65,7 +65,7 @@ export async function main(argv, env = process.env) {
     const copyRead = key === 'read' && QUALIFIED_RE.test(String(pos[0] ?? ''));
     if (!verb.noStore && !(verb.checkOnly && o.check) && !copyRead) {
       store = await open(o.name, !verb.existingStore);
-      if (!store) fail('message_not_found', `the board ${o.name ?? env.ROOKERY_BOARD ?? 'general'} has no store yet, so nothing is there to find`, 'write the card first');
+      if (!store) fail('message_not_found', `the board ${o.name ?? env.WAYSTONE_BOARD ?? 'general'} has no store yet, so nothing is there to find`, 'write the card first');
     }
     const ctx = makeCtx({ store, env, ...actor });
     const c = {
@@ -82,9 +82,9 @@ export async function main(argv, env = process.env) {
     } else if (json) process.stdout.write(`${JSON.stringify(result)}\n`);
     return code;
   } catch (e) {
-    if (e instanceof RookeryError) { printError(e, json); return e.exit; }
-    process.stderr.write(`rookery: internal: ${e?.message ?? e}\n`);
-    if (env.ROOKERY_DEBUG) process.stderr.write(`${e?.stack}\n`);
+    if (e instanceof WaystoneError) { printError(e, json); return e.exit; }
+    process.stderr.write(`waystone: internal: ${e?.message ?? e}\n`);
+    if (env.WAYSTONE_DEBUG) process.stderr.write(`${e?.stack}\n`);
     return 1;
   } finally {
     store?.close();

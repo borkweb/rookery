@@ -29,7 +29,7 @@ test('W2-2 C16 R-ROUTE-C10 a follow-only server is checked first', async () => {
     const g = await snapFake({ name, boards: ['ops'] });
     try {
       writeRouting(b, {
-        servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, other: { url: g.url, token: 'env:ROOKERY_TOKEN' } },
+        servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' }, other: { url: g.url, token: 'env:WAYSTONE_TOKEN' } },
         projects: [{ remotes: [KEY], server: 'example', board: WEB }],
       });
       const fo = await cli(b, ['follow', 'other:ops']);
@@ -55,9 +55,9 @@ test('W2-2 C17 R-ROUTE-C9 pull headers: contract 0.4.0 and the bearer token, nev
     for (const [kind, n] of [['snapshot', f.snapshots(WEB).length], ['events', f.pulls(WEB).length], ['thread read', f.threadReads(WEB).length], ['inbox', f.inboxReads().length]]) assert.ok(n >= 1, `a ${kind} request was sent: ${f.log.map(route)}`);
     for (const e of pulls) {
       const what = `${e.method} ${e.path}`;
-      assert.strictEqual(e.headers['rookery-contract'], '0.4.0', what);
+      assert.strictEqual(e.headers['waystone-contract'], '0.4.0', what);
       assert.strictEqual(e.headers.authorization, `Bearer ${ALICE}`, what);
-      assert.strictEqual(e.headers['rookery-agent'], undefined, what);
+      assert.strictEqual(e.headers['waystone-agent'], undefined, what);
       assert.strictEqual(f.query(e).get('wait'), null, what);
     }
   } finally { await f.close(); }
@@ -115,7 +115,7 @@ test('W2-2 C26 C28 R-VER-C4 a mark or back-off that this sync\'s /batch starts s
       const s1 = await cli(b, ['sync'], at(T0), r);
       assert.strictEqual(boardOf(s1)?.status, 'ok', `${what}: the first sync makes a copy: ${s1.out} ${s1.err}`);
       f.answer = (e) => (route(e) === 'POST /batch' ? HANG : null);
-      const q = await cli(b, ['post', 'c26', what], { ...at(T0 + 1000), ROOKERY_NET_TIMEOUT_MS: '500' }, r);
+      const q = await cli(b, ['post', 'c26', what], { ...at(T0 + 1000), WAYSTONE_NET_TIMEOUT_MS: '500' }, r);
       assert.strictEqual(q.result?.state, 'queued', `${what}: ${q.out} ${q.err}`);
       f.answer = (e) => (route(e) === 'POST /batch' ? answer() : null);
       f.clear();

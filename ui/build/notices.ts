@@ -45,7 +45,7 @@ export function renderNotices(pkgs: Pkg[]): string {
   const out = [
     MARKER,
     '',
-    'This section covers the packages bundled into the web UI that `rookery ui` serves, in `client/ui/`. `npm --prefix ui run build` writes it from each package\'s own license file; do not edit it by hand.',
+    'This section covers the packages bundled into the web UI that `waystone ui` serves, in `client/ui/`. `npm --prefix ui run build` writes it from each package\'s own license file; do not edit it by hand.',
   ];
   for (const p of pkgs) {
     out.push('', `### ${p.name} ${p.version}`, '', `License: ${p.license}${p.repository ? `. Source: <${p.repository}>` : ''}. From \`${p.file}\`:`, '', '```text', p.text, '```');
@@ -56,7 +56,7 @@ export function renderNotices(pkgs: Pkg[]): string {
 export function notices({ root, out }: { root: string; out: string }): Plugin {
   let section = '';
   return {
-    name: 'rookery-notices',
+    name: 'waystone-notices',
     apply: 'build',
     generateBundle(_options, bundle) {
       const ids = new Set<string>(this.getModuleIds());

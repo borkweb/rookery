@@ -11,7 +11,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
-from rookery_conformance.spec import contract_version
+from waystone_conformance.spec import contract_version
 
 # The doubles claim the contract of spec/VERSION. From 0.4.0 on, a server lists board-snapshot (R-SNAP-5).
 VERSION = contract_version()
@@ -57,7 +57,7 @@ class LiveDouble:
         self.fake_hold = fake_hold  # /test/hold answers at once instead of holding
         self.hold_factor = hold_factor  # /test/hold holds this many times `ms`
         self.wake_delay = wake_delay  # a long-poll answers this many seconds after its event
-        self.fence_supported = fence_supported  # a /test/ path sends this Rookery-Contract-Supported instead
+        self.fence_supported = fence_supported  # a /test/ path sends this Waystone-Contract-Supported instead
         self.fence_no_www = fence_no_www  # a /test/ path's 401 sends no WWW-Authenticate
         self.meta_override = meta_override  # GET /meta answers this body
         self.requests = 0
@@ -79,8 +79,8 @@ class LiveDouble:
                 status, headers, body = double.handle(self.command, self.path, self.headers, data)
                 self.send_response(status)
                 pairs = list(headers.items()) if isinstance(headers, dict) else list(headers)
-                if not any(k.lower() == "rookery-contract-supported" for k, _ in pairs):
-                    self.send_header("Rookery-Contract-Supported", SUPPORTED)
+                if not any(k.lower() == "waystone-contract-supported" for k, _ in pairs):
+                    self.send_header("Waystone-Contract-Supported", SUPPORTED)
                 for k, v in pairs:
                     self.send_header(k, v)
                 raw = json.dumps(body).encode() if body is not None else b""
@@ -115,7 +115,7 @@ class LiveDouble:
     def __call__(self, method, path, headers, data):
         """Answer as a fallback for the replay double: (status, headers, body bytes)."""
         status, extra, body = self.handle(method, path, headers, data)
-        return status, {"Rookery-Contract-Supported": SUPPORTED, **extra}, json.dumps(body).encode()
+        return status, {"Waystone-Contract-Supported": SUPPORTED, **extra}, json.dumps(body).encode()
 
     def handle(self, method, path, headers, data):
         with self.cond:
@@ -186,7 +186,7 @@ class LiveDouble:
         if path.startswith("/test/"):
             headers = dict(headers)
             if self.fence_supported:
-                headers["Rookery-Contract-Supported"] = self.fence_supported
+                headers["Waystone-Contract-Supported"] = self.fence_supported
             if self.fence_no_www and status == 401:
                 headers.pop("WWW-Authenticate", None)
         return status, headers, body

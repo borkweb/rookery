@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// seed.mjs — fill a scratch rookery home with boards, threads, cards and tasks in every state, attachments, a file proof,
+// seed.mjs — fill a scratch waystone home with boards, threads, cards and tasks in every state, attachments, a file proof,
 // a long channel and an empty board, so the web UI has something to show. It runs the CLI of this checkout with plain
 // node, with HOME set to the scratch home and a scratch working folder, and writes only under those.
 //
 //   node ui/scripts/seed.mjs <home>
-//   ROOKERY_HOME=<home> node client/rookery.mjs ui --board alpha
+//   WAYSTONE_HOME=<home> node client/waystone.mjs ui --board alpha
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'client', 'rookery.mjs');
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'client', 'waystone.mjs');
 const home = process.argv[2] ? resolve(process.argv[2]) : null;
 if (!home) {
   process.stderr.write('usage: node ui/scripts/seed.mjs <home>\n');
@@ -22,14 +22,14 @@ if (existsSync(home) && readdirSync(home).length) {
   process.exit(1);
 }
 mkdirSync(home, { recursive: true, mode: 0o700 });
-const env = { PATH: process.env.PATH, HOME: home, ROOKERY_HOME: home };
+const env = { PATH: process.env.PATH, HOME: home, WAYSTONE_HOME: home };
 // The working folder of each command: not a repository, so no message gets a repo label from where the seed ran.
-const work = mkdtempSync(join(tmpdir(), 'rookery-seed-'));
+const work = mkdtempSync(join(tmpdir(), 'waystone-seed-'));
 const file = (name, text) => { const p = join(work, name); writeFileSync(p, text); return p; };
 
 function rk(...args) {
   const r = spawnSync(process.execPath, [CLI, ...args, '--json'], { env, cwd: work, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`rookery ${args.join(' ')}: ${r.stderr.trim()}`);
+  if (r.status !== 0) throw new Error(`waystone ${args.join(' ')}: ${r.stderr.trim()}`);
   return JSON.parse(r.stdout.trim().split('\n').at(-1));
 }
 const idOf = (out) => out.id ?? out.message?.id ?? out.ref;
@@ -44,7 +44,7 @@ const intro = idOf(rk('post', 'notes', [
   '',
   '- [x] counts per board',
   '- backlinks on every thread',
-  '- `rookery ui --board alpha` opens a board',
+  '- `waystone ui --board alpha` opens a board',
   '',
   '```sh',
   'npm test',
@@ -75,7 +75,7 @@ rk('tasks', 'claim', failed, '--as', OTHER);
 rk('tasks', 'fail', failed, 'The browser did not start in the container.', '--as', OTHER);
 const done = idOf(rk('tasks', 'create', 'build', 'Update the README for the web UI'));
 rk('tasks', 'claim', done, '--as', AGENT);
-rk('tasks', 'complete', done, 'The README now explains rookery ui.', '--url', 'https://example.test/pull/12', '--as', AGENT);
+rk('tasks', 'complete', done, 'The README now explains waystone ui.', '--url', 'https://example.test/pull/12', '--as', AGENT);
 const proved = idOf(rk('tasks', 'create', 'build', 'Fix the flaky search test'));
 rk('tasks', 'claim', proved, '--as', AGENT);
 rk('tasks', 'complete', proved, 'Ran the suite 50 times with no failure.', '--proof-file', file('test-output.log', '50 runs, 0 failures\n'), '--proof-file-kind', 'log', '--as', AGENT);
@@ -84,9 +84,9 @@ rk('tasks', 'cancel', canceled, 'Not needed.');
 rk('tasks', 'create', 'build', 'Publish the release', '--needs', done, '--needs', claimed);
 
 // general: cards, one of them waiting on the person.
-rk('card', 'cards/rookery', '--status', 'needs-decision', '--asked', 'Choose the default theme', '--did', 'Built light and dark themes; both pass contrast checks',
+rk('card', 'cards/waystone', '--status', 'needs-decision', '--asked', 'Choose the default theme', '--did', 'Built light and dark themes; both pass contrast checks',
   '--question', 'Which theme should a new install start in?', '--option', 'system=Follow the OS setting', '--option', 'light=Always light', '--recommendation', 'system');
-rk('card', 'cards/rookery', '--status', 'done', '--asked', 'Bundle the fonts', '--did', 'Inter is bundled, so the page loads nothing remote', '--url', 'https://example.test/pull/14');
+rk('card', 'cards/waystone', '--status', 'done', '--asked', 'Bundle the fonts', '--did', 'Inter is bundled, so the page loads nothing remote', '--url', 'https://example.test/pull/14');
 
 // general: a long channel, with an open card behind 44 newer notes, for paging.
 rk('card', 'busy', '--status', 'needs-decision', '--asked', 'Keep the old export format', '--did', 'Wrote both formats',
@@ -103,4 +103,4 @@ rk('tasks', 'create', 'work', 'Collect feedback from the first users', '--name',
 rk('channels', '--name', 'empty', '--ensure');
 rmSync(work, { recursive: true, force: true }); // the store holds its own copies of the files
 
-process.stdout.write(`seeded ${home}\nrun: ROOKERY_HOME=${home} node ${CLI} ui --board general\n`);
+process.stdout.write(`seeded ${home}\nrun: WAYSTONE_HOME=${home} node ${CLI} ui --board general\n`);

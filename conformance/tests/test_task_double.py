@@ -8,10 +8,10 @@ import unittest
 
 from support import SPEC, fixture
 from task_double import TaskDouble
-from rookery_conformance.checks import ResponseChecker
-from rookery_conformance.replay import Replayer
-from rookery_conformance.rules.kit import Run, mid
-from rookery_conformance.rules.mcp_session import Mcp
+from waystone_conformance.checks import ResponseChecker
+from waystone_conformance.replay import Replayer
+from waystone_conformance.rules.kit import Run, mid
+from waystone_conformance.rules.mcp_session import Mcp
 
 FIXTURES = ["claim-and-lose", "claim-lost-after-lapse", "claim-replay-after-end", "same-key-claims",
             "create-claim-replay", "person-matches-actors", "task-history", "link-stub", "post", "events-page",
@@ -97,7 +97,7 @@ class SharedOps(unittest.TestCase):
         out = []
         for op in ("join", "finish"):
             a = r.post_json(f"/boards/alpha/tasks/{t}/{op}", {}, check_request=False)
-            err, text = s.tool("rookery_tasks", {"op": op, "board": "alpha", "id": t})
+            err, text = s.tool("waystone_tasks", {"op": op, "board": "alpha", "id": t})
             out.append((op, a.status, a.reason, err, text.split(":")[0] if err else text))
         return out
 

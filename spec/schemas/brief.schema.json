@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/brief.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/brief.schema.json",
   "title": "Brief",
-  "description": "What rookery_brief returns over the server's MCP endpoint (R-MCP-9). The sync API serves no brief: a local client composes its own brief from its copies (DEFAULT D-41).",
+  "description": "What waystone_brief returns over the server's MCP endpoint (R-MCP-9). The sync API serves no brief: a local client composes its own brief from its copies (DEFAULT D-41).",
   "type": "object",
   "required": [
     "actor",

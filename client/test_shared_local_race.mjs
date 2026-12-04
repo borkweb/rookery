@@ -1,5 +1,5 @@
 // test_shared_local_race.mjs — wave 5 Part C: shared tasks on a local board under concurrent CLI processes (L24, L25,
-// L26; R-SHARE-12, R-SHARE-11). Each case runs 16 rookery processes at once on one board store and counts what the store
+// L26; R-SHARE-12, R-SHARE-11). Each case runs 16 waystone processes at once on one board store and counts what the store
 // recorded. A process that gets store_unwritable (a busy store) counts as a failure. L2 opens a version 1 board, made by
 // the 763f3b3 CLI (fixtures/board-v1.sql), with eight processes at once. Pending lane S (the local shared engine on
 // w5-server) until it lands.
@@ -13,7 +13,7 @@ import { HERE, newRook, rk, rkAsync } from './testkit.mjs';
 const N = 16;
 const REPEATS = 10;
 const PROOF = ['--url', 'https://proof.example.test/1'];
-const as = (p, extra = {}) => ({ ROOKERY_PROFILE: p, ...extra });
+const as = (p, extra = {}) => ({ WAYSTONE_PROFILE: p, ...extra });
 
 function createShared(b, extra = []) {
   const c = rk(b, ['tasks', 'create', 'q', 'a shared task', '--shared', ...extra, '--json'], as('owner'));
@@ -70,7 +70,7 @@ test('L25 R-SHARE-12 R-SHARE-9 16 completes at once: any completes once, quorum:
 test('L26 R-SHARE-11 after a lapse, 16 writes at once record one task.expired', async () => {
   const b = newRook();
   const T0 = Date.parse('2030-01-01T00:00:00.000Z');
-  const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString() });
+  const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString() });
   for (let rep = 0; rep < REPEATS; rep++) {
     const c = rk(b, ['tasks', 'create', 'q', 'a shared task', '--shared', '--json'], as('owner', at(T0)));
     assert.strictEqual(c.code, 0, c.err);

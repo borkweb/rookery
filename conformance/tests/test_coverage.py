@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 from support import SPEC
-from rookery_conformance import coverage
-from rookery_conformance.registry import names
+from waystone_conformance import coverage
+from waystone_conformance.registry import names
 
 FIXTURES = [os.path.basename(p)[:-5] for p in SPEC.fixture_paths()]
 

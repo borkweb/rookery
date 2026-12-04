@@ -151,10 +151,10 @@ function TaskList({ board, channel, state }: { board: string; channel: string | 
 }
 
 // Threads, or cards, newest first, with "Older" for the rest. Cards are asked of the server by label: every handoff card,
-// or with `open`, every root that waits on the person (rookery.inbox=open), the set the "Open cards" tile counts.
+// or with `open`, every root that waits on the person (waystone.inbox=open), the set the "Open cards" tile counts.
 function ThreadList({ board, channel, cards, open, channels }: { board: string; channel: string | null; cards: boolean; open: boolean; channels: Channel[] | null }) {
   const list = channel ? [channel] : channels ? channels.slice(0, MAX_CHANNELS).map((c) => c.channel) : null;
-  const labels = !cards ? [] : open ? ['rookery.inbox=open'] : ['rookery.card=handoff'];
+  const labels = !cards ? [] : open ? ['waystone.inbox=open'] : ['waystone.card=handoff'];
   const pages = useThreadPages(board, list, labels);
   if (pages.error && !pages.threads.length) return <ErrorBanner error={pages.error} />;
   if (!pages.ready) return <Loading label={cards ? 'Loading the cards' : 'Loading the threads'} />;
@@ -176,15 +176,15 @@ function ThreadList({ board, channel, cards, open, channels }: { board: string; 
       <div className="group">
         {threads.map((t) => {
           const m = t.message;
-          const card = m.labels['rookery.card'];
-          const open = m.labels['rookery.inbox'] === 'open';
+          const card = m.labels['waystone.card'];
+          const open = m.labels['waystone.inbox'] === 'open';
           return (
             <a key={m.id} className={`row${open ? ' needs-you' : ''}`} href={href.thread(board, m.id)}>
               <div className="title-cell">
                 <span className="row-title">{firstLine(m.text) || <span className="muted">(no text)</span>}</span>
                 <span className="row-meta"><span className="repo-pill">{m.channel}</span><span className="mono">{m.id}</span>{open ? <span className="you-tag">needs you</span> : null}</span>
               </div>
-              <div>{t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['rookery.status']} /> : <span className="pill plain">message</span>}</div>
+              <div>{t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['waystone.status']} /> : <span className="pill plain">message</span>}</div>
               <div><Actor actor={m.by} /></div>
               <div className="right num">{t.replyCount}</div>
               <div className="right muted small" title={fullTime(when(t))}>{ago(when(t))}</div>

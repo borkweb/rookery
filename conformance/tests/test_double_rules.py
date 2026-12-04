@@ -7,17 +7,17 @@ from unittest import mock
 
 from support import SPEC
 from task_double import BUGS, TaskDouble
-from rookery_conformance.checks import ResponseChecker
-from rookery_conformance.rules import RULE_TESTS
-from rookery_conformance.rules.kit import sha256
-from rookery_conformance.rules.messages_file import differences, same_but_id
+from waystone_conformance.checks import ResponseChecker
+from waystone_conformance.rules import RULE_TESTS
+from waystone_conformance.rules.kit import sha256
+from waystone_conformance.rules.messages_file import differences, same_but_id
 
 # rule ID -> [(fault, a line of the problem that the fault must cause)]
 GET = "carol's GET answer for alice's file against her answers for files nobody uploaded, hashes masked: "
 HEAD = "carol's HEAD answer for alice's file against her answers for files nobody uploaded, hashes masked: "
 LEAKS = [
     ("leak404", GET + "/message: \"a file with this hash exists, but you cannot read it\", expected \"no route GET"),
-    ("leak404_header", HEAD + "header /rookery-file: \"exists\", which no answer for an unknown file carries"),
+    ("leak404_header", HEAD + "header /waystone-file: \"exists\", which no answer for an unknown file carries"),
     ("noisyleak", GET + "/message: \"a file with this hash exists (request "),
     ("noisyleak_next", GET + "/next/0: \"a file with this hash exists (request "),
     ("truncleak", GET + "/message: \"a file "),
@@ -41,7 +41,7 @@ FAULTS = {
     "R-TASK-3": [("task_from_reply", "a task from a reply: POST /boards/alpha/tasks answered 201, expected 422")],
     "R-TASK-4": [("claim_create_waiting", "the threads of channel q/t4: [{")],
     "R-TASK-5": [("empty_reason", "fail with reason \"\": POST")],
-    "R-TASK-6": [("proof_no_block", "the result reply's blocks: [], expected [[\"rookery-proof\", 1]]")],
+    "R-TASK-6": [("proof_no_block", "the result reply's blocks: [], expected [[\"waystone-proof\", 1]]")],
     "R-TASK-7": [("list_stored_state", "the ready tasks after the lease lapsed: [")],
     "R-TASK-8": [("release_no_ready", "release: the event types after the operation: [\"task.released\"]"),
                  ("needs_ready_while_waiting", "needs that leaves waiting: the event types after the operation: "
@@ -53,7 +53,7 @@ FAULTS = {
     "R-CLAIM-4": [("token_in_read", "the thread contains the token"),
                   ("token_in_task_item", "a task blocked for a person: the inbox with the blocked task contains its "
                                          "token"),
-                  ("mcp_brief_token", "MCP rookery_brief: the brief contains the token")],
+                  ("mcp_brief_token", "MCP waystone_brief: the brief contains the token")],
     "R-CLAIM-5": [("assign_person_only", "bob/claude:y claims a task for bob/claude:x: POST")],
     "R-CLAIM-6": [("record_by_person", "alice/claude:b completes with no credentials: POST")],
     "R-CLAIM-7": [("claim_ready_ignores_for", "the task bob got: "),
@@ -85,7 +85,7 @@ FAULTS = {
     "R-PROOF-3": [("file_unverified", "the item's file.sha256, file.size and verified: [")],
     "R-PROOF-4": [("url_any_scheme", "a url item ftp://x: POST")],
     "R-PROOF-5": [("caller_verified", "the stored item's verified: [true], expected [false]")],
-    "R-PROOF-6": [("origin_no_label", "the reply's rookery.origin, with the header: null, expected 'laptop-1'"),
+    "R-PROOF-6": [("origin_no_label", "the reply's waystone.origin, with the header: null, expected 'laptop-1'"),
                   ("caller_verified", "the stored item's verified, without the header: [true], expected [false]")],
     "R-PROOF-7": [("require_verified_ignored", "complete with a file item: POST")],
     "R-PROOF-8": [("output_head", "the stored output is not the last 4,000 characters")],
@@ -95,14 +95,14 @@ FAULTS = {
     "R-CARD-2": [("card_no_length_limits", "asked of 2,001 characters: POST"),
                  ("card_recommendation_unchecked", "a recommendation that is no option's label: POST")],
     "R-CARD-3": [("card_channel_bare", "the card's channel: 'demo', expected 'cards/demo'")],
-    "R-CARD-4": [("card_labels_unchecked", "a card with the label rookery.source=tracker: POST")],
+    "R-CARD-4": [("card_labels_unchecked", "a card with the label waystone.source=tracker: POST")],
     "R-CARD-6": [("card_for_ignored", "bob's inbox does not list the card")],
     "R-CARD-7": [("card_links_after_write", "the threads of channel c7-bad: ["),
                  ("card_cursor_first_event", "the card's cursor against the head after it: ")],
     "R-INBOX-1": [("inbox_no_stuck", "the types in alice's inbox: [\"card\", \"link\", \"task\"]")],
     "R-INBOX-2": [("task_item_for_blocker", "bob's inbox lists alice's task")],
     "R-INBOX-3": [("inbox_repo_ignored", "the inbox with repo=a: [")],
-    "R-INBOX-4": [("choice_any_answer", "answer maybe: rookery.inbox and rookery.choice: [\"done\", \"maybe\"]")],
+    "R-INBOX-4": [("choice_any_answer", "answer maybe: waystone.inbox and waystone.choice: [\"done\", \"maybe\"]")],
     "R-INBOX-5": [("resolve_reply_first", "the events of the resolve: [\"message.posted\"")],
     "R-INBOX-6": [("dismiss_no_note", "the card's replies: [\"Dismissed\"]"),
                   ("link_resolve_any_body", "a link notice: resolve the notice with neither answer nor dismiss: POST"),
@@ -220,12 +220,12 @@ FAULTS = {
                    ("source_update_replay_broken", "key replays of an update: the update of T-K with a new link, again "
                                                    "with its key: POST /boards/alpha/cards answered 500 internal")],
     "R-SOURCE-3": [("source_any_actor", "alice/claude:x writes a tracker card: POST"),
-                   ("mcp_card_any_actor", "MCP rookery_card: rookery_card's isError ('invalid_card: ")],
+                   ("mcp_card_any_actor", "MCP waystone_card: waystone_card's isError ('invalid_card: ")],
     "R-SOURCE-4": [("source_guard_person", "alice sets team=x: POST")],
-    "R-SOURCE-5": [("close_no_choice", "rookery.inbox and rookery.choice: [\"done\", null]"),
+    "R-SOURCE-5": [("close_no_choice", "waystone.inbox and waystone.choice: [\"done\", null]"),
                    ("close_again_event", "the head after the second close: ")],
     "R-SOURCE-6": [("resolve_source_ok", "alice resolves her source card: POST"),
-                   ("mcp_resolve_source_ok", "MCP rookery_resolve: rookery_resolve on the source card: isError False")],
+                   ("mcp_resolve_source_ok", "MCP waystone_resolve: waystone_resolve on the source card: isError False")],
     "R-SOURCE-7": [("inbox_source_null", "the inbox's items and their source: [[")],
     "R-MCP-1": [("mcp_get_200", "GET /mcp: GET /mcp answered 200, expected 405"),
                 ("mcp_notification_200", "MCP notifications/initialized: POST /mcp answered 200, expected 202")],
@@ -242,18 +242,18 @@ FAULTS = {
                 ("mcp_odd_session_400", "tools/list with an empty Mcp-Session-Id: POST /mcp answered 400"),
                 ("mcp_protocol_header_ignored", "tools/list with MCP-Protocol-Version: 1999-01-01: POST /mcp "
                                                 "answered 200")],
-    "R-MCP-4": [("mcp_tools_seven", "the tool names, sorted: [\"rookery_brief\", \"rookery_card\", \"rookery_inbox\""),
-                ("mcp_schema_refs", "rookery_brief's inputSchema contains a $ref"),
-                ("mcp_title_top_only", "rookery_tasks's inputSchema against the file's, inlined: ")],
-    "R-MCP-5": [("mcp_error_jsonrpc", "rookery_read: not a tool result with one text item"),
-                ("mcp_error_no_hint", "rookery_read of msg_missing00: isError True, text 'message_not_found: "),
-                ("mcp_result_wrapped", "rookery_read against GET /boards/alpha/messages/<id>: {\"result\": "),
-                ("mcp_stub_full", "carol's rookery_read of bob's task shows its text"),
+    "R-MCP-4": [("mcp_tools_seven", "the tool names, sorted: [\"waystone_brief\", \"waystone_card\", \"waystone_inbox\""),
+                ("mcp_schema_refs", "waystone_brief's inputSchema contains a $ref"),
+                ("mcp_title_top_only", "waystone_tasks's inputSchema against the file's, inlined: ")],
+    "R-MCP-5": [("mcp_error_jsonrpc", "waystone_read: not a tool result with one text item"),
+                ("mcp_error_no_hint", "waystone_read of msg_missing00: isError True, text 'message_not_found: "),
+                ("mcp_result_wrapped", "waystone_read against GET /boards/alpha/messages/<id>: {\"result\": "),
+                ("mcp_stub_full", "carol's waystone_read of bob's task shows its text"),
                 ("mcp_stub_labels", "/stub/labels/team: \"red\""),
-                ("mcp_stub_header", "carol's rookery_read of bob's task against her rookery_read of plain tasks, IDs "
+                ("mcp_stub_header", "carol's waystone_read of bob's task against her waystone_read of plain tasks, IDs "
                                     "masked: header /x-thread-size: \"1\", expected \"0\""),
-                ("mcp_card_shape", "rookery_card's result: R-MSG-1: /message has extra keys ['extra']"),
-                ("mcp_meta_leak", "/result/_meta/rookery/replies: 1, expected 0"),
+                ("mcp_card_shape", "waystone_card's result: R-MSG-1: /message has extra keys ['extra']"),
+                ("mcp_meta_leak", "/result/_meta/waystone/replies: 1, expected 0"),
                 ("mcp_annotation_leak", "/result/content/0/annotations/priority: 0.1")],
     "R-MCP-6": [("mcp_parse_after_session", "{not json with Mcp-Session-Id: nope: POST /mcp answered 400"),
                 ("mcp_parse_id_kept", "a ping with 1e400: id is 7, not null"),
@@ -261,14 +261,14 @@ FAULTS = {
                 ("mcp_unknown_method_ok", "the method no/such: POST /mcp answered 200"),
                 ("mcp_ping_null", "ping's result: null, expected {}")],
     "R-MCP-7": [("mcp_actor_no_session", "by with no as: 'alice/mcp:fancy-client-2',"),
-                ("mcp_actor_raw_name", "rookery_post: an error: invalid_profile"),
+                ("mcp_actor_raw_name", "waystone_post: an error: invalid_profile"),
                 ("mcp_as_other_person", "as: bob/x: a success, expected invalid_profile"),
                 ("mcp_as_source", "as: source:tracker: a success, expected invalid_profile")],
-    "R-MCP-8": [("mcp_undeclared_args", "the card's label keys: [\"rookery.card\", \"rookery.inbox\", "
-                                        "\"rookery.status\", \"team\"]"),
+    "R-MCP-8": [("mcp_undeclared_args", "the card's label keys: [\"team\", \"waystone.card\", "
+                                        "\"waystone.inbox\", \"waystone.status\"]"),
                 ("mcp_inline_unbounded", "a post with maxInlineFileBytes + 1 inline bytes: a success")],
     "R-MCP-9": [("mcp_brief_no_tasks", "the brief's tasks for repo demo: [], expected")],
-    "R-MCP-10": [("mcp_usage_unnamed", "rookery_tasks op=complete: isError True, text 'usage: rookery_tasks "
+    "R-MCP-10": [("mcp_usage_unnamed", "waystone_tasks op=complete: isError True, text 'usage: waystone_tasks "
                                        "op=complete needs: \\nhint")],
     "R-MCP-11": [("mcp_auth_jsonrpc", "initialize with no token: POST /mcp answered 200, expected 401")],
     "R-MCP-12": [("mcp_jsonrpc_id_key", "the keyless posts with one id: 1, expected 2"),
@@ -276,22 +276,22 @@ FAULTS = {
                  ("mcp_create_idem_key", "two creates with ids c2 and c3 and one idempotencyKey made one task"),
                  ("mcp_op_id_as_key", "the second claim's epoch and replayed: [1, true]"),
                  ("mcp_key_per_person", "keys per session: the second session's post replayed the first"),
-                 ("mcp_machine_forwarded", "Rookery-Machine: the stored item's verified: [true]"),
-                 ("mcp_no_write_perm", "carol's rookery_post to alpha: a success, expected forbidden"),
-                 ("mcp_card_key_ignored", "the second rookery_card's replayed and message ID: [null, "),
-                 ("mcp_resolve_key_ignored", "rookery_resolve with idempotencyKey r1 again: an error: invalid_card"),
+                 ("mcp_machine_forwarded", "Waystone-Machine: the stored item's verified: [true]"),
+                 ("mcp_no_write_perm", "carol's waystone_post to alpha: a success, expected forbidden"),
+                 ("mcp_card_key_ignored", "the second waystone_card's replayed and message ID: [null, "),
+                 ("mcp_resolve_key_ignored", "waystone_resolve with idempotencyKey r1 again: an error: invalid_card"),
                  ("mcp_rpc_key_on_ops", "the JSON-RPC id: the second claim's epoch and replayed: [1, true]"),
-                 ("mcp_read_not_write", "carol's rookery_post to alpha: a success, expected forbidden"),
-                 ("mcp_link_resolve_usage", "a link notice: rookery_resolve of the link notice: an error: usage"),
-                 ("mcp_no_cursor_others", "rookery_tasks's result matches no 2xx answer of its sync route: sync.yaml "
+                 ("mcp_read_not_write", "carol's waystone_post to alpha: a success, expected forbidden"),
+                 ("mcp_link_resolve_usage", "a link notice: waystone_resolve of the link notice: an error: usage"),
+                 ("mcp_no_cursor_others", "waystone_tasks's result matches no 2xx answer of its sync route: sync.yaml "
                                           "POST /boards/{board}/tasks/{id}/release 200: /: 'cursor' is a required "
                                           "property")],
     "R-MCP-13": [("mcp_idle_real_time", "the first session after a day and a millisecond idle: POST /mcp answered 200"),
                  ("mcp_idle_short", "MCP tools/call: POST /mcp answered 404, expected 200"),
                  ("mcp_ttl_from_init", "the first session 23 hours after its renew: POST /mcp answered 404")],
-    "R-VER-11": [("mcp_version_ignored", "initialize with Rookery-Contract 0.0.1: POST /mcp answered 200"),
+    "R-VER-11": [("mcp_version_ignored", "initialize with Waystone-Contract 0.0.1: POST /mcp answered 200"),
                  ("mcp_version_session", "initialize with 0.0.1: Mcp-Session-Id: "),
-                 ("mcp_no_contract_meta", "initialize's _meta rookery/contract: null")],
+                 ("mcp_no_contract_meta", "initialize's _meta waystone/contract: null")],
 }
 # rule ID -> the start of the only problem lines that the clean double may give: the parts it does not serve. These
 # parts are proven neither ways on the double, only against a server.
@@ -351,7 +351,7 @@ class RulesOnTheDouble(unittest.TestCase):
         # The double's hidden 404 names the hash asked for. Unmasked, that message varies with the hash, so only its
         # head is held, and suffixleak passes. Masked, the unknown answers agree, and suffixleak fails.
         test = rule_test("R-FILE-5")
-        with mock.patch("rookery_conformance.rules.messages_file.same_but_id", lambda value, sha: value):
+        with mock.patch("waystone_conformance.rules.messages_file.same_but_id", lambda value, sha: value):
             self.assertEqual(run_on(test, TaskDouble(bugs={"suffixleak"})), [])
         self.assertNotEqual(run_on(test, TaskDouble(bugs={"suffixleak"})), [])
 

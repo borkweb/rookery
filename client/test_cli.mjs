@@ -7,7 +7,7 @@ import { call, INIT, mcpSession, newRook, rk, rkAsync, sleep } from './testkit.m
 
 const card = (b, ...flags) => rk(b, ['card', 'cards/demo', '--status', 'needs-decision', '--asked', 'a', '--did', 'd', '--question', 'Which one?', '--option', 'A=first', '--option', 'B=second', '--recommendation', 'A', ...flags, '--json']).json().message.id;
 
-test('every write verb and write tool fails with read_only when ROOKERY_READONLY is set; reads work', async () => {
+test('every write verb and write tool fails with read_only when WAYSTONE_READONLY is set; reads work', async () => {
   const b = newRook();
   const root = rk(b, ['post', 'c/x', 'seed']).out.trim();
   const task = rk(b, ['tasks', 'create', 'ci', 'seed task']).out.trim();
@@ -24,7 +24,7 @@ test('every write verb and write tool fails with read_only when ROOKERY_READONLY
     ['tasks', 'reopen', task], ['tasks', 'cancel', task, 'why'], ['tasks', 'assign', task, 'someone'], ['tasks', 'needs', task, '--none'],
     ['schemas', 'create', 'x@1', '--file', schemaFile], ['watch', '--once'],
   ];
-  const readonly = { ROOKERY_READONLY: '1' };
+  const readonly = { WAYSTONE_READONLY: '1' };
   for (const args of writes) {
     const r = rk(b, [...args, '--json'], readonly);
     assert.equal(r.code, 1, args.join(' '));
@@ -32,20 +32,20 @@ test('every write verb and write tool fails with read_only when ROOKERY_READONLY
   }
   assert.equal(rk(b, ['events', '--json']).out, eventsBefore, 'nothing was written');
   for (const args of [['read', 'c/x'], ['inbox'], ['brief'], ['events'], ['tasks', 'list'], ['whoami']]) assert.equal(rk(b, args, readonly).code, 0, args.join(' '));
-  assert.match(rk(b, ['watch', '--check'], readonly).out, /^rookery watch --check: invalid_watcher: cannot read /, 'watch --check writes nothing, so read-only mode allows it');
+  assert.match(rk(b, ['watch', '--check'], readonly).out, /^waystone watch --check: invalid_watcher: cannot read /, 'watch --check writes nothing, so read-only mode allows it');
 
   const mcp = await mcpSession(b, [
     INIT(),
-    call(2, 'rookery_post', { channel: 'c/x', text: 'hi' }), call(3, 'rookery_card', { channel: 'cards/demo', status: 'in-progress', asked: 'a', did: 'd' }),
-    call(4, 'rookery_resolve', { id: asked, answer: 'A', as: 'user' }), call(5, 'rookery_tasks', { op: 'create', channel: 'ci', text: 'x' }),
-    call(6, 'rookery_tasks', { op: 'claim', id: task }), call(7, 'rookery_read', { channel: 'c/x' }), call(8, 'rookery_brief', {}),
-    call(9, 'rookery_inbox', {}), call(10, 'rookery_events', {}), call(11, 'rookery_tasks', { op: 'list' }),
+    call(2, 'waystone_post', { channel: 'c/x', text: 'hi' }), call(3, 'waystone_card', { channel: 'cards/demo', status: 'in-progress', asked: 'a', did: 'd' }),
+    call(4, 'waystone_resolve', { id: asked, answer: 'A', as: 'user' }), call(5, 'waystone_tasks', { op: 'create', channel: 'ci', text: 'x' }),
+    call(6, 'waystone_tasks', { op: 'claim', id: task }), call(7, 'waystone_read', { channel: 'c/x' }), call(8, 'waystone_brief', {}),
+    call(9, 'waystone_inbox', {}), call(10, 'waystone_events', {}), call(11, 'waystone_tasks', { op: 'list' }),
   ], readonly);
   const byId = Object.fromEntries(mcp.replies.map((r) => [r.id, r.result]));
   for (const id of [2, 3, 4, 5, 6]) assert.deepEqual([byId[id].isError, byId[id].content[0].text.split(':')[0]], [true, 'read_only'], `tool ${id}`);
   for (const id of [7, 8, 9, 10, 11]) assert.equal(byId[id].isError, false, `read tool ${id}`);
   assert.equal(rk(b, ['events', '--json']).out, eventsBefore, 'MCP wrote nothing either');
-  for (const v of ['', '0']) assert.equal(rk(b, ['post', 'c/x', `with ROOKERY_READONLY=${JSON.stringify(v)}`], { ROOKERY_READONLY: v }).code, 0, 'empty and 0 mean off');
+  for (const v of ['', '0']) assert.equal(rk(b, ['post', 'c/x', `with WAYSTONE_READONLY=${JSON.stringify(v)}`], { WAYSTONE_READONLY: v }).code, 0, 'empty and 0 mean off');
 });
 
 test('resolve by a non-user actor needs an explicit --as, through the CLI and through MCP', async () => {
@@ -56,11 +56,11 @@ test('resolve by a non-user actor needs an explicit --as, through the CLI and th
   assert.equal(cli.errJson().reason, 'as_required');
   assert.equal(rk(b, ['inbox', '--json']).json().items.length, 2, 'nothing was resolved');
   assert.equal(rk(b, ['resolve', one, '--answer', 'A', '--as', 'user']).code, 0);
-  const mcp = await mcpSession(b, [INIT(), call(2, 'rookery_resolve', { id: two, answer: 'B' }), call(3, 'rookery_resolve', { id: two, answer: 'B', as: 'user' })]);
+  const mcp = await mcpSession(b, [INIT(), call(2, 'waystone_resolve', { id: two, answer: 'B' }), call(3, 'waystone_resolve', { id: two, answer: 'B', as: 'user' })]);
   assert.match(mcp.replies[1].result.content[0].text, /^as_required:/);
   assert.equal(mcp.replies[2].result.isError, false);
   const read = rk(b, ['read', two, '--json']).json();
-  assert.deepEqual([read.replies[0].by, read.replies[0].text, read.message.labels['rookery.choice'], read.message.labels['rookery.inbox']], ['user', 'B', 'B', 'done']);
+  assert.deepEqual([read.replies[0].by, read.replies[0].text, read.message.labels['waystone.choice'], read.message.labels['waystone.inbox']], ['user', 'B', 'B', 'done']);
 });
 
 test('wait returns at once for an existing answer, starts at the last cursor, times out with exit 1 and names bad durations', async () => {
@@ -78,7 +78,7 @@ test('wait returns at once for an existing answer, starts at the last cursor, ti
   const none = rk(b, ['wait', '--timeout', '1s', '--json']);
   assert.equal(none.code, 1);
   assert.match(none.err, /timeout/);
-  assert.equal(rk(b, ['wait', '--timeout', '1s']).err.split('\n')[0].startsWith('rookery: timeout:'), true);
+  assert.equal(rk(b, ['wait', '--timeout', '1s']).err.split('\n')[0].startsWith('waystone: timeout:'), true);
   assert.equal(rk(b, ['wait', '--timeout', 'soon', '--json']).errJson().reason, 'invalid_duration');
 
   const waiting = rkAsync(b, ['wait', '--channel', 'later/x', '--timeout', '20s']);
@@ -97,7 +97,7 @@ test('help prints to stdout with exit 0 and a usage error exits 2 with the --jso
   for (const args of [['--help'], ['post', '--help'], ['tasks', 'complete', '--help']]) {
     const r = rk(b, args);
     assert.deepEqual([r.code, r.err], [0, ''], args.join(' '));
-    assert.match(r.out, /usage: rookery/);
+    assert.match(r.out, /usage: waystone/);
   }
   const bad = rk(b, ['post', '--nope', 'x', '--json']);
   assert.equal(bad.code, 2);
@@ -110,14 +110,14 @@ test('link makes a symlink, replaces its own and refuses a plain file with link_
   const b = newRook();
   const dir = join(b.root, 'bin2');
   const first = rk(b, ['link', '--dir', dir, '--json']).json();
-  assert.equal(readlinkSync(join(dir, 'rookery')), first.target);
-  assert.ok(first.target.endsWith('/rookery.mjs'));
+  assert.equal(readlinkSync(join(dir, 'waystone')), first.target);
+  assert.ok(first.target.endsWith('/waystone.mjs'));
   const again = rk(b, ['link', '--dir', dir, '--json']).json();
   assert.equal(again.replaced, first.target);
-  assert.ok(lstatSync(join(dir, 'rookery')).isSymbolicLink());
+  assert.ok(lstatSync(join(dir, 'waystone')).isSymbolicLink());
   const other = join(b.root, 'bin3');
   mkdirSync(other);
-  writeFileSync(join(other, 'rookery'), 'plain');
+  writeFileSync(join(other, 'waystone'), 'plain');
   const blocked = rk(b, ['link', '--dir', other, '--json']);
   assert.equal(blocked.errJson().reason, 'link_exists');
 });

@@ -12,9 +12,9 @@ import json
 import unittest
 
 from support import SPEC, fixtures
-from rookery_conformance.http import Response
-from rookery_conformance.replay import check_declared
-from rookery_conformance.spec import RAW_BODY
+from waystone_conformance.http import Response
+from waystone_conformance.replay import check_declared
+from waystone_conformance.spec import RAW_BODY
 
 
 def recorded_response(rs):

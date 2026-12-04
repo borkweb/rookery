@@ -14,7 +14,7 @@ export function StatePill({ state }: { state: TaskState | string }) {
   return <span className={`pill st-${state}`} title={`task state: ${state}`}>{label}</span>;
 }
 
-// A card's rookery.status: done, in-progress, blocked, needs-decision or failed.
+// A card's waystone.status: done, in-progress, blocked, needs-decision or failed.
 export function CardPill({ status }: { status: string | undefined }) {
   const tone = status === 'done' ? 'completed' : status === 'failed' ? 'failed' : status === 'blocked' || status === 'needs-decision' ? 'blocked' : 'ready';
   return <span className={`pill st-${tone}`} title="card status">card{status ? ` · ${status}` : ''}</span>;

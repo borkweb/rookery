@@ -83,7 +83,7 @@ test('W4 C2 C4 tasks join and tasks finish: their help, their bodies, and the fi
   try {
     const jh = rk(b, ['tasks', 'join', '--help'], tokenEnv(), { cwd: r });
     assert.equal(jh.code, 0, jh.err);
-    assert.match(jh.out, /^usage: rookery tasks join <id> \[--lease d\]/);
+    assert.match(jh.out, /^usage: waystone tasks join <id> \[--lease d\]/);
     const fh = rk(b, ['tasks', 'finish', '--help'], tokenEnv(), { cwd: r });
     assert.equal(fh.code, 0, fh.err);
     assert.match(fh.out, /--outcome completed\|failed/);
@@ -228,7 +228,7 @@ test('W4 C16 a shared create from a root that is already a single task says it i
   try {
     const w = await writeAsync(b, ['tasks', 'create', root, '--shared'], {}, r);
     assert.deepEqual([w.code, w.result?.state, w.result?.notShared], [0, 'sent', true], `${w.out} ${w.err}`);
-    assert.ok(w.err.includes(`rookery: ${w.result.ref} was already a single task; it is not shared`), w.err);
+    assert.ok(w.err.includes(`waystone: ${w.result.ref} was already a single task; it is not shared`), w.err);
     const human = await rkAsync(b, ['tasks', 'create', root, '--shared'], tokenEnv(), { cwd: r });
     assert.equal(human.code, 0, human.err);
     assert.ok(human.err.includes('was already a single task; it is not shared'), `without --json too: ${human.err}`);
@@ -251,7 +251,7 @@ test('W4 C10 R-SHARE-2 on a local board a shared create, join and finish work; t
   assert.equal(made.code, 0, made.err);
   const { id } = made.json().message;
   assert.deepEqual([made.json().task.participation, made.json().task.max, made.json().task.completion], ['shared', 2, 'owner']);
-  const joined = rk(b, ['tasks', 'join', id, '--json'], { ROOKERY_PROFILE: 'bob' }, { cwd: repo });
+  const joined = rk(b, ['tasks', 'join', id, '--json'], { WAYSTONE_PROFILE: 'bob' }, { cwd: repo });
   assert.equal(joined.code, 0, joined.err);
   assert.deepEqual([joined.json().epoch, typeof joined.json().token], [1, 'string']);
   const finished = rk(b, ['tasks', 'finish', id, '--outcome', 'failed', '--reason', 'no', '--json'], {}, { cwd: repo });
@@ -267,30 +267,30 @@ test('W4 C11 R21 the local MCP server serves join and finish, names missing argu
   const id = 'msg_0000000000aa';
   const calls = [
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-    call(3, 'rookery_tasks', { op: 'finish' }),
-    call(4, 'rookery_tasks', { op: 'finish', id, outcome: 'failed' }),
-    call(5, 'rookery_tasks', { op: 'join' }),
-    call(6, 'rookery_tasks', { op: 'finish', id, outcome: 'done' }),
-    call(7, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'bogus' }),
-    call(8, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', max: 0 }),
-    call(9, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', completion: 'some' }),
-    call(10, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', blind: 'x' }),
-    call(11, 'rookery_tasks', { op: 'finish', id, outcome: 'failed', reason: SMILE.repeat(1001) }),
-    call(12, 'rookery_tasks', { op: 'create', id: 'k-shared', channel: 'q', text: 'shared', participation: 'shared', max: 2 }),
-    call(13, 'rookery_tasks', { op: 'create', id: 'k-single', channel: 'q', text: 'single', participation: 'single', max: 0, completion: 'bogus', blind: 'x' }),
-    call(14, 'rookery_tasks', { op: 'create', id: 'k-plain', channel: 'q', text: 'plain', participation: 'single', blind: false }),
-    call(15, 'rookery_tasks', { op: 'list' }),
+    call(3, 'waystone_tasks', { op: 'finish' }),
+    call(4, 'waystone_tasks', { op: 'finish', id, outcome: 'failed' }),
+    call(5, 'waystone_tasks', { op: 'join' }),
+    call(6, 'waystone_tasks', { op: 'finish', id, outcome: 'done' }),
+    call(7, 'waystone_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'bogus' }),
+    call(8, 'waystone_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', max: 0 }),
+    call(9, 'waystone_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', completion: 'some' }),
+    call(10, 'waystone_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', blind: 'x' }),
+    call(11, 'waystone_tasks', { op: 'finish', id, outcome: 'failed', reason: SMILE.repeat(1001) }),
+    call(12, 'waystone_tasks', { op: 'create', id: 'k-shared', channel: 'q', text: 'shared', participation: 'shared', max: 2 }),
+    call(13, 'waystone_tasks', { op: 'create', id: 'k-single', channel: 'q', text: 'single', participation: 'single', max: 0, completion: 'bogus', blind: 'x' }),
+    call(14, 'waystone_tasks', { op: 'create', id: 'k-plain', channel: 'q', text: 'plain', participation: 'single', blind: false }),
+    call(15, 'waystone_tasks', { op: 'list' }),
   ];
   const s = await mcpSession(b, [INIT(), ...calls]);
   const reply = (n) => s.replies.find((x) => x?.id === n);
-  const tasks = reply(2).result.tools.find((t) => t.name === 'rookery_tasks');
+  const tasks = reply(2).result.tools.find((t) => t.name === 'waystone_tasks');
   const props = tasks.inputSchema?.properties ?? {};
   for (const op of ['join', 'finish']) assert.ok(props.op.enum.includes(op), `op ${op}`);
   for (const k of ['outcome', 'participation', 'max', 'completion', 'blind']) assert.ok(k in props, `argument ${k}`);
   const expect = {
-    3: /^usage: rookery_tasks op=finish needs: id, outcome/,
-    4: /^usage: rookery_tasks op=finish needs: reason/,
-    5: /^usage: rookery_tasks op=join needs: id/,
+    3: /^usage: waystone_tasks op=finish needs: id, outcome/,
+    4: /^usage: waystone_tasks op=finish needs: reason/,
+    5: /^usage: waystone_tasks op=join needs: id/,
     6: /^usage: outcome takes completed or failed/,
     7: /^usage: participation is single or shared/,
     8: /^usage: max takes an integer from 1 to 100\nhint: leave max out for no max$/,
@@ -315,23 +315,23 @@ test('W4 C11 R21 the local MCP server serves join and finish, names missing argu
   const tid = shared.message.id;
   const j = await mcpSession(b, [INIT(), ...[
     { op: 'join', id: tid, idempotencyKey: 'j1' }, { op: 'join', id: tid, idempotencyKey: 'j1' }, { op: 'release', id: tid }, { op: 'join', id: tid, idempotencyKey: 'j1' },
-  ].map((a, i) => call(i + 2, 'rookery_tasks', a))], { ROOKERY_PROFILE: 'bob' });
+  ].map((a, i) => call(i + 2, 'waystone_tasks', a))], { WAYSTONE_PROFILE: 'bob' });
   const [first, again, released, after] = [2, 3, 4, 5].map((n) => j.replies.find((x) => x?.id === n));
   for (const x of [first, again, released, after]) assert.equal(x?.result?.isError, false, JSON.stringify(x));
   assert.deepEqual([toolJson(first).epoch, typeof toolJson(first).token], [1, 'string']);
   assert.deepEqual([toolJson(again).replayed, toolJson(again).epoch, toolJson(again).token], [true, 1, toolJson(first).token], 'a live replay keeps its token');
   assert.deepEqual([toolJson(after).replayed, toolJson(after).token], [true, null], 'after a release the replay has no token');
   // The owner finishes it, keyed: the repeat is a replay.
-  const f = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'finish', id: tid, outcome: 'failed', reason: 'no', idempotencyKey: 'f1' }),
-    call(3, 'rookery_tasks', { op: 'finish', id: tid, outcome: 'failed', reason: 'no', idempotencyKey: 'f1' })]);
+  const f = await mcpSession(b, [INIT(), call(2, 'waystone_tasks', { op: 'finish', id: tid, outcome: 'failed', reason: 'no', idempotencyKey: 'f1' }),
+    call(3, 'waystone_tasks', { op: 'finish', id: tid, outcome: 'failed', reason: 'no', idempotencyKey: 'f1' })]);
   const [f1, f2] = [2, 3].map((n) => toolJson(f.replies.find((x) => x?.id === n)));
   assert.deepEqual([f1.task.state, f1.task.reason, f2.replayed], ['failed', 'no', true]);
 });
 
 test('W4 C11 the local MCP server checks shared-task arguments before any store opens', async () => {
   const b = newRook();
-  const s = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'join' }), call(3, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', max: 0 }),
-    call(4, 'rookery_tasks', { op: 'finish', id: 'msg_0000000000aa', outcome: 'failed' })]);
+  const s = await mcpSession(b, [INIT(), call(2, 'waystone_tasks', { op: 'join' }), call(3, 'waystone_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', max: 0 }),
+    call(4, 'waystone_tasks', { op: 'finish', id: 'msg_0000000000aa', outcome: 'failed' })]);
   for (const n of [2, 3, 4]) assert.equal(s.replies.find((x) => x?.id === n)?.result?.isError, true);
   assert.ok(!existsSync(b.rk), 'no store home');
 });
@@ -378,7 +378,7 @@ test('R-MCP-5 the CLI and the MCP server give one message and hint for each shar
     ['outcome', ['tasks', 'finish', id, '--outcome', 'done'], { op: 'finish', id, outcome: 'done' }, ['--outcome', 'outcome']],
     ['a long reason', ['tasks', 'finish', id, '--outcome', 'failed', '--reason', long], { op: 'finish', id, outcome: 'failed', reason: long }, [null, null]],
   ];
-  const s = await mcpSession(b, [INIT(), ...cases.map((c, i) => call(i + 2, 'rookery_tasks', c[2]))]);
+  const s = await mcpSession(b, [INIT(), ...cases.map((c, i) => call(i + 2, 'waystone_tasks', c[2]))]);
   cases.forEach(([what, args, , [flag, name]], i) => {
     const e = usageOf(rk(b, [...args, '--json']), undefined, what);
     const x = s.replies.find((r) => r?.id === i + 2);
@@ -408,7 +408,7 @@ test('R-SYNC-C4 a queued join older than its lease expires with reason lease and
   const { b, f, r } = await sharedBox();
   try {
     const T0 = Date.parse('2030-01-01T00:00:00.000Z');
-    const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+    const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString(), WAYSTONE_JITTER: '0' });
     f.answer = () => ({ status: 503, body: errorBody('unavailable') });
     const j = await writeAsync(b, ['tasks', 'join', T, '--lease', '30m'], at(T0), r);
     assert.equal(j.result?.state, 'queued', j.err);

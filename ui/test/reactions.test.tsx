@@ -27,7 +27,7 @@ it("removes the person's own reaction and adds one they have not made", async ()
   await vi.waitFor(() => expect(done).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole('button', { name: '👀 1, add yours' }));
   await vi.waitFor(() => expect(done).toHaveBeenCalledTimes(2));
-  expect(writes(sent).map((r) => [r.body, r.headers['Rookery-Agent']])).toEqual([[{ emoji: '👍', remove: true }, undefined], [{ emoji: '👀' }, undefined]]);
+  expect(writes(sent).map((r) => [r.body, r.headers['Waystone-Agent']])).toEqual([[{ emoji: '👍', remove: true }, undefined], [{ emoji: '👀' }, undefined]]);
 });
 
 it('adds one from the fixed set, and sends a typed one only when the server would take it', async () => {

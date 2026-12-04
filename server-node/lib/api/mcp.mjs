@@ -1,6 +1,6 @@
 // mcp.mjs — the MCP endpoint (R-MCP-1 to R-MCP-13, R-VER-11): MCP Streamable HTTP at /mcp, JSON-RPC 2.0 over POST,
 // with no server-sent events. Steps 1 to 4 (version, auth, route, body size) are http.mjs's, as for every route; the
-// version is checked only when Rookery-Contract is present, and a refusal is a JSON-RPC error (http.mjs, mcpVersion).
+// version is checked only when Waystone-Contract is present, and a refusal is a JSON-RPC error (http.mjs, mcpVersion).
 //
 // The envelope, in order:
 //   GET                                   405, Allow: POST, DELETE
@@ -98,7 +98,7 @@ async function handle(ctx, input) {
         return rpcError(400, rid, -32602, 'tools/call needs params.name, one of the tools that tools/list names, and params.arguments as an object');
       }
       const call = { app, person: ctx.person, session, budget: ctx.budget, signal: ctx.signal, hold: input.hold };
-      return result(rid, await callTool(call, params.name, args, input.headers['rookery-agent']));
+      return result(rid, await callTool(call, params.name, args, input.headers['waystone-agent']));
     }
     default:
       return rpcError(400, rid, -32601, `Method not found: ${msg.method.slice(0, 80)}`);
@@ -122,9 +122,9 @@ function initialize(ctx, rid, params) {
   return result(rid, {
     protocolVersion: MCP_PROTOCOL_VERSIONS.includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0],
     capabilities: { tools: { listChanged: false } },
-    serverInfo: { name: 'rookery', version: SOFTWARE_VERSION },
-    instructions: `rookery contract ${range.current} (minimum ${range.minimum}). Call rookery_brief at the start of a session.`,
-    _meta: { 'rookery/contract': rangeBody(range), 'rookery/server': ctx.state.serverName },
+    serverInfo: { name: 'waystone', version: SOFTWARE_VERSION },
+    instructions: `waystone contract ${range.current} (minimum ${range.minimum}). Call waystone_brief at the start of a session.`,
+    _meta: { 'waystone/contract': rangeBody(range), 'waystone/server': ctx.state.serverName },
   }, { 'Mcp-Session-Id': s.id });
 }
 

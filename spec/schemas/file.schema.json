@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/file.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/file.schema.json",
   "title": "File metadata",
   "description": "What PUT /files/{sha256} returns and HEAD reports. Files are content-addressed (R-FILE-1).",
   "type": "object",

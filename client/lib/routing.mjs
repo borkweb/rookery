@@ -1,17 +1,17 @@
 // routing.mjs — which server and board a write goes to (R-ROUTE-C1 to R-ROUTE-C7, R-ROUTE-C10's config side). The routing
-// config is <ROOKERY_HOME>/routing.json, personal state that a repo never sees. A missing file means no routing: nothing here
+// config is <WAYSTONE_HOME>/routing.json, personal state that a repo never sees. A missing file means no routing: nothing here
 // runs git, and every write stays local. Nothing here prints or stores a URL or a token: errors name a server by its config
 // name, a remote by its key.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { rookeryHome } from './store.mjs';
+import { waystoneHome } from './store.mjs';
 import { REMOTE_KEY_RE, remoteKey } from './remotekey.mjs';
 import { BOARD_RE } from './util.mjs';
 
 export const SERVER_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-export const routingFile = (env) => join(rookeryHome(env), 'routing.json');
+export const routingFile = (env) => join(waystoneHome(env), 'routing.json');
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const sha256 = (s) => createHash('sha256').update(String(s)).digest('hex');
@@ -137,12 +137,12 @@ export function originKey(env, top) {
   return remoteKey(u.out.split('\n')[0]);
 }
 
-// The checkout setting rookery.board (R-ROUTE-C6): the worktree config, else the repository config. Exit 1 or 128 (no
+// The checkout setting waystone.board (R-ROUTE-C6): the worktree config, else the repository config. Exit 1 or 128 (no
 // worktreeConfig extension) at the worktree scope means "not set here". Never --global or --system.
 export function boardSetting(env, top) {
-  const w = git(env, top, ['config', '--worktree', '--get', 'rookery.board']);
+  const w = git(env, top, ['config', '--worktree', '--get', 'waystone.board']);
   if (w.status === 0) return w.out.replace(/\n$/, '');
-  const l = git(env, top, ['config', '--local', '--get', 'rookery.board']);
+  const l = git(env, top, ['config', '--local', '--get', 'waystone.board']);
   return l.status === 0 ? l.out.replace(/\n$/, '') : null;
 }
 
@@ -178,7 +178,7 @@ export function routeCheckout(env, cwd, config, { label } = {}) {
   } else {
     const setting = boardSetting(env, top);
     if (setting !== null) {
-      if (!goodBoard(setting)) return check('bad_board:checkout', 'the git setting rookery.board is not a board name');
+      if (!goodBoard(setting)) return check('bad_board:checkout', 'the git setting waystone.board is not a board name');
       board = setting;
     } else if (project.board !== null) {
       // R-ROUTE-C3 already makes a config with a bad project board invalid; this stays as a guard.
@@ -186,7 +186,7 @@ export function routeCheckout(env, cwd, config, { label } = {}) {
       board = project.board;
     }
   }
-  if (!board) return check('no_board', `no board is set for ${key}: set rookery.board in the checkout, or a board in the project`);
+  if (!board) return check('no_board', `no board is set for ${key}: set waystone.board in the checkout, or a board in the project`);
   return { ...out, server: project.server, board };
 }
 

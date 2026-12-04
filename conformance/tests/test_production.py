@@ -5,8 +5,8 @@ import unittest
 
 from live_double import LiveDouble
 from support import SPEC
-from rookery_conformance.http import Client
-from rookery_conformance.production import fence_checks, meta_checks
+from waystone_conformance.http import Client
+from waystone_conformance.production import fence_checks, meta_checks
 
 CONTROL = "test-control-token-0000000000001"
 PROBE = "probe-token-000000000001"
@@ -67,7 +67,7 @@ class Fence(unittest.TestCase):
         self.assertEqual(len(failed), 18)
         for problems in failed.values():
             self.assertEqual(len(problems), 1, problems)
-            self.assertRegex(problems[0], rf"^Rookery-Contract-Supported 'min=0.1.0, current={re.escape(SPEC.version)}' for /test/")
+            self.assertRegex(problems[0], rf"^Waystone-Contract-Supported 'min=0.1.0, current={re.escape(SPEC.version)}' for /test/")
         print("\n    " + next(iter(failed.values()))[0])
 
     def test_a_test_path_401_without_a_challenge_fails(self):

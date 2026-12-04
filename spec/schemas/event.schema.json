@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/event.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/event.schema.json",
   "title": "Event",
   "description": "One event: { cursor, type, createdAt, board, actor, payload, message? | stub? }. A client MUST ignore an event type it does not know (R-VER-7). watcher.failed is local only; a server never emits it.",
   "type": "object",

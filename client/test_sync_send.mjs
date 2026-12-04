@@ -13,9 +13,9 @@ import { netTimeoutMs } from './lib/outbox.mjs';
 
 const KEY = 'git.example.test/org/web';
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
-const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString(), WAYSTONE_JITTER: '0' });
 const keys = (o) => Object.keys(o ?? {}).sort();
-const config = (url) => ({ servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+const config = (url) => ({ servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
 const unavailable = () => ({ status: 503, body: errorBody('unavailable') });
 
 test('F32 the user name and password of a server URL never go out (R-ROUTE-C3)', async () => {
@@ -23,7 +23,7 @@ test('F32 the user name and password of a server URL never go out (R-ROUTE-C3)',
   const f = await startFake({ name: 'example' });
   try {
     const url = f.url.replace('http://', 'http://url-user:url-pass-sentinel@');
-    writeRouting(b, { servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+    writeRouting(b, { servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
     const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
     const w = await writeAsync(b, ['post', 'f12', 'with user information'], {}, r);
     assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);
@@ -44,7 +44,7 @@ test('C8 immediate send is bounded (R-ROUTE-C9)', async () => {
     const r = routedRepo(b, { url: f.url });
     f.answer = () => HANG;
     f.metaAnswer = () => HANG;
-    const SHORT = { ROOKERY_NET_TIMEOUT_MS: '500' };
+    const SHORT = { WAYSTONE_NET_TIMEOUT_MS: '500' };
     const started = Date.now();
     const w = await writeAsync(b, ['post', 'c8', 'black hole'], SHORT, r);
     const took = Date.now() - started;
@@ -65,7 +65,7 @@ test('C8 immediate send is bounded when the TLS handshake never answers (R-ROUTE
   await new Promise((res) => hole.listen(0, '127.0.0.1', res));
   try {
     const r = routedRepo(b, { url: `https://127.0.0.1:${hole.address().port}/` });
-    const SHORT = { ROOKERY_NET_TIMEOUT_MS: '500' };
+    const SHORT = { WAYSTONE_NET_TIMEOUT_MS: '500' };
     const started = Date.now();
     const w = await writeAsync(b, ['post', 'c8', 'tls black hole'], SHORT, r);
     const exited = Date.now() - started;
@@ -82,8 +82,8 @@ test('C8 immediate send is bounded when the TLS handshake never answers (R-ROUTE
   }
 });
 
-test('C8 ROOKERY_NET_TIMEOUT_MS is capped at 50 s, below the send lock lease (ruling 19, R-ROUTE-C9)', () => {
-  assert.deepStrictEqual(['600000', '50001', '50000', '500'].map((v) => netTimeoutMs({ ROOKERY_NET_TIMEOUT_MS: v })), [50_000, 50_000, 50_000, 500]);
+test('C8 WAYSTONE_NET_TIMEOUT_MS is capped at 50 s, below the send lock lease (ruling 19, R-ROUTE-C9)', () => {
+  assert.deepStrictEqual(['600000', '50001', '50000', '500'].map((v) => netTimeoutMs({ WAYSTONE_NET_TIMEOUT_MS: v })), [50_000, 50_000, 50_000, 500]);
 });
 
 test('C-NIT-0 R-ROUTE-C9 a write that finds the send lock held stores locked on its own op', async () => {
@@ -134,14 +134,14 @@ test('F32 secrets never leak, and the key drops user information (R-ROUTE-C1)', 
     h.answer = () => HANG;
     h.metaAnswer = () => HANG;
     const valid = {
-      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, filed: { url: g.url, token: `file:${tokenFile}` }, dead: { url: dead, token: 'env:ROOKERY_TOKEN' }, hang: { url: h.url, token: 'env:ROOKERY_TOKEN' } },
+      servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' }, filed: { url: g.url, token: `file:${tokenFile}` }, dead: { url: dead, token: 'env:WAYSTONE_TOKEN' }, hang: { url: h.url, token: 'env:WAYSTONE_TOKEN' } },
       projects: [['r', 'example'], ['s', 'filed'], ['d', 'dead'], ['h', 'hang']].map(([x, server]) => ({ remotes: [`git.example.test/o/${x}`], server, board: 'team-web' })),
     };
     writeRouting(b, valid);
     const repo = (x) => mkRepo(b, x, { origin: `https://user:secret@git.example.test/o/${x}.git` });
     const [r, s, d, hr] = ['r', 's', 'd', 'h'].map(repo);
-    const E = { ROOKERY_TOKEN: ENV_TOKEN };
-    const DEBUG = { ...E, ROOKERY_DEBUG: '1', ROOKERY_NET_TIMEOUT_MS: '500' };
+    const E = { WAYSTONE_TOKEN: ENV_TOKEN };
+    const DEBUG = { ...E, WAYSTONE_DEBUG: '1', WAYSTONE_NET_TIMEOUT_MS: '500' };
     const runs = [];
     const run = async (args, extra, cwd) => { const x = await rkAsync(b, args, tokenEnv(ENV_TOKEN, extra), { cwd }); runs.push(x); return x; };
 
@@ -161,7 +161,7 @@ test('F32 secrets never leak, and the key drops user information (R-ROUTE-C1)', 
     await run(['sync', '--now', '--json'], DEBUG, r);
     await run(['sync', '--now'], DEBUG, s);
     for (const cwd of [r, d, hr]) for (const args of [['brief'], ['brief', '--json'], ['outbox'], ['outbox', '--json'], ['inbox'], ['inbox', '--json']]) await run(args, DEBUG, cwd);
-    await run(['post', 'c10', 'no token', '--json'], { ROOKERY_TOKEN: undefined, ROOKERY_DEBUG: '1' }, r);
+    await run(['post', 'c10', 'no token', '--json'], { WAYSTONE_TOKEN: undefined, WAYSTONE_DEBUG: '1' }, r);
 
     // A config that is not valid, with a credential URL where a remote key belongs.
     writeRouting(b, { ...valid, projects: [{ remotes: ['https://user:secret@git.example.test/o/r'], server: 'example', board: 'team-web' }] });
@@ -247,7 +247,7 @@ test('R-VER-C3 brief --json servers and routing keys', async () => {
     strip.answer = () => refusal({ upgrade: 'client', minimum: '0.2.0', current: '0.3.0', clientVersion: null });
     const names = { example: f.url, up: up.url, strip: strip.url, acme: acme.url, third: await deadUrl() };
     writeRouting(b, {
-      servers: Object.fromEntries(Object.entries(names).map(([n, url]) => [n, { url, token: n === 'third' ? 'env:NOT_SET_ANYWHERE' : 'env:ROOKERY_TOKEN' }])),
+      servers: Object.fromEntries(Object.entries(names).map(([n, url]) => [n, { url, token: n === 'third' ? 'env:NOT_SET_ANYWHERE' : 'env:WAYSTONE_TOKEN' }])),
       projects: Object.keys(names).map((n) => ({ remotes: [`git.example.test/org/${n}`], server: n, board: 'team-web' })),
     });
     const repos = Object.fromEntries(Object.keys(names).map((n) => [n, mkRepo(b, n, { origin: `https://git.example.test/org/${n}.git` })]));
@@ -324,7 +324,7 @@ test('R-LOCAL-C1 sync is a write', async () => {
     const w = await writeAsync(b, ['post', 'c16', 'queued'], {}, r);
     assert.strictEqual(w.result?.state, 'queued', w.err);
     f.clear();
-    const RO = { ROOKERY_READONLY: '1' };
+    const RO = { WAYSTONE_READONLY: '1' };
     for (const args of [['sync'], ['sync', '--now'], ['outbox', 'retry', w.result.op], ['outbox', 'drop', w.result.op, '--as', 'user']]) {
       const x = await rkAsync(b, [...args, '--json'], tokenEnv(undefined, RO), { cwd: r });
       assert.strictEqual(x.code, 1, `${args.join(' ')}: ${x.out} ${x.err}`);
@@ -362,7 +362,7 @@ test('R-ROUTE-C8 write result states and exits', async () => {
 
     // An R-ROUTE-C7 refusal.
     writeRouting(b, {
-      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, group: { url: f.url, token: 'env:ROOKERY_TOKEN' } },
+      servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' }, group: { url: f.url, token: 'env:WAYSTONE_TOKEN' } },
       projects: [{ remotes: [KEY], server: 'group', board: 'tools' }],
     });
     const usage = await writeAsync(b, ['post', 'c17', 'usage', '--board', 'example:general'], {}, r);
@@ -377,7 +377,7 @@ test('C18 brief, outbox and inbox stay offline, with checks due (R-VER-C4)', asy
   const g = await startFake({ name: 'group' });
   try {
     writeRouting(b, {
-      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, group: { url: g.url, token: 'env:ROOKERY_TOKEN' } },
+      servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' }, group: { url: g.url, token: 'env:WAYSTONE_TOKEN' } },
       projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }, { remotes: ['git.example.test/org/group'], server: 'group', board: 'team-web' }],
     });
     const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });

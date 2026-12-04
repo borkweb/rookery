@@ -166,7 +166,7 @@ class Pull {
       if (left <= 0) return { stop: 'pending' };
       if (left < timeoutMs) { timeoutMs = left; capped = true; }
     }
-    const res = await request(this.entry.url, path, { timeoutMs, maxBytes, headers: { 'Rookery-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
+    const res = await request(this.entry.url, path, { timeoutMs, maxBytes, headers: { 'Waystone-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
     if (capped && res.transport === 'timeout') return { stop: 'pending' };
     // G6: a body over the cap is the board's problem, never the server's: no back-off.
     if (res.transport === 'too_large') return { tooLarge: true };
@@ -311,10 +311,10 @@ class Pull {
         for (const ev of b.events) applied += applyEvent(this.copy, board, ev);
         this.copy.run('UPDATE boards SET cursor = ? WHERE board = ?', b.cursor, board);
         // C20's test seam: fail after the page is written and before it commits.
-        if (this.env.ROOKERY_TEST_FAIL_AT === 'apply') throw new Error('ROOKERY_TEST_FAIL_AT=apply');
+        if (this.env.WAYSTONE_TEST_FAIL_AT === 'apply') throw new Error('WAYSTONE_TEST_FAIL_AT=apply');
         // A9's test seam: a node:sqlite error with the result code <n> (5 busy, 11 corrupt, 13 full, 26 not a database).
-        const sq = /^sqlite:(\d{1,4})$/.exec(this.env.ROOKERY_TEST_FAIL_AT ?? '');
-        if (sq) throw Object.assign(new Error(`ROOKERY_TEST_FAIL_AT=sqlite:${sq[1]}`), { errcode: Number(sq[1]) });
+        const sq = /^sqlite:(\d{1,4})$/.exec(this.env.WAYSTONE_TEST_FAIL_AT ?? '');
+        if (sq) throw Object.assign(new Error(`WAYSTONE_TEST_FAIL_AT=sqlite:${sq[1]}`), { errcode: Number(sq[1]) });
       });
       if (!ok) return { gone: true };
       this.dropStopped(board, b.events);
@@ -465,7 +465,7 @@ const empty = (inbox) => ({ boards: [], inbox });
 // null. board: pull only that board, as the post-write pull does (mode 'write': no snapshot, at most 2 events pages and
 // 5 thread reads, no inbox, G18). Returns `pulled`: { boards: [{ board, status, reason, events, more }], inbox }.
 export async function pullServer({ home, name, env = process.env, mode = 'sync', sent = null, board: only = null }) {
-  const config = loadRouting({ ...env, ROOKERY_HOME: home });
+  const config = loadRouting({ ...env, WAYSTONE_HOME: home });
   const entry = config?.valid ? config.servers.get(name) ?? null : null;
   if (!entry) return empty('unsynced');
   const postWrite = only !== null;

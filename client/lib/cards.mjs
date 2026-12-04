@@ -1,4 +1,4 @@
-// cards.mjs — a handoff card is a message with one rookery-handoff@1 block.
+// cards.mjs — a handoff card is a message with one waystone-handoff@1 block.
 import { createHash } from 'node:crypto';
 import { fail, usage } from './errors.mjs';
 import { createMessage, insertMessage } from './messages.mjs';
@@ -49,7 +49,7 @@ export function cardData(o) {
   const next = str('next', o.next);
   if (next) data.next = next;
   for (const k of ['repo', 'repoPath', 'branch', 'run', 'task']) if (o[k]) data[k] = headChars(String(o[k]), 500);
-  checkBlockData(BUILTIN['rookery-handoff@1'], data);
+  checkBlockData(BUILTIN['waystone-handoff@1'], data);
   return data;
 }
 
@@ -59,11 +59,11 @@ export function writeCard(ctx, o) {
   checkProofRules(o.proofItems ?? [], { status: data.status });
   const channel = o.channel ?? `cards/${needRepo(o.repo)}`;
   const labels = { ...(o.repo ? { repo: o.repo } : {}), ...(o.labels ?? {}) };
-  const internalLabels = { 'rookery.card': 'handoff', 'rookery.status': data.status, ...(data.ask ? { 'rookery.inbox': 'open' } : {}), ...(o.internalLabels ?? {}) };
+  const internalLabels = { 'waystone.card': 'handoff', 'waystone.status': data.status, ...(data.ask ? { 'waystone.inbox': 'open' } : {}), ...(o.internalLabels ?? {}) };
   const first = data.did.split('\n')[0];
   return createMessage(ctx, {
     channel, text: `[${data.status}] ${cut(first, 300)}`, labels, internalLabels, idem: o.idem, attachments: o.attachments,
-    blocks: [{ schema: 'rookery-handoff', version: 1, data }, ...(o.extraBlocks ?? [])],
+    blocks: [{ schema: 'waystone-handoff', version: 1, data }, ...(o.extraBlocks ?? [])],
   });
 }
 
@@ -72,7 +72,7 @@ export function writeCard(ctx, o) {
 // ---- source cards ------------------------------------------------------------------------------------------
 //
 // An outside tool mirrors its own items as cards keyed by (source, ref). The key lives in the reserved labels
-// rookery.source and rookery.source-ref, and in an idempotency key derived from both, so a write with the same key finds
+// waystone.source and waystone.source-ref, and in an idempotency key derived from both, so a write with the same key finds
 // the same card inside one transaction. ctx.actor is source:<name> (resolveActor with --source).
 
 export const SOURCE_REF_RE = /^[A-Za-z0-9][A-Za-z0-9:._\/-]{0,127}$/;
@@ -84,7 +84,7 @@ function sourceKey(ctx, source, ref) {
 }
 
 const cardByKey = (ctx, key) => ctx.store.get('SELECT * FROM messages WHERE idem_key = ? AND deleted = 0', key);
-const blockData = (row) => (jparse(row.blocks, []).find((b) => b.schema === 'rookery-handoff')?.data ?? null);
+const blockData = (row) => (jparse(row.blocks, []).find((b) => b.schema === 'waystone-handoff')?.data ?? null);
 
 // Create the card for (source, ref), or update it. The same content changes nothing and returns replayed: true; other
 // content replaces the card's handoff block, text, attachments and status labels, bumps its revision and emits
@@ -97,29 +97,29 @@ export function writeSourceCard(ctx, o) {
   return write(ctx, () => {
     const row = cardByKey(ctx, key);
     if (!row) {
-      const made = writeCard(ctx, { ...o, idem: key, internalLabels: { 'rookery.source': o.source, 'rookery.source-ref': o.sourceRef } });
+      const made = writeCard(ctx, { ...o, idem: key, internalLabels: { 'waystone.source': o.source, 'waystone.source-ref': o.sourceRef } });
       return { ...made, created: true };
     }
     if (o.channel !== undefined && o.channel !== row.channel) fail('invalid_card', `the source card ${row.id} is in ${row.channel}`, 'a source card keeps the channel it was created in; leave out the channel or pass the same one');
     const labels = jparse(row.labels, {});
     const text = `[${data.status}] ${cut(data.did.split('\n')[0], 300)}`;
     const attachments = o.attachments ?? [];
-    const inbox = data.ask ? 'open' : (labels['rookery.inbox'] ? 'done' : undefined);
+    const inbox = data.ask ? 'open' : (labels['waystone.inbox'] ? 'done' : undefined);
     const caller = { ...(o.repo ? { repo: o.repo } : {}), ...checkLabels(o.labels) };
     const same = JSON.stringify(blockData(row)) === JSON.stringify(data) && row.text === text && row.attachments === JSON.stringify(attachments)
-      && labels['rookery.status'] === data.status && labels['rookery.inbox'] === inbox && Object.entries(caller).every(([k, v]) => labels[k] === v);
+      && labels['waystone.status'] === data.status && labels['waystone.inbox'] === inbox && Object.entries(caller).every(([k, v]) => labels[k] === v);
     if (same) return { message: messageOf(ctx, row), cursor: ctx.cursor, replayed: true };
-    const blocks = [{ schema: 'rookery-handoff', version: 1, data }, ...(o.extraBlocks ?? [])];
+    const blocks = [{ schema: 'waystone-handoff', version: 1, data }, ...(o.extraBlocks ?? [])];
     ctx.store.run('UPDATE messages SET text = ?, blocks = ?, attachments = ?, revision = revision + 1 WHERE id = ?', text, JSON.stringify(blocks), JSON.stringify(attachments), row.id);
     emit(ctx, 'message.edited', { row: messageRow(ctx.store, row.id) });
-    const set = { ...caller, 'rookery.status': data.status, ...(inbox ? { 'rookery.inbox': inbox } : {}) };
-    const unset = inbox === 'open' && labels['rookery.choice'] ? ['rookery.choice'] : [];
+    const set = { ...caller, 'waystone.status': data.status, ...(inbox ? { 'waystone.inbox': inbox } : {}) };
+    const unset = inbox === 'open' && labels['waystone.choice'] ? ['waystone.choice'] : [];
     applyLabels(ctx, row.id, set, unset, { event: true });
     return { message: messageOf(ctx, messageRow(ctx.store, row.id)), cursor: ctx.cursor, updated: true };
   });
 }
 
-// Close the card for (source, ref): an answer or a note becomes one reply, then rookery.inbox=done. A card that is already
+// Close the card for (source, ref): an answer or a note becomes one reply, then waystone.inbox=done. A card that is already
 // closed changes nothing (replayed: true). An unknown key is message_not_found.
 export function closeSourceCard(ctx, { source, sourceRef, answer, note }) {
   const key = sourceKey(ctx, source, sourceRef);
@@ -127,13 +127,13 @@ export function closeSourceCard(ctx, { source, sourceRef, answer, note }) {
   const text = answer !== undefined ? checkText(answer, { required: true }) : note !== undefined ? checkText(note, { required: true }) : null;
   return write(ctx, () => {
     const row = cardByKey(ctx, key);
-    if (!row) fail('message_not_found', `no card from source ${source} with ref ${sourceRef}`, 'write it first with rookery card --source <name> --source-ref <ref>');
+    if (!row) fail('message_not_found', `no card from source ${source} with ref ${sourceRef}`, 'write it first with waystone card --source <name> --source-ref <ref>');
     const labels = jparse(row.labels, {});
-    if (labels['rookery.inbox'] !== 'open') return { message: messageOf(ctx, row), closed: true, replayed: true, cursor: ctx.cursor };
+    if (labels['waystone.inbox'] !== 'open') return { message: messageOf(ctx, row), closed: true, replayed: true, cursor: ctx.cursor };
     let reply = null;
     if (text !== null) reply = messageOf(ctx, insertMessage(ctx, { channel: row.channel, text, re: row.re ?? row.id, replyTo: row.re ? row.id : null }));
     const choice = answer !== undefined ? blockData(row)?.ask?.options?.find((x) => x.label === text)?.label : undefined;
-    applyLabels(ctx, row.id, { 'rookery.inbox': 'done', ...(choice ? { 'rookery.choice': choice } : {}) }, [], { event: true });
+    applyLabels(ctx, row.id, { 'waystone.inbox': 'done', ...(choice ? { 'waystone.choice': choice } : {}) }, [], { event: true });
     return { message: messageOf(ctx, messageRow(ctx.store, row.id)), ...(reply ? { reply } : {}), closed: true, cursor: ctx.cursor };
   });
 }

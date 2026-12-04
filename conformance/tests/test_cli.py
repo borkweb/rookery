@@ -9,13 +9,13 @@ from unittest import mock
 from double import ReplayDouble
 from live_double import CAPABILITIES, LiveDouble, meta
 from support import SEED, SPEC, cli, fixtures
-from rookery_conformance.registry import PROBE_NAMES
-from rookery_conformance.replay import is_race, is_shared
+from waystone_conformance.registry import PROBE_NAMES
+from waystone_conformance.replay import is_race, is_shared
 
 BASELINE = [c for c in CAPABILITIES if c != "shared-tasks"]
 # The doubles serve the fixtures and the probes, not the routes of the real rule tests, so these runs have no rule
 # tests unless a test supplies its own. test_rules.py checks the rule-test machinery.
-NO_RULE_TESTS = mock.patch("rookery_conformance.cli.RULE_TESTS", [])
+NO_RULE_TESTS = mock.patch("waystone_conformance.cli.RULE_TESTS", [])
 
 
 def setUpModule():
@@ -65,7 +65,7 @@ class Cli(unittest.TestCase):
         # Every coverage entry is tested (wave 4), so the run claims. The doubles run no rule test (NO_RULE_TESTS).
         self.assertTrue(out[-2].startswith("coverage: 300 Test lines"), out[-2])
         self.assertIn("(244 tested, 0 pending)", out[-2])
-        self.assertRegex(out[-1], r"^CONFORMS to rookery contract \d+\.\d+\.\d+$")
+        self.assertRegex(out[-1], r"^CONFORMS to waystone contract \d+\.\d+\.\d+$")
         print("\n    " + "\n    ".join(out[:4] + ["..."] + out[-6:]))
 
     def test_without_shared_tasks_skips_exactly_the_shared_items(self):
@@ -144,7 +144,7 @@ class Cli(unittest.TestCase):
         print("\n    " + "\n    ".join(out))
 
     def test_a_rule_test_that_needs_shared_tasks_is_skipped_only_under_the_switch(self):
-        from rookery_conformance.registry import SuiteTest
+        from waystone_conformance.registry import SuiteTest
 
         ran = []
         demo = SuiteTest("R-SHARE-4 (demo) a shared rule test", "rule", "test", lambda ctx: ran.append(1) or [],
@@ -154,7 +154,7 @@ class Cli(unittest.TestCase):
         for switch in (False, True):
             s = Servers(without_shared=switch, only=["meta"])
             try:
-                with mock.patch("rookery_conformance.cli.RULE_TESTS", [demo, plain]):
+                with mock.patch("waystone_conformance.cli.RULE_TESTS", [demo, plain]):
                     argv = ["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta"]
                     code, outs[switch] = cli(argv + (["--without-capability", "shared-tasks"] if switch else []))
             finally:
@@ -236,7 +236,7 @@ class Cli(unittest.TestCase):
         print("\n    " + "\n    ".join(out[at:at + 4]))
 
     def test_a_check_that_raises_fails_alone(self):
-        from rookery_conformance.registry import SuiteTest
+        from waystone_conformance.registry import SuiteTest
 
         def boom(ctx):
             raise TypeError("'str' object has no attribute 'get'")
@@ -244,7 +244,7 @@ class Cli(unittest.TestCase):
         rule = SuiteTest("R-MSG-3 (demo) a rule test that meets an answer it did not expect", "rule", "test", boom)
         s = Servers(only=["meta"])
         try:
-            with mock.patch("rookery_conformance.cli.RULE_TESTS", [rule]):
+            with mock.patch("waystone_conformance.cli.RULE_TESTS", [rule]):
                 code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta"])
         finally:
             s.close()
@@ -254,13 +254,13 @@ class Cli(unittest.TestCase):
         self.assertEqual(out[-1], "NOT A CONFORMANCE CLAIM")
 
     def test_a_check_that_returns_no_list_fails(self):
-        from rookery_conformance.registry import SuiteTest
+        from waystone_conformance.registry import SuiteTest
 
         rule = SuiteTest("R-MSG-3 (demo) a rule test that forgets to return its problems", "rule", "test",
                          lambda ctx: None)
         s = Servers(only=["meta"])
         try:
-            with mock.patch("rookery_conformance.cli.RULE_TESTS", [rule]):
+            with mock.patch("waystone_conformance.cli.RULE_TESTS", [rule]):
                 code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta"])
         finally:
             s.close()

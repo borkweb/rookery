@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { simpleFold } from '../../client/lib/casefold.mjs';
 import { ApiError } from './errors.mjs';
 
-export const TEST_MARKER = 'rookery-server-node test store';
+export const TEST_MARKER = 'waystone-server-node test store';
 
 export const MIGRATIONS = [
   // 1: the core. Persons, tokens, boards and grants; messages; the event log; idempotency records.
@@ -114,7 +114,7 @@ export const MIGRATIONS = [
   // 4: B3. Tasks: the task fields of a thread root (R-TASK-1), with the claim's token as a SHA-256 hash only
   // (R-CLAIM-4); each task's needs in their order (R-NEEDS-1), indexed by need so that a completion finds its waiters
   // (R-NEEDS-3); the held-claim records (R-CLAIM-6); the source card keys (R-SOURCE-1). messages.inbox_for is the
-  // person an open card waits on (R-INBOX-2), set only while rookery.inbox=open, so the inbox reads one index range.
+  // person an open card waits on (R-INBOX-2), set only while waystone.inbox=open, so the inbox reads one index range.
   // tasks.bad_needs counts a waiting task's needs that are failed or canceled, and task_needs.bad marks them, so the
   // inbox finds stuck tasks (R-INBOX-1) and their failed needs in index ranges instead of reading every need of every
   // waiting task.
@@ -174,7 +174,7 @@ export const MIGRATIONS = [
   //   link_notices: the open notice of a link, for the link's person. after_msg is the last message seq when the
   //     notice opened or was replaced, which places it among the inbox items (R-INBOX-1).
   //   moved: each board a message moved away from, so the old path answers 409 message_moved (R-MOVE-4).
-  //   messages.text_fold: the text under R-MSG-10's simple case folding (rookery_fold, registered by the store), which
+  //   messages.text_fold: the text under R-MSG-10's simple case folding (waystone_fold, registered by the store), which
   //     search matches with instr (R-SEARCH-1).
   `
   CREATE TABLE links (
@@ -201,7 +201,7 @@ export const MIGRATIONS = [
   CREATE INDEX link_notices_person ON link_notices (person, seq);
   CREATE TABLE moved (id TEXT NOT NULL, board TEXT NOT NULL, PRIMARY KEY (id, board));
   ALTER TABLE messages ADD COLUMN text_fold TEXT NOT NULL DEFAULT '';
-  UPDATE messages SET text_fold = rookery_fold(text);
+  UPDATE messages SET text_fold = waystone_fold(text);
   `,
   // 6 (B4): the key that signs page tokens (lib/pages.mjs), so that a token the server never issued, or one of another
   // query, is refused (R-SEARCH-2, R-VIEW-3), across restarts and test resets (store_meta is kept by both).
@@ -305,7 +305,7 @@ export class Store {
     }
     this.protect();
     // R-MSG-10's comparison, for migration 5 and for search (R-SEARCH-1).
-    this.db.function('rookery_fold', { deterministic: true }, (text) => simpleFold(String(text)));
+    this.db.function('waystone_fold', { deterministic: true }, (text) => simpleFold(String(text)));
     try {
       this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
       this.db.exec('PRAGMA locking_mode = EXCLUSIVE');

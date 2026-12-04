@@ -26,7 +26,7 @@ export function checkChannel(ch) {
 
 export function checkLabelKey(k, { internal = false } = {}) {
   if (typeof k !== 'string' || !LABEL_KEY_RE.test(k)) fail('invalid_label', `invalid label key ${JSON.stringify(String(k).slice(0, 80))}`, 'a key matches ^[a-z0-9][a-z0-9_.-]{0,63}$');
-  if (!internal && (k.startsWith('board.') || k.startsWith('rookery.'))) fail('reserved_label', `the label prefix of ${k} is reserved`, 'board. and rookery. keys are written only by rookery');
+  if (!internal && (k.startsWith('board.') || k.startsWith('waystone.'))) fail('reserved_label', `the label prefix of ${k} is reserved`, 'board. and waystone. keys are written only by waystone');
   return k;
 }
 
@@ -42,12 +42,12 @@ export function checkLabels(obj, opts) {
 }
 
 // The server's label cap of a message: at most 64 caller labels, and 16 KiB of label keys and values in UTF-8. All
-// labels count against the bytes; board.* and rookery.* labels, which only rookery writes, do not count against the 64.
+// labels count against the bytes; board.* and waystone.* labels, which only waystone writes, do not count against the 64.
 // labels: the whole set a message would have after a write that sets caller labels. insertMessage and applyLabels
-// check it, so a change rookery makes alone (a task's state, a card's close) never fails on the cap.
+// check it, so a change waystone makes alone (a task's state, a card's close) never fails on the cap.
 export const MAX_LABELS = 64;
 export const MAX_LABEL_BYTES = 16 * 1024;
-const RESERVED_KEY = /^(board|rookery)\./;
+const RESERVED_KEY = /^(board|waystone)\./;
 
 // The caller labels of a set, and the bytes of all its labels.
 function labelSize(labels) {
@@ -62,12 +62,12 @@ function labelSize(labels) {
 
 // Refuses labels past either limit, when the write grows the message on that limit. before: the labels the message
 // had, so a write that does not grow a message already past a limit (one stored before the cap, or taken a few bytes
-// past it by a rookery-set label) passes.
+// past it by a waystone-set label) passes.
 export function checkLabelCap(labels, before = {}) {
   const { n, bytes } = labelSize(labels);
   const had = labelSize(before);
-  if (n > MAX_LABELS && n > had.n) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and rookery. labels do not count`);
-  if (bytes > MAX_LABEL_BYTES && bytes > had.bytes) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and rookery. labels count here`);
+  if (n > MAX_LABELS && n > had.n) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and waystone. labels do not count`);
+  if (bytes > MAX_LABEL_BYTES && bytes > had.bytes) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and waystone. labels count here`);
   return labels;
 }
 

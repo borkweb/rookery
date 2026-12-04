@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/markdown-vectors.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/markdown-vectors.schema.json",
   "title": "Markdown rendering vectors",
   "description": "Cases for the web UI's rendering rule (R-UI-C8): each Markdown input with the links, images and visible text it must give. A renderer passes a case when its links and images equal the lists, in order, and its visible text contains every string of textIncludes and none of textExcludes.",
   "type": "object",

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { barePath, calls, newRook, NODE, rk, rkAsync, sleep } from './testkit.mjs';
 
-const BACKOFF = { ROOKERY_WATCH_BACKOFF_MS: '0,0,0' };
-const herdrWatcher = (over = {}, action = {}) => ({ id: 'ci-failed', tail: 'ci/', types: ['message.posted'], action: { type: 'herdr', pane: 'w1:p2', text: 'rookery {{event.type}} {{message.id}} in {{message.channel}}', ...action }, ...over });
+const BACKOFF = { WAYSTONE_WATCH_BACKOFF_MS: '0,0,0' };
+const herdrWatcher = (over = {}, action = {}) => ({ id: 'ci-failed', tail: 'ci/', types: ['message.posted'], action: { type: 'herdr', pane: 'w1:p2', text: 'waystone {{event.type}} {{message.id}} in {{message.channel}}', ...action }, ...over });
 function config(b, watchers, mode = 0o600) {
   mkdirSync(b.rk, { recursive: true, mode: 0o700 });
   const file = join(b.rk, 'watchers.json');
@@ -20,7 +20,7 @@ const prompts = (b) => calls(b).filter((c) => c[0] === 'agent' && c[1] === 'prom
 
 test('a label value outside the charset renders as a dash', () => {
   const b = newRook();
-  config(b, [herdrWatcher({}, { text: 'rookery {{message.id}} state {{labels.state}}' })]);
+  config(b, [herdrWatcher({}, { text: 'waystone {{message.id}} state {{labels.state}}' })]);
   const hostile = 'Not Safe MARKERLABEL';
   assert.equal(rk(b, ['schemas', 'create', 'note@1', '--file', '-'], {}, { input: '{"type":"object"}' }).code, 0);
   const posts = [
@@ -31,8 +31,8 @@ test('a label value outside the charset renders as a dash', () => {
   const r = watchOnce(b);
   assert.equal(r.code, 0, r.err);
   const lines = prompts(b).map((c) => c[3]);
-  assert.deepEqual(lines, [`rookery ${posts[0]} state -`, `rookery ${posts[1]} state failure`, `rookery ${posts[2]} state -`]);
-  assert.equal(r.err.split('\n').filter((l) => l.startsWith('rookery watch:')).length, 2, 'one stderr line for each dash');
+  assert.deepEqual(lines, [`waystone ${posts[0]} state -`, `waystone ${posts[1]} state failure`, `waystone ${posts[2]} state -`]);
+  assert.equal(r.err.split('\n').filter((l) => l.startsWith('waystone watch:')).length, 2, 'one stderr line for each dash');
   assert.ok(!/MARKER/.test(readFileSync(b.log, 'utf8')), 'no message text, block data or hostile label reached herdr');
 });
 
@@ -103,14 +103,14 @@ test('a failing action retries, then fails once into one open card, and a spawn 
   assert.equal(prompts(b).length, 4, 'the second watcher kept going after the first one failed');
   const failures = rk(b, ['events', '--type', 'watcher.failed', '--json']).json().events;
   assert.deepEqual(failures.map((e) => e.payload.watcher).sort(), ['broken', 'later']);
-  const cards = rk(b, ['read', 'rookery/watchers', '--json']).json().threads;
+  const cards = rk(b, ['read', 'waystone/watchers', '--json']).json().threads;
   assert.equal(cards.length, 2, 'one open card for each watcher');
-  assert.ok(cards.every((t) => t.message.labels['rookery.inbox'] === 'open' && t.message.by.startsWith('watcher:')));
+  assert.ok(cards.every((t) => t.message.labels['waystone.inbox'] === 'open' && t.message.by.startsWith('watcher:')));
   assert.equal(rk(b, ['inbox', '--json']).json().items.filter((i) => i.type === 'watcher').length, 2);
 
   rk(b, ['post', 'ci/x', 'second event']);
   watchOnce(b, { HERDR_STUB_MODE: 'prompt-fail' });
-  const after = rk(b, ['read', 'rookery/watchers', '--json']).json().threads;
+  const after = rk(b, ['read', 'waystone/watchers', '--json']).json().threads;
   assert.equal(after.length, 2, 'a second failure adds no card');
   assert.deepEqual(after.map((t) => t.replyCount), [1, 1], 'it replies to the open card');
   const cursor = rk(b, ['events', '--type', 'message.posted', '--channel', 'ci/', '--json']).json().events.at(-1).cursor;
@@ -125,19 +125,19 @@ test('a watcher ignores its own events, and exec gets the event and an allowlist
   const dump = join(b.root, 'exec-dump');
   const script = join(b.root, 'exec.js');
   mkdirSync(dump);
-  writeFileSync(script, `const fs = require('node:fs'); const stdin = fs.readFileSync(0, 'utf8'); fs.writeFileSync(${JSON.stringify(dump)} + '/' + process.env.ROOKERY_EVENT_CURSOR, JSON.stringify({ stdin, env: process.env }));`);
+  writeFileSync(script, `const fs = require('node:fs'); const stdin = fs.readFileSync(0, 'utf8'); fs.writeFileSync(${JSON.stringify(dump)} + '/' + process.env.WAYSTONE_EVENT_CURSOR, JSON.stringify({ stdin, env: process.env }));`);
   config(b, [{ id: 'ci-exec', tail: 'ci/', action: { type: 'exec', argv: [NODE, script] } }]);
-  const mine = rk(b, ['post', 'ci/x', 'written by the watcher itself'], { ROOKERY_PROFILE: 'watcher:ci-exec' }).out.trim();
+  const mine = rk(b, ['post', 'ci/x', 'written by the watcher itself'], { WAYSTONE_PROFILE: 'watcher:ci-exec' }).out.trim();
   const theirs = rk(b, ['post', 'ci/x', 'written by someone else', '--json']).json();
-  const r = watchOnce(b, { SECRET_MARKER: 'leak', ANTHROPIC_API_KEY: 'sk-secret', ROOKERY_REPO: 'elsewhere', ROOKERY_PROFILE: 'someone', GIT_DIR: '/bad' });
+  const r = watchOnce(b, { SECRET_MARKER: 'leak', ANTHROPIC_API_KEY: 'sk-secret', WAYSTONE_REPO: 'elsewhere', WAYSTONE_PROFILE: 'someone', GIT_DIR: '/bad' });
   assert.equal(r.code, 0, r.err);
   const files = readdirSync(dump);
   assert.deepEqual(files, [String(theirs.cursor)], `only the other actor's event ran exec, not ${mine}`);
   const got = JSON.parse(readFileSync(join(dump, files[0]), 'utf8'));
   assert.equal(JSON.parse(got.stdin).message.id, theirs.message.id);
   const keys = Object.keys(got.env).filter((k) => k !== '__CF_USER_TEXT_ENCODING').sort();
-  assert.deepEqual(keys, ['HOME', 'PATH', 'ROOKERY_EVENT_CURSOR', 'ROOKERY_EVENT_TYPE', 'ROOKERY_HOME', 'ROOKERY_MESSAGE_ID', 'ROOKERY_PROFILE']);
-  assert.deepEqual([got.env.ROOKERY_EVENT_TYPE, got.env.ROOKERY_MESSAGE_ID, got.env.ROOKERY_PROFILE, got.env.ROOKERY_EVENT_CURSOR], ['message.posted', theirs.message.id, 'watcher:ci-exec', String(theirs.cursor)]);
+  assert.deepEqual(keys, ['HOME', 'PATH', 'WAYSTONE_EVENT_CURSOR', 'WAYSTONE_EVENT_TYPE', 'WAYSTONE_HOME', 'WAYSTONE_MESSAGE_ID', 'WAYSTONE_PROFILE']);
+  assert.deepEqual([got.env.WAYSTONE_EVENT_TYPE, got.env.WAYSTONE_MESSAGE_ID, got.env.WAYSTONE_PROFILE, got.env.WAYSTONE_EVENT_CURSOR], ['message.posted', theirs.message.id, 'watcher:ci-exec', String(theirs.cursor)]);
 });
 
 test('watch --check writes nothing, exits non-zero and prints one line for each problem', async () => {
@@ -179,7 +179,7 @@ test('a second watch on the same board fails with watcher_running until the 60 s
   await first;
   assert.equal(rk(b, ['watch', '--once', '--json']).errJson().reason, 'watcher_running', 'a killed watch leaves its lease until it lapses');
   const later = new Date(held.until + 5000).toISOString();
-  assert.equal(rk(b, ['watch', '--once'], { ROOKERY_NOW: later }).code, 0, 'a new watch takes over the expired lease');
+  assert.equal(rk(b, ['watch', '--once'], { WAYSTONE_NOW: later }).code, 0, 'a new watch takes over the expired lease');
 });
 
 test('a slow action holds up only its own watcher, and the runner lease keeps renewing while it runs (N6)', async () => {
@@ -196,7 +196,7 @@ test('a slow action holds up only its own watcher, and the runner lease keeps re
     { id: 'fast', tail: 'ci/', action: { type: 'exec', argv: [NODE, fast] } },
   ]);
   rk(b, ['post', 'ci/x', 'one event for both']);
-  const lease = { ROOKERY_WATCH_LEASE_MS: '900' };
+  const lease = { WAYSTONE_WATCH_LEASE_MS: '900' };
   const first = rkAsync(b, ['watch', '--once', '--from-start', '--json'], { ...BACKOFF, ...lease });
   for (let i = 0; i < 100 && !existsSync(started); i++) await sleep(50);
   assert.ok(existsSync(started), 'the slow action started');
@@ -215,7 +215,7 @@ async function deliveringWatch(b, extra) {
   const dump = join(b.root, 'delivered');
   const script = join(b.root, 'deliver.js');
   mkdirSync(dump);
-  writeFileSync(script, `require('node:fs').writeFileSync(${JSON.stringify(dump)} + '/' + process.env.ROOKERY_MESSAGE_ID, '1');`);
+  writeFileSync(script, `require('node:fs').writeFileSync(${JSON.stringify(dump)} + '/' + process.env.WAYSTONE_MESSAGE_ID, '1');`);
   config(b, [{ id: 'deliver', tail: 'ci/', action: { type: 'exec', argv: [NODE, script] } }]);
   const w = { delivered: (id) => existsSync(join(dump, id)), post: (text) => rk(b, ['post', 'ci/x', text, '--json']).json().message.id };
   const first = w.post('first');
@@ -246,7 +246,7 @@ async function takeOver(b) {
 
 test('a watch that loses its runner lease stops delivering and exits with watcher_running', async () => {
   const b = newRook();
-  const w = await deliveringWatch(b, { ROOKERY_WATCH_LEASE_MS: '300' });
+  const w = await deliveringWatch(b, { WAYSTONE_WATCH_LEASE_MS: '300' });
   await takeOver(b);
   await sleep(250); // more than one renewal (a third of the 300 ms lease)
   const after = w.post('after the takeover');
@@ -257,7 +257,7 @@ test('a watch that loses its runner lease stops delivering and exits with watche
 
 test('a renewal that finds another holder stops an idle watch within a third of the lease', async () => {
   const b = newRook();
-  const w = await deliveringWatch(b, { ROOKERY_WATCH_LEASE_MS: '3000' }); // renewed every 1000 ms
+  const w = await deliveringWatch(b, { WAYSTONE_WATCH_LEASE_MS: '3000' }); // renewed every 1000 ms
   await takeOver(b);
   lostLease(await w.exitWithin(1500, 'the idle watch ran on after a renewal found another holder'));
 });
@@ -277,7 +277,7 @@ if (fs.readFileSync(${JSON.stringify(count)}, 'utf8').length === 1) {
 process.exit(1);`);
     config(b, [{ id: 'flaky', tail: 'ci/', action: { type: 'exec', argv: [NODE, script] } }]);
     const posted = rk(b, ['post', 'ci/x', 'event', '--json']).json().cursor;
-    const r = rk(b, ['watch', '--once', '--from-start', '--json'], { ROOKERY_WATCH_BACKOFF_MS: backoff });
+    const r = rk(b, ['watch', '--once', '--from-start', '--json'], { WAYSTONE_WATCH_BACKOFF_MS: backoff });
     assert.equal(readFileSync(count, 'utf8').length, 1, `backoff ${backoff}: no retry after the takeover`);
     lostLease(r);
     assert.ok(!types(b).includes('watcher.failed'), `backoff ${backoff}: no failure card`);
@@ -295,7 +295,7 @@ test('a lease lost while an action runs stops the action and prints no result', 
   config(b, [{ id: 'long', tail: 'ci/', action: { type: 'exec', argv: [NODE, script] } }]);
   rk(b, ['post', 'ci/x', 'one event']);
   let proc;
-  const pending = rkAsync(b, ['watch', '--from-start', '--json'], { ...BACKOFF, ROOKERY_WATCH_LEASE_MS: '300' }, { onStart: (p) => { proc = p; } });
+  const pending = rkAsync(b, ['watch', '--from-start', '--json'], { ...BACKOFF, WAYSTONE_WATCH_LEASE_MS: '300' }, { onStart: (p) => { proc = p; } });
   for (let i = 0; i < 100 && !existsSync(pidFile); i++) await sleep(50);
   assert.ok(existsSync(pidFile), 'the action started');
   const childPid = Number(readFileSync(pidFile, 'utf8'));
@@ -318,7 +318,7 @@ test('a watch checks its lease before each delivery, so a takeover between renew
 
 test('a renewal skipped on a busy store is not a loss while the lease lasts, but a lapse is', async () => {
   const b = newRook();
-  const w = await deliveringWatch(b, { ROOKERY_WATCH_LEASE_MS: '600' }); // renewed every 200 ms
+  const w = await deliveringWatch(b, { WAYSTONE_WATCH_LEASE_MS: '600' }); // renewed every 200 ms
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(join(b.rk, 'general.db'));
   db.exec('PRAGMA busy_timeout=5000');
@@ -379,7 +379,7 @@ test('the herdr action gives its child only named herdr variables, never a HERDR
   chmodSync(stub, 0o755);
   const spied = () => readFileSync(spyLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const hostile = { HERDR_EXTRA: 'leak', HERDR_PLUGIN_CONTEXT_JSON: 'leak', SECRET_MARKER: 'leak', ANTHROPIC_API_KEY: 'sk-secret', HERDR_ENV: '1', HERDR_PANE_ID: 'tw:p1', HERDR_WORKSPACE_ID: 'tw' };
-  config(b, [herdrWatcher({}, { text: 'rookery {{message.id}}' })]);
+  config(b, [herdrWatcher({}, { text: 'waystone {{message.id}}' })]);
   rk(b, ['post', 'ci/x', 'event']);
   const r = watchOnce(b, { ...hostile, PATH: `${bin}:${barePath()}` });
   assert.equal(r.code, 0, r.err);

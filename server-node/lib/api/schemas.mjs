@@ -61,7 +61,7 @@ export const routes = [
     idem: (ctx, a) => ({ kind: 'createSchema', target: `${a.name}@${a.version}` }),
     args(ctx, { body }) {
       const { name, version } = parseSchemaRef(body.schema);
-      if (name.startsWith('rookery-')) fail('reserved_schema', `${name} is a reserved schema name`, 'rookery- schemas are built in; pick another name');
+      if (name.startsWith('waystone-')) fail('reserved_schema', `${name} is a reserved schema name`, 'waystone- schemas are built in; pick another name');
       if (body.description !== undefined && typeof body.description !== 'string') usage('description must be a string');
       if (body.definition === undefined) usage('a schema needs a definition', 'send definition as a JSON Schema object');
       checkDefinition(body.definition);

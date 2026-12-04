@@ -27,8 +27,8 @@ import urllib.parse
 
 from live_double import CAPABILITIES, SUPPORTED, VERSION, meta
 from task_double_mcp import MCP_BUGS, McpMixin, McpReply
-from rookery_conformance.http import Response
-from rookery_conformance.replay import CONTROL_LITERAL
+from waystone_conformance.http import Response
+from waystone_conformance.replay import CONTROL_LITERAL
 
 FINISHED = ("completed", "failed", "canceled")
 MAX_BATCH = 100
@@ -139,7 +139,7 @@ BUGS = {
     "file_unverified": "a file item is stored verified: false (R-PROOF-3)",
     "url_any_scheme": "a url item takes any scheme (R-PROOF-4)",
     "caller_verified": "a command item keeps the caller's verified (R-PROOF-5)",
-    "origin_no_label": "a client-verified command item gives its reply no rookery.origin (R-PROOF-6)",
+    "origin_no_label": "a client-verified command item gives its reply no waystone.origin (R-PROOF-6)",
     "require_verified_ignored": "complete never checks requireVerified (R-PROOF-7)",
     "output_head": "a command's output keeps its first 4,000 characters (R-PROOF-8)",
     "attach_dupes": "a file named twice in the proof is attached twice (R-PROOF-9)",
@@ -154,7 +154,7 @@ BUGS = {
     "inbox_no_stuck": "the inbox lists no stuck items (R-INBOX-1)",
     "task_item_for_blocker": "a task item is for the person who blocked it (R-INBOX-2)",
     "inbox_repo_ignored": "the inbox ignores its repo filter (R-INBOX-3)",
-    "choice_any_answer": "resolve sets rookery.choice to any answer, not only an option label (R-INBOX-4)",
+    "choice_any_answer": "resolve sets waystone.choice to any answer, not only an option label (R-INBOX-4)",
     "resolve_reply_first": "resolving a blocked task writes the reply before it unblocks the task (R-INBOX-5)",
     "dismiss_no_note": "a dismiss reply leaves out the note (R-INBOX-6)",
     "resolve_any_reader": "anyone who can read the board may resolve an item (R-INBOX-7)",
@@ -168,7 +168,7 @@ BUGS = {
     "source_moves_channel": "a source card update moves the card to the new channel (R-SOURCE-2)",
     "source_any_actor": "any actor may write a source card (R-SOURCE-3)",
     "source_guard_person": "the source card guard lets the card's person through, as R-OWN-1 does (R-SOURCE-4)",
-    "close_no_choice": "closing a source card never sets rookery.choice (R-SOURCE-5)",
+    "close_no_choice": "closing a source card never sets waystone.choice (R-SOURCE-5)",
     "close_again_event": "closing a closed source card writes its reply and labels again (R-SOURCE-5)",
     "resolve_source_ok": "resolve answers a source card like any card (R-SOURCE-6)",
     "inbox_source_null": "every inbox item carries source: null (R-SOURCE-7)",
@@ -180,7 +180,7 @@ BUGS = {
     "link_shared_pair": "a second person who links the same pair gets the first person's link as a replay (R-LINK-1)",
     "link_from_reply": "a reply may be the source of a link (R-LINK-1)",
     "link_status_stored": "a link's target status is the stored task state, with no lazy expiry (R-LINK-2)",
-    "link_card_message": "a link to a card has the status message, not the card's rookery.status (R-LINK-2)",
+    "link_card_message": "a link to a card has the status message, not the card's waystone.status (R-LINK-2)",
     "full_without_task": "a full target of a task leaves out the task (R-LINK-3)",
     "stub_kind": "a stub target also carries its kind (R-LINK-4)",
     "stub_author": "a stub target's ref names the target's author in place of the server (R-LINK-4)",
@@ -228,11 +228,11 @@ BUGS = {
     "batch_ignores_stop": "a batch goes on after a failed op even with stopOnError (R-BATCH-3)",
     "batch_skip_no_index": "an op skipped by stopOnError has an error that does not name the failed op (R-BATCH-3)",
     "batch_key_optional": "a batch op may leave out idempotencyKey (R-BATCH-4)",
-    "batch_header_agent": "an op with no agent acts as the batch's Rookery-Agent (R-BATCH-4)",
+    "batch_header_agent": "an op with no agent acts as the batch's Waystone-Agent (R-BATCH-4)",
     "batch_status_200": "every op that succeeds is reported with status 200 (R-BATCH-5)",
     "batch_keys_store_errors": "a batch op's key also stores a failed answer, so the op is not run again (R-BATCH-6)",
     "batch_limit_after": "a batch over maxBatchOps applies its first maxBatchOps ops, then refuses (R-BATCH-7)",
-    "batch_no_version": "a batch with an old Rookery-Contract runs its ops (R-BATCH-8)",
+    "batch_no_version": "a batch with an old Waystone-Contract runs its ops (R-BATCH-8)",
     "batch_board_whole": "a batch op on a board that does not exist refuses the whole batch (R-BATCH-8)",
     "batch_depends_ignored": "dependsOn is ignored (R-BATCH-9)",
     "batch_depends_shape": "dependsOn takes any list (R-BATCH-9)",
@@ -396,7 +396,7 @@ class TaskDouble(McpMixin):
                 extra = extra + [("ETag", '"' + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:16] + '"')]
         else:
             extra = list(self.out_headers)
-        hs = [("Rookery-Contract-Supported", SUPPORTED)] + extra
+        hs = [("Waystone-Contract-Supported", SUPPORTED)] + extra
         if isinstance(out, McpReply):
             hs += out.headers
             if out.body is None:
@@ -432,7 +432,7 @@ class TaskDouble(McpMixin):
         if token not in self.persons:
             raise Err(401, "unauthenticated")
         person = self.persons[token]
-        agent = h.get("rookery-agent")
+        agent = h.get("waystone-agent")
         if agent is None or agent == "user":
             return person
         if not AGENT.match(agent):
@@ -468,11 +468,11 @@ class TaskDouble(McpMixin):
             self.who(h, control=True)
             return self.test_route(m, p, self.json_body(raw))
         if p == "/batch" and "batch_no_version" not in self.bugs:
-            version = tuple(int(x) for x in re.findall(r"\d+", h.get("rookery-contract") or VERSION)[:3])
+            version = tuple(int(x) for x in re.findall(r"\d+", h.get("waystone-contract") or VERSION)[:3])
             if version < (0, 2, 0):
-                sent = h.get("rookery-contract")
-                raise Err(426, "upgrade_required", "update the rookery client", headers=[
-                    ("Upgrade", f"rookery-contract/{VERSION}")], extra={
+                sent = h.get("waystone-contract")
+                raise Err(426, "upgrade_required", "update the waystone client", headers=[
+                    ("Upgrade", f"waystone-contract/{VERSION}")], extra={
                     "upgrade": "client", "contract": {"minimum": "0.2.0", "current": VERSION}, "clientVersion": sent},
                     message=f"this server accepts contract 0.2.0 and later 0.x versions; the client sent {sent}")
         if m == "GET" and p == "/meta":
@@ -734,7 +734,7 @@ class TaskDouble(McpMixin):
 
     def check_labels(self, labels):
         for k in labels or {}:
-            if k.startswith(("board.", "rookery.")):
+            if k.startswith(("board.", "waystone.")):
                 raise Err(400, "reserved_label")
 
     def proposed(self, body):
@@ -797,7 +797,7 @@ class TaskDouble(McpMixin):
         rec["deleted"] = True
         rec["first_text"] = rec["m"]["text"]
         rec["m"].update(text="", blocks=[], attachments=[], revision=rec["m"]["revision"] + 1)
-        rec["m"]["labels"].update({"rookery.deleted": "true", "rookery.inbox": "done"})
+        rec["m"]["labels"].update({"waystone.deleted": "true", "waystone.inbox": "done"})
         cursor = self.emit(b, "message.deleted", actor, {}, rec)
         if rec["task"] and rec["task"]["state"] not in ("completed", "canceled"):
             self.end_claim(rec)
@@ -927,8 +927,8 @@ class TaskDouble(McpMixin):
             if rec["task"]:
                 tasks[rec["task"]["state"] if "counts_stored_state" in self.bugs else self.state_of(rec)] += 1
             gone = rec["deleted"] and "counts_deleted_card" not in self.bugs
-            if not gone and (rec["m"]["labels"].get("rookery.inbox") == "open" or
-                             (rec["deleted"] and rec["m"]["labels"].get("rookery.card"))):
+            if not gone and (rec["m"]["labels"].get("waystone.inbox") == "open" or
+                             (rec["deleted"] and rec["m"]["labels"].get("waystone.card"))):
                 cards += 1
         return {"board": b, "tasks": tasks, "cards": {"open": cards}, "cursor": self.head()}
 
@@ -1208,11 +1208,11 @@ class TaskDouble(McpMixin):
               "x-batch-op": "1"}
         agent = o.get("agent")
         if agent is None and "batch_header_agent" in self.bugs:
-            agent = h.get("rookery-agent")
+            agent = h.get("waystone-agent")
         if agent is not None and agent != "user":
-            hh["rookery-agent"] = agent
+            hh["waystone-agent"] = agent
         if o.get("machine"):
-            hh["rookery-machine"] = o["machine"]
+            hh["waystone-machine"] = o["machine"]
         if hh["idempotency-key"] is None:
             del hh["idempotency-key"]
         try:
@@ -1427,7 +1427,7 @@ class TaskDouble(McpMixin):
                 return 200, out
             if (root["m"]["re"] and "task_from_reply" not in self.bugs) or root["deleted"]:
                 raise Err(422, "invalid_needs")
-            if root["m"]["labels"].get("rookery.card"):
+            if root["m"]["labels"].get("waystone.card"):
                 raise Err(422, "invalid_card")
         elif not body.get("text"):
             raise Err(400, "usage")
@@ -1642,7 +1642,7 @@ class TaskDouble(McpMixin):
 
     def op_complete(self, actor, rec, c, body, h):
         t = rec["task"]
-        machine = h.get("rookery-machine")
+        machine = h.get("waystone-machine")
         items, files = self.proof(actor, body["proof"], machine)
         self.proof_rules(items, done=True)
         verified = any(i["kind"] == "command" and i["verified"] and i["exitCode"] == 0 for i in items)
@@ -1654,12 +1654,12 @@ class TaskDouble(McpMixin):
                 attachments.append(f)
         if len(attachments) > 10:
             raise Err(400, "usage")
-        labels = {"rookery.origin": machine} if machine and "origin_no_label" not in self.bugs and \
+        labels = {"waystone.origin": machine} if machine and "origin_no_label" not in self.bugs and \
             any(i["kind"] == "command" and i["verified"] for i in items) else {}
         reply = self.add_message(rec["board"], actor, rec["m"]["channel"], body.get("result") or "Completed.",
                                  re_=rec["id"], labels=labels, attachments=attachments,
                                  blocks=[] if "proof_no_block" in self.bugs else
-                                 [{"schema": "rookery-proof", "version": 1, "data": i} for i in items])
+                                 [{"schema": "waystone-proof", "version": 1, "data": i} for i in items])
         self.emit(rec["board"], "message.posted", actor, {}, reply)
         self.end_claim(rec)
         self.set_state(rec, "completed", result=reply["id"])
@@ -1827,7 +1827,7 @@ class TaskDouble(McpMixin):
             created = person not in f["uploads"]
             if created:
                 first = next(iter(f["uploads"].values()), None)
-                name = h.get("rookery-file-name", "file")
+                name = h.get("waystone-file-name", "file")
                 if first and "file_first_name" in self.bugs:
                     name = first["name"]
                 f["uploads"][person] = {"id": f"file_{sha}", "sha256": sha, "size": len(data),
@@ -1843,7 +1843,7 @@ class TaskDouble(McpMixin):
                 message = f"no route {m} /files/{sha} (it exists)"
             if "truncleak" in self.bugs:
                 message = f"a file {sha[:12]} exists" if sha in self.files else f"no route {m} /files/{sha[:12]}"
-            leak = [("Rookery-File", "exists")] if sha in self.files and "leak404_header" in self.bugs else []
+            leak = [("Waystone-File", "exists")] if sha in self.files and "leak404_header" in self.bugs else []
             said = "a file with this hash exists" if sha in self.files else None
             raise Err(404, "route_not_found", "check the path", message, leak, said)
         return 200, found if m == "HEAD" else self.files[sha]["bytes"]
@@ -1915,14 +1915,14 @@ class TaskDouble(McpMixin):
         if "card_text_plain" in self.bugs:
             text = cut(body["did"].splitlines()[0], 300)
         labels = dict(body.get("labels") or {})
-        labels.update({"rookery.card": "handoff", "rookery.status": body["status"]})
+        labels.update({"waystone.card": "handoff", "waystone.status": body["status"]})
         if "ask" in data:
-            labels["rookery.inbox"] = "open"
+            labels["waystone.inbox"] = "open"
         if body.get("repo"):
             labels["repo"] = body["repo"]
         if body.get("for"):
-            labels["rookery.for"] = body["for"]
-        block = {"schema": "rookery-handoff", "version": 1, "data": data}
+            labels["waystone.for"] = body["for"]
+        block = {"schema": "waystone-handoff", "version": 1, "data": data}
         if source[0] is not None:
             anywhere = "source_key_global" in self.bugs
             existing = next((r for r in self.msgs.values() if (anywhere or r["board"] == b) and r["source"] == source),
@@ -1931,7 +1931,7 @@ class TaskDouble(McpMixin):
                 if "source_moves_channel" in self.bugs:
                     existing["m"]["channel"] = channel
                 return 200, self.source_update(actor, existing, data, text, block, targets)
-            labels.update({"rookery.source": source[0], "rookery.source-ref": source[1]})
+            labels.update({"waystone.source": source[0], "waystone.source-ref": source[1]})
         rec = self.add_message(b, actor, channel, text, labels=labels, blocks=[block])
         rec["source"] = source if source[0] is not None else None
         cursor = self.emit(b, "message.posted", actor, {}, rec)
@@ -1953,7 +1953,7 @@ class TaskDouble(McpMixin):
         labels = rec["m"]["labels"]
         inbox = "open" if "ask" in data else None
         same = rec["m"]["blocks"] == [block] and rec["m"]["text"] == text and \
-            labels.get("rookery.status") == data["status"] and labels.get("rookery.inbox") == inbox
+            labels.get("waystone.status") == data["status"] and labels.get("waystone.inbox") == inbox
         # SQ-2: a card's links are content. A target this person has not linked yet makes the update a change.
         new = []
         for tb, tid in [] if "source_update_ignores_links" in self.bugs else targets:
@@ -1966,11 +1966,11 @@ class TaskDouble(McpMixin):
         if not same or "source_same_edits" in self.bugs:
             rec["m"]["blocks"] = [block]
             rec["m"]["text"] = text
-            labels["rookery.status"] = data["status"]
+            labels["waystone.status"] = data["status"]
             if inbox is None:
-                labels.pop("rookery.inbox", None)
+                labels.pop("waystone.inbox", None)
             else:
-                labels["rookery.inbox"] = inbox
+                labels["waystone.inbox"] = inbox
             rec["m"]["revision"] += 1
             self.emit(rec["board"], "message.edited", actor, {}, rec)
         for tb, tid in new:
@@ -1989,20 +1989,20 @@ class TaskDouble(McpMixin):
             raise Err(404, "message_not_found")
         if actor != rec["m"]["by"]:
             raise Err(403, "message_not_owned")
-        if rec["m"]["labels"].get("rookery.inbox") == "done" and "close_again_event" not in self.bugs:
+        if rec["m"]["labels"].get("waystone.inbox") == "done" and "close_again_event" not in self.bugs:
             return self.write_result(rec, self.head(), replayed=True)
         text = body.get("answer") or body.get("note")
         if text:
             reply = self.add_message(b, actor, rec["m"]["channel"], text, re_=rec["id"])
             self.emit(b, "message.posted", actor, {}, reply)
-        sets = {"rookery.inbox": "done"}
+        sets = {"waystone.inbox": "done"}
         if body.get("answer") in self.option_labels(rec) and "close_no_choice" not in self.bugs:
-            sets["rookery.choice"] = body["answer"]
+            sets["waystone.choice"] = body["answer"]
         return self.write_result(rec, self.set_labels(rec, actor, sets))
 
     def ask_of(self, rec):
         for blk in rec["m"]["blocks"]:
-            if blk["schema"] == "rookery-handoff":
+            if blk["schema"] == "waystone-handoff":
                 return blk["data"].get("ask") or {}
         return {}
 
@@ -2014,8 +2014,8 @@ class TaskDouble(McpMixin):
     def item_kind(self, rec):
         if rec["deleted"]:
             return None
-        if rec["m"]["labels"].get("rookery.inbox") == "open" or \
-                ("resolve_closed_card" in self.bugs and rec["m"]["labels"].get("rookery.inbox") == "done"):
+        if rec["m"]["labels"].get("waystone.inbox") == "open" or \
+                ("resolve_closed_card" in self.bugs and rec["m"]["labels"].get("waystone.inbox") == "done"):
             return "card"
         t = rec["task"]
         if t and t["state"] == "blocked" and t["blockKind"] == "person":
@@ -2031,7 +2031,7 @@ class TaskDouble(McpMixin):
         if kind == "card":
             if "card_for_ignored" in self.bugs:
                 return person_of(rec["m"]["by"])
-            return rec["m"]["labels"].get("rookery.for") or person_of(rec["m"]["by"])
+            return rec["m"]["labels"].get("waystone.for") or person_of(rec["m"]["by"])
         if kind == "task" and "task_item_for_blocker" in self.bugs:
             return rec["task"].get("blocker") or person_of(rec["task"]["owner"])
         return person_of(rec["task"]["owner"])
@@ -2122,10 +2122,10 @@ class TaskDouble(McpMixin):
                                      reply_to=rec["id"] if rec["m"]["re"] else None)
             cursor = self.emit(b, "message.posted", actor, {}, reply)
         if kind == "card":
-            sets = {"rookery.inbox": "done"}
+            sets = {"waystone.inbox": "done"}
             if body.get("answer") in self.option_labels(rec) or ("choice_any_answer" in self.bugs and
                                                                  "answer" in body):
-                sets["rookery.choice"] = body["answer"]
+                sets["waystone.choice"] = body["answer"]
             cursor = self.set_labels(rec, actor, sets)
         return self.write_result(reply, cursor, item=self.qid(b, rec["id"]))
 
@@ -2138,14 +2138,14 @@ class TaskDouble(McpMixin):
             return rec["task"]["state"] if recorded or "link_status_stored" in self.bugs else self.state_of(rec)
         if "link_card_message" in self.bugs:
             return "message"
-        return rec["m"]["labels"].get("rookery.status") or "message"
+        return rec["m"]["labels"].get("waystone.status") or "message"
 
     def target(self, rec, person, stub=False):
         out = {"ref": self.qid(rec["board"], rec["id"]), "board": rec["board"], "id": rec["id"],
                "status": self.status_of(rec)}
         if stub:
             return dict(out, stub=True)
-        kind = "task" if rec["task"] else "card" if rec["m"]["labels"].get("rookery.card") else "message"
+        kind = "task" if rec["task"] else "card" if rec["m"]["labels"].get("waystone.card") else "message"
         if person is not None and not self.can_read(person, rec["board"]):
             if "stub_author" in self.bugs:
                 out["ref"] = f"{person_of(rec['m']['by'])}:{rec['board']}:{rec['id']}"

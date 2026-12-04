@@ -239,7 +239,7 @@ test('Part D R-BOUND-3 a later page that hangs is the time-out of page 1', async
     const { b, f, r, root } = await storedThread();
     try {
       paged(f, root, (after) => (onPage1 || after !== null ? HANG : ok({ ...first(root, f), next: 't1' })));
-      return reasonOf(await cli(b, ['sync'], { ROOKERY_NET_TIMEOUT_MS: '300' }, r));
+      return reasonOf(await cli(b, ['sync'], { WAYSTONE_NET_TIMEOUT_MS: '300' }, r));
     } finally { await f.close(); }
   };
   assert.deepStrictEqual(await statusOf(false), await statusOf(true));

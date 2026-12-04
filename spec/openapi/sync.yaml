@@ -1,23 +1,23 @@
-# rookery sync API, contract 0.4.0. Rules: ../rules/behavior.md. Errors: ../rules/errors.md.
+# waystone sync API, contract 0.4.0. Rules: ../rules/behavior.md. Errors: ../rules/errors.md.
 openapi: 3.1.0
 info:
-  title: rookery sync API
+  title: waystone sync API
   version: 0.4.0
-  summary: The HTTP API that local rookeries and other clients use to sync with a central rookery server.
+  summary: The HTTP API that local waystones and other clients use to sync with a central waystone server.
   description: |-
     Contract version 0.4.0 (see `spec/VERSION`). The behavior rules are in `spec/rules/behavior.md` and the error codes in `spec/rules/errors.md`; each operation lists the rule IDs it must follow. Every schema is a `$ref` into `spec/schemas/`.
 
-    Conventions: times are RFC 3339 UTC strings (R-TIME-1); durations are integer milliseconds (R-TIME-2); cursors are opaque strings (R-TIME-3). Every request except `GET /meta` sends `Rookery-Contract` and a bearer token. Every response carries `Rookery-Contract-Supported` (R-VER-1). Every write except `PUT /files` and `POST /batch` takes `Idempotency-Key` (R-IDEM-1, R-IDEM-3). Every JSON request body is I-JSON (R-MSG-14). The person comes from the token; `Rookery-Agent` names the agent under the person (R-AUTH-3).
+    Conventions: times are RFC 3339 UTC strings (R-TIME-1); durations are integer milliseconds (R-TIME-2); cursors are opaque strings (R-TIME-3). Every request except `GET /meta` sends `Waystone-Contract` and a bearer token. Every response carries `Waystone-Contract-Supported` (R-VER-1). Every write except `PUT /files` and `POST /batch` takes `Idempotency-Key` (R-IDEM-1, R-IDEM-3). Every JSON request body is I-JSON (R-MSG-14). The person comes from the token; `Waystone-Agent` names the agent under the person (R-AUTH-3).
   license:
     name: To be chosen with the contract repo (DEFAULT D-1)
     identifier: LicenseRef-TBD
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 servers:
 - url: '{baseUrl}'
-  description: The base URL in the person's routing config. It may carry a path prefix such as `/api/rookery/v0` (DEFAULT D-36).
+  description: The base URL in the person's routing config. It may carry a path prefix such as `/api/waystone/v0` (DEFAULT D-36).
   variables:
     baseUrl:
-      default: https://rookery.example.invalid
+      default: https://waystone.example.invalid
 security:
 - bearer: []
 tags:
@@ -37,7 +37,7 @@ paths:
   /meta:
     get:
       operationId: getMeta
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Contract range, server identity, capabilities, limits and policies
       description: |-
         Exempt from the version check and from authentication, so that any client can learn the supported range (R-VER-5). The `contract` object is the range of R-VER-1; `server.name` is the canonical name used in qualified IDs (DEFAULT D-38).
@@ -47,16 +47,16 @@ paths:
       - Meta
       parameters:
       - in: header
-        name: Rookery-Contract
+        name: Waystone-Contract
         required: false
         description: Ignored here.
         schema:
           $ref: ../schemas/contract-version.schema.json
       responses:
         '200':
-          description: The meta document. It carries no deprecation headers, because meta ignores `Rookery-Contract`; the range in the body says the same.
+          description: The meta document. It carries no deprecation headers, because meta ignores `Waystone-Contract`; the range in the body says the same.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
           content:
             application/json:
@@ -68,7 +68,7 @@ paths:
   /me:
     get:
       operationId: getMe
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: The authenticated person and the agent of this request
       description: |-
         The server form of the local `whoami`.
@@ -83,7 +83,7 @@ paths:
         '200':
           description: The actor.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -104,7 +104,7 @@ paths:
   /boards:
     get:
       operationId: listBoards
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: List the boards the person can read
       description: |-
         Each board carries the caller's effective permissions. Board discovery for `follow` (DEFAULT D-20). Boards are created outside the API (DEFAULT D-19).
@@ -119,7 +119,7 @@ paths:
         '200':
           description: The boards.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -140,7 +140,7 @@ paths:
   /boards/{board}:
     get:
       operationId: getBoard
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Get one board
       description: |2-
 
@@ -156,7 +156,7 @@ paths:
         '200':
           description: The board.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -177,7 +177,7 @@ paths:
   /boards/{board}/counts:
     get:
       operationId: boardCounts
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Task and card counts of a board, with lazy expiry
       description: |-
         Counts as reads show them: a lapsed claim counts as ready, and nothing is written (DEFAULT D-10).
@@ -193,7 +193,7 @@ paths:
         '200':
           description: The counts.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -214,7 +214,7 @@ paths:
   /boards/{board}/channels:
     get:
       operationId: listChannels
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: List channels with their message counts
       description: |2-
 
@@ -230,7 +230,7 @@ paths:
         '200':
           description: Channels, sorted by name.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -251,7 +251,7 @@ paths:
   /boards/{board}/snapshot:
     get:
       operationId: boardSnapshot
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Read a whole board, page by page, to start or rebuild a copy of it
       description: |-
         Every message of the board that is not deleted, roots and replies, oldest first in the server's insertion order, with the task views of the task roots and the links from the roots on each page. Each record is what a thread read by the same person shows (R-SNAP-4), except that a link target carries no message or task (R-SNAP-6). A page ends at `limit` messages or before its body passes 4 MiB, whichever comes first, and always holds one message (R-SNAP-7). A client pages to the end and then pulls `GET /events?boards=<board>` after the first page's `cursor` (R-SNAP-3). New in 0.4.0, behind the capability `board-snapshot`, in the server profile only (R-SNAP-5).
@@ -279,7 +279,7 @@ paths:
         '200':
           description: One page of the board.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -300,7 +300,7 @@ paths:
   /boards/{board}/threads:
     get:
       operationId: readChannel
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: 'Read a channel: thread roots, newest first'
       description: |-
         The server form of `read <channel>`. Channels travel in the query, never in a path segment, so that no host has to accept an encoded `/`. A page that ends early at 4 MiB carries `more: true`; continue with `before` (R-BOUND-6).
@@ -351,7 +351,7 @@ paths:
         '200':
           description: The page.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -372,10 +372,10 @@ paths:
   /boards/{board}/messages:
     post:
       operationId: postMessage
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Post a message to a channel
       description: |-
-        Post a root message. May propose `id` (DEFAULT D-13). Blocks name `name@version`; `rookery-*` schemas are refused. Attachments name uploaded files.
+        Post a root message. May propose `id` (DEFAULT D-13). Blocks name `name@version`; `waystone-*` schemas are refused. Attachments name uploaded files.
 
         Rules: R-MSG-3, R-MSG-4, R-MSG-5, R-ID-2, R-IDEM-2, R-IDEM-6, R-SCHEMA-3, R-SCHEMA-5, R-FILE-4, R-LABEL-2, R-EVT-9
       tags:
@@ -396,7 +396,7 @@ paths:
         '201':
           description: Created.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -411,7 +411,7 @@ paths:
         '200':
           description: 'A replay of an earlier write with the same key (`replayed: true`).'
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -432,7 +432,7 @@ paths:
   /boards/{board}/messages/{id}:
     get:
       operationId: readThread
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: 'Read a thread: the message, its replies, its task and its links'
       description: |-
         The server form of `read <id>`. A moved message gets `409 message_moved` (R-MOVE-4). A thread over 4 MiB comes in pages: the first carries the root, its task view, then replies and links, and `next` while records follow; `after=<next>` gives a `threadPage` without the root (R-BOUND-1, R-BOUND-3).
@@ -454,7 +454,7 @@ paths:
         '200':
           description: The thread, or without `after` its first page; with `after`, a later page.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -476,7 +476,7 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: editMessage
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Edit a message's text
       description: |-
         Only the text changes. `ifRevision` is a precondition (DEFAULT D-31).
@@ -501,7 +501,7 @@ paths:
         '200':
           description: Edited.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -521,7 +521,7 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteMessage
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Soft-delete a message
       description: |-
         Deleting a task root cancels the task unless it is completed.
@@ -545,7 +545,7 @@ paths:
         '200':
           description: Deleted.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -566,7 +566,7 @@ paths:
   /boards/{board}/messages/{id}/replies:
     post:
       operationId: replyMessage
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Reply in a thread
       description: |-
         A reply to a reply attaches to the root and sets `replyTo`.
@@ -591,7 +591,7 @@ paths:
         '201':
           description: Created.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -606,7 +606,7 @@ paths:
         '200':
           description: A replay.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -627,7 +627,7 @@ paths:
   /boards/{board}/messages/{id}/reactions:
     post:
       operationId: reactMessage
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Add or remove a reaction
       description: |2-
 
@@ -652,7 +652,7 @@ paths:
         '200':
           description: The message after the change.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -673,7 +673,7 @@ paths:
   /boards/{board}/messages/{id}/labels:
     post:
       operationId: labelMessage
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Set or remove labels, with conditions
       description: |-
         The local `label`, with the conditions `if` and `ifUnset`.
@@ -698,7 +698,7 @@ paths:
         '200':
           description: The message after the change.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -719,7 +719,7 @@ paths:
   /boards/{board}/messages/{id}/move:
     post:
       operationId: moveMessage
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Move a thread to another board on this server
       description: |-
         Keeps the ID, the replies, the task and the history. The old path then answers `409 message_moved` (DEFAULT D-28).
@@ -744,7 +744,7 @@ paths:
         '200':
           description: The message on its new board; `ref` names the new board.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -765,7 +765,7 @@ paths:
   /boards/{board}/messages/{id}/resolve:
     post:
       operationId: resolveItem
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Answer or dismiss an inbox item (a card or a person-blocked task)
       description: |-
         The person acting directly resolves (DEFAULT D-22); the item must be for them, or they hold `resolve` on the board (DEFAULT D-21). A source card is refused with `409 source_card`: it is answered in its source tool, which closes it (DEFAULT D-26).
@@ -790,7 +790,7 @@ paths:
         '200':
           description: The reply, and `item`, the resolved item's qualified ID.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -811,7 +811,7 @@ paths:
   /boards/{board}/messages/{id}/links:
     get:
       operationId: listLinks
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: List the links from a thread root, each with its target's status
       description: |-
         In pages of at most 4 MiB: `next` is present exactly when `more` is true, and `after=<next>` continues (R-BOUND-1, R-BOUND-5).
@@ -833,7 +833,7 @@ paths:
         '200':
           description: The links.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -853,7 +853,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: addLink
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Link a thread root to a message on any board of this server
       description: |2-
 
@@ -880,7 +880,7 @@ paths:
         '201':
           description: Created.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -895,7 +895,7 @@ paths:
         '200':
           description: 'The link already existed (`replayed: true`).'
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -916,7 +916,7 @@ paths:
   /boards/{board}/messages/{id}/backlinks:
     get:
       operationId: listBacklinks
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: The links that point at a message, from any board
       description: |-
         A link from a board the caller cannot read shows only the stub of its source: no link, author or text. A page also ends early at 4 MiB, with `next` (R-BOUND-7).
@@ -944,7 +944,7 @@ paths:
         '200':
           description: The backlinks, oldest first.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -965,7 +965,7 @@ paths:
   /boards/{board}/messages/{id}/links/{linkId}:
     delete:
       operationId: removeLink
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Remove a link
       description: |2-
 
@@ -987,7 +987,7 @@ paths:
         '200':
           description: Removed.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1008,7 +1008,7 @@ paths:
   /boards/{board}/links/{linkId}/resolve:
     post:
       operationId: resolveLinkNotice
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Close a link notice in the inbox
       description: |-
         No reply is written (DEFAULT D-29).
@@ -1035,7 +1035,7 @@ paths:
         '200':
           description: The link whose notice closed.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1056,10 +1056,10 @@ paths:
   /boards/{board}/cards:
     post:
       operationId: writeCard
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Write a handoff card
       description: |-
-        A message with one `rookery-handoff@1` block. With `source` and `sourceRef` it is a source card: a new key creates the card, and an existing key updates it in place and answers 200 (DEFAULT D-43). Only the actor `<person>/source:<source>` may send them (DEFAULT D-44). `for` names the person the question waits on (DEFAULT D-21).
+        A message with one `waystone-handoff@1` block. With `source` and `sourceRef` it is a source card: a new key creates the card, and an existing key updates it in place and answers 200 (DEFAULT D-43). Only the actor `<person>/source:<source>` may send them (DEFAULT D-44). `for` names the person the question waits on (DEFAULT D-21).
 
         Rules: R-CARD-1, R-CARD-2, R-CARD-3, R-CARD-4, R-CARD-6, R-CARD-7, R-PROOF-1, R-PROOF-2, R-SOURCE-1, R-SOURCE-2, R-SOURCE-3, R-ID-2, R-IDEM-2
       tags:
@@ -1080,7 +1080,7 @@ paths:
         '201':
           description: Created.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1095,7 +1095,7 @@ paths:
         '200':
           description: A replay, or a source card update (R-SOURCE-2).
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1116,10 +1116,10 @@ paths:
   /boards/{board}/cards/close:
     post:
       operationId: closeSourceCard
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Close a source card by its source key
       description: |-
-        The source tool closes its own card. An `answer` or a `note` is written as one reply, then `rookery.inbox=done` is set. A card that is already closed answers with `replayed: true` (DEFAULT D-43). Only the card's own source actor may close it (DEFAULT D-44).
+        The source tool closes its own card. An `answer` or a `note` is written as one reply, then `waystone.inbox=done` is set. A card that is already closed answers with `replayed: true` (DEFAULT D-43). Only the card's own source actor may close it (DEFAULT D-44).
 
         Rules: R-SOURCE-5, R-SOURCE-3
       tags:
@@ -1140,7 +1140,7 @@ paths:
         '200':
           description: 'The card after the close, or the closed card with `replayed: true`.'
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1161,7 +1161,7 @@ paths:
   /boards/{board}/schemas:
     get:
       operationId: listSchemas
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: List the board's schemas, the built-ins first
       description: |2-
 
@@ -1177,7 +1177,7 @@ paths:
         '200':
           description: The schemas.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1197,7 +1197,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createSchema
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Create a schema version
       description: |2-
 
@@ -1221,7 +1221,7 @@ paths:
         '201':
           description: Created.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1236,7 +1236,7 @@ paths:
         '200':
           description: 'The same definition existed (`created: false`).'
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1257,7 +1257,7 @@ paths:
   /boards/{board}/schemas/{schemaRef}:
     get:
       operationId: getSchema
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Inspect one schema
       description: |2-
 
@@ -1278,7 +1278,7 @@ paths:
         '200':
           description: The schema.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1299,7 +1299,7 @@ paths:
   /boards/{board}/tasks:
     get:
       operationId: listTasks
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: List tasks
       description: |-
         A lapsed claim reads as ready. A page ends at `limit` or before its body would pass 4 MiB, and carries `next` when `more` is true (R-BOUND-1, R-BOUND-2).
@@ -1347,7 +1347,7 @@ paths:
         '200':
           description: The tasks.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1367,7 +1367,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Create a task from a channel and text, or from an existing root
       description: |-
         With `claim: true` the result is a claim result (R-TASK-4).
@@ -1391,7 +1391,7 @@ paths:
         '201':
           description: Created. A claim result when `claim` was true.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1408,7 +1408,7 @@ paths:
         '200':
           description: 'A replay, or the root was already a task (`replayed: true`).'
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1431,7 +1431,7 @@ paths:
   /boards/{board}/tasks/claim-ready:
     post:
       operationId: claimReady
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Claim the oldest ready task that matches
       description: |2-
 
@@ -1455,7 +1455,7 @@ paths:
         '200':
           description: The claim.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1476,7 +1476,7 @@ paths:
   /boards/{board}/tasks/{id}/history:
     get:
       operationId: taskHistory
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: The events of one task's thread, oldest first
       description: |-
         The source is the event log, so the history reaches back as far as the server keeps events; `truncated` says when it does not reach the task's start (DEFAULT D-91). A page also ends early at 4 MiB, with `more: true` and its last event's `cursor` (R-BOUND-8).
@@ -1504,7 +1504,7 @@ paths:
         '200':
           description: A page of the task's history.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1525,7 +1525,7 @@ paths:
   /boards/{board}/tasks/{id}/claim:
     post:
       operationId: claimTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Claim a ready task
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1550,7 +1550,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1571,7 +1571,7 @@ paths:
   /boards/{board}/tasks/{id}/join:
     post:
       operationId: joinTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Join a shared task (shared-tasks)
       description: |-
         Adds a participation in the actor's name and returns its claim result. Needs the `shared-tasks` capability (R-SHARE-1, R-VER-C8). On a single task: `409 task_not_shared`; on a shared task that takes no join: `409 task_full` (DEFAULT D-73).
@@ -1596,7 +1596,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1617,7 +1617,7 @@ paths:
   /boards/{board}/tasks/{id}/renew:
     post:
       operationId: renewTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Renew the lease (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1642,7 +1642,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1663,7 +1663,7 @@ paths:
   /boards/{board}/tasks/{id}/release:
     post:
       operationId: releaseTask
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Release a claim (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1688,7 +1688,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1709,7 +1709,7 @@ paths:
   /boards/{board}/tasks/{id}/complete:
     post:
       operationId: completeTask
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Complete with proof (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1734,7 +1734,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1755,7 +1755,7 @@ paths:
   /boards/{board}/tasks/{id}/fail:
     post:
       operationId: failTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Fail a claimed task (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1780,7 +1780,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1801,7 +1801,7 @@ paths:
   /boards/{board}/tasks/{id}/block:
     post:
       operationId: blockTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Block a claimed task (holder)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1826,7 +1826,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1847,7 +1847,7 @@ paths:
   /boards/{board}/tasks/{id}/unblock:
     post:
       operationId: unblockTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Unblock a task (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1872,7 +1872,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1893,7 +1893,7 @@ paths:
   /boards/{board}/tasks/{id}/reopen:
     post:
       operationId: reopenTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Reopen a failed task (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1918,7 +1918,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1939,7 +1939,7 @@ paths:
   /boards/{board}/tasks/{id}/cancel:
     post:
       operationId: cancelTask
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Cancel a task (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -1964,7 +1964,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -1985,7 +1985,7 @@ paths:
   /boards/{board}/tasks/{id}/assign:
     post:
       operationId: assignTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Assign the task to a person or actor, or clear it (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -2010,7 +2010,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2031,7 +2031,7 @@ paths:
   /boards/{board}/tasks/{id}/needs:
     post:
       operationId: setNeeds
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Set the tasks this task waits on (owner)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -2056,7 +2056,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2077,7 +2077,7 @@ paths:
   /boards/{board}/tasks/{id}/break:
     post:
       operationId: breakLease
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Break a claim or checkout lease (manage)
       description: |-
         Follows the operations table and its error precedence (R-TASK-2, R-PREC-2).
@@ -2102,7 +2102,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2123,7 +2123,7 @@ paths:
   /boards/{board}/tasks/{id}/finish:
     post:
       operationId: finishTask
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Complete or fail a shared task (owner; shared-tasks)
       description: |-
         The owner completes a shared task with the latest completed result, or fails it with a reason, under any completion rule, and stops every active participation (DEFAULT D-78, DEFAULT D-79). Needs the `shared-tasks` capability. On a single task: `409 task_not_shared`.
@@ -2148,7 +2148,7 @@ paths:
         '200':
           description: The result.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2169,7 +2169,7 @@ paths:
   /search:
     get:
       operationId: searchMessages
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Search message text on every board the caller can read
       description: |-
         Without `wide`, exactly the messages whose text contains `q` under the text filter's case folding (R-MSG-10), on every server (DEFAULT D-90). A page also ends early at 4 MiB, with `next` (R-BOUND-7).
@@ -2217,7 +2217,7 @@ paths:
         '200':
           description: A page of hits, newest first.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2238,7 +2238,7 @@ paths:
   /refs:
     get:
       operationId: resolveRefs
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Resolve message references to full targets or status stubs
       description: |-
         At most 100 IDs; more is `400 usage` (R-BOUND-4).
@@ -2259,7 +2259,7 @@ paths:
         '200':
           description: One target per ID, in order.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2280,7 +2280,7 @@ paths:
   /inbox:
     get:
       operationId: getInbox
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: What waits on the authenticated person, across boards
       description: |-
         Items carry no answer command and no age; the client composes them (DEFAULT D-41).
@@ -2304,7 +2304,7 @@ paths:
         '200':
           description: The items, oldest first.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2325,7 +2325,7 @@ paths:
   /events:
     get:
       operationId: pullEvents
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Pull events after a cursor, for a set of boards and linked IDs
       description: |-
         Selective sync: `boards` and `ids` select; the other filters narrow. With `wait`, a bounded long-poll that needs no long-running server process (DEFAULT D-11); a waiting pull records lapsed leases on its boards first and when one lapses during the wait, then returns only a matching event (DEFAULT D-10). Every write also records them first (R-LEASE-2). One server-wide order (DEFAULT D-9).
@@ -2392,7 +2392,7 @@ paths:
         '200':
           description: A page of events.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2419,7 +2419,7 @@ paths:
   /events/head:
     get:
       operationId: eventsHead
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: The newest cursor on the server
       description: |2-
 
@@ -2434,7 +2434,7 @@ paths:
         '200':
           description: The head.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2455,7 +2455,7 @@ paths:
   /files/{sha256}:
     put:
       operationId: uploadFile
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Upload a file by its SHA-256
       description: |-
         The body is the raw bytes, at most 26,214,400. The answer is per person: `created` is true (201) the first time this person uploads these bytes and false (200) only when this person uploaded them before, and `createdAt`, `name` and `type` are this person's own (DEFAULT D-53). The upload makes the person an uploader, who may read and attach the file.
@@ -2475,7 +2475,7 @@ paths:
         schema:
           $ref: ../schemas/ids.schema.json#/$defs/sha256
       - in: header
-        name: Rookery-File-Name
+        name: Waystone-File-Name
         description: The file name, percent-encoded UTF-8.
         schema:
           type: string
@@ -2483,7 +2483,7 @@ paths:
         '201':
           description: Stored.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2498,7 +2498,7 @@ paths:
         '200':
           description: 'This person uploaded these bytes before (`created: false`).'
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2518,7 +2518,7 @@ paths:
           $ref: '#/components/responses/Error'
     get:
       operationId: downloadFile
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Download a file
       description: |2-
 
@@ -2538,7 +2538,7 @@ paths:
         '200':
           description: The bytes.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2559,7 +2559,7 @@ paths:
           $ref: '#/components/responses/Error'
     head:
       operationId: fileExists
-      x-rookery-profiles: [server, local]
+      x-waystone-profiles: [server, local]
       summary: Check whether the server holds a file the person may read
       description: |2-
 
@@ -2579,7 +2579,7 @@ paths:
         '200':
           description: Held.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2596,7 +2596,7 @@ paths:
   /batch:
     post:
       operationId: replayOutbox
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Replay outbox writes in order, with one result per op
       description: |-
         Each op has its own idempotency key and agent. A version refusal refuses the whole batch (R-VER-9). Ops continue after a failure unless `stopOnError` (DEFAULT D-30).
@@ -2620,7 +2620,7 @@ paths:
         '200':
           description: Per-op results, in order.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2641,7 +2641,7 @@ paths:
   /test/reset:
     post:
       operationId: testReset
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Delete all data and seed persons, boards, grants and policies
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2662,7 +2662,7 @@ paths:
         '200':
           description: Reset.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2683,7 +2683,7 @@ paths:
   /test/clock:
     get:
       operationId: testClockGet
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Read the server clock
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2698,7 +2698,7 @@ paths:
         '200':
           description: The clock.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2718,7 +2718,7 @@ paths:
           $ref: '#/components/responses/Error'
     put:
       operationId: testClockSet
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Freeze the clock at a time, or unfreeze it with null
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2739,7 +2739,7 @@ paths:
         '200':
           description: The clock.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2760,7 +2760,7 @@ paths:
   /test/clock/advance:
     post:
       operationId: testClockAdvance
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Move a frozen clock forward
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2781,7 +2781,7 @@ paths:
         '200':
           description: The clock.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2802,7 +2802,7 @@ paths:
   /test/hold:
     post:
       operationId: testHold
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Hold a request on the write path (the write probe)
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2825,7 +2825,7 @@ paths:
         '200':
           description: Held.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2846,7 +2846,7 @@ paths:
   /test/prune:
     post:
       operationId: testPrune
-      x-rookery-profiles: [server]
+      x-waystone-profiles: [server]
       summary: Delete events older than the retention, as the server's own pruning would
       description: |-
         Exists only on a server started in test mode; elsewhere a request gets exactly the response of an unknown path, whatever its token (R-TEST-2). Needs the test control token of at least 32 characters, which works nowhere else (R-TEST-10, R-TEST-11). Not exempt from the version check (DEFAULT D-8). Test mode design: DEFAULT D-37.
@@ -2869,7 +2869,7 @@ paths:
         '200':
           description: Pruned.
           headers:
-            Rookery-Contract-Supported:
+            Waystone-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
             Deprecation:
               $ref: '#/components/headers/Deprecation'
@@ -2896,7 +2896,7 @@ components:
   parameters:
     Contract:
       in: header
-      name: Rookery-Contract
+      name: Waystone-Contract
       required: true
       description: The contract version the client implements. Checked before anything else; a missing or malformed value is refused (R-VER-2, R-VER-3,
         DEFAULT D-4).
@@ -2904,7 +2904,7 @@ components:
         $ref: ../schemas/contract-version.schema.json
     Agent:
       in: header
-      name: Rookery-Agent
+      name: Waystone-Agent
       required: false
       description: 'The agent under the person. Absent or `user`: the person acts directly (R-AUTH-3, DEFAULT D-14). `source:<name>` writes and closes source cards (R-SOURCE-3).'
       schema:
@@ -2913,7 +2913,7 @@ components:
         - const: user
     Machine:
       in: header
-      name: Rookery-Machine
+      name: Waystone-Machine
       required: false
       description: The client machine's name, recorded as the origin of client-verified proof (R-PROOF-6, DEFAULT D-24).
       schema:
@@ -2965,7 +2965,7 @@ components:
       schema:
         type: string
     Upgrade:
-      description: '`rookery-contract/<current>` on a 426, as RFC 9110 requires (DEFAULT D-5).'
+      description: '`waystone-contract/<current>` on a 426, as RFC 9110 requires (DEFAULT D-5).'
       required: true
       schema:
         type: string
@@ -2983,7 +2983,7 @@ components:
       description: An error. `reason` is a code from `spec/rules/errors.md`, which maps each code to its status. A client treats an unknown code as a generic
         error (R-VER-7).
       headers:
-        Rookery-Contract-Supported:
+        Waystone-Contract-Supported:
           $ref: '#/components/headers/ContractSupported'
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -2995,7 +2995,7 @@ components:
       description: '`upgrade_required`: the client must upgrade (R-VER-3). Returned before authentication; no side effect (R-VER-4). A newer-major client
         gets `400 server_upgrade_required` instead, through `default`.'
       headers:
-        Rookery-Contract-Supported:
+        Waystone-Contract-Supported:
           $ref: '#/components/headers/ContractSupported'
         Upgrade:
           $ref: '#/components/headers/Upgrade'
@@ -3006,7 +3006,7 @@ components:
     Unauthenticated:
       description: '`unauthenticated` (R-AUTH-1).'
       headers:
-        Rookery-Contract-Supported:
+        Waystone-Contract-Supported:
           $ref: '#/components/headers/ContractSupported'
         WWW-Authenticate:
           $ref: '#/components/headers/WWWAuthenticate'

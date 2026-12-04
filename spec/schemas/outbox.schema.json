@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/outbox.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/outbox.schema.json",
   "title": "Outbox batch",
   "description": "POST /batch: ordered writes from a local outbox, each with its own idempotency key and agent, and one result per op (R-BATCH-1 to R-BATCH-9).",
   "$defs": {
@@ -79,7 +79,7 @@
           ]
         },
         "machine": {
-          "description": "Rookery-Machine for this op (R-PROOF-6).",
+          "description": "Waystone-Machine for this op (R-PROOF-6).",
           "$ref": "ids.schema.json#/$defs/boardName"
         },
         "dependsOn": {

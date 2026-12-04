@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/claim.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/claim.schema.json",
   "title": "Claim",
   "description": "The claim object in a task view: { by, epoch, until }, plus checkout when the claim is a checkout lease. The token and its hash are never part of it (R-CLAIM-4).",
   "type": "object",

@@ -83,12 +83,12 @@ export const labelSql = (col) => `EXISTS (SELECT 1 FROM message_labels lc WHERE 
 
 // The label cap of a message (not in the contract; see "Spec questions" in README.md). R-EVT-12 stores a full copy of
 // the message, its labels included, in each event, so the labels of one message bound what each event of it costs.
-// All labels count against the bytes; board.* and rookery.* labels, which only the server writes, do not count against
+// All labels count against the bytes; board.* and waystone.* labels, which only the server writes, do not count against
 // the 64. Only a write that sets caller labels is checked, so a change the server makes alone (a task's state, a card's
 // close) never fails on the cap, and may take a message a few bytes past it.
 export const MAX_LABELS = 64;
 export const MAX_LABEL_BYTES = 16 * 1024;
-const RESERVED_KEY = /^(board|rookery)\./;
+const RESERVED_KEY = /^(board|waystone)\./;
 
 // The caller labels of a set, and the bytes of all its labels.
 function labelSize(labels) {
@@ -107,7 +107,7 @@ function labelSize(labels) {
 export function checkLabelCap(labels, before = {}) {
   const { n, bytes } = labelSize(labels);
   const had = labelSize(before);
-  if (n > MAX_LABELS && n > had.n) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and rookery. labels do not count`);
-  if (bytes > MAX_LABEL_BYTES && bytes > had.bytes) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and rookery. labels count here`);
+  if (n > MAX_LABELS && n > had.n) fail('invalid_label', `the message would have ${n} caller labels`, `at most ${MAX_LABELS} caller labels for each message; board. and waystone. labels do not count`);
+  if (bytes > MAX_LABEL_BYTES && bytes > had.bytes) fail('invalid_label', `the message's labels would have ${bytes} bytes`, `at most 16 KiB (${MAX_LABEL_BYTES} bytes) of label keys and values, in UTF-8, for each message; board. and waystone. labels count here`);
   return labels;
 }

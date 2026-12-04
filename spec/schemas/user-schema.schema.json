@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/user-schema.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/user-schema.schema.json",
   "title": "User schema",
   "description": "A block schema in a board's registry (DEFAULT D-27). The definition uses only the local subset of keywords (R-SCHEMA-1).",
   "type": "object",

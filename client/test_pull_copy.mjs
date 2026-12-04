@@ -67,7 +67,7 @@ test('W2-2 C20 R-SYNC-C1 event page and cursor commit together', async () => {
     // The seam throws inside page 2's apply transaction, after its events are written and before the commit.
     f.answer = null;
     f.clear();
-    await cli(b, ['sync'], { ROOKERY_TEST_FAIL_AT: 'apply' }, r);
+    await cli(b, ['sync'], { WAYSTONE_TEST_FAIL_AT: 'apply' }, r);
     assert.ok(f.pulls(WEB).length >= 1, 'the failing sync pulled');
     assert.strictEqual(cursorOf(b), page1, 'the cursor did not move');
     assert.ok(!copyIds(b).includes(m2), 'no event of the failed page is in the copy');

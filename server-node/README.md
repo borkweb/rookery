@@ -1,6 +1,6 @@
 # server-node
 
-A rookery server in Node. It serves the sync API of the contract in `spec/` over HTTP, and stores its data in SQLite
+A waystone server in Node. It serves the sync API of the contract in `spec/` over HTTP, and stores its data in SQLite
 through `node:sqlite`. It uses Node built-ins only: `package.json` gains no dependency.
 
 ## Status
@@ -17,7 +17,7 @@ their notices and `GET /refs`, a card's links, moves, search, the board views (c
 version check of R-VER-11. Part B6 adds the board snapshot of contract 0.4.0, `GET /boards/{board}/snapshot`, under
 the capability `board-snapshot` (R-SNAP-1 to R-SNAP-7). Wave W4 adds the shared tasks of contract 0.3.0 under the
 capability `shared-tasks` (R-SHARE-1 to R-SHARE-16): join, finish, the completion rules, lapses of each participation,
-blind results, and `task.join` and `task.finish` in `/batch` and `rookery_tasks`. Wave W5 adds the read bounds of
+blind results, and `task.join` and `task.finish` in `/batch` and `waystone_tasks`. Wave W5 adds the read bounds of
 contract 0.4.0 (R-BOUND-1 to R-BOUND-8, DEFAULT D-113): every read of many records ends a page at 4 MiB and says so
 with the keys that continue it (the task list, the thread read and the link list with a `next` that `after` takes; the
 channel page with `more: true`; search and backlinks with their `next`; events and history with `more` and `cursor`),
@@ -36,16 +36,16 @@ server-node is not deployed anywhere. It runs in CI and on a developer's machine
 node server-node/server.mjs --config <file> [--store <path>] [--port <n>]
 ```
 
-The server prints `rookery server listening on <url>` on its first line. `--store` and `--port` override the
+The server prints `waystone server listening on <url>` on its first line. `--store` and `--port` override the
 config. Port 0 picks a free port.
 
 The two starts that CI uses:
 
 ```sh
 # test mode: control token test-control-token-0000000000001
-node server-node/server.mjs --config server-node/ci/test-mode.json --store /tmp/rookery-test.db
+node server-node/server.mjs --config server-node/ci/test-mode.json --store /tmp/waystone-test.db
 # without test mode: one probe person with the token probe-token-000000000001
-node server-node/server.mjs --config server-node/ci/production.json --store /tmp/rookery-production.db
+node server-node/server.mjs --config server-node/ci/production.json --store /tmp/waystone-production.db
 ```
 
 `server-node/ci/conformance.sh` starts both on port 0, each on a new store, and runs the conformance suite against
@@ -65,10 +65,10 @@ The server reads one JSON file at start, and never changes it. `admin.mjs` write
 
 | Key | Meaning | Default |
 | --- | --- | --- |
-| `serverName` | The canonical server name in meta and in every qualified ID (D-38). | `rookery` |
+| `serverName` | The canonical server name in meta and in every qualified ID (D-38). | `waystone` |
 | `store` | The SQLite file, relative to the config file. | none: `--store` is then required |
 | `host`, `port` | Where to listen. | `127.0.0.1`, `0` |
-| `basePath` | A path prefix for every route, such as `/api/rookery/v0`. | empty |
+| `basePath` | A path prefix for every route, such as `/api/waystone/v0`. | empty |
 | `testMode` | Start in test mode (R-TEST-1). Only this key turns test mode on. | `false` |
 | `controlToken` | `{sha256, chars}`: the SHA-256 hex of the test control token and its length in characters. Required in test mode. | none |
 | `contract` | The published range: `minimum`, and optionally the four deprecation fields (R-VER-14). | `{minimum: "0.2.0"}` |
@@ -288,7 +288,7 @@ stop the server (it writes the WAL back into the store as it closes), then copy 
 with `VACUUM INTO`:
 
 ```sh
-node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.argv[1]).prepare("VACUUM INTO ?").run(process.argv[2])' rookery.db backup.db
+node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.argv[1]).prepare("VACUUM INTO ?").run(process.argv[2])' waystone.db backup.db
 ```
 
 Then start the server again.
@@ -405,7 +405,7 @@ The numbers below were measured on an Apple-silicon laptop. They are information
 | The task list | `limit` at most `maxPageSize`, and 4 MiB of body with at least one entry (`PAGE_BYTES`, R-BOUND-1), continued by `after` (R-BOUND-2); filters on indexed columns or one label row | the page ends early, with `next` | four filters that match nothing over 10,000 tasks: at most 12 ms. Each reads the board's tasks through one index range (see below). The 4 MiB bound: "Shared tasks (B7)" |
 | Inbox items | none: every open item (the contract has no inbox page) | | 30,000 open items (cards, blocked, stuck): 140 to 150 ms, `GET /meta` about 120 ms, against 14 to 16 ms for 3,000 (8.8 to 10 times) |
 | Lapsed claims that one write records | all of them, in transactions of 500 (`SWEEP_CHUNK`), with a turn of the event loop between | | 10,000 lapses before one post: the post in 521 to 534 ms, `GET /meta` meanwhile in 28 to 35 ms; one transaction of 500 lapses with 16 KiB of labels on each task (the label cap of a message): the post in 145 to 155 ms, `GET /meta` beside it 128 to 134 ms, against about 20 ms for 50 (7.3 to 8 times) |
-| Labels of a message | 64 caller labels (`MAX_LABELS`; `board.*` and `rookery.*` labels do not count), and 16 KiB (16,384 bytes) of label keys and values in UTF-8, all labels included (`MAX_LABEL_BYTES`) (see "Spec questions") | `400 invalid_label`, with a message that names the limit | the waiter and lapse rows above, and "Labels of a message" below |
+| Labels of a message | 64 caller labels (`MAX_LABELS`; `board.*` and `waystone.*` labels do not count), and 16 KiB (16,384 bytes) of label keys and values in UTF-8, all labels included (`MAX_LABEL_BYTES`) (see "Spec questions") | `400 invalid_label`, with a message that names the limit | the waiter and lapse rows above, and "Labels of a message" below |
 | Lease values | clamped to `minLeaseMs` and `maxLeaseMs` (a checkout to `maxCheckoutLeaseMs`) (R-LEASE-4) | clamped | |
 | Strings | `result`, `reason` and answers as message text: 10,000 characters (R-MSG-4); card fields: R-CARD-2's limits; proof output keeps its last 4,000 characters and a summary is cut to 500 (R-PROOF-8) | `400 text_too_long`, `422 invalid_card` | |
 | Proof `command` and `url` strings | none below the 16 MiB JSON body (`MAX_JSON_BYTES`); stored whole (see "Spec questions") | `413 request_too_large` for the body | a complete with an 8,000,000-character command and an 8,000,024-character url: 251 to 314 ms, `GET /meta` beside it 199 to 261 ms, against 27 to 46 ms for a tenth of the size (about 7 times); a read of that thread: 85 to 95 ms, against about 11 ms. A request near the 16 MiB body cap costs up to about 1 s of parse and validation; the contract sets the body cap. For comparison, a post with one block holding the same two strings under a user schema takes 481 to 1,106 ms, with `GET /meta` beside it at 416 to 1,034 ms (3 runs of a probe), so the complete costs no more than such a body on the post route |
@@ -433,7 +433,7 @@ How each is kept bounded:
   whatever the size of the other labels. But each task event stores the message as it is right after the event, all
   of its labels included (R-EVT-12), and a fan-out writes one or two events for each task it changes. So the labels
   of one message are capped, for the whole set the message would have after a write that sets caller labels: at most
-  64 caller labels (`board.*` and `rookery.*` labels do not count), and at most 16 KiB of label keys and values in
+  64 caller labels (`board.*` and `waystone.*` labels do not count), and at most 16 KiB of label keys and values in
   UTF-8, all labels included. A post, a reply, a task create (from a root too), a card and a label set past either
   limit get `400 invalid_label`, and nothing is written, as does a request whose own labels pass either limit (a
   source card's update, which keeps the card's labels, too); the client refuses the same writes with the same code.
@@ -540,7 +540,7 @@ The times below are from one run on an Apple laptop with Node 24.
   bounded by these caps and by the query-plan pin of its `mcp_prefixes` statements, not by a time gate: the work
   that grows with live sessions is a sweep of at most 1,000 entries in memory, well under a millisecond, which no
   ratio over a request of a few ms can see.
-- **Tool-call fan-out.** A call runs one op of the sync API, plus one upload for each inline file. `rookery_brief`
+- **Tool-call fan-out.** A call runs one op of the sync API, plus one upload for each inline file. `waystone_brief`
   runs the inbox, one page of the task list (`maxPageSize`, with a warning past it) and the card read. At most 10
   inline files in one call, the attachments a message takes (a card's file proofs become its attachments); 11 get
   `400 usage` before any upload. A list longer than its op takes (20 proof items, 10 attachments) goes to the op
@@ -554,9 +554,9 @@ The times below are from one run on an Apple laptop with Node 24.
   bound, lets no larger item through; a larger file goes up with `PUT /files/{sha256}`. The uploads run after the
   board and permission steps. 10 files of 1 MiB take about 170 ms, with a turn of the event loop between uploads, and
   a `GET /meta` beside the call answers in about 33 ms.
-- **Waits.** `rookery_events` with `wait` counts against the person's 64 open long-polls (`MAX_WAITS_PER_PERSON`),
+- **Waits.** `waystone_events` with `wait` counts against the person's 64 open long-polls (`MAX_WAITS_PER_PERSON`),
   shared with `GET /events`. Past it, the tool result is `rate_limited`.
-- **The brief's cards.** The sync API has no card list, so `rookery_brief` reads the newest 10,000 messages with the
+- **The brief's cards.** The sync API has no card list, so `waystone_brief` reads the newest 10,000 messages with the
   repo label (`BRIEF_CARD_SCAN`, through `message_labels_kv`) and keeps the latest 5 handoff cards on the board
   among them. Older cards are not listed, and the brief warns. Over 200,000 messages of one repo the brief takes
   about 36 ms, the same as over 20,000.
@@ -604,9 +604,9 @@ own (DEFAULT D-112, the contract amendment of this wave):
   `message_not_found`. As `\u0001` escapes that is 6,000 bytes of JSON. A completed result names its reply by ID; the
   reply's text is not in the view. An actor is at most 129 characters.
 - **Where the reasons go.** An entry of `results` carries its `reason` only in the task view of a thread read (the
-  root's, also through `rookery_read` with `id`) and in a snapshot's task record (R-SHARE-3, D-112). Every other view of the
+  root's, also through `waystone_read` with `id`) and in a snapshot's task record (R-SHARE-3, D-112). Every other view of the
   task leaves the key out: the channel read, the task list, `GET /refs`, link targets (a thread read's included), the
-  inbox, cards, write, claim and join results, `/batch` results, `rookery_tasks` and `rookery_brief`. `rootView` and
+  inbox, cards, write, claim and join results, `/batch` results, `waystone_tasks` and `waystone_brief`. `rootView` and
   `taskOf` take `{ reasons: true }` for the two that carry them. The task's own `reason` is in every view.
 
 `bounds_shared.mjs` (in `npm run test:bounds`) builds the worst task: 100 failed results, each by a 129-character
@@ -629,7 +629,7 @@ same file on the same machine before them:
 | A thread read whose root links to 100 such tasks (one page) | 2,375,240 | 30 ms | 2,375,240 in 27 ms |
 | A thread read whose root links to 1,000 (`MAX_LINKS`) such tasks | 6 pages, the largest 4,180,197 bytes (R-BOUND-3) | 54 ms for the first page, 307 ms for all six | one body of 23,749,338 bytes in 293 ms |
 | The link list of that root, 100 / 1,000 links | 2,374,941 (one page) / 6 pages, the largest 4,179,899 bytes (R-BOUND-5) | 36 ms / 55 ms for the first page, 306 ms for all six | one body of all 1,000 links (not measured alone; the thread read above carried the same links) |
-| `rookery_brief` over 500 such open tasks | 75,336 (the brief lists each task in one line, and follows the task list's pages) | 119 ms | 75,336 in 99 ms |
+| `waystone_brief` over 500 such open tasks | 75,336 (the brief lists each task in one line, and follows the task list's pages) | 119 ms | 75,336 in 99 ms |
 | A `/batch` of 10 / 100 (`maxBatchOps`) joins on tasks one short of the cap | 235,220 / 2,351,920 | 86 / 610 ms | the same bytes, in 71 / 560 ms |
 
 Each grows linearly with the number of views it carries (about 9 to 10 times at ten times the size, over all pages).
@@ -692,7 +692,7 @@ change.
 | The length of a proof item's `command` and `url`. `proof-item.schema.json` sets `maxLength` only on `summary` (500) and `output` (4,000), and R-PROOF-8 cuts only those two. | No limit below the 16 MiB body; both are stored whole, in the result reply or the card's block. A complete whose two strings fill the body takes about 300 ms, and a `GET /meta` beside it about 250 ms (see "Resource bounds"). Ruled: a request near the 16 MiB body cap costs up to about 1 s of parse and validation, and the contract sets the body cap, so server-node adds no limit of its own. |
 | The label conditions of a claim-ready. | More than 64 gets `400 usage`. |
 | How many label rows a claim-ready may check. When every condition holds for most ready tasks and none holds for all, the scan checks each ready task. | No cap: 88 ms over 10,000 ready tasks and 880 ms over 100,000, with 64 such conditions (a probe; see "Resource bounds"). Accepted with this measurement: a cap on the candidates a scan reads would answer `nothing_ready` for a match it did not reach. |
-| How many labels a message may have. The contract names no per-message label limit: R-LABEL-1 limits each key and value, not their number or their sum, and R-EVT-12 stores the message, its labels included, with each event. | At most 64 caller labels for each message, where `board.*` and `rookery.*` labels do not count, and at most 16 KiB of label keys and values (UTF-8), where all labels count. A write that sets caller labels and would take the message past a limit, or further past one, gets `400 invalid_label`, with a message that names the limit, and the client refuses the same writes. Another server may accept a message that server-node refuses. Events keep their full copy of the message (R-EVT-12): events that referred to shared labels would show a later change to them. At the cap, a fan-out of 1,000 waiters or 500 lapses takes about 160 ms; before it, with about 1 MB of labels on each task, about 7 s (see "Resource bounds"). |
+| How many labels a message may have. The contract names no per-message label limit: R-LABEL-1 limits each key and value, not their number or their sum, and R-EVT-12 stores the message, its labels included, with each event. | At most 64 caller labels for each message, where `board.*` and `waystone.*` labels do not count, and at most 16 KiB of label keys and values (UTF-8), where all labels count. A write that sets caller labels and would take the message past a limit, or further past one, gets `400 invalid_label`, with a message that names the limit, and the client refuses the same writes. Another server may accept a message that server-node refuses. Events keep their full copy of the message (R-EVT-12): events that referred to shared labels would show a later change to them. At the cap, a fan-out of 1,000 waiters or 500 lapses takes about 160 ms; before it, with about 1 MB of labels on each task, about 7 s (see "Resource bounds"). |
 | `GET /inbox` has no page and no sign of a cut. | Every open item, oldest first: server-node leaves nothing out. 30,001 items answer in about 150 ms (see "Resource bounds"). |
 | R-LEASE-2 records every lapse of a board "first", and "the expiry is its own atomic step". | server-node reads "its own atomic step" as: each expiry is atomic, and apart from the write's own step. Each expiry's state change, `task.expired` and `task.ready` commit together, in a transaction of up to 500 expiries, with a turn of the event loop between transactions, so 10,000 lapses do not stop the server for half a second. Every lapse on the board is recorded before the write's idempotency lookup and its own events, and stays recorded when the write fails. Each transaction reads the lapsed claims again inside itself, so a lapse is recorded exactly once, even when another write runs between two transactions and records lapses too. |
 | How many links a message may have. R-LINK has no limit, and a status change opens a notice for every link to the message (R-LINK-7). | At most 1,000 links from one message and 1,000 to one message; the next gets `400 usage`, with a message that names the limit. |
@@ -711,7 +711,7 @@ change.
 | An empty entry in `GET /refs` `ids`, such as a trailing comma. R-LINK-5 is silent. | `400 usage`, as the reference client refuses `parseRef('')`. An empty entry counts toward the 100 (R-BOUND-4). |
 | R-MOVE-4's `409 message_moved` puts the new qualified ID, with its board, in `next`, also for a reader of the old board who cannot read the new one. | As the rule says: `next` names the new board. |
 | A lone surrogate, or a non-finite number, inside one batch op's body. R-BATCH-8 applies argument errors to each op alone; R-MSG-14 applies to the request body. | The batch body is not I-JSON, so the whole batch gets `400 usage` and nothing is applied, as the rule for request bodies says. |
-| A batch whose own `Rookery-Agent` header is set. | Ignored: each op's `agent` sets its actor (R-BATCH-4). |
+| A batch whose own `Waystone-Agent` header is set. | Ignored: each op's `agent` sets its actor (R-BATCH-4). |
 | A task create with both `root` and `channel` or `text`. | `400 usage`. |
 | R-SOURCE-2 lists what a source card update replaces (the block, the text, the status and the inbox) and says nothing of attachments. R-MSG-7 makes attachments immutable apart from that update. | An update sets the attachments as a new card with the same content would: the request's attachments, then each file of its proof (R-PROOF-9), with their file references. So the card attaches the file its block names, and a reader of the board reads that file through it. Test: `test_cards.mjs`, "an update with file proof attaches the file, as a new card does, and the board reads it". |
 | Where MCP sessions live. | In memory: a restart ends every session, and its client gets `404` and starts a new one. The prefixes issued to each person are kept in the store (`mcp_prefixes`) for max(`maxCheckoutLeaseMs`, `idempotencyRetentionMs`), so a restart does not issue a default actor again within that window (R-MCP-3). |
@@ -719,8 +719,8 @@ change.
 | How many inline files one tool call may carry. R-MCP-8 bounds the size of each, not their number. | At most 10, the attachments a message takes: more gets `400 usage` before any upload (see "Resource bounds (B5)"). |
 | R-MCP-3: an `Mcp-Session-Id` "whatever its form (empty, long or not ASCII included)" gets `404`. | Two exceptions. Request headers over 16 KiB in total (Node's default `maxHeaderSize`) get Node's `431` before the router runs, on every route, so an `Mcp-Session-Id` of about 16,000 characters or more gets `431`; shorter IDs get `404`. `GET /mcp` gets `405` with `Allow: POST, DELETE` whatever its session ID (the transport allows 405 on GET), so another person's ID and an unknown ID get the same answer there too. |
 | A body over 16 MiB on `/mcp`. | `413 request_too_large` with the plain error body, as on every route (step 4); not a JSON-RPC error. |
-| `rookery_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |
-| `rookery_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: `stub` is the target that `GET /refs` gives for the qualified ID (R-LINK-4), the message's reference, board, ID and status, and nothing else, and `cursor` is that read's. The tool runs the refs op itself, with the board the call named, so an ID from another board gets `404 message_not_found`, as a missing one does (D-42). A message that moved to a board the person reads is followed, as `GET /refs` follows it (R-MOVE-5), and read there. A person who reads the old board does not take this path: `rookery_read` of the old reference runs the thread read, and gets `409 message_moved` with the new reference, as `GET /boards/{old}/messages/{id}` does (R-MOVE-4). |
+| `waystone_brief`'s cards. The sync API has no card list. | The latest 5 handoff cards among the newest 10,000 messages with the repo label; older cards are not listed, and the brief warns. |
+| `waystone_read` of a message on a board the person cannot read. | A stub `{ref, stub, cursor}`, as the suite's rule test for R-MCP-5 expects: `stub` is the target that `GET /refs` gives for the qualified ID (R-LINK-4), the message's reference, board, ID and status, and nothing else, and `cursor` is that read's. The tool runs the refs op itself, with the board the call named, so an ID from another board gets `404 message_not_found`, as a missing one does (D-42). A message that moved to a board the person reads is followed, as `GET /refs` follows it (R-MOVE-5), and read there. A person who reads the old board does not take this path: `waystone_read` of the old reference runs the thread read, and gets `409 message_moved` with the new reference, as `GET /boards/{old}/messages/{id}` does (R-MOVE-4). |
 | An unexpected fault inside a tool. | An `isError` result `internal: ...` (R-MCP-5), logged on stderr; not a JSON-RPC error. |
 
 ## Layout
@@ -737,7 +737,7 @@ change.
 | `lib/api/*.mjs` | The operations, one module per area: `meta`, `messages`, `snapshot` (the board snapshot of B6), `schemas`, `files`, `events`, `tasks`, `cards` (cards, source cards, the inbox and resolve), `testmode`, `mcp`, and the cross-board routes of B4 (`cross` lists them): `links` (links, notices, `GET /refs`), `move`, `views` (counts, history, backlinks, search) and `batch`. |
 | `lib/links.mjs`, `lib/pages.mjs` | The link model (references, targets, stubs, notices' targets) and signed page tokens. |
 | `lib/api/mcp.mjs` | The MCP endpoint at `/mcp`: the JSON-RPC envelope, `initialize`, and the JSON-RPC form of a version refusal (R-VER-11). |
-| `lib/tools.mjs` | The eight MCP tools, each on the ops of the sync routes through `runOp`; the served input schemas (`$ref` inlined); `rookery_brief`. |
+| `lib/tools.mjs` | The eight MCP tools, each on the ops of the sync routes through `runOp`; the served input schemas (`$ref` inlined); `waystone_brief`. |
 | `lib/sessions.mjs` | MCP sessions, in memory, and the prefixes issued to each person (`mcp_prefixes`). |
 | `lib/tasks.mjs`, `lib/proof.mjs` | The task model (state, claims, leases and their expiry, needs) and proof items. |
 | `lib/shared.mjs` | Shared tasks (W4): participations and results, the lazy state of reads, join, the completion rules, finish and the stops, the lapse of one participation, and blind results. |
@@ -824,9 +824,9 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-LABEL-2 | B1 | test_messages.mjs (caller labels on a post) |
 | R-LABEL-3 | B2 | test_writes.mjs |
 | R-LABEL-4 | B2 | test_writes.mjs |
-| R-LABEL-5 | B2 | test_writes.mjs: a reserved key in `ifUnset` passes and in `if` fails on a message that is not a card; the Test line's `if: {"rookery.status": "done"}` on a done card passes (the card has the `repo` that R-CARD-3 asks for). The suite's case stays parked in `ci/rules.txt`: its card has no `repo`. |
+| R-LABEL-5 | B2 | test_writes.mjs: a reserved key in `ifUnset` passes and in `if` fails on a message that is not a card; the Test line's `if: {"waystone.status": "done"}` on a done card passes (the card has the `repo` that R-CARD-3 asks for). The suite's case stays parked in `ci/rules.txt`: its card has no `repo`. |
 | R-LABEL-6 | B2 | test_events.mjs (events), test_writes.mjs (`threads`, on the root) |
-| R-LABEL-7 | B2 | test_writes.mjs (`rookery.deleted` and `rookery.inbox` on delete); the card, source and proof labels come with B3 |
+| R-LABEL-7 | B2 | test_writes.mjs (`waystone.deleted` and `waystone.inbox` on delete); the card, source and proof labels come with B3 |
 | R-SCHEMA-1 | B2 | test_schemas.mjs |
 | R-SCHEMA-2 | B2 | test_schemas.mjs |
 | R-SCHEMA-3 | B2 | test_messages.mjs, test_schemas.mjs |
@@ -958,7 +958,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-SNAP-7 | B6 | test_snapshot.mjs (large messages, 14 roots of 1,000 links, the envelope counted at 50 bytes over and 100 under, one message over 4 MiB on its own page) |
 | R-BOUND-1 | W5 | test_read_bounds.mjs (task-list, thread-read, link-list, channel, search, backlinks, events and history pages 1 byte under, at and 1 byte over 4 MiB; a record over 4 MiB alone on its page for each; a root over 4 MiB alone on the first page; 100 tasks of large text and labels) |
 | R-BOUND-2 | W5 | test_read_bounds.mjs (insertion order with each task once, `next` exactly with `more`, filters and `before` with `after`, a token of other filters, another board, a snapshot or none) |
-| R-BOUND-3 | W5 | test_read_bounds.mjs (root, replies, then links; later pages without the root; one page with no `next` or `more` when the thread fits; a deleted reply and a removed link at a page's end; tokens of another thread, board or endpoint; `rookery_read` with `after`) |
+| R-BOUND-3 | W5 | test_read_bounds.mjs (root, replies, then links; later pages without the root; one page with no `next` or `more` when the thread fits; a deleted reply and a removed link at a page's end; tokens of another thread, board or endpoint; `waystone_read` with `after`) |
 | R-BOUND-4 | W5 | test_links.mjs (100 IDs, 101, and 100 with an empty entry) |
 | R-BOUND-5 | W5 | test_read_bounds.mjs (the link list's pages in order, `more` and `next` together, one page with `more: false` and no `next`, a token of another root, of a thread read or none, and a token whose link was removed) |
 | R-BOUND-6 | W5 | test_read_bounds.mjs (`more: true` only on a page that ends early, `before` continues, no `more` key at `limit` or at the last thread) |

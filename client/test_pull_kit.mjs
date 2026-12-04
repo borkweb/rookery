@@ -1,4 +1,4 @@
-// test_pull_kit.mjs — what the W2-2 pull and read tests share (not a test: it registers none). A box is a rookery home
+// test_pull_kit.mjs — what the W2-2 pull and read tests share (not a test: it registers none). A box is a waystone home
 // with one routed project (board team-web on server `example`) and a fake server that lists board-snapshot.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ export const KEY = 'git.example.test/org/web';
 export const WEB = 'team-web';
 export const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 export const MIN = 60_000;
-export const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+export const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString(), WAYSTONE_JITTER: '0' });
 export const keys = (o) => Object.keys(o ?? {}).sort();
 export const STATUSES = ['ok', 'reread', 'pending', 'unsynced', 'forbidden', 'board_not_found', 'capability_missing', 'marked', 'backoff', 'locked', 'unreachable', 'too_large', 'cursor_expired', 'usage', 'snapshot_incomplete'];
 // A body text past the 20 MiB that a pull read accepts (Revision 4): too large for any pull read.

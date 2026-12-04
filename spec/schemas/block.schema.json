@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/block.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/block.schema.json",
   "title": "Block",
   "description": "A stored block on a message: { schema, version, data }. Blocks are immutable after the message is written.",
   "type": "object",
@@ -26,7 +26,7 @@
       "if": {
         "properties": {
           "schema": {
-            "const": "rookery-proof"
+            "const": "waystone-proof"
           },
           "version": {
             "const": 1
@@ -49,7 +49,7 @@
       "if": {
         "properties": {
           "schema": {
-            "const": "rookery-handoff"
+            "const": "waystone-handoff"
           },
           "version": {
             "const": 1
@@ -71,7 +71,7 @@
   ],
   "$defs": {
     "input": {
-      "description": "A block in a post or reply request: schema as name@version. rookery-* names are refused with reserved_schema (R-SCHEMA-3).",
+      "description": "A block in a post or reply request: schema as name@version. waystone-* names are refused with reserved_schema (R-SCHEMA-3).",
       "type": "object",
       "required": [
         "schema",

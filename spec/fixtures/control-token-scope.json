@@ -15,7 +15,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -86,18 +86,18 @@
           "clock": "2030-01-01T00:00:00.000Z"
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reset": true,
           "cursor": "c0000000000"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
       "variable": [
         "/cursor"
       ]
@@ -108,14 +108,14 @@
         "method": "GET",
         "path": "/boards",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         }
       },
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -126,7 +126,7 @@
           ]
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -142,7 +142,7 @@
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -150,11 +150,11 @@
           "text": "no"
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/post",
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -165,7 +165,7 @@
           ]
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -199,11 +199,11 @@
           }
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/initialize",
+      "requestSchema": "https://waystone.invalid/contract/schemas/mcp.schema.json#/$defs/initialize",
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         }
       },
       "matchHeaders": {
@@ -222,7 +222,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "contract": {
@@ -283,7 +283,7 @@
           "now": "2030-01-01T00:00:00.000Z"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/meta.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/meta.schema.json",
       "variable": [
         "/server/software",
         "/server/softwareVersion",

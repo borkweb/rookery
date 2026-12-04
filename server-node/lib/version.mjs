@@ -67,14 +67,14 @@ export function checkClientVersion(header, range) {
   const current = parseVersion(range.current);
   const refuse = (reason, message, hint, upgrade) => {
     const e = new ApiError(reason, message, hint, { upgrade, contract: rangeBody(range), clientVersion: v ? sent : null });
-    if (reason === 'upgrade_required') e.headers.Upgrade = `rookery-contract/${range.current}`;
+    if (reason === 'upgrade_required') e.headers.Upgrade = `waystone-contract/${range.current}`;
     throw e;
   };
   if (!v) {
-    refuse('upgrade_required', sent === null ? 'the request has no Rookery-Contract header' : `the Rookery-Contract header ${JSON.stringify(sent.slice(0, 40))} is not a contract version`, 'update the rookery client', 'client');
+    refuse('upgrade_required', sent === null ? 'the request has no Waystone-Contract header' : `the Waystone-Contract header ${JSON.stringify(sent.slice(0, 40))} is not a contract version`, 'update the waystone client', 'client');
   }
   if (v[0] > current[0]) refuse('server_upgrade_required', `the client speaks contract ${sent}; this server supports major ${current[0]} only`, "ask the server's operator to update it", 'server');
-  if (compare(v, range.minimum) < 0) refuse('upgrade_required', `this server accepts contract ${range.minimum} and later ${current[0]}.x versions; the client sent ${sent}`, 'update the rookery client', 'client');
+  if (compare(v, range.minimum) < 0) refuse('upgrade_required', `this server accepts contract ${range.minimum} and later ${current[0]}.x versions; the client sent ${sent}`, 'update the waystone client', 'client');
   return v;
 }
 

@@ -11,10 +11,10 @@ from live_double import LiveDouble
 from support import SPEC, cli
 from task_double import TaskDouble
 from test_cli import Servers
-from rookery_conformance.checks import ResponseChecker
-from rookery_conformance.http import Client
-from rookery_conformance.registry import PROBE_NAMES, SuiteTest
-from rookery_conformance.rules import kit
+from waystone_conformance.checks import ResponseChecker
+from waystone_conformance.http import Client
+from waystone_conformance.registry import PROBE_NAMES, SuiteTest
+from waystone_conformance.rules import kit
 
 
 def run_rule(fn, double, control="test-control-token-0000000000001", checker=None):
@@ -102,7 +102,7 @@ class RuleLoop(unittest.TestCase):
         ]
         s = Servers(only=["meta"])
         try:
-            with mock.patch("rookery_conformance.cli.RULE_TESTS", tests):
+            with mock.patch("waystone_conformance.cli.RULE_TESTS", tests):
                 code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta",
                                  "--area", "core"])
         finally:
@@ -135,7 +135,7 @@ class RuleLoop(unittest.TestCase):
         path = self.rules_file("# the rule tests this part serves\n\nR-MSG-3  # messages\n")
         s = Servers(only=["meta"])
         try:
-            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo_tests(ran)):
+            with mock.patch("waystone_conformance.cli.RULE_TESTS", self.demo_tests(ran)):
                 code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta",
                                  "--rule", "R-ID-1", "--rules-file", path])
         finally:
@@ -153,7 +153,7 @@ class RuleLoop(unittest.TestCase):
                  (["--rules-file", "/no/such/rules.txt"], "cannot read --rules-file /no/such/rules.txt")]
         for argv, want in cases:
             ran = []
-            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo_tests(ran)):
+            with mock.patch("waystone_conformance.cli.RULE_TESTS", self.demo_tests(ran)):
                 code, out = cli(["--base-url", "http://127.0.0.1:9"] + argv)
             self.assertEqual(code, 2, out)
             self.assertTrue(out[0].startswith("REFUSED ") and want in out[0], out)
@@ -172,7 +172,7 @@ class TaskRules(unittest.TestCase):
         return kit.TESTS.pop().fn(ctx)
 
     def test_r_idem_8_wants_the_task_created_cursor_on_a_replay(self):
-        from rookery_conformance.rules import core_idem
+        from waystone_conformance.rules import core_idem
 
         self.assertEqual(self.run_on(core_idem.idem_8, TaskDouble()), [])
         problems = self.run_on(core_idem.idem_8, TaskDouble(replay_stored=True))
@@ -181,7 +181,7 @@ class TaskRules(unittest.TestCase):
                                                "'c0000000003'"), problems)
 
     def test_r_prec_6_counts_a_route_not_served_as_a_failure_of_its_cell(self):
-        from rookery_conformance.rules import core_prec
+        from waystone_conformance.rules import core_prec
 
         cells = {"claim": {"waiting": "task_waiting"}, "renew": {"ready": "claim_lost"}}
         with mock.patch.dict(core_prec.ERRORS, cells, clear=True), \
@@ -212,7 +212,7 @@ class Filters(unittest.TestCase):
     def test_fixtures_only_with_a_rule_filter_is_a_usage_error(self):
         for extra in (["--rule", "R-ID-1"], ["--rules-file", self.rules_file("R-ID-1\n")], ["--area", "core"]):
             ran = []
-            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo(ran)):
+            with mock.patch("waystone_conformance.cli.RULE_TESTS", self.demo(ran)):
                 code, out = cli(["--base-url", "http://127.0.0.1:9", "--fixtures-only"] + extra)
             self.assertEqual(code, 2, out)
             self.assertEqual(out, [f"usage: --fixtures-only runs no rule test, so it cannot take {extra[0]}"])
@@ -220,7 +220,7 @@ class Filters(unittest.TestCase):
 
     def test_a_rules_file_that_names_no_rule_id_is_refused(self):
         path = self.rules_file("# nothing yet\n\n")
-        with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo([])):
+        with mock.patch("waystone_conformance.cli.RULE_TESTS", self.demo([])):
             code, out = cli(["--base-url", "http://127.0.0.1:9", "--rules-file", path])
         self.assertEqual(code, 2, out)
         self.assertEqual(out[0], f"REFUSED --rules-file {path} names no rule ID")
@@ -230,7 +230,7 @@ class Filters(unittest.TestCase):
         path = self.rules_file("R-TEST-1\nR-TEST-2\nR-TEST-9\nR-TEST-10\n", folder="a\nb")
         s = Servers(only=["meta"])
         try:
-            with mock.patch("rookery_conformance.cli.RULE_TESTS", self.demo(ran)):
+            with mock.patch("waystone_conformance.cli.RULE_TESTS", self.demo(ran)):
                 code, out = cli(["--base-url", s.test.url, "--production-url", s.prod.url, "--fixture", "meta",
                                  "--rules-file", path])
         finally:
@@ -245,7 +245,7 @@ class Filters(unittest.TestCase):
 class RunWideDetail(unittest.TestCase):
     def test_a_passing_run_wide_test_prints_its_counts(self):
         import io
-        from rookery_conformance.cli import Out, run_check
+        from waystone_conformance.cli import Out, run_check
 
         double = LiveDouble()
         try:

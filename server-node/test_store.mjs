@@ -148,7 +148,7 @@ describe('the store', () => {
   test('a B3 store (version 4) gains the link tables and the folded text of every message, as R-MSG-10 folds it', () => withDir(async (dir) => {
     const path = join(dir, 'b3.db');
     const db = new DatabaseSync(path);
-    db.function('rookery_fold', (t) => t);
+    db.function('waystone_fold', (t) => t);
     MIGRATIONS.slice(0, 4).forEach((m) => db.exec(m));
     db.prepare("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)").run(TEST_MARKER);
     db.exec('PRAGMA user_version = 4');
@@ -171,7 +171,7 @@ describe('the store', () => {
   test('S27, R-SHARE-2: a store before W4 (version 8) gains the shared-task tables, and keeps its tasks, their claims and the held-claim records; each old task reads as a single task', () => withDir(async (dir) => {
     const path = join(dir, 'pre-w4.db');
     const db = new DatabaseSync(path);
-    db.function('rookery_fold', (t) => t);
+    db.function('waystone_fold', (t) => t);
     MIGRATIONS.slice(0, 8).forEach((m) => db.exec(m));
     db.prepare("INSERT INTO store_meta (key, value) VALUES ('test_marker', ?)").run(TEST_MARKER);
     db.exec('PRAGMA user_version = 8');

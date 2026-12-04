@@ -35,5 +35,5 @@ export function checkPos(spec, pos, verb) {
 
 export const helpText = (verb, spec) => {
   const opts = [...(spec.vals ?? []), ...(spec.multi ?? [])].map((n) => `--${n} <v>`).concat((spec.bools ?? []).map((n) => `--${n}`));
-  return `usage: rookery ${verb} ${spec.args ?? ''}\n${spec.summary}\noptions: ${[...opts, '--json', '--name <board>', '--ensure', '--as <profile>'].join(' ')}\n`;
+  return `usage: waystone ${verb} ${spec.args ?? ''}\n${spec.summary}\noptions: ${[...opts, '--json', '--name <board>', '--ensure', '--as <profile>'].join(' ')}\n`;
 };

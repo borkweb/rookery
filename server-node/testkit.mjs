@@ -29,7 +29,7 @@ export const RESET = {
 };
 
 export function scratchDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'rookery-server-'));
+  const dir = mkdtempSync(join(tmpdir(), 'waystone-server-'));
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -64,14 +64,14 @@ export async function testServer(extra = {}) {
 }
 
 // req(method, path, {token, person, agent, key, version, body, raw, headers}) => {status, headers, body, text}.
-// version null sends no Rookery-Contract header. raw sends a string body as is.
+// version null sends no Waystone-Contract header. raw sends a string body as is.
 export function client(base) {
   return async function req(method, path, o = {}) {
     const headers = { ...(o.headers ?? {}) };
-    if (o.version !== null) headers['Rookery-Contract'] = o.version ?? CURRENT;
+    if (o.version !== null) headers['Waystone-Contract'] = o.version ?? CURRENT;
     const token = o.token ?? (o.person ? TOKENS[o.person] : undefined);
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (o.agent) headers['Rookery-Agent'] = o.agent;
+    if (o.agent) headers['Waystone-Agent'] = o.agent;
     if (o.key) headers['Idempotency-Key'] = o.key;
     let body;
     if (o.raw !== undefined) body = o.raw;
@@ -104,7 +104,7 @@ export function spawnServer(config, file) {
 }
 
 // An MCP client for test_mcp.mjs and bounds_mcp.mjs, on a server {req}. rpc sends one JSON-RPC message to /mcp as
-// person, with the session sid when given, and no Rookery-Contract header unless o.version; init opens a session and
+// person, with the session sid when given, and no Waystone-Contract header unless o.version; init opens a session and
 // returns its ID; tool calls a tool and returns {isError, text, json}.
 export function mcpClient(srv) {
   const check = (ok, text) => { if (!ok) throw new Error(text); };

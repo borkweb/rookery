@@ -94,9 +94,9 @@ const PROOF_ITEM = {
 };
 
 export const BUILTIN = {
-  'rookery-proof@1': { name: 'rookery-proof', version: 1, description: 'One proof item: a command, file, url or note.', definition: PROOF_ITEM },
-  'rookery-handoff@1': {
-    name: 'rookery-handoff', version: 1, description: 'A handoff card.',
+  'waystone-proof@1': { name: 'waystone-proof', version: 1, description: 'One proof item: a command, file, url or note.', definition: PROOF_ITEM },
+  'waystone-handoff@1': {
+    name: 'waystone-handoff', version: 1, description: 'A handoff card.',
     definition: {
       type: 'object',
       required: ['asked', 'did', 'status'],
@@ -112,7 +112,7 @@ export const BUILTIN = {
   },
 };
 
-export const isReservedName = (name) => name.startsWith('rookery-');
+export const isReservedName = (name) => name.startsWith('waystone-');
 
 export function getSchema(store, name, version) {
   const built = BUILTIN[`${name}@${version}`];
@@ -124,7 +124,7 @@ export function getSchema(store, name, version) {
 export function needSchema(store, ref) {
   const { name, version } = parseSchemaRef(ref);
   const s = getSchema(store, name, version);
-  if (!s) fail('schema_not_found', `no schema ${ref}`, 'create it with rookery schemas create <name@version> --file <path>');
+  if (!s) fail('schema_not_found', `no schema ${ref}`, 'create it with waystone schemas create <name@version> --file <path>');
   return s;
 }
 
@@ -132,12 +132,12 @@ export function needSchema(store, ref) {
 // (iregexp.mjs), shared by its blocks; a new one when none is given.
 export function checkBlockData(schema, data, budget = matchBudget()) {
   const errs = validate(schema.definition, data, '$', budget);
-  if (errs.length) fail('invalid_block', `data does not match ${schema.name}@${schema.version}: ${errs.slice(0, 3).join('; ')}`, `see rookery schemas inspect ${schema.name}@${schema.version}`);
+  if (errs.length) fail('invalid_block', `data does not match ${schema.name}@${schema.version}: ${errs.slice(0, 3).join('; ')}`, `see waystone schemas inspect ${schema.name}@${schema.version}`);
 }
 
 export function createSchema(ctx, ref, definition, description = '') {
   const { name, version } = parseSchemaRef(ref);
-  if (isReservedName(name)) fail('reserved_schema', `${name} is a built-in schema namespace`, 'pick another name; rookery- schemas are written only by rookery');
+  if (isReservedName(name)) fail('reserved_schema', `${name} is a built-in schema namespace`, 'pick another name; waystone- schemas are written only by waystone');
   checkDefinition(definition);
   return write(ctx, () => {
     const existing = ctx.store.get('SELECT * FROM schemas WHERE name = ? AND version = ?', name, version);

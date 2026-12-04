@@ -4,7 +4,7 @@
 # R-TEST-9, R-TEST-10) as well.
 #
 # Rule tests left out, and what each waits for:
-#   R-SCHEMA-4                    parked: contract question (the local built-in rookery-proof@1 definition)
+#   R-SCHEMA-4                    parked: contract question (the local built-in waystone-proof@1 definition)
 
 R-AUTH-1
 R-AUTH-2

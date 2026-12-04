@@ -9,7 +9,7 @@ import { api, newRook, outboxOps, resetBody, routedRepo, startServerNode, syncAs
 
 const KEY = 'git.example.test/org/web';
 const CARD = ['--status', 'in-progress', '--asked', 'ship the outbox', '--did', 'queued while the server was down'];
-const config = (url) => ({ servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+const config = (url) => ({ servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
 
 test('R-ROUTE-C9 R-SYNC-C2 e2e: writes queued while the server is down are sent once after it returns', async () => {
   const b = newRook();

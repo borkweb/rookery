@@ -1,8 +1,8 @@
 """The MCP endpoint of the task double (R-MCP-1 to R-MCP-13, R-VER-11): sessions, the JSON-RPC envelope and the eight
-tools, each run through the double's own sync routes, as rookery's HTTP MCP endpoint reuses its sync ops.
+tools, each run through the double's own sync routes, as waystone's HTTP MCP endpoint reuses its sync ops.
 
 `McpMixin` is mixed into `TaskDouble`; `MCP_BUGS` joins its faults. It reads the tool schemas from
-spec/schemas/mcp-tools and serves them self-contained. It does not wait in rookery_events (wait is ignored) and
+spec/schemas/mcp-tools and serves them self-contained. It does not wait in waystone_events (wait is ignored) and
 serves no shared tasks."""
 import base64
 import hashlib
@@ -12,21 +12,21 @@ import re
 import secrets
 import time
 
-from rookery_conformance.spec import SPEC, contract_version
+from waystone_conformance.spec import SPEC, contract_version
 
 CONTRACT_VERSION = contract_version()
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
-TOOLS = ("rookery_brief", "rookery_inbox", "rookery_resolve", "rookery_card", "rookery_post", "rookery_read",
-         "rookery_tasks", "rookery_events")
-META_KEYS = ("$schema", "$id", "title", "x-rookery-changed")
+TOOLS = ("waystone_brief", "waystone_inbox", "waystone_resolve", "waystone_card", "waystone_post", "waystone_read",
+         "waystone_tasks", "waystone_events")
+META_KEYS = ("$schema", "$id", "title", "x-waystone-changed")
 NAME_MAPS = ("properties", "patternProperties", "$defs")
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 AGENT = re.compile(r"^[a-z][a-z0-9:._-]{0,63}$")
 LINK_REF = re.compile(r"^(?:(?:([a-z0-9][a-z0-9._-]{0,63}):)?([a-z0-9][a-z0-9._-]{0,63}):)?(lnk_[0-9a-z]{8,64})$")
 IDLE_MS = 86400000
 INLINE_MAX = 1048576
-# The arguments each rookery_tasks op needs, in the order the usage error names them (R-MCP-10).
+# The arguments each waystone_tasks op needs, in the order the usage error names them (R-MCP-10).
 NEEDS = {"claim": ["id"], "renew": ["id"], "release": ["id"], "complete": ["id", "proof"], "fail": ["id", "reason"],
          "block": ["id", "reason"]}
 
@@ -43,15 +43,15 @@ MCP_BUGS = {
                           "share an actor (R-MCP-3)",
     "mcp_session_upper": "session IDs start with upper-case hex (R-MCP-3)",
     "mcp_bad_session_400": "an Mcp-Session-Id that is not hex gets 400, not 404 (R-MCP-3)",
-    "mcp_tools_seven": "tools/list leaves out rookery_events (R-MCP-4)",
+    "mcp_tools_seven": "tools/list leaves out waystone_events (R-MCP-4)",
     "mcp_schema_refs": "tools/list serves the schemas with their $ref (R-MCP-4)",
     "mcp_title_top_only": "tools/list removes the four keys only at the top of each schema (R-MCP-4)",
-    "mcp_error_jsonrpc": "a rookery error in a tool is a JSON-RPC error, not an isError result (R-MCP-5)",
+    "mcp_error_jsonrpc": "a waystone error in a tool is a JSON-RPC error, not an isError result (R-MCP-5)",
     "mcp_error_no_hint": "a tool error's text leaves out the hint (R-MCP-5)",
     "mcp_result_wrapped": "a tool success wraps the sync result in {result: ...} (R-MCP-5)",
-    "mcp_stub_full": "rookery_read of an ID on a board the person cannot read returns the full thread (R-MCP-5)",
-    "mcp_stub_labels": "rookery_read's stub carries the message's labels (R-MCP-5)",
-    "mcp_stub_header": "rookery_read of a stub has the header X-Thread-Size, the message's replies (R-MCP-5)",
+    "mcp_stub_full": "waystone_read of an ID on a board the person cannot read returns the full thread (R-MCP-5)",
+    "mcp_stub_labels": "waystone_read's stub carries the message's labels (R-MCP-5)",
+    "mcp_stub_header": "waystone_read of a stub has the header X-Thread-Size, the message's replies (R-MCP-5)",
     "mcp_parse_after_session": "the body is parsed before a present Mcp-Session-Id is checked (R-MCP-6)",
     "mcp_parse_id_kept": "a parse error answers with the request's id, not null (R-MCP-6)",
     "mcp_arguments_unchecked": "a lone surrogate in a tool's arguments reaches the tool (R-MCP-6)",
@@ -63,40 +63,40 @@ MCP_BUGS = {
     "mcp_as_source": "as may name a source (R-MCP-7)",
     "mcp_undeclared_args": "undeclared tool arguments reach the sync op (R-MCP-8)",
     "mcp_inline_unbounded": "inline file content has no size limit (R-MCP-8)",
-    "mcp_brief_no_tasks": "rookery_brief lists no claimed tasks (R-MCP-9)",
-    "mcp_usage_unnamed": "a rookery_tasks op without its arguments names none of them (R-MCP-10)",
+    "mcp_brief_no_tasks": "waystone_brief lists no claimed tasks (R-MCP-9)",
+    "mcp_usage_unnamed": "a waystone_tasks op without its arguments names none of them (R-MCP-10)",
     "mcp_auth_jsonrpc": "a request without a token gets a JSON-RPC error with HTTP 200 (R-MCP-11)",
     "mcp_jsonrpc_id_key": "a tool call's JSON-RPC id serves as its idempotency key (R-MCP-12)",
-    "mcp_create_key_ignored": "rookery_tasks create ignores id as its key (R-MCP-12)",
-    "mcp_create_idem_key": "rookery_tasks create keys on idempotencyKey when it is given (R-MCP-12)",
-    "mcp_op_id_as_key": "rookery_tasks claim uses the task ID as its key (R-MCP-12)",
+    "mcp_create_key_ignored": "waystone_tasks create ignores id as its key (R-MCP-12)",
+    "mcp_create_idem_key": "waystone_tasks create keys on idempotencyKey when it is given (R-MCP-12)",
+    "mcp_op_id_as_key": "waystone_tasks claim uses the task ID as its key (R-MCP-12)",
     "mcp_key_per_person": "MCP keys are scoped to the person, not the session's actor (R-MCP-12)",
-    "mcp_machine_forwarded": "the MCP endpoint passes Rookery-Machine to the op (R-MCP-12)",
+    "mcp_machine_forwarded": "the MCP endpoint passes Waystone-Machine to the op (R-MCP-12)",
     "mcp_idle_real_time": "session idle time runs on the real clock, not the test clock (R-MCP-13)",
     "mcp_idle_short": "a session expires after 22 hours idle (R-MCP-13)",
-    "mcp_version_ignored": "the MCP endpoint ignores a Rookery-Contract header (R-VER-11)",
+    "mcp_version_ignored": "the MCP endpoint ignores a Waystone-Contract header (R-VER-11)",
     "mcp_version_session": "an initialize refused for its version still issues a session (R-VER-11)",
-    "mcp_no_contract_meta": "initialize carries no _meta rookery/contract (R-VER-11)",
-    "mcp_brief_token": "rookery_brief carries the claim token of a claimed task (R-CLAIM-4)",
-    "mcp_card_any_actor": "rookery_card with source acts as the session's actor, not source:<source> (R-SOURCE-3)",
-    "mcp_resolve_source_ok": "rookery_resolve closes a source card (R-SOURCE-6)",
+    "mcp_no_contract_meta": "initialize carries no _meta waystone/contract (R-VER-11)",
+    "mcp_brief_token": "waystone_brief carries the claim token of a claimed task (R-CLAIM-4)",
+    "mcp_card_any_actor": "waystone_card with source acts as the session's actor, not source:<source> (R-SOURCE-3)",
+    "mcp_resolve_source_ok": "waystone_resolve closes a source card (R-SOURCE-6)",
     "mcp_ttl_from_init": "session idle time counts from initialize, so a request does not refresh it (R-MCP-13)",
     "mcp_no_write_perm": "a tool runs its sync op without the board's write check (R-MCP-12)",
-    "mcp_card_key_ignored": "rookery_card does not key on its id (R-MCP-12)",
-    "mcp_resolve_key_ignored": "rookery_resolve does not key on its idempotencyKey (R-MCP-12)",
-    "mcp_rpc_key_on_ops": "rookery_tasks ops and rookery_resolve without idempotencyKey key on the JSON-RPC id "
+    "mcp_card_key_ignored": "waystone_card does not key on its id (R-MCP-12)",
+    "mcp_resolve_key_ignored": "waystone_resolve does not key on its idempotencyKey (R-MCP-12)",
+    "mcp_rpc_key_on_ops": "waystone_tasks ops and waystone_resolve without idempotencyKey key on the JSON-RPC id "
                           "(R-MCP-12)",
-    "mcp_card_shape": "rookery_card and rookery_tasks complete and create results lose cursor, and their message gets "
+    "mcp_card_shape": "waystone_card and waystone_tasks complete and create results lose cursor, and their message gets "
                       "a 15th key and a createdAt in +00:00 (R-MCP-5)",
-    "mcp_meta_leak": "a rookery_read stub's result carries _meta with the message's reply count (R-MCP-5)",
-    "mcp_annotation_leak": "a rookery_read stub's text item carries annotations with the message's reply count "
+    "mcp_meta_leak": "a waystone_read stub's result carries _meta with the message's reply count (R-MCP-5)",
+    "mcp_annotation_leak": "a waystone_read stub's text item carries annotations with the message's reply count "
                            "(R-MCP-5)",
     "mcp_foreign_ping": "ping and notifications with another person's session are answered (R-MCP-3)",
     "mcp_odd_session_400": "an empty, long or non-ASCII Mcp-Session-Id gets 400, not 404 (R-MCP-3)",
     "mcp_protocol_header_ignored": "an unsupported MCP-Protocol-Version is ignored (R-MCP-3)",
     "mcp_read_not_write": "a tool checks read on the board where its sync op checks write (R-MCP-12)",
-    "mcp_link_resolve_usage": "rookery_resolve answers usage for a link notice's ID (R-MCP-12)",
-    "mcp_no_cursor_others": "rookery_resolve and rookery_tasks create, release, fail and block results lose cursor "
+    "mcp_link_resolve_usage": "waystone_resolve answers usage for a link notice's ID (R-MCP-12)",
+    "mcp_no_cursor_others": "waystone_resolve and waystone_tasks create, release, fail and block results lose cursor "
                             "(R-MCP-5)",
 }
 
@@ -194,7 +194,7 @@ class McpMixin:
     # --- the envelope ---
 
     def mcp_route(self, m, h, raw):
-        sent = h.get("rookery-contract")
+        sent = h.get("waystone-contract")
         if sent is not None and "mcp_version_ignored" not in self.bugs:
             refused = self.version_refusal(sent)
             if refused is not None:
@@ -212,7 +212,7 @@ class McpMixin:
                                                                                     "message": "unauthenticated"}})
             from task_double import Err
             raise Err(401, "unauthenticated", "send Authorization: Bearer <token>",
-                      headers=[("WWW-Authenticate", 'Bearer realm="rookery"')])
+                      headers=[("WWW-Authenticate", 'Bearer realm="waystone"')])
         if m == "GET":
             if "mcp_get_200" in self.bugs:
                 return 200, McpReply(200, {})
@@ -311,9 +311,9 @@ class McpMixin:
                          "clientVersion": sent}, []
         if parts is None or parts < (0, 2, 0):
             return 426, {"reason": "upgrade_required", "message": f"this server accepts contract 0.2.0 and later 0.x "
-                         f"versions; the client sent {sent}", "hint": "update the rookery client", "next": [],
+                         f"versions; the client sent {sent}", "hint": "update the waystone client", "next": [],
                          "upgrade": "client", "contract": contract, "clientVersion": sent}, [
-                ("Upgrade", f"rookery-contract/{CONTRACT_VERSION}")]
+                ("Upgrade", f"waystone-contract/{CONTRACT_VERSION}")]
         return None
 
     # --- sessions ---
@@ -369,13 +369,13 @@ class McpMixin:
         version = asked if asked in PROTOCOLS and "mcp_protocol_fixed" not in self.bugs else PROTOCOLS[0]
         sid = self.open_session(h, params, person)
         result = {"protocolVersion": version, "capabilities": {"tools": {"listChanged": False}},
-                  "serverInfo": {"name": "rookery", "version": "0.0.0"},
-                  "instructions": f"rookery contract {CONTRACT_VERSION} (minimum 0.2.0). Call rookery_brief at the start of a "
+                  "serverInfo": {"name": "waystone", "version": "0.0.0"},
+                  "instructions": f"waystone contract {CONTRACT_VERSION} (minimum 0.2.0). Call waystone_brief at the start of a "
                                   "session.",
-                  "_meta": {"rookery/contract": {"minimum": "0.2.0", "current": CONTRACT_VERSION},
-                            "rookery/server": self.server}}
+                  "_meta": {"waystone/contract": {"minimum": "0.2.0", "current": CONTRACT_VERSION},
+                            "waystone/server": self.server}}
         if "mcp_no_contract_meta" in self.bugs:
-            del result["_meta"]["rookery/contract"]
+            del result["_meta"]["waystone/contract"]
         return 200, McpReply(200, {"jsonrpc": "2.0", "id": msg["id"], "result": result}, [("Mcp-Session-Id", sid)])
 
     # --- tools ---
@@ -383,7 +383,7 @@ class McpMixin:
     def tool_list(self):
         out = []
         for name in TOOLS:
-            if name == "rookery_events" and "mcp_tools_seven" in self.bugs:
+            if name == "waystone_events" and "mcp_tools_seven" in self.bugs:
                 continue
             path = os.path.join(SPEC, "schemas", "mcp-tools", f"{name}.schema.json")
             with open(path) as f:
@@ -406,7 +406,7 @@ class McpMixin:
         self.mcp_stub_replies = None
         try:
             agent, step = self.mcp_agent(h, person, session, name, args)
-            out = getattr(self, "tool_" + name[len("rookery_"):])(h, person, agent, step, args, rid)
+            out = getattr(self, "tool_" + name[len("waystone_"):])(h, person, agent, step, args, rid)
         except Err as e:
             if "mcp_error_jsonrpc" in self.bugs:
                 return McpReply(200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": e.reason,
@@ -418,20 +418,20 @@ class McpMixin:
                 "content": [{"type": "text", "text": text}], "isError": True}})
         if "mcp_result_wrapped" in self.bugs:
             out = {"result": out}
-        if "mcp_card_shape" in self.bugs and (name == "rookery_card" or (
-                name == "rookery_tasks" and args.get("op") in ("complete", "create"))) and isinstance(out, dict):
+        if "mcp_card_shape" in self.bugs and (name == "waystone_card" or (
+                name == "waystone_tasks" and args.get("op") in ("complete", "create"))) and isinstance(out, dict):
             out = dict(out)
             out.pop("cursor", None)
             if isinstance(out.get("message"), dict):
                 out["message"] = {**out["message"], "extra": 1,
                                   "createdAt": out["message"]["createdAt"].replace("Z", "+00:00")}
-        if "mcp_no_cursor_others" in self.bugs and isinstance(out, dict) and (name == "rookery_resolve" or (
-                name == "rookery_tasks" and args.get("op") in ("create", "release", "fail", "block"))):
+        if "mcp_no_cursor_others" in self.bugs and isinstance(out, dict) and (name == "waystone_resolve" or (
+                name == "waystone_tasks" and args.get("op") in ("create", "release", "fail", "block"))):
             out = {k: v for k, v in out.items() if k != "cursor"}
         result = {"content": [{"type": "text", "text": json.dumps(out)}], "isError": False}
         n = self.mcp_stub_replies
         if n is not None and "mcp_meta_leak" in self.bugs:
-            result["_meta"] = {"rookery/replies": n}
+            result["_meta"] = {"waystone/replies": n}
         if n is not None and "mcp_annotation_leak" in self.bugs:
             result["content"][0]["annotations"] = {"priority": n / 10}
         return McpReply(200, {"jsonrpc": "2.0", "id": rid, "result": result})
@@ -439,9 +439,9 @@ class McpMixin:
     def mcp_agent(self, h, person, session, name, args):
         """R-MCP-7: (the agent, or None for the person directly, and where it came from)."""
         from task_double import Err
-        if name == "rookery_card" and isinstance(args.get("source"), str) and "mcp_card_any_actor" not in self.bugs:
+        if name == "waystone_card" and isinstance(args.get("source"), str) and "mcp_card_any_actor" not in self.bugs:
             return f"source:{args['source']}", "source"
-        for value, step in ((args.get("as"), "as"), (h.get("rookery-agent"), "Rookery-Agent")):
+        for value, step in ((args.get("as"), "as"), (h.get("waystone-agent"), "Waystone-Agent")):
             if value is None:
                 continue
             if value == "user":
@@ -453,21 +453,21 @@ class McpMixin:
                     return value.split("/", 1)[1], step
                 raise Err(400, "invalid_profile", "as names an agent under your person, never another person")
             if value.startswith("source:") and "mcp_as_source" not in self.bugs:
-                raise Err(400, "invalid_profile", "only rookery_card's source argument acts as a source")
+                raise Err(400, "invalid_profile", "only waystone_card's source argument acts as a source")
             if not AGENT.match(value):
                 raise Err(400, "invalid_profile", "as names an agent under your person, or user")
             return value, step
         return session["agent"], "session"
 
     def op(self, h, agent, m, path, body=None, key=None, query=None):
-        """Run one sync route as the MCP actor: (status, result). Rookery-Machine is never passed on (R-MCP-12)."""
-        hh = {"authorization": h["authorization"], "rookery-agent": agent or "user"}
+        """Run one sync route as the MCP actor: (status, result). Waystone-Machine is never passed on (R-MCP-12)."""
+        hh = {"authorization": h["authorization"], "waystone-agent": agent or "user"}
         if key is not None:
             hh["idempotency-key"] = key
             if "mcp_key_per_person" in self.bugs:
                 hh["x-mcp-key-person"] = "1"
-        if "mcp_machine_forwarded" in self.bugs and h.get("rookery-machine"):
-            hh["rookery-machine"] = h["rookery-machine"]
+        if "mcp_machine_forwarded" in self.bugs and h.get("waystone-machine"):
+            hh["waystone-machine"] = h["waystone-machine"]
         q = {k: v for k, v in (query or {}).items() if v is not None}
         raw = None if body is None else json.dumps(body).encode()
         self.mcp_skip_write = "mcp_no_write_perm" in self.bugs
@@ -493,8 +493,8 @@ class McpMixin:
                 if len(data) > INLINE_MAX and "mcp_inline_unbounded" not in self.bugs:
                     raise Err(413, "proof_too_large", f"inline file content is at most {INLINE_MAX} bytes")
                 sha = hashlib.sha256(data).hexdigest()
-                hh = {"authorization": h["authorization"], "rookery-agent": agent or "user",
-                      "rookery-file-name": it.get("name") or "file"}
+                hh = {"authorization": h["authorization"], "waystone-agent": agent or "user",
+                      "waystone-file-name": it.get("name") or "file"}
                 self.route("PUT", f"/files/{sha}", {}, hh, data)
                 it = {k: v for k, v in it.items() if k != "contentBase64"}
                 it["fileId"] = f"file_{sha}"
@@ -509,7 +509,7 @@ class McpMixin:
         return b
 
     def tool_post(self, h, person, agent, step, args, rid):
-        b = self.board_arg(args, "rookery_post")
+        b = self.board_arg(args, "waystone_post")
         body = {k: args[k] for k in ("channel", "text", "labels", "blocks") if k in args}
         if "attachments" in args:
             body["attachments"] = [{"id": it.get("fileId"), **({"name": it["name"]} if "name" in it else {})}
@@ -525,12 +525,12 @@ class McpMixin:
             b, mid = self.parse_ref(args["id"], args.get("board"))
             if b is None:
                 raise Err(400, "usage", "pass board or a qualified ID",
-                          message="rookery_read needs board with a plain ID")
+                          message="waystone_read needs board with a plain ID")
             self.board(b)
             if not self.can_read(person, b) and "mcp_stub_full" not in self.bugs:
                 rec = self.msgs.get(mid)
                 if rec is None or rec["board"] != b:
-                    raise Err(404, "message_not_found", "ids look like msg_...; list a channel with rookery_read",
+                    raise Err(404, "message_not_found", "ids look like msg_...; list a channel with waystone_read",
                               message=f"no message {json.dumps(mid)}")
                 stub = self.target(rec, person)
                 if "mcp_stub_labels" in self.bugs:
@@ -542,9 +542,9 @@ class McpMixin:
             if "mcp_stub_full" in self.bugs and not self.can_read(person, b):
                 return self.thread_view(self.find(b, mid, live=False), person)
             return self.op(h, agent, "GET", f"/boards/{b}/messages/{mid}")
-        b = self.board_arg(args, "rookery_read")
+        b = self.board_arg(args, "waystone_read")
         if not args.get("channel"):
-            raise Err(400, "usage", "pass channel or id", message="rookery_read needs channel or id")
+            raise Err(400, "usage", "pass channel or id", message="waystone_read needs channel or id")
         q = {"channel": args.get("channel"), "by": args.get("by"), "text": args.get("text"),
              "limit": None if args.get("limit") is None else str(args["limit"]), "before": args.get("before")}
         return self.op(h, agent, "GET", f"/boards/{b}/threads", query=q)
@@ -568,7 +568,7 @@ class McpMixin:
             server, b, lid = link.groups()
             if server and server != self.server:
                 raise Err(400, "cross_server_reference")
-            b = b or self.board_arg(args, "rookery_resolve")
+            b = b or self.board_arg(args, "waystone_resolve")
             body = {k: args[k] for k in ("answer", "dismiss", "note") if k in args}
             key = None if "mcp_resolve_key_ignored" in self.bugs else self.key_of(args, rid, "idempotencyKey")
             return self.op(h, agent, "POST", f"/boards/{b}/links/{lid}/resolve", body, key)
@@ -586,7 +586,7 @@ class McpMixin:
         return self.op(h, agent, "POST", f"/boards/{b}/messages/{mid}/resolve", body, key)
 
     def tool_card(self, h, person, agent, step, args, rid):
-        b = self.board_arg(args, "rookery_card")
+        b = self.board_arg(args, "waystone_card")
         body = {k: v for k, v in args.items() if k not in ("board", "as", "id")}
         if "proof" in body:
             body["proof"] = self.inline(h, agent, body["proof"])
@@ -599,15 +599,15 @@ class McpMixin:
         if op in ("join", "finish"):
             # The op's sync route: 404 route_not_found with shared tasks off, task_not_shared for a single task with
             # them on (R-MCP-12).
-            b = self.board_arg(args, "rookery_tasks")
+            b = self.board_arg(args, "waystone_tasks")
             return self.op(h, agent, "POST", f"/boards/{b}/tasks/{args.get('id')}/{op}", {}, None)
         names = ([] if args.get("root") else ["channel", "text"]) if op == "create" else \
             ([] if op == "claim" and args.get("ready") else NEEDS.get(op, []))
         missing = [n for n in names if args.get(n) in (None, "", [])]
         if missing:
             said = "" if "mcp_usage_unnamed" in self.bugs else ", ".join(missing)
-            raise Err(400, "usage", f"pass {said}", message=f"rookery_tasks op={op} needs: {said}")
-        b = self.board_arg(args, "rookery_tasks")
+            raise Err(400, "usage", f"pass {said}", message=f"waystone_tasks op={op} needs: {said}")
+        b = self.board_arg(args, "waystone_tasks")
         creds = {k: args[k] for k in ("epoch", "token") if k in args}
         key = None if op in ("create", "list") else self.key_of(args, rid, "idempotencyKey")
         if "mcp_op_id_as_key" in self.bugs and op == "claim":
@@ -640,7 +640,7 @@ class McpMixin:
         elif op in ("fail", "block"):
             body = {"reason": args["reason"], **creds, **({"kind": args["kind"]} if "kind" in args else {})}
         else:
-            raise Err(400, "usage", "pass op", message="rookery_tasks needs: op")
+            raise Err(400, "usage", "pass op", message="waystone_tasks needs: op")
         return self.op(h, agent, "POST", f"/boards/{b}/tasks/{args['id']}/{op}", body, key)
 
     def tool_brief(self, h, person, agent, step, args, rid):
@@ -670,11 +670,11 @@ class McpMixin:
                         if "mcp_brief_token" in self.bugs and t["claim"]:
                             entry["text"] = (entry["text"] + " " + t["claim"]["token"])[:100]
                         tasks.append(entry)
-                elif rec["m"]["labels"].get("rookery.card") == "handoff" and repo:
+                elif rec["m"]["labels"].get("waystone.card") == "handoff" and repo:
                     data = next((x["data"] for x in rec["m"]["blocks"] if x.get("schema", "").startswith(
-                        "rookery-handoff")), {})
+                        "waystone-handoff")), {})
                     cards.append({"id": self.qid(b, i), "board": b, "channel": rec["m"]["channel"],
-                                  "status": data.get("status") or rec["m"]["labels"].get("rookery.status"),
+                                  "status": data.get("status") or rec["m"]["labels"].get("waystone.status"),
                                   "next": data.get("next"),
                                   "proofKinds": sorted({p["kind"] for p in data.get("proof") or []}),
                                   "createdAt": rec["m"]["createdAt"]})

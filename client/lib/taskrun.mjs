@@ -5,7 +5,7 @@ import { storeBuffer } from './files.mjs';
 import { claimReady, claimTask, completeTask, failTask, releaseTask, renewTask } from './tasks.mjs';
 import { cut, MAX_FILE_BYTES, tailChars } from './util.mjs';
 
-// Returns the exit code of rookery. Writes nothing after a lost claim. On a shared task the claim is a join, and the
+// Returns the exit code of waystone. Writes nothing after a lost claim. On a shared task the claim is a join, and the
 // renew, complete, fail and release act on that participation through its epoch and token (ruling R19); a stopped
 // participation renews as task_finished, which ends the run as a lost claim does. --ready never selects a shared task
 // (claimReady). Each fail reason here stays far under a shared task's 1,000 characters.

@@ -80,7 +80,7 @@ async function serve(answer) {
     req.on('end', () => {
       log.push(req.url);
       const [status, json] = answer(req, body ? JSON.parse(body) : null);
-      res.writeHead(status, { 'Content-Type': 'application/json', 'Rookery-Contract-Supported': 'min=0.2.0, current=0.3.0' });
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Waystone-Contract-Supported': 'min=0.2.0, current=0.3.0' });
       res.end(JSON.stringify(json));
     });
   });
@@ -157,14 +157,14 @@ test('R-ROUTE-C9 a response body over 8 MB is a transport failure, and the reque
   const srv = createServer((req, res) => {
     const t = Date.now();
     res.on('close', () => { closedAfter = Date.now() - t; });
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Rookery-Contract-Supported': 'min=0.2.0, current=0.3.0' });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Waystone-Contract-Supported': 'min=0.2.0, current=0.3.0' });
     res.write('{"pad":"');
     res.write('x'.repeat(9 * 1024 * 1024));
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   try {
     routeTo(h, `http://127.0.0.1:${srv.address().port}`);
-    const r = await sendOutbox({ home: h, server: 'a', env: { T: 'tok', ROOKERY_NET_TIMEOUT_MS: '20000' }, mode: 'now' });
+    const r = await sendOutbox({ home: h, server: 'a', env: { T: 'tok', WAYSTONE_NET_TIMEOUT_MS: '20000' }, mode: 'now' });
     assert.deepStrictEqual([r.sent, r.queued, r.reason], [0, 1, 'unreachable']);
     await new Promise((r2) => setTimeout(r2, 50));
     assert.ok(closedAfter !== null && closedAfter < 10_000, `the client closed the request at the cap, not at the time-out: ${closedAfter} ms`);

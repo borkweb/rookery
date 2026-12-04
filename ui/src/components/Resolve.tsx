@@ -1,5 +1,5 @@
 // Resolve an item that waits on the person (R-INBOX-8): answer it, with one of its options or in words, or dismiss it with
-// an optional note. Only the person resolves, acting directly, so this never sends Rookery-Agent; an agent would get
+// an optional note. Only the person resolves, acting directly, so this never sends Waystone-Agent; an agent would get
 // as_required. A stuck task, a link notice and a card that a source tool mirrors are not resolved here.
 import { Check, X } from 'lucide-react';
 import { type FormEvent, useContext, useState } from 'react';
@@ -17,11 +17,11 @@ export const resolvableItem = (i: Pick<InboxItem, 'type' | 'source'>): boolean =
 
 // Whether a thread's root waits on the person: an open card that no source tool mirrors, or a task blocked on the person.
 export const resolvableRoot = (m: Message, task?: Task | null): boolean =>
-  (m.labels['rookery.inbox'] === 'open' && !m.labels['rookery.source']) || (task?.state === 'blocked' && task.blockKind === 'person');
+  (m.labels['waystone.inbox'] === 'open' && !m.labels['waystone.source']) || (task?.state === 'blocked' && task.blockKind === 'person');
 
 // The question and options of a card's handoff block.
 export function askOf(m: Message): { question: string | null; options: Option[]; recommendation: string | null } {
-  const ask = m.blocks.find((b) => b.schema === 'rookery-handoff')?.data?.ask as { question?: string; options?: Option[]; recommendation?: string } | undefined;
+  const ask = m.blocks.find((b) => b.schema === 'waystone-handoff')?.data?.ask as { question?: string; options?: Option[]; recommendation?: string } | undefined;
   return { question: ask?.question ?? null, options: Array.isArray(ask?.options) ? ask.options : [], recommendation: ask?.recommendation ?? null };
 }
 

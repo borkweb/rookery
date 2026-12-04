@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "rookery": {
+    "waystone": {
       "command": "node",
       "args": [
         "-e",
@@ -10,11 +10,11 @@
       "env_vars": [
         "HOME",
         "PATH",
-        "ROOKERY_HOME",
-        "ROOKERY_BOARD",
-        "ROOKERY_PROFILE",
-        "ROOKERY_REPO",
-        "ROOKERY_READONLY",
+        "WAYSTONE_HOME",
+        "WAYSTONE_BOARD",
+        "WAYSTONE_PROFILE",
+        "WAYSTONE_REPO",
+        "WAYSTONE_READONLY",
         "CODEX_SESSION_ID"
       ]
     }

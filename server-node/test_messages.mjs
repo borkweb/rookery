@@ -48,7 +48,7 @@ describe('a post', () => {
 
   test('R-AUTH-5: GET /me returns the person, the agent, the actor and where the agent came from', async () => {
     const me = await s.req('GET', '/me', { person: 'alice', agent: 'claude:1a2b3c4d' });
-    assert.deepEqual(me.body, { person: 'alice', agent: 'claude:1a2b3c4d', actor: 'alice/claude:1a2b3c4d', step: 'Rookery-Agent header' });
+    assert.deepEqual(me.body, { person: 'alice', agent: 'claude:1a2b3c4d', actor: 'alice/claude:1a2b3c4d', step: 'Waystone-Agent header' });
     const plain = await s.req('GET', '/me', { person: 'bob' });
     assert.deepEqual([plain.body.agent, plain.body.actor, plain.body.step], [null, 'bob', 'none']);
   });
@@ -104,12 +104,12 @@ describe('a post', () => {
   test('R-LABEL-1, R-LABEL-2: caller labels', async () => {
     for (const labels of [{ 'a\nb': 'v' }, { k: 'a\u0007b' }, { k: 'x'.repeat(257) }, { k: 'é'.repeat(129) }]) assert.equal((await post({ body: { channel: 'l', text: 'x', labels } })).body.reason, 'invalid_label', JSON.stringify(labels));
     assert.equal((await post({ body: { channel: 'l', text: 'x', labels: { k: 'é'.repeat(128) } } })).status, 201);
-    for (const labels of [{ 'board.task': 'x' }, { 'rookery.inbox': 'open' }]) assert.equal((await post({ body: { channel: 'l', text: 'x', labels } })).body.reason, 'reserved_label');
+    for (const labels of [{ 'board.task': 'x' }, { 'waystone.inbox': 'open' }]) assert.equal((await post({ body: { channel: 'l', text: 'x', labels } })).body.reason, 'reserved_label');
   });
 
-  test('R-SCHEMA-3: a rookery-* block is reserved_schema, and the channel gets no thread', async () => {
+  test('R-SCHEMA-3: a waystone-* block is reserved_schema, and the channel gets no thread', async () => {
     const head = (await s.req('GET', '/events/head', { person: 'alice' })).body.cursor;
-    const r = await post({ body: { channel: 'proof', blocks: [{ schema: 'rookery-proof@1', data: {} }] } });
+    const r = await post({ body: { channel: 'proof', blocks: [{ schema: 'waystone-proof@1', data: {} }] } });
     assert.equal(r.status, 400);
     assert.equal(r.body.reason, 'reserved_schema');
     assert.equal((await s.req('GET', '/events/head', { person: 'alice' })).body.cursor, head);

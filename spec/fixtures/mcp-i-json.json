@@ -14,7 +14,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -85,18 +85,18 @@
           "clock": "2030-01-01T00:00:00.000Z"
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reset": true,
           "cursor": "c0000000000"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
       "variable": [
         "/cursor"
       ]
@@ -125,11 +125,11 @@
           }
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/initialize",
+      "requestSchema": "https://waystone.invalid/contract/schemas/mcp.schema.json#/$defs/initialize",
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0",
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0",
           "Mcp-Session-Id": "5e5510a1b2c3d4e5f60718293a4b5c6d"
         },
         "body": {
@@ -143,21 +143,21 @@
               }
             },
             "serverInfo": {
-              "name": "rookery",
+              "name": "waystone",
               "version": "0.0.0"
             },
-            "instructions": "rookery contract 0.4.0 (minimum 0.2.0). Call rookery_brief at the start of a session.",
+            "instructions": "waystone contract 0.4.0 (minimum 0.2.0). Call waystone_brief at the start of a session.",
             "_meta": {
-              "rookery/contract": {
+              "waystone/contract": {
                 "minimum": "0.2.0",
                 "current": "0.4.0"
               },
-              "rookery/server": "test"
+              "waystone/server": "test"
             }
           }
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/initializeResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/mcp.schema.json#/$defs/initializeResult",
       "variable": [
         "/result/serverInfo/version",
         "/result/instructions"
@@ -192,11 +192,11 @@
           "method": "notifications/initialized"
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/request",
+      "requestSchema": "https://waystone.invalid/contract/schemas/mcp.schema.json#/$defs/request",
       "response": {
         "status": 202,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         }
       }
     },
@@ -213,11 +213,11 @@
         },
         "body": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\",\"x\":\"\\ud800\"}"
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "requestSchema": "https://waystone.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
       "response": {
         "status": 400,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "jsonrpc": "2.0",
@@ -228,7 +228,7 @@
           }
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/error",
+      "responseSchema": "https://waystone.invalid/contract/schemas/mcp.schema.json#/$defs/error",
       "variable": [
         "/error/message"
       ]
@@ -244,13 +244,13 @@
           "MCP-Protocol-Version": "2025-06-18",
           "Content-Type": "application/json"
         },
-        "body": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"rookery_post\",\"arguments\":{\"board\":\"alpha\",\"channel\":\"j\",\"text\":\"\\ud800\"}}}"
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"waystone_post\",\"arguments\":{\"board\":\"alpha\",\"channel\":\"j\",\"text\":\"\\ud800\"}}}"
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "requestSchema": "https://waystone.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
       "response": {
         "status": 400,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "jsonrpc": "2.0",
@@ -261,7 +261,7 @@
           }
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/mcp.schema.json#/$defs/error",
+      "responseSchema": "https://waystone.invalid/contract/schemas/mcp.schema.json#/$defs/error",
       "variable": [
         "/error/message"
       ],
@@ -280,11 +280,11 @@
         },
         "body": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\",\"x\":\"\\ud800\"}"
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
+      "requestSchema": "https://waystone.invalid/contract/schemas/fixture.schema.json#/$defs/rawBody",
       "response": {
         "status": 404,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         }
       },
       "note": "404 for the unknown session, not -32700 for the body (R-MCP-6)."

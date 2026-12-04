@@ -81,12 +81,12 @@ describe('a blind result is hidden from a third person on every read surface (R-
     assert.notEqual(a.lastReplyAt, seen, 'the owner sees the later result');
   });
 
-  test('R-SHARE-15 (2): dave\'s thread read and rookery_read omit the reply; the channel page and the channel list count it out', async () => {
+  test('R-SHARE-15 (2): dave\'s thread read and waystone_read omit the reply; the channel page and the channel list count it out', async () => {
     assert.deepEqual((await as('dave', 'GET', `/boards/alpha/messages/${sc.task}`)).body.replies, []);
     const { init, tool } = mcpClient({ req: (...a) => s.req(...a) });
     const sid = await init('dave');
-    assert.deepEqual((await tool('dave', sid, 'rookery_read', { board: 'alpha', id: sc.task })).json.replies, []);
-    assert.match((await tool('dave', sid, 'rookery_read', { board: 'alpha', id: sc.reply })).text, /^message_not_found: /, 'not a refs stub');
+    assert.deepEqual((await tool('dave', sid, 'waystone_read', { board: 'alpha', id: sc.task })).json.replies, []);
+    assert.match((await tool('dave', sid, 'waystone_read', { board: 'alpha', id: sc.reply })).text, /^message_not_found: /, 'not a refs stub');
     const page = (await as('dave', 'GET', '/boards/alpha/threads?channel=blind/q')).body.threads[0];
     assert.deepEqual([page.replyCount, page.lastReplyAt], [0, null]);
     const alice = (await as('alice', 'GET', '/boards/alpha/threads?channel=blind/q')).body.threads[0];
@@ -203,19 +203,19 @@ describe('a blind result is hidden from a third person on every read surface (R-
   });
 });
 
-describe('a hidden reply\'s rookery.origin (R-SHARE-15 (4), R-PROOF-11)', () => {
-  test('R-SHARE-15 (4): a label filter on rookery.origin gives dave the same events for every machine, on boards= and ids=', async () => {
+describe('a hidden reply\'s waystone.origin (R-SHARE-15 (4), R-PROOF-11)', () => {
+  test('R-SHARE-15 (4): a label filter on waystone.origin gives dave the same events for every machine, on boards= and ids=', async () => {
     await s.reset({ proofPolicy: { origins: ['server', 'client'] } });
     const id = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'blind/o', text: 't', participation: 'shared', blind: true, completion: 'owner' })).body.message.id;
     await as('bob', 'POST', `/boards/alpha/tasks/${id}/join`, {});
     const from = await head();
     const proof = [{ kind: 'command', command: 'make test', exitCode: 0, verified: true }];
-    const done = await as('bob', 'POST', `/boards/alpha/tasks/${id}/complete`, { proof }, { headers: { 'Rookery-Machine': 'bobs-laptop' } });
+    const done = await as('bob', 'POST', `/boards/alpha/tasks/${id}/complete`, { proof }, { headers: { 'Waystone-Machine': 'bobs-laptop' } });
     assert.equal(done.status, 200, JSON.stringify(done.body));
     const own = (await as('bob', 'GET', `/boards/alpha/messages/${id}`)).body.replies[0];
-    assert.equal(own.labels['rookery.origin'], 'bobs-laptop', 'the label the filter would probe');
+    assert.equal(own.labels['waystone.origin'], 'bobs-laptop', 'the label the filter would probe');
     const pulls = async (p, v) => Promise.all([`boards=alpha&after=${from}`, `ids=alpha:${id}&after=${from}`]
-      .map(async (q) => (await as(p, 'GET', `/events?${q}&label=rookery.origin=${v}`)).body.events.map((e) => [e.cursor, e.type])));
+      .map(async (q) => (await as(p, 'GET', `/events?${q}&label=waystone.origin=${v}`)).body.events.map((e) => [e.cursor, e.type])));
     assert.deepEqual(await pulls('dave', 'bobs-laptop'), await pulls('dave', 'other-machine'));
     assert.deepEqual(await pulls('dave', 'bobs-laptop'), [[], []]);
     assert.ok((await pulls('bob', 'bobs-laptop')).every((evs) => evs.length > 0), 'bob\'s own pull matches');

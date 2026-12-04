@@ -1,5 +1,5 @@
 // perm.ts — which writes the page offers. A write control shows only when the board's permissions say true for it
-// (R-PERM-2), so a read-only server (ROOKERY_READONLY, R-LOCAL-C1) shows none from the first render (R-UI-C9). While the
+// (R-PERM-2), so a read-only server (WAYSTONE_READONLY, R-LOCAL-C1) shows none from the first render (R-UI-C9). While the
 // board is still loading, nothing is offered. A refused write with read_only also turns every write off, as a fallback.
 import { useEffect, useState } from 'react';
 import { isReadOnly, onReadOnly } from './api';

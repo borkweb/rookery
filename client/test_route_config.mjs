@@ -13,22 +13,22 @@ import { WRITE_VERBS } from './lib/verbs.mjs';
 const KEY = 'github.com/org/web';
 const ORIGIN = `https://${KEY}.git`;
 const valid = (url, extra = {}) => ({
-  servers: { example: { url, token: 'env:ROOKERY_TOKEN' } },
+  servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } },
   projects: [{ remotes: [KEY], server: 'example', board: 'general' }],
   ...extra,
 });
 
 // Every way R-ROUTE-C3 makes a config not valid. `names` is text that routing.error must hold.
 const INVALID = (url) => [
-  { what: 'one key under two projects', cfg: { ...valid(url), servers: { example: { url, token: 'env:ROOKERY_TOKEN' }, group: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'general' }, { remotes: [KEY], server: 'group', board: 'general' }] }, names: KEY },
-  { what: 'a server named local', cfg: { ...valid(url), servers: { local: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'local', board: 'general' }] } },
+  { what: 'one key under two projects', cfg: { ...valid(url), servers: { example: { url, token: 'env:WAYSTONE_TOKEN' }, group: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'general' }, { remotes: [KEY], server: 'group', board: 'general' }] }, names: KEY },
+  { what: 'a server named local', cfg: { ...valid(url), servers: { local: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'local', board: 'general' }] } },
   { what: 'a key written as a URL', cfg: valid(url, { projects: [{ remotes: [`https://${KEY}`], server: 'example', board: 'general' }] }) },
   { what: 'a key with upper case', cfg: valid(url, { projects: [{ remotes: ['GitHub.com/org/web'], server: 'example', board: 'general' }] }) },
   { what: 'a pin path that starts with ~', cfg: valid(url, { pins: [{ path: '~/web', remote: KEY }] }) },
   { what: 'a file that does not parse', cfg: '{"servers": ' },
-  { what: 'a server with no URL', cfg: valid(url, { servers: { example: { token: 'env:ROOKERY_TOKEN' } } }) },
-  { what: 'an http URL on a host that is not loopback', cfg: valid(url, { servers: { example: { url: 'http://rookery.example.test/', token: 'env:ROOKERY_TOKEN' } } }) },
-  { what: 'a server name outside the grammar', cfg: { ...valid(url), servers: { Example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'Example', board: 'general' }] } },
+  { what: 'a server with no URL', cfg: valid(url, { servers: { example: { token: 'env:WAYSTONE_TOKEN' } } }) },
+  { what: 'an http URL on a host that is not loopback', cfg: valid(url, { servers: { example: { url: 'http://waystone.example.test/', token: 'env:WAYSTONE_TOKEN' } } }) },
+  { what: 'a server name outside the grammar', cfg: { ...valid(url), servers: { Example: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'Example', board: 'general' }] } },
   { what: 'a project that names a server not listed', cfg: valid(url, { projects: [{ remotes: [KEY], server: 'nowhere', board: 'general' }] }) },
   { what: "a project board outside the board grammar", cfg: valid(url, { projects: [{ remotes: [KEY], server: 'example', board: 'Team Web' }] }) },
   { what: 'a pin key outside the grammar', cfg: valid(url, { pins: [{ path: '/srv/checkouts/web', remote: 'https://git.example.test/a/b' }] }) },
@@ -59,7 +59,7 @@ test('R-ROUTE-C3 a routing config that is not valid keeps every write local, and
   assert.deepStrictEqual([w.code, w.result?.state, w.result?.where], [0, 'queued', 'example:general'], `fixing the config routes the next write: ${w.err}`);
 });
 
-test('R-ROUTE-C5 the remote key, read for each write, routes it; ROOKERY_REPO does not', async () => {
+test('R-ROUTE-C5 the remote key, read for each write, routes it; WAYSTONE_REPO does not', async () => {
   const b = newRook();
   writeRouting(b, valid(await deadUrl()));
   const web = mkRepo(b, 'web', { origin: ORIGIN });
@@ -69,7 +69,7 @@ test('R-ROUTE-C5 the remote key, read for each write, routes it; ROOKERY_REPO do
   assert.deepStrictEqual(ops.map((o) => [o.server, o.board, o.op, o.basis]), [['example', 'general', 'message.post', 'project']], "the post is in example's outbox");
 
   const other = mkRepo(b, 'other', { origin: 'https://github.com/org/other.git' });
-  assertLocal(write(b, ['post', 'c5', 'from other'], { ROOKERY_REPO: KEY }, other), 'ROOKERY_REPO names the listed key in an unlisted checkout');
+  assertLocal(write(b, ['post', 'c5', 'from other'], { WAYSTONE_REPO: KEY }, other), 'WAYSTONE_REPO names the listed key in an unlisted checkout');
   assertLocal(write(b, ['tasks', 'create', 'c5', 'with --repo', '--repo', web], {}, other), '--repo names a routed checkout from an unlisted one');
 
   git(b, other, ['config', '--local', 'remote.origin.url', ORIGIN]);
@@ -82,7 +82,7 @@ test('R-ROUTE-C7 --board <server>:<board> routes a write with no project, and is
   const b = newRook();
   const url = await deadUrl();
   writeRouting(b, {
-    servers: { example: { url, token: 'env:ROOKERY_TOKEN' }, group: { url, token: 'env:ROOKERY_TOKEN' } },
+    servers: { example: { url, token: 'env:WAYSTONE_TOKEN' }, group: { url, token: 'env:WAYSTONE_TOKEN' } },
     projects: [{ remotes: [KEY], server: 'group', board: 'tools' }],
   });
   const unlisted = mkRepo(b, 'unlisted', { origin: 'https://github.com/org/other.git' });
@@ -249,10 +249,10 @@ test('R-ROUTE-C3 fail closed sends nothing', async () => {
     assert.deepStrictEqual(f.log, [], 'no request for no board or a bad label');
 
     // A token source that cannot be read: a blocking token mark, and no request.
-    let w = await writeAsync(b, ['post', 'c14', 'no token'], { ROOKERY_TOKEN: undefined }, r);
+    let w = await writeAsync(b, ['post', 'c14', 'no token'], { WAYSTONE_TOKEN: undefined }, r);
     assert.deepStrictEqual([w.code, w.result?.state, w.result?.reason], [0, 'queued', 'token'], `an unreadable token: ${w.err}`);
     assert.deepStrictEqual(f.log, [], 'no request at all without a token');
-    assert.deepStrictEqual(serverOf(briefJson(b, { ROOKERY_TOKEN: undefined }, r), 'example').marks.filter((m) => m.kind === 'token'), [{ kind: 'token', source: 'env' }], 'brief names the token source');
+    assert.deepStrictEqual(serverOf(briefJson(b, { WAYSTONE_TOKEN: undefined }, r), 'example').marks.filter((m) => m.kind === 'token'), [{ kind: 'token', source: 'env' }], 'brief names the token source');
 
     // A name mismatch (R-ROUTE-C10): meta is read, nothing is sent.
     f.meta.server.name = 'other';

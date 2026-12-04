@@ -28,8 +28,8 @@ describe('cards (R-CARD)', () => {
     const r = await card({ ...ask(), did: 'd\nmore', repo: 'demo', channel: undefined });
     assert.equal(r.status, 201);
     const m = r.body.message;
-    assert.deepEqual([m.text, m.blocks.length, m.blocks[0].schema, m.channel], ['[needs-decision] d', 1, 'rookery-handoff', 'cards/demo']);
-    assert.deepEqual(m.labels, { 'rookery.card': 'handoff', 'rookery.status': 'needs-decision', 'rookery.inbox': 'open', repo: 'demo' });
+    assert.deepEqual([m.text, m.blocks.length, m.blocks[0].schema, m.channel], ['[needs-decision] d', 1, 'waystone-handoff', 'cards/demo']);
+    assert.deepEqual(m.labels, { 'waystone.card': 'handoff', 'waystone.status': 'needs-decision', 'waystone.inbox': 'open', repo: 'demo' });
     const long = await card({ status: 'done', did: 'x'.repeat(400), proof: [{ kind: 'url', url: 'https://example.test/ci' }] });
     assert.equal(long.body.message.text, `[done] ${'x'.repeat(299)}…`);
   });
@@ -46,12 +46,12 @@ describe('cards (R-CARD)', () => {
 
   test('R-CARD-3, R-CARD-4: no channel and no repo is 400 no_repo; caller labels follow R-LABEL-2', async () => {
     assert.deepEqual(reason(await card({ channel: undefined })), [400, 'no_repo']);
-    assert.deepEqual(reason(await card({ labels: { 'rookery.source': 'tracker' } })), [400, 'reserved_label']);
+    assert.deepEqual(reason(await card({ labels: { 'waystone.source': 'tracker' } })), [400, 'reserved_label']);
   });
 
-  test('R-CARD-6, R-INBOX-2: for sets rookery.for; the item is that person\'s', async () => {
+  test('R-CARD-6, R-INBOX-2: for sets waystone.for; the item is that person\'s', async () => {
     const r = await card({ ...ask(), for: 'bob' });
-    assert.equal(r.body.message.labels['rookery.for'], 'bob');
+    assert.equal(r.body.message.labels['waystone.for'], 'bob');
     assert.equal((await inbox('', 'bob')).body.items.some((i) => i.id.endsWith(r.body.message.id)), true);
     assert.equal((await inbox('', 'alice')).body.items.some((i) => i.id.endsWith(r.body.message.id)), false);
   });
@@ -131,13 +131,13 @@ describe('source cards (R-SOURCE)', () => {
   test('R-SOURCE-1: the reserved labels; grammar and pairing; one key for each board', async () => {
     const r = await card({ ...SRC, status: 'in-progress' }, AS_SOURCE);
     assert.equal(r.status, 201);
-    assert.deepEqual([r.body.message.labels['rookery.source'], r.body.message.labels['rookery.source-ref'], r.body.message.by], ['tracker', 'T-1', 'alice/source:tracker']);
+    assert.deepEqual([r.body.message.labels['waystone.source'], r.body.message.labels['waystone.source-ref'], r.body.message.by], ['tracker', 'T-1', 'alice/source:tracker']);
     assert.deepEqual(reason(await card({ source: 'Tracker', sourceRef: 'T-1' }, AS_SOURCE)), [400, 'invalid_label']);
     assert.deepEqual(reason(await card({ source: 'tracker' }, AS_SOURCE)), [400, 'usage']);
     const beta = await card({ ...SRC, status: 'in-progress' }, { ...AS_SOURCE, board: 'beta' });
     assert.equal(beta.status, 201);
     assert.notEqual(beta.body.message.id, r.body.message.id);
-    const post = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'p', text: 'x', labels: { 'rookery.source-ref': 'T-1' } } });
+    const post = await s.req('POST', '/boards/alpha/messages', { person: 'alice', body: { channel: 'p', text: 'x', labels: { 'waystone.source-ref': 'T-1' } } });
     assert.deepEqual(reason(post), [400, 'reserved_label']);
   });
 
@@ -148,30 +148,30 @@ describe('source cards (R-SOURCE)', () => {
     assert.deepEqual([same.status, same.body.replayed, same.body.message.id, await head()], [200, true, first.id, h]);
     const up = await card({ ...SRC, sourceRef: 'T-2', ...ask({ status: 'blocked' }), channel: 'other/place' }, AS_SOURCE);
     const m = up.body.message;
-    assert.deepEqual([up.status, m.id, m.revision, m.labels['rookery.status'], m.labels['rookery.inbox'], m.channel], [200, first.id, 2, 'blocked', 'open', 'c/x']);
+    assert.deepEqual([up.status, m.id, m.revision, m.labels['waystone.status'], m.labels['waystone.inbox'], m.channel], [200, first.id, 2, 'blocked', 'open', 'c/x']);
     assert.deepEqual(await types(h), ['message.edited']);
     assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-2', status: 'done' }, { person: 'bob', agent: 'source:tracker' })), [403, 'message_not_owned']);
     await s.req('DELETE', `/boards/alpha/messages/${first.id}`, { person: 'alice', agent: 'source:tracker' });
     assert.deepEqual(reason(await card({ ...SRC, sourceRef: 'T-2', status: 'done' }, AS_SOURCE)), [409, 'message_deleted']);
   });
 
-  test('R-SOURCE-2, R-CARD-1: an update sets rookery.inbox from the new content: open with an ask, else absent, even on a closed card', async () => {
+  test('R-SOURCE-2, R-CARD-1: an update sets waystone.inbox from the new content: open with an ask, else absent, even on a closed card', async () => {
     const asked = (await card({ ...SRC, sourceRef: 'T-2b', ...ask() }, AS_SOURCE)).body.message;
-    assert.equal(asked.labels['rookery.inbox'], 'open');
+    assert.equal(asked.labels['waystone.inbox'], 'open');
     assert.equal((await close({ sourceRef: 'T-2b' })).status, 200);
     const up = await card({ ...SRC, sourceRef: 'T-2b', status: 'in-progress' }, AS_SOURCE);
     const fresh = await card({ ...SRC, sourceRef: 'T-2c', status: 'in-progress' }, AS_SOURCE);
-    assert.deepEqual([up.status, Object.hasOwn(up.body.message.labels, 'rookery.inbox')], [200, false], JSON.stringify(up.body.message.labels));
-    assert.equal(Object.hasOwn(fresh.body.message.labels, 'rookery.inbox'), false, 'a new card with the same content has none');
+    assert.deepEqual([up.status, Object.hasOwn(up.body.message.labels, 'waystone.inbox')], [200, false], JSON.stringify(up.body.message.labels));
+    assert.equal(Object.hasOwn(fresh.body.message.labels, 'waystone.inbox'), false, 'a new card with the same content has none');
     const again = await card({ ...SRC, sourceRef: 'T-2b', ...ask() }, AS_SOURCE);
-    assert.equal(again.body.message.labels['rookery.inbox'], 'open');
+    assert.equal(again.body.message.labels['waystone.inbox'], 'open');
     assert.equal((await inbox()).body.items.some((i) => i.id.endsWith(asked.id)), true);
   });
 
   test('R-SOURCE-2, R-PROOF-9: an update with file proof attaches the file, as a new card does, and the board reads it', async () => {
     const bytes = Buffer.from('source card report');
     const sha = createHash('sha256').update(bytes).digest('hex');
-    await s.req('PUT', `/files/${sha}`, { person: 'alice', raw: bytes, headers: { 'Content-Type': 'text/plain', 'Rookery-File-Name': 'r.txt' } });
+    await s.req('PUT', `/files/${sha}`, { person: 'alice', raw: bytes, headers: { 'Content-Type': 'text/plain', 'Waystone-File-Name': 'r.txt' } });
     assert.equal((await s.req('GET', `/files/${sha}`, { person: 'bob' })).status, 404, 'only the uploader reads it before a card attaches it');
     const first = (await card({ ...SRC, sourceRef: 'T-2d', status: 'in-progress' }, AS_SOURCE)).body.message;
     assert.deepEqual(first.attachments, []);
@@ -197,7 +197,7 @@ describe('source cards (R-SOURCE)', () => {
     assert.deepEqual(reason(await label({ set: { team: 'x' } }, { person: 'alice', agent: 'claude:x' })), [403, 'message_not_owned']);
     assert.deepEqual(reason(await label({ set: { team: 'x' } }, { person: 'alice' })), [403, 'message_not_owned']);
     assert.equal((await label({ set: { team: 'x' } }, { person: 'alice', agent: 'source:tracker' })).status, 200);
-    assert.deepEqual(reason(await label({ set: { 'rookery.source': 'other' } }, { person: 'bob' })), [400, 'reserved_label']);
+    assert.deepEqual(reason(await label({ set: { 'waystone.source': 'other' } }, { person: 'bob' })), [400, 'reserved_label']);
     for (const who of [{ person: 'alice' }, { person: 'dave' }]) {
       assert.deepEqual(reason(await s.req('PATCH', `/boards/alpha/messages/${id}`, { ...who, body: { text: 'x' } })), [403, 'message_not_owned'], who.person);
       assert.deepEqual(reason(await s.req('DELETE', `/boards/alpha/messages/${id}`, who)), [403, 'message_not_owned'], who.person);
@@ -210,7 +210,7 @@ describe('source cards (R-SOURCE)', () => {
     const h = await head();
     const r = await close({ sourceRef: 'T-5', answer: 'B' });
     assert.equal(r.status, 200);
-    assert.deepEqual([r.body.message.labels['rookery.inbox'], r.body.message.labels['rookery.choice']], ['done', 'B']);
+    assert.deepEqual([r.body.message.labels['waystone.inbox'], r.body.message.labels['waystone.choice']], ['done', 'B']);
     assert.deepEqual(await types(h), ['message.posted', 'labels.changed']);
     assert.equal((await read(id)).body.replies.at(-1).text, 'B');
     const h2 = await head();
@@ -286,10 +286,10 @@ describe('the inbox and resolve (R-INBOX)', () => {
     assert.equal(r.status, 200);
     assert.deepEqual(await types(h), ['message.posted', 'labels.changed']);
     const t = (await read(root)).body;
-    assert.deepEqual([t.message.labels['rookery.inbox'], t.message.labels['rookery.choice'], t.replies.at(-1).text], ['done', 'B', 'B']);
+    assert.deepEqual([t.message.labels['waystone.inbox'], t.message.labels['waystone.choice'], t.replies.at(-1).text], ['done', 'B', 'B']);
     const other = (await card(ask())).body.message.id;
     await resolve(other, { answer: 'maybe' });
-    assert.equal((await read(other)).body.message.labels['rookery.choice'], undefined);
+    assert.equal((await read(other)).body.message.labels['waystone.choice'], undefined);
   });
 
   test('R-INBOX-5: resolving a person-blocked task unblocks it, then replies', async () => {
@@ -306,7 +306,7 @@ describe('the inbox and resolve (R-INBOX)', () => {
     assert.deepEqual(reason(await resolve(id, {})), [400, 'usage']);
     await resolve(id, { dismiss: true, note: 'dupe' });
     const t = (await read(id)).body;
-    assert.deepEqual([t.replies.at(-1).text, t.message.labels['rookery.inbox']], ['Dismissed: dupe', 'done']);
+    assert.deepEqual([t.replies.at(-1).text, t.message.labels['waystone.inbox']], ['Dismissed: dupe', 'done']);
   });
 
   test('R-INBOX-7, R-INBOX-8: only the person it is for or resolve; only the person acting directly', async () => {

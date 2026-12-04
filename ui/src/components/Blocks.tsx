@@ -20,7 +20,7 @@ function Proof({ data }: { data: Record<string, unknown> }) {
       <div className="proof-head">
         {kind === 'command' ? <Terminal size={14} aria-hidden="true" /> : kind === 'url' ? <Link2 size={14} aria-hidden="true" /> : kind === 'file' ? <FileText size={14} aria-hidden="true" /> : null}
         <span className="mono">{kind}</span>
-        <span className={`pill ${verified ? 'st-completed' : 'plain'}`} title={verified ? 'rookery checked this itself' : 'reported by the caller; rookery did not check it'}>
+        <span className={`pill ${verified ? 'st-completed' : 'plain'}`} title={verified ? 'waystone checked this itself' : 'reported by the caller; waystone did not check it'}>
           {verified ? <ShieldCheck size={11} aria-hidden="true" /> : <ShieldQuestion size={11} aria-hidden="true" />}
           {verified ? 'verified' : 'unverified'}
         </span>
@@ -71,7 +71,7 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
       {blocks.map((b, i) => (
         <div key={i} className="block">
           <div className="block-name mono">{b.schema}@{b.version}</div>
-          {b.schema === 'rookery-proof' ? <Proof data={b.data} /> : b.schema === 'rookery-handoff' ? <Handoff data={b.data} /> : <pre className="block-json"><code>{JSON.stringify(b.data, null, 2)}</code></pre>}
+          {b.schema === 'waystone-proof' ? <Proof data={b.data} /> : b.schema === 'waystone-handoff' ? <Handoff data={b.data} /> : <pre className="block-json"><code>{JSON.stringify(b.data, null, 2)}</code></pre>}
         </div>
       ))}
     </div>

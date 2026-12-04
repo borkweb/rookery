@@ -1,4 +1,4 @@
-// test_ui.mjs — `rookery ui`: the access checks of the local profile (R-UI-C1 to R-UI-C3, R-UI-C6), the web UI's files, and
+// test_ui.mjs — `waystone ui`: the access checks of the local profile (R-UI-C1 to R-UI-C3, R-UI-C6), the web UI's files, and
 // the command itself. Every server here listens on port 0 and is closed by its test, except where a test holds the default port.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createMessage } from './lib/messages.mjs';
 import { connect, createServer as netServer } from 'node:net';
-import { RookeryError } from './lib/errors.mjs';
+import { WaystoneError } from './lib/errors.mjs';
 import { CSP, DEFAULT_UI_PORT, errorReply, LIMITS, parsePort, runUi, startUi } from './lib/ui.mjs';
 import { CLI, HERE, NODE, env, inproc, newRook, rk, uiRequest } from './testkit.mjs';
 
@@ -42,7 +42,7 @@ test('every case of spec/vectors/local-access.json gets the expected answer (R-U
     } else {
       assert.equal(r.status, c.expect, `${c.name}: ${r.text.slice(0, 200)}`);
       assert.equal(r.json?.reason, c.expect === 401 ? 'unauthenticated' : 'forbidden', c.name);
-      if (c.expect === 401) assert.equal(r.headers['www-authenticate'], 'Rookery-UI-Token', c.name);
+      if (c.expect === 401) assert.equal(r.headers['www-authenticate'], 'Waystone-UI-Token', c.name);
     }
     assert.equal(r.headers['access-control-allow-origin'], undefined, `${c.name}: no CORS headers`);
   }
@@ -78,7 +78,7 @@ test('HTML gets the CSP, no-referrer and nosniff; the served page and script nev
 });
 
 test('the web UI files come from one directory: traversal, encoded traversal, absolute paths and unknown types get 404', async () => {
-  for (const path of ['/../package.json', '/assets/../../lib/ui.mjs', '/%2e%2e/package.json', '/assets/%2e%2e/%2e%2e/rookery.mjs', '/assets%2f..%2f..%2fpackage.json',
+  for (const path of ['/../package.json', '/assets/../../lib/ui.mjs', '/%2e%2e/package.json', '/assets/%2e%2e/%2e%2e/waystone.mjs', '/assets%2f..%2f..%2fpackage.json',
     '/%2fetc/passwd', '//etc/passwd', '/assets/%5c..%5cindex.html', '/.%2e/package.json', '/assets/./app.js', '/assets//app.js', '/index.html%00.js', '/lib/ui.mjs', '/assets/missing.js', '/test_ui.mjs']) {
     const r = await uiRequest(ui, { path, token: null });
     assert.equal(r.status, 404, `${path}: ${r.text.slice(0, 100)}`);
@@ -112,14 +112,14 @@ test('the version handshake comes before the token; GET /meta is exempt and the 
   assert.equal(meta.status, 200);
   const version = readFileSync(join(ROOT, 'spec/VERSION'), 'utf8').trim();
   assert.deepEqual(meta.json.contract, { minimum: '0.3.0', current: version });
-  assert.equal(meta.headers['rookery-contract-supported'], `min=0.3.0, current=${version}`);
+  assert.equal(meta.headers['waystone-contract-supported'], `min=0.3.0, current=${version}`);
   for (const contract of [null, '0.2.9', 'banana', '0.3', '00.3.0']) {
     const r = await uiRequest(ui, { path: '/boards', token: null, contract });
     assert.equal(r.status, 426, String(contract));
     assert.equal(r.json.reason, 'upgrade_required');
     assert.equal(r.json.upgrade, 'client');
     assert.deepEqual(r.json.contract, { minimum: '0.3.0', current: version });
-    assert.equal(r.headers.upgrade, `rookery-contract/${version}`);
+    assert.equal(r.headers.upgrade, `waystone-contract/${version}`);
   }
   const newer = await uiRequest(ui, { path: '/boards', contract: '1.0.0' });
   assert.equal(newer.status, 400);
@@ -149,7 +149,7 @@ test('meta is the local profile: server local, no test mode, no shared tasks, th
   }
 });
 
-test('me maps the actor: no Rookery-Agent is user, a profile p is user/p (R-UI-C4)', async () => {
+test('me maps the actor: no Waystone-Agent is user, a profile p is user/p (R-UI-C4)', async () => {
   assert.deepEqual((await uiRequest(ui, { path: '/me' })).json, { person: 'user', agent: null, actor: 'user', step: 'none' });
   const me = (await uiRequest(ui, { path: '/me', agent: 'claude' })).json;
   assert.equal(me.actor, 'user/claude');
@@ -159,7 +159,7 @@ test('me maps the actor: no Rookery-Agent is user, a profile p is user/p (R-UI-C
   assert.equal(bad.json.reason, 'invalid_profile');
 });
 
-test('Rookery-Agent cannot name a source: the UI has no power the CLI lacks (R-UI-C4, R-SOURCE-3, DEFAULT D-93)', async () => {
+test('Waystone-Agent cannot name a source: the UI has no power the CLI lacks (R-UI-C4, R-SOURCE-3, DEFAULT D-93)', async () => {
   const me = await uiRequest(ui, { path: '/me', agent: 'source:jira' });
   assert.equal(me.status, 400);
   assert.equal(me.json.reason, 'invalid_profile');
@@ -171,7 +171,7 @@ test('Rookery-Agent cannot name a source: the UI has no power the CLI lacks (R-U
   assert.equal(thread.message.labels?.mirrored, undefined, 'the label is not set');
 });
 
-test('rookery ui refuses another bind address and port 80 with usage (R-UI-C1)', () => {
+test('waystone ui refuses another bind address and port 80 with usage (R-UI-C1)', () => {
   for (const args of [['ui', '--host', '0.0.0.0'], ['ui', '--port', '80'], ['ui', '--port', '70000'], ['ui', '--port', 'x']]) {
     const r = rk(b, [...args, '--no-open']);
     assert.equal(r.code, 2, `${args.join(' ')}: ${r.err}`);
@@ -200,7 +200,7 @@ async function withCommand(extra, args, fn, signal = 'SIGTERM') {
   return { code: await closed, out, err };
 }
 
-test('rookery ui --require-token prints its URL on 127.0.0.1 with a 32-hex token, serves until SIGTERM, then exits 143', async () => {
+test('waystone ui --require-token prints its URL on 127.0.0.1 with a 32-hex token, serves until SIGTERM, then exits 143', async () => {
   const r = await withCommand({}, ['--no-open', '--port', '0', '--require-token'], async (v) => {
     assert.match(v.url, /^http:\/\/127\.0\.0\.1:[0-9]+\/#token=[0-9a-f]{32}$/);
     const meta = await uiRequest(v, { path: '/meta' });
@@ -210,7 +210,7 @@ test('rookery ui --require-token prints its URL on 127.0.0.1 with a 32-hex token
   assert.equal(r.code, 143, r.err);
 });
 
-test('rookery ui --board names the board in the URL, and stops on SIGINT with 130', async () => {
+test('waystone ui --board names the board in the URL, and stops on SIGINT with 130', async () => {
   rk(b, ['post', 'x', 'hi', '--name', 'side', '--ensure']);
   const r = await withCommand({}, ['--no-open', '--port', '0', '--board', 'side', '--require-token'], async (v) => {
     assert.match(v.url, /#token=[0-9a-f]{32}&board=side$/);
@@ -236,14 +236,14 @@ async function holdingPort(port, fn) {
   try { return await fn(held ? srv.address().port : port); } finally { if (held) await new Promise((r) => srv.close(r)); }
 }
 
-test('with no --port, rookery ui tries port 6060; --port 0 still picks a free port', () => {
+test('with no --port, waystone ui tries port 6060; --port 0 still picks a free port', () => {
   assert.equal(DEFAULT_UI_PORT, 6060);
   assert.equal(parsePort(undefined), 6060);
   assert.equal(parsePort('0'), 0);
   assert.equal(parsePort('7000'), 7000);
 });
 
-test('with no --port and port 6060 in use, rookery ui says so on stderr and serves on a free port', async () => {
+test('with no --port and port 6060 in use, waystone ui says so on stderr and serves on a free port', async () => {
   await holdingPort(DEFAULT_UI_PORT, async () => {
     let port;
     const r = await withCommand({}, ['--no-open'], async (v) => {
@@ -252,11 +252,11 @@ test('with no --port and port 6060 in use, rookery ui says so on stderr and serv
     });
     assert.equal(r.code, 143, r.err);
     assert.notEqual(port, DEFAULT_UI_PORT);
-    assert.match(r.err, /rookery ui: port 6060 is in use; serving on a free port\n/);
+    assert.match(r.err, /waystone ui: port 6060 is in use; serving on a free port\n/);
   });
 });
 
-test('a --port that is in use stays an error: rookery ui does not move to another port', async () => {
+test('a --port that is in use stays an error: waystone ui does not move to another port', async () => {
   await holdingPort(0, async (port) => {
     const r = rk(b, ['ui', '--port', String(port), '--no-open']);
     assert.equal(r.code, 1, r.err);
@@ -304,7 +304,7 @@ test('without --require-token the browser opener gets the plain URL directly, an
   assert.equal(r.code, 143, r.err);
 });
 
-test('by default rookery ui needs no token: reads and same-origin writes work without one; Host and Origin still guard it', async () => {
+test('by default waystone ui needs no token: reads and same-origin writes work without one; Host and Origin still guard it', async () => {
   const open = await startUi({ env: env(b) });
   try {
     assert.equal(open.token, null);
@@ -339,11 +339,11 @@ test('the server binds 127.0.0.1 only, and each start makes a new token (R-UI-C1
 });
 
 test('a store that cannot be written is the server code unavailable, 503 with Retry-After (spec/rules/errors.md)', () => {
-  const r = errorReply(new RookeryError('store_unwritable', 'rookery ui is stopping', 'start it again'));
+  const r = errorReply(new WaystoneError('store_unwritable', 'waystone ui is stopping', 'start it again'));
   assert.equal(r.status, 503);
   assert.equal(r.body.reason, 'unavailable');
   assert.equal(r.headers['Retry-After'], '1');
-  assert.equal(errorReply(new RookeryError('read_only', 'x')).body.reason, 'read_only', 'read_only stays as R-UI-C9 names it');
+  assert.equal(errorReply(new WaystoneError('read_only', 'x')).body.reason, 'read_only', 'read_only stays as R-UI-C9 names it');
   assert.equal(errorReply(new Error('boom')).body.reason, 'internal');
 });
 
@@ -368,8 +368,8 @@ test('slow clients are bounded: 10 s for headers, 60 s for a request, 256 connec
   } finally { await quick.close(); }
 });
 
-test('rookery ui listens for SIGINT and SIGTERM before it writes anything, so an early signal still stops it cleanly', async () => {
-  // The test runner reports on stdout too, so the spy keeps only what rookery ui would print: its URL line.
+test('waystone ui listens for SIGINT and SIGTERM before it writes anything, so an early signal still stops it cleanly', async () => {
+  // The test runner reports on stdout too, so the spy keeps only what waystone ui would print: its URL line.
   const before = process.listeners('SIGTERM');
   const beforeInt = process.listeners('SIGINT');
   const writes = [];

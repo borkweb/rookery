@@ -3,14 +3,14 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fail } from './errors.mjs';
-import { rookeryHome } from './store.mjs';
+import { waystoneHome } from './store.mjs';
 import { checkProfile, jparse, segment } from './util.mjs';
 
 const sanitize = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9:._-]+/g, '-').replace(/^[^a-z]+/, '').slice(0, 56);
 // A session id follows a letter-first prefix, so its own leading digits stay.
 const session = (s) => String(s).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(0, 8) || 'session';
 
-// CLI order (R3): --source, --as, ROOKERY_PROFILE, the two session ids, an agent marker, and `user` only with no marker.
+// CLI order (R3): --source, --as, WAYSTONE_PROFILE, the two session ids, an agent marker, and `user` only with no marker.
 // surface 'mcp' ends in mcp:<clientInfo.name> and never in `user` unless `as` says so. Returns { actor, step, explicit }.
 // source:<name> is the identity of an outside tool that mirrors its items as source cards. It comes only from --source (or
 // MCP `source`), never from --as or a profile, so a plain write cannot pass for a source. Every local process runs as one
@@ -33,7 +33,7 @@ export function resolveActor(env, { as, source, surface = 'cli', clientName } = 
     return { actor: sourceActor(source), step: '--source', explicit: true };
   }
   if (as !== undefined && as !== null && as !== '') return { actor: profile(as), step: '--as', explicit: true };
-  if (env.ROOKERY_PROFILE) return { actor: profile(env.ROOKERY_PROFILE), step: 'ROOKERY_PROFILE', explicit: false };
+  if (env.WAYSTONE_PROFILE) return { actor: profile(env.WAYSTONE_PROFILE), step: 'WAYSTONE_PROFILE', explicit: false };
   if (env.CLAUDE_CODE_SESSION_ID) return { actor: `claude:${session(env.CLAUDE_CODE_SESSION_ID)}`, step: 'CLAUDE_CODE_SESSION_ID', explicit: false };
   if (env.CODEX_SESSION_ID) return { actor: `codex:${session(env.CODEX_SESSION_ID)}`, step: 'CODEX_SESSION_ID', explicit: false };
   if (surface === 'mcp') {
@@ -45,11 +45,11 @@ export function resolveActor(env, { as, source, surface = 'cli', clientName } = 
   return { actor: 'user', step: 'no agent marker', explicit: false };
 }
 
-// Read-only mode: with ROOKERY_READONLY set (any value but empty or 0) nothing writes; reads work. One check, called by the
+// Read-only mode: with WAYSTONE_READONLY set (any value but empty or 0) nothing writes; reads work. One check, called by the
 // CLI for each write verb and by the MCP server for each write tool. For an agent in a sandbox that must only read.
-export const readOnly = (env) => env.ROOKERY_READONLY !== undefined && env.ROOKERY_READONLY !== '' && env.ROOKERY_READONLY !== '0';
+export const readOnly = (env) => env.WAYSTONE_READONLY !== undefined && env.WAYSTONE_READONLY !== '' && env.WAYSTONE_READONLY !== '0';
 export function guardReadOnly(env, what) {
-  if (readOnly(env)) fail('read_only', `${what} refused: ROOKERY_READONLY is set, so this process only reads`, 'unset ROOKERY_READONLY to write');
+  if (readOnly(env)) fail('read_only', `${what} refused: WAYSTONE_READONLY is set, so this process only reads`, 'unset WAYSTONE_READONLY to write');
 }
 
 // ---- repo slug ----------------------------------------------------------------------------------------
@@ -57,7 +57,7 @@ export function guardReadOnly(env, what) {
 const normalize = (s) => segment(s);
 
 function readMap(env) {
-  const m = jparse((() => { try { return readFileSync(join(rookeryHome(env), 'repos.json'), 'utf8'); } catch { return ''; } })(), null);
+  const m = jparse((() => { try { return readFileSync(join(waystoneHome(env), 'repos.json'), 'utf8'); } catch { return ''; } })(), null);
   return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
 }
 
@@ -77,8 +77,8 @@ function mainWorktree(env, path) {
 
 // Returns the slug, or null when no step finds one. `path` is an explicit --repo path; `cwd` the default.
 export function repoSlug(env, { path, cwd = process.cwd() } = {}) {
-  if (env.ROOKERY_REPO) {
-    return isAbsolute(env.ROOKERY_REPO) ? slugOfPath(env, resolve(env.ROOKERY_REPO)) : normalize(env.ROOKERY_REPO);
+  if (env.WAYSTONE_REPO) {
+    return isAbsolute(env.WAYSTONE_REPO) ? slugOfPath(env, resolve(env.WAYSTONE_REPO)) : normalize(env.WAYSTONE_REPO);
   }
   const base = resolve(path || cwd);
   const main = mainWorktree(env, base);

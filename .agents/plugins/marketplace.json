@@ -1,11 +1,11 @@
 {
-  "name": "rookery",
+  "name": "waystone",
   "interface": {
-    "displayName": "rookery"
+    "displayName": "waystone"
   },
   "plugins": [
     {
-      "name": "rookery",
+      "name": "waystone",
       "source": {
         "source": "local",
         "path": "./"

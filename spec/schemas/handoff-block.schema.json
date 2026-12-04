@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/handoff-block.schema.json",
-  "title": "rookery-handoff@1",
-  "description": "The data of a card's rookery-handoff@1 block. The local built-in definition, unchanged. Rules the subset cannot state (a question for blocked and needs-decision, recommendation equal to an option label, unique option labels) are in R-CARD-2.",
+  "$id": "https://waystone.invalid/contract/schemas/handoff-block.schema.json",
+  "title": "waystone-handoff@1",
+  "description": "The data of a card's waystone-handoff@1 block. The local built-in definition, unchanged. Rules the subset cannot state (a question for blocked and needs-decision, recommendation equal to an option label, unique option labels) are in R-CARD-2.",
   "type": "object",
   "required": [
     "asked",

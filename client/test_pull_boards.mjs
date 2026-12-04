@@ -110,7 +110,7 @@ test('W2-2 C39 R-LOCAL-C1 follow and unfollow are writes', async () => {
   try {
     const m = f.post(WEB, { text: 'copied' }).id;
     await cli(b, ['sync'], {}, r);
-    const RO = { ROOKERY_READONLY: '1' };
+    const RO = { WAYSTONE_READONLY: '1' };
     for (const verb of ['follow', 'unfollow']) {
       const x = await cli(b, [verb, 'example:ops'], RO);
       assert.strictEqual(x.error?.reason, 'read_only', `${verb}: ${x.out} ${x.err}`);
@@ -148,7 +148,7 @@ test('W2-2 C43 R-ROUTE-C9 pulls do not hold up writes', async () => {
   try {
     f.post(WEB, { text: 'a board to copy' });
     f.answer = (e) => (isPath(e, /^\/boards\/[^/]+\/snapshot$/) ? HANG : null);
-    const running = cli(b, ['sync'], { ROOKERY_NET_TIMEOUT_MS: '4000' }, r);
+    const running = cli(b, ['sync'], { WAYSTONE_NET_TIMEOUT_MS: '4000' }, r);
     await until(() => f.snapshots(WEB).length >= 1, 15_000, 'the snapshot request');
     const w = await cli(b, ['post', 'c43', 'while a pull hangs'], {}, r);
     assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);

@@ -11,7 +11,7 @@ const VECTORS = JSON.parse(readFileSync(join(ROOT, 'spec', 'vectors', 'remote-ke
 
 // A valid config that routes none of the vector keys, so brief --json shows the checkout's key and nothing else.
 const CONFIG = {
-  servers: { example: { url: 'https://rookery.example.test/', token: 'env:ROOKERY_TOKEN' } },
+  servers: { example: { url: 'https://waystone.example.test/', token: 'env:WAYSTONE_TOKEN' } },
   projects: [{ remotes: ['git.example.test/nobody/nothing'], server: 'example', board: 'general' }],
 };
 

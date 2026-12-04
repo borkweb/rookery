@@ -4,7 +4,7 @@ import { iso } from '../clock.mjs';
 import { boardOf, boardRow } from '../model.mjs';
 import { rangeBody } from '../version.mjs';
 
-export const SOFTWARE = 'rookery-server-node';
+export const SOFTWARE = 'waystone-server-node';
 export const SOFTWARE_VERSION = '0.1.0';
 
 // The 0.2.0 baseline, shared-tasks (R-SHARE-1) and board-snapshot (R-SNAP-5), in alphabetical order.
@@ -33,7 +33,7 @@ export const routes = [
     path: /^\/me$/,
     run(ctx) {
       const p = ctx.store.get('SELECT display_name FROM persons WHERE person = ?', ctx.person);
-      const body = { person: ctx.person, agent: ctx.agent, actor: ctx.actor, step: ctx.agent ? 'Rookery-Agent header' : 'none' };
+      const body = { person: ctx.person, agent: ctx.agent, actor: ctx.actor, step: ctx.agent ? 'Waystone-Agent header' : 'none' };
       if (p?.display_name) body.displayName = p.display_name;
       return { status: 200, body };
     },

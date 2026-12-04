@@ -19,7 +19,7 @@ function move(ctx, a) {
   const row = a.id ? visibleRow(ctx, a.id) : null;
   assertNotMoved(ctx, row, ctx.board);
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
-  const source = row.re ? null : labelOf(ctx.store, row.seq, 'rookery.source');
+  const source = row.re ? null : labelOf(ctx.store, row.seq, 'waystone.source');
   const manage = !!permissionsOf(ctx.store, ctx.board, ctx.person).manage;
   // R-MOVE-2: the author, else (not a source card) the author's person acting directly or a manager.
   const owner = row.by === ctx.actor || (!source && ((ctx.agent === null && row.by.split('/')[0] === ctx.person) || manage));
@@ -39,7 +39,7 @@ function move(ctx, a) {
     const link = reply ? null : ctx.store.get('SELECT id FROM links WHERE from_id = ? AND person <> ? LIMIT 1', row.id, ctx.person);
     if (reply || link) fail('forbidden', `the thread holds ${reply ? `another person's reply ${reply.id}` : `another person's link ${link.id}`}`, 'a person with manage on the board moves it');
   }
-  const ref = source ? labelOf(ctx.store, row.seq, 'rookery.source-ref') : null;
+  const ref = source ? labelOf(ctx.store, row.seq, 'waystone.source-ref') : null;
   if (source && ctx.store.get('SELECT 1 FROM source_cards WHERE board = ? AND source = ? AND ref = ?', a.to, source, ref)) {
     fail('message_exists', `the source card ${source}:${ref} is already on ${a.to}`, 'close or update the card on that board');
   }

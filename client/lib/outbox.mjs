@@ -1,4 +1,4 @@
-// outbox.mjs — one outbox for each server (R-ROUTE-C9), in <ROOKERY_HOME>/servers/<config name>/state.db, and the send of it
+// outbox.mjs — one outbox for each server (R-ROUTE-C9), in <WAYSTONE_HOME>/servers/<config name>/state.db, and the send of it
 // (R-SYNC-C2 to R-SYNC-C6, R-VER-C1 to R-VER-C5, R-VER-C7 to R-VER-C10, R-AUTH-6, R-ROUTE-C10). The store holds the outbox, the
 // send lock, the marks, the held claims and the SHA-256 of the server's URL; never the URL or a token. An op is committed
 // before any request (durable first), keeps its idempotency key across every resend, and leaves the queue only when the
@@ -10,7 +10,7 @@ import https from 'node:https';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { usage } from './errors.mjs';
-import { ensureDir, clock, openPrivateStore, rookeryHome } from './store.mjs';
+import { ensureDir, clock, openPrivateStore, waystoneHome } from './store.mjs';
 import { SERVER_NAME_RE, loadRouting, readToken, sha256 } from './routing.mjs';
 import { CONTRACT } from './profile.mjs';
 import { BOARD_RE, IDEM_RE, jparse } from './util.mjs';
@@ -36,10 +36,10 @@ const DEFAULT_LEASE_MS = 1_800_000;
 const RETENTION_FLOOR_MS = 604_800_000;
 const LOCK_MS = 60_000;
 export const BLOCKING = ['upgrade_required', 'header_stripped', 'name_mismatch'];
-// G3: a cached GET /meta older than this is fetched again (by the rookery clock), so a server that gains a capability is
+// G3: a cached GET /meta older than this is fetched again (by the waystone clock), so a server that gains a capability is
 // seen within a day.
 const META_MAX_AGE_MS = 86_400_000;
-export const HINTS = { client: 'update the rookery client', server: "the server's operator must update it" };
+export const HINTS = { client: 'update the waystone client', server: "the server's operator must update it" };
 
 // ---- migrations (R-SYNC-C2) --------------------------------------------------------------------------------------
 
@@ -190,7 +190,7 @@ export function heldClaim(store, board, task, agent) {
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
-// A lease row taken with BEGIN IMMEDIATE, on the wall clock (ROOKERY_NOW never sets a timer length). A lease whose holder
+// A lease row taken with BEGIN IMMEDIATE, on the wall clock (WAYSTONE_NOW never sets a timer length). A lease whose holder
 // process is gone is broken, so a killed send never locks the outbox for its 60 s.
 export function takeLock(store) {
   const holder = randomBytes(8).toString('hex');
@@ -234,8 +234,8 @@ export function rangeAccepts(range, ours) {
 
 // ---- back-off ------------------------------------------------------------------------------------------------------
 
-// R-VER-C4 jitter: up to 20 percent off each interval; ROOKERY_JITTER=0 turns it off.
-const jitter = (env, ms) => (env.ROOKERY_JITTER === '0' ? ms : Math.round(ms * (1 - 0.2 * Math.random())));
+// R-VER-C4 jitter: up to 20 percent off each interval; WAYSTONE_JITTER=0 turns it off.
+const jitter = (env, ms) => (env.WAYSTONE_JITTER === '0' ? ms : Math.round(ms * (1 - 0.2 * Math.random())));
 // The meta back-off of a mark: step 1 waits 1 minute, then 2, 4, ... and stops growing at 60 minutes.
 export const metaDelayMs = (step) => Math.min(2 ** (step - 1), 60) * 60_000;
 // Transport back-off: 30 s, doubling, stops growing at 10 minutes.
@@ -253,7 +253,7 @@ function retryAfterMs(h, now) {
 // The time-out of one request, capped below the send lock's lease (ruling 19), so one request never outlives the lease
 // renewed just before it.
 export const MAX_NET_TIMEOUT_MS = LOCK_MS - 10_000;
-export const netTimeoutMs = (env) => { const n = Number(env.ROOKERY_NET_TIMEOUT_MS); return Math.min(Number.isInteger(n) && n > 0 ? n : 10_000, MAX_NET_TIMEOUT_MS); };
+export const netTimeoutMs = (env) => { const n = Number(env.WAYSTONE_NET_TIMEOUT_MS); return Math.min(Number.isInteger(n) && n > 0 ? n : 10_000, MAX_NET_TIMEOUT_MS); };
 
 // One request. Never throws, and never returns a message from fetch, which can hold the URL. The URL's user name and
 // password, if any, are dropped. Redirects are errors (an Authorization header never follows one).
@@ -339,7 +339,7 @@ const QUALIFIED = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63}):(msg
 // the time left. tokenMark false (the MCP process, R13): a token that cannot be read sets no mark. sink (a Map): every
 // outcome of this send is also put there, so a later write of the same process whose ops this send took finds them.
 export async function sendOutbox({ home, server, env = process.env, migrations = MIGRATIONS, mode = 'sync', own = [], deadline = null, tokenMark = true, sink = null } = {}) {
-  const e = { ...env, ROOKERY_HOME: home ?? rookeryHome(env) };
+  const e = { ...env, WAYSTONE_HOME: home ?? waystoneHome(env) };
   const config = loadRouting(e);
   const name = typeof server === 'string' ? server : server?.name;
   const entry = typeof server === 'string' ? (config?.valid ? config.servers.get(server) ?? null : null) : server;
@@ -350,12 +350,12 @@ export async function sendOutbox({ home, server, env = process.env, migrations =
   Object.defineProperty(out, 'detail', { value: null, enumerable: false, writable: true });
   // The preflight result of this send, for the pull that follows it (G3): null when the send ran none.
   Object.defineProperty(out, 'pre', { value: null, enumerable: false, writable: true });
-  const store = openServerStore(e.ROOKERY_HOME, name);
+  const store = openServerStore(e.WAYSTONE_HOME, name);
   try {
     const holder = takeLock(store);
     if (!holder) {
       out.reason = 'locked';
-      out.detail = `another rookery process is sending to ${name}`;
+      out.detail = `another waystone process is sending to ${name}`;
       // Stored on this process's own ops only (its write's ops), so outbox shows why they wait; never on another's.
       if (own.length) {
         try {
@@ -468,12 +468,12 @@ async function sendLocked({ store, name, entry, config, env, migrations, mode, o
     if (!renewLock(store, holder)) {
       // The lease ran out and another process took the lock: it sends what is left.
       out.reason = 'locked';
-      out.detail = `another rookery process is sending to ${name}`;
+      out.detail = `another waystone process is sending to ${name}`;
       return;
     }
     const res = await request(entry.url, '/batch', {
       method: 'POST', timeoutMs: deadline === null ? timeoutMs : Math.max(1, Math.min(timeoutMs, deadline - Date.now())), maxBytes: BATCH_MAX_BYTES,
-      headers: { 'Content-Type': 'application/json', 'Rookery-Contract': ours, Authorization: `Bearer ${tok.token}` },
+      headers: { 'Content-Type': 'application/json', 'Waystone-Contract': ours, Authorization: `Bearer ${tok.token}` },
       body: JSON.stringify({ ops: batch.map((b) => b.wire) }),
     });
     if (res.transport === 'too_large') {
@@ -627,7 +627,7 @@ function buildBatch(store, { caps, limits, maxOps, outcomes }) {
 const isRefusal = (body) => body && (body.reason === 'upgrade_required' || body.reason === 'server_upgrade_required');
 
 // The checks that every answer of a send or a pull goes through, in this order (W2-2 G3): a transport failure, no
-// Rookery-Contract-Supported (R-VER-C9), Deprecation (R-VER-C7), a version refusal (R-VER-C4, R-VER-C10), 401, and 429 or
+// Waystone-Contract-Supported (R-VER-C9), Deprecation (R-VER-C7), a version refusal (R-VER-C4, R-VER-C10), 401, and 429 or
 // 5xx. Returns null when the answer passed them all, else the stop { reason, detail, error }: `unreachable` (the
 // transport back-off has started), a blocking mark's kind, or `token` (the 401 mark).
 export function answerStop({ store, name, env, now, res, tokenSource }) {
@@ -635,8 +635,8 @@ export function answerStop({ store, name, env, now, res, tokenSource }) {
     backoffStart(store, env, now);
     return { reason: 'unreachable', detail: `${name} did not answer`, error: `${name} did not answer` };
   }
-  // R-VER-C9: an answer without Rookery-Contract-Supported did not come from the server's code: a transport error.
-  if (!res.headers.get('rookery-contract-supported')) {
+  // R-VER-C9: an answer without Waystone-Contract-Supported did not come from the server's code: a transport error.
+  if (!res.headers.get('waystone-contract-supported')) {
     backoffStart(store, env, now);
     const t = `${name} answered ${res.status} without its contract header`;
     return { reason: 'unreachable', detail: t, error: t };
@@ -657,7 +657,7 @@ export function answerStop({ store, name, env, now, res, tokenSource }) {
     const metaAccepts = !!lastMeta && rangeAccepts(lastMeta, CONTRACT) === 'ok';
     store.tx(() => {
       if (body.clientVersion === null && metaAccepts) {
-        // R-VER-C10: the client sent Rookery-Contract, the server saw none, and its last meta range accepts the client:
+        // R-VER-C10: the client sent Waystone-Contract, the server saw none, and its last meta range accepts the client:
         // something between strips the header. Keep the mark; check again on the back-off.
         const step = (getMark(store, 'header_stripped')?.step ?? 0) + 1;
         setMark(store, 'header_stripped', { nextCheckAt: iso(now + jitter(env, metaDelayMs(step))), step });
@@ -811,10 +811,10 @@ export function markJson(m) {
 export function markText(name, m) {
   switch (m.kind) {
     case 'upgrade_required': return `${name}: upgrade required: the server accepts contract ${m.range?.min} to ${m.range?.current}; ${m.hint}; next check at ${m.nextCheckAt}`;
-    case 'header_stripped': return `${name}: the Rookery-Contract header does not reach the server (something between strips it); next check at ${m.nextCheckAt}`;
+    case 'header_stripped': return `${name}: the Waystone-Contract header does not reach the server (something between strips it); next check at ${m.nextCheckAt}`;
     case 'name_mismatch': return `${name}: the config names the server ${m.configName}, but it reports ${m.serverName}; nothing is sent until they match`;
     case 'token': return m.blocking ? `${name}: the token cannot be read from its ${m.source} source; writes stay queued` : `${name}: the server refused the token from its ${m.source} source (401)`;
-    case 'deprecation': return `${name}: the server deprecates this client's contract version${m.sunset ? `, until ${m.sunset.slice(0, 10)}` : ''}; update the rookery client`;
+    case 'deprecation': return `${name}: the server deprecates this client's contract version${m.sunset ? `, until ${m.sunset.slice(0, 10)}` : ''}; update the waystone client`;
     case 'renamed': return `${name}: its outbox moved here from ${m.from}, the server's old name in the config`;
     default: return `${name}: ${m.kind}`;
   }

@@ -3,12 +3,12 @@
 // A tool call runs the ops of the sync routes through runOp (ops.mjs), with the person of the session, the agent of
 // R-MCP-7 and the match budget of the request, so a tool and its sync endpoint check, write and refuse alike and cannot
 // drift (brief ruling 4). One call is one request: every op it runs shares one budget (R-SCHEMA-7, ruling 7). A tool
-// call passes no request header to an op, so Rookery-Machine never reaches one (R-MCP-12). Only rookery_brief composes
+// call passes no request header to an op, so Waystone-Machine never reaches one (R-MCP-12). Only waystone_brief composes
 // a result of its own, because the sync API serves no brief (DEFAULT D-41); it reads through the inbox and task list
 // ops, plus one bounded read of the latest cards.
 //
 // The fan-out of one call is bounded: a tool runs one op, plus one upload for each inline file (at most 10
-// attachments, or 20 proof items, each at most maxInlineFileBytes, inside the 16 MiB body), and rookery_brief runs two
+// attachments, or 20 proof items, each at most maxInlineFileBytes, inside the 16 MiB body), and waystone_brief runs two
 // reads and the card read (see the README, "Resource bounds (B5)").
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -31,12 +31,12 @@ import { routes as taskRoutes } from './api/tasks.mjs';
 const OPS = new Map([...messageRoutes, ...taskRoutes, ...cardRoutes, ...eventRoutes, ...fileRoutes, ...linkRoutes].map((r) => [r.name, r]));
 const opNamed = (name) => OPS.get(name);
 
-export const TOOL_NAMES = ['rookery_brief', 'rookery_inbox', 'rookery_resolve', 'rookery_card', 'rookery_post', 'rookery_read', 'rookery_tasks', 'rookery_events'];
+export const TOOL_NAMES = ['waystone_brief', 'waystone_inbox', 'waystone_resolve', 'waystone_card', 'waystone_post', 'waystone_read', 'waystone_tasks', 'waystone_events'];
 
 // --- the tool list (R-MCP-4) ---
 
 const SCHEMA_DIR = normalize(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'spec', 'schemas'));
-const DROPPED = new Set(['$schema', '$id', 'title', 'x-rookery-changed']);
+const DROPPED = new Set(['$schema', '$id', 'title', 'x-waystone-changed']);
 const NAME_MAPS = new Set(['properties', 'patternProperties', '$defs']);
 // Keywords whose values are data, not schemas: copied as they are, so a title key inside them stays.
 const DATA_VALUES = new Set(['enum', 'const', 'default', 'examples']);
@@ -48,7 +48,7 @@ function loadSchema(path) {
 }
 
 // The schema at node, read from the file at path, served self-contained (ruling 8): each $ref is replaced by its
-// target, resolved against the file that holds the $ref, and $schema, $id, title and x-rookery-changed go wherever they
+// target, resolved against the file that holds the $ref, and $schema, $id, title and x-waystone-changed go wherever they
 // are keywords, inlined targets included. A key of properties, patternProperties or $defs is a name, and stays. The
 // target's keys come first, and the keys beside the $ref replace them, so a referrer's description wins. The values of
 // enum, const, default and examples are data and are copied unchanged. A $ref that leads back to a target it is
@@ -116,25 +116,25 @@ function query(entries) {
   return q;
 }
 
-// R-MCP-7: the agent of a call, from as, then the Rookery-Agent header, then the session. 'user' is the person
+// R-MCP-7: the agent of a call, from as, then the Waystone-Agent header, then the session. 'user' is the person
 // directly. An agent never names another person or a source.
 function checkAgent(v, what) {
   if (v === 'user') return 'user';
   if (typeof v !== 'string') fail('invalid_profile', `${what} must be an agent name or user`, 'pass an agent name such as claude:a, or user');
   if (v.includes('/')) fail('invalid_profile', `${what} ${JSON.stringify(v.slice(0, 80))} names another person`, 'as names an agent under your own person, or user');
-  if (v.startsWith('source:')) fail('invalid_profile', `${what} ${JSON.stringify(v.slice(0, 80))} names a source`, 'only rookery_card\'s source argument acts as a source');
+  if (v.startsWith('source:')) fail('invalid_profile', `${what} ${JSON.stringify(v.slice(0, 80))} names a source`, 'only waystone_card\'s source argument acts as a source');
   if (!PROFILE_RE.test(v)) fail('invalid_profile', `invalid ${what} ${JSON.stringify(v.slice(0, 80))}`, 'an agent matches ^[a-z][a-z0-9:._-]{0,63}$');
   return v;
 }
 
 export function agentOf(name, args, header, session) {
-  if (name === 'rookery_card' && given(args.source)) {
-    if (given(args.as)) usage('rookery_card takes source or as, not both', 'a source card is written as source:<source>; drop as');
+  if (name === 'waystone_card' && given(args.source)) {
+    if (given(args.as)) usage('waystone_card takes source or as, not both', 'a source card is written as source:<source>; drop as');
     // A source that breaks its grammar is refused by the card op (invalid_label); until then the call keeps its agent.
     if (typeof args.source === 'string' && SOURCE_NAME_RE.test(args.source)) return { agent: `source:${args.source}`, step: 'source' };
   }
   if (given(args.as)) return { agent: checkAgent(args.as, 'as'), step: 'as' };
-  if (header !== undefined) return { agent: checkAgent(Array.isArray(header) ? header[0] : header, 'Rookery-Agent'), step: 'Rookery-Agent' };
+  if (header !== undefined) return { agent: checkAgent(Array.isArray(header) ? header[0] : header, 'Waystone-Agent'), step: 'Waystone-Agent' };
   return { agent: session.agent, step: 'session' };
 }
 
@@ -192,7 +192,7 @@ async function inlineFiles(call, items, what, count) {
     const bytes = Buffer.from(it.contentBase64, 'base64');
     const sha = createHash('sha256').update(bytes).digest('hex');
     const headers = {};
-    if (typeof it.name === 'string') headers['rookery-file-name'] = encodeURIComponent(it.name);
+    if (typeof it.name === 'string') headers['waystone-file-name'] = encodeURIComponent(it.name);
     if (typeof it.type === 'string') headers['content-type'] = it.type;
     const up = await runOp(call.app, opNamed('uploadFile'), { ...input(call, { params: { sha }, body: bytes }), headers }, { person: call.person });
     const { contentBase64, ...rest } = it;
@@ -235,7 +235,7 @@ async function attachmentsOf(call, args) {
 }
 
 async function post(call, args) {
-  const board = boardArg(args, 'rookery_post');
+  const board = boardArg(args, 'waystone_post');
   const reply = given(args.re);
   const name = reply ? 'replyMessage' : 'postMessage';
   const params = reply ? { board, id: strArg(args.re, 're') } : { board };
@@ -248,7 +248,7 @@ async function post(call, args) {
 }
 
 async function card(call, args) {
-  const board = boardArg(args, 'rookery_card');
+  const board = boardArg(args, 'waystone_card');
   const body = pick(args, CARD_KEYS);
   if (Array.isArray(args.proof) && args.proof.some((p) => isObject(p) && p.contentBase64 !== undefined)) {
     await preflight(call, 'writeCard', { params: { board }, body });
@@ -270,15 +270,15 @@ async function stubRead(call, ref, pageQuery) {
 
 async function read(call, args) {
   if (given(args.id)) {
-    const ref = refArg(call, args, 'rookery_read');
+    const ref = refArg(call, args, 'waystone_read');
     const { store } = call.app;
     // R-BOUND-3: after gives the page that follows, as on GET .../messages/{id}.
     const pageQuery = query([['after', strArg(args.after, 'after')]]);
     if (boardRow(store, ref.board) && !permissionsOf(store, ref.board, call.person).read) return stubRead(call, ref, pageQuery);
     return run(call, 'readThread', { params: { board: ref.board, id: ref.raw }, query: pageQuery });
   }
-  const board = boardArg(args, 'rookery_read');
-  if (!given(args.channel)) usage('rookery_read needs channel or id', 'pass channel to read its threads, or id to read one thread');
+  const board = boardArg(args, 'waystone_read');
+  if (!given(args.channel)) usage('waystone_read needs channel or id', 'pass channel to read its threads, or id to read one thread');
   let labels = [];
   if (given(args.label)) {
     if (!isObject(args.label) || !Object.values(args.label).every((v) => typeof v === 'string')) usage('label must be an object of key to value');
@@ -308,8 +308,8 @@ function inbox(call, args) {
 }
 
 function resolve(call, args) {
-  if (!given(args.id)) usage('rookery_resolve needs: id', 'pass id');
-  const ref = refArg(call, args, 'rookery_resolve');
+  if (!given(args.id)) usage('waystone_resolve needs: id', 'pass id');
+  const ref = refArg(call, args, 'waystone_resolve');
   // A link notice is named by its link ID, and closed by its own sync route (R-INBOX-10).
   if (LINK_ID_RE.test(ref.id)) {
     return run(call, 'resolveLinkNotice', { params: { board: ref.board, linkId: ref.id }, body: pick(args, ['answer', 'dismiss', 'note']), key: args.idempotencyKey });
@@ -327,14 +327,14 @@ const CREATE_KEYS = ['channel', 'text', 'root', 'needs', 'for', 'labels', 'claim
 
 async function tasks(call, args) {
   const op = args.op;
-  if (!TASK_OPS.includes(op)) usage(`rookery_tasks needs op: ${TASK_OPS.join(', ')}`, 'pass op');
+  if (!TASK_OPS.includes(op)) usage(`waystone_tasks needs op: ${TASK_OPS.join(', ')}`, 'pass op');
   // R-SHARE-16: finish names reason too when its outcome is failed.
   const names = op === 'create' ? (given(args.root) ? [] : ['channel', 'text'])
     : op === 'claim' && given(args.ready) ? []
       : op === 'finish' && args.outcome === 'failed' ? ['id', 'outcome', 'reason'] : NEEDS[op] ?? [];
   const missing = names.filter((n) => !given(args[n]) || args[n] === '' || (Array.isArray(args[n]) && !args[n].length));
-  if (missing.length) usage(`rookery_tasks op=${op} needs: ${missing.join(', ')}`, `pass ${missing.join(', ')}`);
-  const board = boardArg(args, 'rookery_tasks');
+  if (missing.length) usage(`waystone_tasks op=${op} needs: ${missing.join(', ')}`, `pass ${missing.join(', ')}`);
+  const board = boardArg(args, 'waystone_tasks');
   const creds = pick(args, ['epoch', 'token']);
   const key = args.idempotencyKey;
   if (op === 'create') {
@@ -402,7 +402,7 @@ async function brief(call, args) {
       if (!state) continue;
       open.push({ id: t.ref, board, channel: t.message.channel, state, text: firstLine(t.message.text, 100), by: t.task.claim?.by ?? t.task.owner });
     }
-    if (listed.more) warnings.push(`more than ${app.state.limits.maxPageSize} open or waiting tasks on ${board}: list them with rookery_tasks op=list`);
+    if (listed.more) warnings.push(`more than ${app.state.limits.maxPageSize} open or waiting tasks on ${board}: list them with waystone_tasks op=list`);
     if (repo !== null) cards = briefCards(call, board, repo, warnings);
   }
   open = open.filter(Boolean);
@@ -421,7 +421,7 @@ function briefCards(call, board, repo, warnings) {
       `SELECT m.* FROM (SELECT l.msg FROM message_labels l WHERE l.kv = (SELECT id FROM label_values WHERE key = 'repo' AND value = ?) ORDER BY l.msg DESC LIMIT ?) c
        JOIN messages m ON m.seq = c.msg
        WHERE m.board = ? AND m.deleted = 0 AND m.re IS NULL
-         AND EXISTS (SELECT 1 FROM message_labels k WHERE k.msg = m.seq AND k.kv = (SELECT id FROM label_values WHERE key = 'rookery.card' AND value = 'handoff'))
+         AND EXISTS (SELECT 1 FROM message_labels k WHERE k.msg = m.seq AND k.kv = (SELECT id FROM label_values WHERE key = 'waystone.card' AND value = 'handoff'))
        ORDER BY m.seq DESC LIMIT ?`,
       repo, BRIEF_CARD_SCAN, board, BRIEF_CARDS,
     );
@@ -429,18 +429,18 @@ function briefCards(call, board, repo, warnings) {
       warnings.push(`cards older than the newest ${BRIEF_CARD_SCAN} messages with repo=${repo} are not listed`);
     }
     return rows.map((m) => {
-      const data = JSON.parse(m.blocks).find((b) => b.schema === 'rookery-handoff')?.data ?? {};
+      const data = JSON.parse(m.blocks).find((b) => b.schema === 'waystone-handoff')?.data ?? {};
       return {
-        id: qualify(call.app, board, m.id), board, channel: m.channel, status: data.status ?? labelOf(store, m.seq, 'rookery.status'),
+        id: qualify(call.app, board, m.id), board, channel: m.channel, status: data.status ?? labelOf(store, m.seq, 'waystone.status'),
         next: data.next ?? null, proofKinds: [...new Set((data.proof ?? []).map((p) => p.kind))].sort(), createdAt: iso(Number(m.created_at)),
       };
     });
   });
 }
 
-const RUN = { rookery_brief: brief, rookery_inbox: inbox, rookery_resolve: resolve, rookery_card: card, rookery_post: post, rookery_read: read, rookery_tasks: tasks, rookery_events: events };
+const RUN = { waystone_brief: brief, waystone_inbox: inbox, waystone_resolve: resolve, waystone_card: card, waystone_post: post, waystone_read: read, waystone_tasks: tasks, waystone_events: events };
 
-// R-MCP-5: one tool call as a tool result. Undeclared arguments are dropped first (R-MCP-8). A rookery error is an
+// R-MCP-5: one tool call as a tool result. Undeclared arguments are dropped first (R-MCP-8). A waystone error is an
 // isError result with "<reason>: <message>" and a hint line; a success holds the sync API's JSON.
 export async function callTool(base, name, rawArgs, header) {
   const tool = TOOLS.get(name);

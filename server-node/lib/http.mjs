@@ -1,14 +1,14 @@
 // http.mjs — the request pipeline: steps 1 to 4 of the error precedence (R-PREC-1), then ops.mjs for the rest.
 //
 //   GET /meta     exempt from the version check and from authentication (R-VER-5)
-//   1 version     Rookery-Contract (R-VER-3); on /mcp only when the header is present (R-VER-11)
+//   1 version     Waystone-Contract (R-VER-3); on /mcp only when the header is present (R-VER-11)
 //   2 auth        the bearer token (R-AUTH-1); the test control token works only under /test/ in test mode
 //                 (R-TEST-3, R-TEST-11), and a person's token never works there
 //   3 route       an unknown path, or a /test/ path on a server not in test mode, is 404 route_not_found (R-TEST-2)
 //   4 transport   a body over the limit is 413 request_too_large (proof_too_large on PUT /files); a long-poll over the person's limit of open waits
 //                 is 429 rate_limited with Retry-After (R2-2)
 //
-// Every response carries Rookery-Contract-Supported (R-VER-1), and every response to an accepted version inside the
+// Every response carries Waystone-Contract-Supported (R-VER-1), and every response to an accepted version inside the
 // deprecation window carries Deprecation, Link and Sunset (R-VER-8). Both use the range in force when the response is
 // sent, so a reset answers under the range it sets (R-TEST-4).
 import { matchBudget } from '../../client/lib/iregexp.mjs';
@@ -114,7 +114,7 @@ export function createHandler(app, routes) {
 
   // body is a JSON value, or raw bytes (a Buffer) for GET /files.
   function send(res, version, status, body, headers = {}) {
-    const h = { 'Content-Type': 'application/json', 'Rookery-Contract-Supported': supportedHeader(state.range), ...headers };
+    const h = { 'Content-Type': 'application/json', 'Waystone-Contract-Supported': supportedHeader(state.range), ...headers };
     if (version) Object.assign(h, deprecationHeaders(version, state.range, `${app.config.basePath}/meta`));
     if (!res.headersSent) {
       res.writeHead(status, h);
@@ -147,7 +147,7 @@ export function createHandler(app, routes) {
         return send(res, null, 200, metaOf(app));
       }
       // Step 1: the version, before anything else.
-      const header = req.headers['rookery-contract'];
+      const header = req.headers['waystone-contract'];
       if (path === '/mcp') {
         // R-VER-11: on /mcp only when the header is present, and a refusal is a JSON-RPC error.
         try {
@@ -182,10 +182,10 @@ export function createHandler(app, routes) {
         query: url.searchParams,
         body,
         headers: req.headers,
-        agent: req.headers['rookery-agent'],
+        agent: req.headers['waystone-agent'],
         idempotencyKey: req.headers['idempotency-key'],
         signal: closed.signal,
-        // An MCP call that may wait counts against the same limit of open long-polls (tools.mjs, rookery_events).
+        // An MCP call that may wait counts against the same limit of open long-polls (tools.mjs, waystone_events).
         hold: identity.person ? () => holdWait(identity.person) : null,
       }, identity);
       send(res, version, out.status, out.raw ?? out.body, out.headers);

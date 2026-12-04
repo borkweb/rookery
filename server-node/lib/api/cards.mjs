@@ -110,7 +110,7 @@ function cardArgs(ctx, b) {
   };
 }
 
-// The rookery-handoff@1 data (handoff-block.schema.json), with the proof as stored.
+// The waystone-handoff@1 data (handoff-block.schema.json), with the proof as stored.
 function blockData(a, items) {
   const d = { asked: a.asked, did: a.did, status: a.status };
   if (a.proof.length) d.proof = items;
@@ -134,7 +134,7 @@ function writeCard(ctx, a) {
   // R-CARD-7: every link target is found before anything is written, so a bad one refuses the whole card.
   const targets = a.links.map((ref) => refTarget(ctx, ref));
   const p = prepareProof(ctx, a.proof, { order: 'card', done: a.status === 'done', requireVerified: false, machine: a.machine });
-  const block = { schema: 'rookery-handoff', version: 1, data: blockData(a, p.items) };
+  const block = { schema: 'waystone-handoff', version: 1, data: blockData(a, p.items) };
   const text = cardText(a);
   if (old) {
     const out = updateSourceCard(ctx, old, a, block, text, cardAttachments(ctx, a, p));
@@ -151,13 +151,13 @@ function writeCard(ctx, a) {
   if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
   const atts = cardAttachments(ctx, a, p);
   const labels = { ...a.labels };
-  setKey(labels, 'rookery.card', 'handoff');
-  setKey(labels, 'rookery.status', a.status);
-  if (a.ask) setKey(labels, 'rookery.inbox', 'open');
+  setKey(labels, 'waystone.card', 'handoff');
+  setKey(labels, 'waystone.status', a.status);
+  if (a.ask) setKey(labels, 'waystone.inbox', 'open');
   if (a.repo !== undefined) setKey(labels, 'repo', a.repo);
-  if (a.forPerson) setKey(labels, 'rookery.for', a.forPerson);
-  if (a.key) { setKey(labels, 'rookery.source', a.key.source); setKey(labels, 'rookery.source-ref', a.key.ref); }
-  if (p.origin) setKey(labels, 'rookery.origin', p.origin);
+  if (a.forPerson) setKey(labels, 'waystone.for', a.forPerson);
+  if (a.key) { setKey(labels, 'waystone.source', a.key.source); setKey(labels, 'waystone.source-ref', a.key.ref); }
+  if (p.origin) setKey(labels, 'waystone.origin', p.origin);
   const row = insertMessage(ctx, { id: a.id, channel: a.channel, text, labels, blocks: [block], attachments: atts });
   if (a.ask) ctx.store.run('UPDATE messages SET inbox_for = ? WHERE id = ?', a.forPerson ?? ctx.person, row.id);
   if (a.key) ctx.store.run('INSERT INTO source_cards (board, source, ref, id) VALUES (?, ?, ?, ?)', ctx.board, a.key.source, a.key.ref, row.id);
@@ -189,21 +189,21 @@ function cardAttachments(ctx, a, p) {
 }
 
 // R-SOURCE-2: the same content changes nothing; other content replaces the block, the text and the attachments, and
-// sets rookery.status and rookery.inbox, in one step with one message.edited. The attachments and their file
+// sets waystone.status and waystone.inbox, in one step with one message.edited. The attachments and their file
 // references come from the update as they would on a new card, so the card attaches the files its proof names.
 function updateSourceCard(ctx, old, a, block, text, atts) {
   const labels = old.labels;
-  const was = labels['rookery.inbox'];
+  const was = labels['waystone.inbox'];
   // From the new content, as R-CARD-1 sets it: open with an ask, else none, whatever the card had before.
   const inbox = a.ask ? 'open' : undefined;
   const same = JSON.stringify(JSON.parse(old.blocks)) === JSON.stringify([block]) && JSON.stringify(JSON.parse(old.attachments)) === JSON.stringify(atts)
-    && old.text === text && labels['rookery.status'] === a.status && was === inbox;
+    && old.text === text && labels['waystone.status'] === a.status && was === inbox;
   // created: so a key replay of an update replays it as a create's replay does (R-IDEM-2), with this cursor.
   if (same) return { status: 200, body: { ref: qualify(ctx, ctx.board, old.id), message: messageOf(old), cursor: cursorOf(ctx.store.head()), replayed: true }, created: { objectId: old.id, cursor: ctx.store.head() } };
-  labels['rookery.status'] = a.status;
-  if (inbox === undefined) delete labels['rookery.inbox'];
-  else labels['rookery.inbox'] = inbox;
-  const forPerson = labels['rookery.for'] ?? personOf(old.by);
+  labels['waystone.status'] = a.status;
+  if (inbox === undefined) delete labels['waystone.inbox'];
+  else labels['waystone.inbox'] = inbox;
+  const forPerson = labels['waystone.for'] ?? personOf(old.by);
   replaceLabels(ctx.store, old.seq, labels);
   ctx.store.run('UPDATE messages SET text = ?, text_fold = ?, blocks = ?, attachments = ?, revision = revision + 1, inbox_for = ? WHERE id = ?', text, simpleFold(text), JSON.stringify([block]), JSON.stringify(atts), inbox === 'open' ? forPerson : null, old.id);
   dropFileRefs(ctx, old.id);
@@ -213,11 +213,11 @@ function updateSourceCard(ctx, old, a, block, text, atts) {
   return { status: 200, body: { ref: qualify(ctx, ctx.board, next.id), message: messageOf(next), cursor: cursorOf(pos) }, created: { objectId: next.id, cursor: pos } };
 }
 
-// Closes a card: rookery.inbox=done, and rookery.choice when the answer is an option label; one labels.changed.
+// Closes a card: waystone.inbox=done, and waystone.choice when the answer is an option label; one labels.changed.
 function closeCard(ctx, row, answer) {
-  const set = { 'rookery.inbox': 'done' };
+  const set = { 'waystone.inbox': 'done' };
   const options = JSON.parse(row.blocks)[0]?.data?.ask?.options ?? [];
-  if (answer !== null && options.some((o) => o.label === answer)) set['rookery.choice'] = answer;
+  if (answer !== null && options.some((o) => o.label === answer)) set['waystone.choice'] = answer;
   setLabels(ctx.store, row.seq, set);
   ctx.store.run('UPDATE messages SET inbox_for = NULL WHERE id = ?', row.id);
   const next = messageRow(ctx.store, row.id);
@@ -233,7 +233,7 @@ function replyTo(ctx, row, text) {
 }
 
 // Who an item waits on (R-INBOX-2).
-const cardFor = (row) => row.labels['rookery.for'] ?? personOf(row.by);
+const cardFor = (row) => row.labels['waystone.for'] ?? personOf(row.by);
 
 function resolveItem(ctx, a) {
   const row = a.id ? visibleRow(ctx, a.id) : null;
@@ -241,10 +241,10 @@ function resolveItem(ctx, a) {
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted message takes no writes');
   const labels = row.labels;
-  if (Object.hasOwn(labels, 'rookery.source')) fail('source_card', `${row.id} is a source card of ${labels['rookery.source']}`, 'answer it in its source tool, which closes the card');
+  if (Object.hasOwn(labels, 'waystone.source')) fail('source_card', `${row.id} is a source card of ${labels['waystone.source']}`, 'answer it in its source tool, which closes the card');
   const t = row.re ? null : taskRow(ctx.store, row.id);
   const isTask = t && t.state === 'blocked' && t.block_kind === 'person';
-  if (labels['rookery.inbox'] !== 'open' && !isTask) fail('invalid_card', `${row.id} waits on nobody`, 'resolve an open card or a task blocked on a person');
+  if (labels['waystone.inbox'] !== 'open' && !isTask) fail('invalid_card', `${row.id} waits on nobody`, 'resolve an open card or a task blocked on a person');
   const forPerson = isTask ? personOf(t.owner) : cardFor(row);
   const perms = permissionsOf(ctx.store, ctx.board, ctx.person);
   if (forPerson !== ctx.person && !perms.resolve) fail('forbidden', `${row.id} waits on ${forPerson}`, 'only the person it waits on, or a person with resolve on the board, resolves it');
@@ -271,7 +271,7 @@ function closeSourceCard(ctx, a) {
   if (!row) fail('message_not_found', `no source card ${a.key.source}:${a.key.ref} on ${ctx.board}`, 'check source and sourceRef');
   if (row.deleted) fail('message_deleted', `${row.id} is deleted`, 'a deleted card takes no writes');
   if (row.by !== ctx.actor) fail('message_not_owned', `${row.id} was written by ${row.by}`, 'only the card\'s source actor closes it');
-  if (labelOf(ctx.store, row.seq, 'rookery.inbox') === 'done') return { status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(ctx.store.head()), replayed: true } };
+  if (labelOf(ctx.store, row.seq, 'waystone.inbox') === 'done') return { status: 200, body: { ref: qualify(ctx, ctx.board, row.id), message: messageOf(row), cursor: cursorOf(ctx.store.head()), replayed: true } };
   const text = a.answer ?? a.note;
   if (text) replyTo(ctx, row, text);
   const next = closeCard(ctx, row, a.answer ?? null);
@@ -347,7 +347,7 @@ function cardItem(ctx, m, labels) {
   const ask = JSON.parse(m.blocks)[0]?.data?.ask ?? {};
   return {
     id: qualify(ctx, m.board, m.id), type: 'card', board: m.board, channel: m.channel, by: m.by, for: m.inbox_for, createdAt: iso(Number(m.created_at)),
-    question: ask.question ?? '', options: ask.options ?? [], recommendation: ask.recommendation ?? null, source: labels['rookery.source'] ?? null,
+    question: ask.question ?? '', options: ask.options ?? [], recommendation: ask.recommendation ?? null, source: labels['waystone.source'] ?? null,
     text: m.text, labels,
   };
 }

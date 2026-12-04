@@ -1,5 +1,5 @@
 // test_ui_origin.mjs — the proof of R-UI-C10: the built web UI calls only its own origin. It reads every file of the
-// committed bundle in client/ui/ with plain node, so it needs no ui/node_modules, and it checks the CSP that rookery ui
+// committed bundle in client/ui/ with plain node, so it needs no ui/node_modules, and it checks the CSP that waystone ui
 // sends with the page, which enforces the same rule in the browser.
 //
 // The check looks at request sinks, not at every URL in the files. A sink is a place where the page asks the browser to
@@ -150,7 +150,7 @@ test('the built web UI names no other origin in a request: fetch, XMLHttpRequest
   assert.ok(of(join('assets', 'app.css')).some((s) => s.sink === 'CSS url()' && s.url.startsWith('/assets/')), 'app.css loads its fonts with url()');
 });
 
-test('rookery ui sends the page with a CSP that limits its requests to its own origin (R-UI-C10)', async () => {
+test('waystone ui sends the page with a CSP that limits its requests to its own origin (R-UI-C10)', async () => {
   const page = await uiRequest(ui, { path: '/', token: null, contract: null });
   assert.equal(page.status, 200);
   const csp = page.headers['content-security-policy'];

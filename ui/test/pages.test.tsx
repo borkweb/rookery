@@ -12,7 +12,7 @@ const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, n)).toISOString()
 const id = (ch: string, n: number) => `msg_${ch.slice(0, 4)}${String(n).padStart(4, '0')}`;
 // 45 roots in busy (seconds 100..144) and 1 older root in quiet (second 5); busy root 3 is an open card.
 const ROOTS = [
-  ...Array.from({ length: 45 }, (_, i) => msg(id('busy', i), { channel: 'busy', text: `busy ${i}`, createdAt: at(100 + i), labels: i === 3 ? { 'rookery.card': 'handoff', 'rookery.inbox': 'open' } : {} })),
+  ...Array.from({ length: 45 }, (_, i) => msg(id('busy', i), { channel: 'busy', text: `busy ${i}`, createdAt: at(100 + i), labels: i === 3 ? { 'waystone.card': 'handoff', 'waystone.inbox': 'open' } : {} })),
   msg(id('quiet', 0), { channel: 'quiet', text: 'quiet 0', createdAt: at(5) }),
 ];
 
@@ -57,10 +57,10 @@ it('asks the server for cards by label, and lists the open cards that the tile c
   const sent = serve();
   const { rerender } = render(<BoardScreen route={route({ view: 'cards' })} />);
   expect(await screen.findByText('busy 3')).toBeTruthy();
-  expect(sent.filter((r) => r.path === '/boards/general/threads').every((r) => r.query.getAll('label').join() === 'rookery.card=handoff')).toBe(true);
+  expect(sent.filter((r) => r.path === '/boards/general/threads').every((r) => r.query.getAll('label').join() === 'waystone.card=handoff')).toBe(true);
   rerender(<BoardScreen route={route({ view: 'cards', state: 'open' })} />);
   expect(await screen.findByText('busy 3')).toBeTruthy();
-  expect(sent.filter((r) => r.path === '/boards/general/threads').at(-1)!.query.getAll('label')).toEqual(['rookery.inbox=open']);
+  expect(sent.filter((r) => r.path === '/boards/general/threads').at(-1)!.query.getAll('label')).toEqual(['waystone.inbox=open']);
   expect(screen.getByRole('link', { name: /Open cards/ }).getAttribute('aria-current')).toBe('true');
 });
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/fixture.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/fixture.schema.json",
   "title": "Golden fixture",
   "description": "A recorded exchange: one or more steps of request and response. The conformance suite replays the steps in order and compares each response with the recorded one, except at the paths marked variable. A captured value replaces every occurrence of the same recorded literal in the rest of its own response and in every later step (spec/README.md, 'Golden fixtures').",
   "type": "object",

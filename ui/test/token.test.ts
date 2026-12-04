@@ -44,7 +44,7 @@ describe('takeLaunch', () => {
   it('never stores the token in localStorage, sessionStorage or a cookie', () => {
     history.replaceState(null, '', `/#token=${TOKEN}`);
     takeLaunch(window);
-    localStorage.setItem('rookery.theme', 'dark');
+    localStorage.setItem('waystone.theme', 'dark');
     expect(everythingStored()).not.toContain(TOKEN);
   });
 
@@ -75,10 +75,10 @@ describe('api', () => {
     await api('/boards');
     await api('/boards/general/tasks/msg_00000000/release', { method: 'POST', body: {}, agent: 'claude:1a2b3c4d' });
     expect(calls[0].url).toBe('/boards');
-    expect(calls[0].init.headers).toMatchObject({ 'Rookery-UI-Token': TOKEN, 'Rookery-Contract': CONTRACT });
-    expect(calls[0].init.headers).not.toHaveProperty('Rookery-Agent');
+    expect(calls[0].init.headers).toMatchObject({ 'Waystone-UI-Token': TOKEN, 'Waystone-Contract': CONTRACT });
+    expect(calls[0].init.headers).not.toHaveProperty('Waystone-Agent');
     expect(calls[1].init.method).toBe('POST');
-    expect(calls[1].init.headers).toMatchObject({ 'Rookery-UI-Token': TOKEN, 'Rookery-Contract': CONTRACT, 'Rookery-Agent': 'claude:1a2b3c4d', 'Content-Type': 'application/json' });
+    expect(calls[1].init.headers).toMatchObject({ 'Waystone-UI-Token': TOKEN, 'Waystone-Contract': CONTRACT, 'Waystone-Agent': 'claude:1a2b3c4d', 'Content-Type': 'application/json' });
     expect(calls[1].init.credentials).toBe('omit');
   });
 });
@@ -104,7 +104,7 @@ describe('a later fragment', () => {
 });
 
 describe('unlock', () => {
-  it('forgets a read_only refusal, since the server may have started again without ROOKERY_READONLY', async () => {
+  it('forgets a read_only refusal, since the server may have started again without WAYSTONE_READONLY', async () => {
     const { isReadOnly, unlock } = await import('../src/api');
     history.replaceState(null, '', `/#token=${TOKEN}`);
     takeLaunch(window);

@@ -103,7 +103,7 @@ test('W2-2 C44 R-ROUTE-C10 a URL change snapshots again', async () => {
     // The second store's inbox fails, so only the URL change can drop the first store's items.
     g.answer = (e) => (isPath(e, /^\/inbox$/) ? { status: 500, body: errorBody('internal') } : null);
     const fresh = g.post(WEB, { text: 'from the second store' }).id;
-    writeRouting(b, { servers: { example: { url: g.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: WEB }] });
+    writeRouting(b, { servers: { example: { url: g.url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: WEB }] });
     await cli(b, ['sync'], {}, r);
     assert.strictEqual(g.snapshots(WEB).length, 1, 'the board is read again from the new URL');
     assert.deepStrictEqual(copyIds(b), [fresh], 'no message of the first store is left');
@@ -128,7 +128,7 @@ test('W2-2 C45 R-SYNC-C1 a token change drops the copy', async () => {
     const bobOnOps = (e) => e.headers.authorization === `Bearer ${BOB}` && (f.query(e).get('boards') === 'ops' || /^\/boards\/ops\//.test(e.path));
     f.answer = (e) => (bobOnOps(e) ? { status: 403, body: errorBody('forbidden') } : null);
     f.clear();
-    await cli(b, ['sync'], { ROOKERY_TOKEN: BOB }, r);
+    await cli(b, ['sync'], { WAYSTONE_TOKEN: BOB }, r);
     assert.strictEqual(f.snapshots(WEB).length, 1, 'every board is read again');
     assert.deepStrictEqual(copyIds(b, 'ops'), [], 'a board the new token cannot read has no rows');
     assert.deepStrictEqual(copyIds(b), [w], 'the board it can read is copied again');

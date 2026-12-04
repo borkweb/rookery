@@ -62,7 +62,7 @@ function TaskPanel({ board, task, result }: { board: string; task: Task; result:
   if (task.blockKind) rows.push(['Blocked on', <span key="b">{task.blockKind === 'person' ? 'the person' : task.blockKind}</span>]);
   if (task.reason) rows.push(['Reason', <span key="r">{task.reason}</span>]);
   if (result) rows.push(['Result', <button key="res" type="button" className="link-btn mono" onClick={() => document.getElementById(result)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>{result}</button>]);
-  if (task.requireVerified) rows.push(['Proof', <span key="v">must be verified by rookery</span>]);
+  if (task.requireVerified) rows.push(['Proof', <span key="v">must be verified by waystone</span>]);
   return <dl className="facts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
@@ -185,7 +185,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
   const t = thread.data.thread;
   const cut = cutNote(thread.data);
   const m = t.message;
-  const card = m.labels['rookery.card'];
+  const card = m.labels['waystone.card'];
   const perms = permsOf(boardInfo.data, refused);
   const edit: Edit = perms.write ? { board, onDone: thread.reload } : null;
   const rootId = m.id;
@@ -196,14 +196,14 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
       <div className="page-head thread-head">
         <h1 className="sr-only">{firstLine(m.text) || (t.task ? 'Task' : card ? 'Card' : 'Thread')}</h1>
         <div className="thread-kind">
-          {t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['rookery.status']} /> : <span className="pill plain">message</span>}
+          {t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['waystone.status']} /> : <span className="pill plain">message</span>}
           <a className="repo-pill" href={href.board(board, { channel: m.channel, view: t.task ? 'tasks' : 'threads' })}>{m.channel}</a>
           <span className="mono muted small">{t.ref}</span>
         </div>
       </div>
       {notice ? <div className="notice" role="status">{notice}</div> : null}
       {cut ? <p className="read-only-note thread-cut" role="note">{cut}</p> : null}
-      {perms.readOnly ? <p className="read-only-note" role="note">This board is read-only here: rookery ui runs with ROOKERY_READONLY, so the page offers no writes.</p> : null}
+      {perms.readOnly ? <p className="read-only-note" role="note">This board is read-only here: waystone ui runs with WAYSTONE_READONLY, so the page offers no writes.</p> : null}
       <div className="thread-layout">
         <div className="thread-main">
           <MessageView m={m} root edit={edit} />

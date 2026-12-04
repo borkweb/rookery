@@ -123,7 +123,7 @@ async function batch(ctx, a) {
         params: at.params,
         query: new URLSearchParams(),
         body: o.body,
-        headers: o.machine === undefined ? {} : { 'rookery-machine': o.machine },
+        headers: o.machine === undefined ? {} : { 'waystone-machine': o.machine },
         agent: o.agent,
         idempotencyKey: o.idempotencyKey,
         signal: ctx.signal,
@@ -148,7 +148,7 @@ export const routes = [
     method: 'POST',
     path: /^\/batch$/,
     body: 'json',
-    // R-BATCH-4: the batch's own Rookery-Agent is ignored; each op names its agent.
+    // R-BATCH-4: the batch's own Waystone-Agent is ignored; each op names its agent.
     actor: false,
     args(ctx, { body: b }) {
       const most = ctx.state.limits.maxBatchOps;

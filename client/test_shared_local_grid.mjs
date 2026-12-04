@@ -8,7 +8,7 @@ import test from 'node:test';
 import { newRook, NODE, rk, rkAsync } from './testkit.mjs';
 
 const URL = ['--url', 'https://proof.example.test/1'];
-const as = (p) => ({ ROOKERY_PROFILE: p });
+const as = (p) => ({ WAYSTONE_PROFILE: p });
 const OWNER = as('tester');
 const NO_CREDS = ['--epoch', '1', '--token', '0'.repeat(32)];
 
@@ -124,7 +124,7 @@ test('L40 R-LOCAL-C4 R-SHARE-15 a watch exec child reads a blind task.result as 
   const dump = join(b.root, 'exec-dump');
   const script = join(b.root, 'exec.js');
   mkdirSync(dump);
-  writeFileSync(script, `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(dump)} + '/' + process.env.ROOKERY_EVENT_CURSOR, fs.readFileSync(0, 'utf8'));`);
+  writeFileSync(script, `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(dump)} + '/' + process.env.WAYSTONE_EVENT_CURSOR, fs.readFileSync(0, 'utf8'));`);
   mkdirSync(b.rk, { recursive: true, mode: 0o700 });
   const file = join(b.rk, 'watchers.json');
   writeFileSync(file, JSON.stringify({ watchers: [{ id: 'results', tail: 'q/', types: ['task.result', 'message.posted'], action: { type: 'exec', argv: [NODE, script] } }] }), { mode: 0o600 });
@@ -137,7 +137,7 @@ test('L40 R-LOCAL-C4 R-SHARE-15 a watch exec child reads a blind task.result as 
     const reply = (await ok(b, ['read', id], OWNER, 'the owner reads')).replies[0].id;
     tasks[kind] = { id, reply };
   }
-  const r = rk(b, ['watch', '--once', '--from-start', '--json'], { ROOKERY_WATCH_BACKOFF_MS: '0,0,0' });
+  const r = rk(b, ['watch', '--once', '--from-start', '--json'], { WAYSTONE_WATCH_BACKOFF_MS: '0,0,0' });
   assert.strictEqual(r.code, 0, r.err);
   const events = readdirSync(dump).map((f) => JSON.parse(readFileSync(join(dump, f), 'utf8')));
   const resultOf = (kind) => events.find((e) => e.type === 'task.result' && (e.message?.id ?? e.stub?.id ?? e.re) === tasks[kind].id);

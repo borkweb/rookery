@@ -1,4 +1,4 @@
-// download.ts — saving a stored file. GET /files/{sha256} needs the Rookery-Contract header (and the token under
+// download.ts — saving a stored file. GET /files/{sha256} needs the Waystone-Contract header (and the token under
 // --require-token), so a plain link cannot fetch it: the page fetches the bytes and saves them through a blob: URL. A
 // blob: URL has the page's own origin, so a stored HTML or SVG file opened from one could run script as the page. So the
 // Blob is always application/octet-stream, whatever the file's type, and it is only ever saved through a temporary

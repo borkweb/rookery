@@ -1,14 +1,14 @@
 {
-	"name": "rookery",
+	"name": "waystone",
 	"description": "A local handoff ledger for coding agents: cards with proof, tasks with claims, and an inbox of what waits on the user.",
 	"version": "0.1.0",
 	"author": {
-		"name": "rookery contributors"
+		"name": "waystone contributors"
 	},
-	"homepage": "https://github.com/borkweb/rookery",
-	"repository": "https://github.com/borkweb/rookery",
+	"homepage": "https://github.com/borkweb/waystone",
+	"repository": "https://github.com/borkweb/waystone",
 	"license": "MIT",
 	"skills": [
-		"./.agents/skills/rookery"
+		"./.agents/skills/waystone"
 	]
 }

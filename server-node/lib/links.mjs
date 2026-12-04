@@ -50,7 +50,7 @@ export function statusOf(ctx, row, { recorded = false } = {}) {
   if (row.deleted) return 'deleted';
   const t = row.re ? null : taskRow(ctx.store, row.id);
   if (t) return recorded ? t.state : stateAt(ctx.store, t, ctx.now);
-  return labelOf(ctx.store, row.seq, 'rookery.status') ?? 'message';
+  return labelOf(ctx.store, row.seq, 'waystone.status') ?? 'message';
 }
 
 // R-LINK-3, R-LINK-4: the full target for a reader of its board, else exactly the five stub keys. opts.readable caches
@@ -65,7 +65,7 @@ export function targetOf(ctx, row, person, opts = {}) {
   if (row.re && hiddenFor(ctx.store, row.id, person)) return { ...out, status: 'message', stub: true };
   const t = row.re ? null : taskRow(ctx.store, row.id);
   out.stub = false;
-  out.kind = t ? 'task' : hasLabel(ctx.store, row.seq, 'rookery.card') ? 'card' : 'message';
+  out.kind = t ? 'task' : hasLabel(ctx.store, row.seq, 'waystone.card') ? 'card' : 'message';
   if (opts.slim) return out;
   // A notice is the record of the last recorded transition (R-LINK-7), so its whole snapshot shows the stored state:
   // a time before every lapse.

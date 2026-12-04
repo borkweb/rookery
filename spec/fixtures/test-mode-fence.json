@@ -15,15 +15,15 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.4.0"
+          "Waystone-Contract": "0.4.0"
         },
         "body": {}
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/empty",
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -34,7 +34,7 @@
           ]
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -50,15 +50,15 @@
         "method": "POST",
         "path": "/no/such/path",
         "headers": {
-          "Rookery-Contract": "0.4.0"
+          "Waystone-Contract": "0.4.0"
         },
         "body": {}
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/empty",
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -69,7 +69,7 @@
           ]
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -81,7 +81,7 @@
           "/reason"
         ],
         "headers": [
-          "Rookery-Contract-Supported"
+          "Waystone-Contract-Supported"
         ]
       },
       "matchHeaders": {
@@ -94,16 +94,16 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {}
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/empty",
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -114,7 +114,7 @@
           ]
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -130,16 +130,16 @@
         "method": "POST",
         "path": "/no/such/path",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {}
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/empty",
       "response": {
         "status": 401,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "unauthenticated",
@@ -150,7 +150,7 @@
           ]
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -162,7 +162,7 @@
           "/reason"
         ],
         "headers": [
-          "Rookery-Contract-Supported"
+          "Waystone-Contract-Supported"
         ]
       },
       "matchHeaders": {
@@ -175,16 +175,16 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer probe-token-000000000001"
         },
         "body": {}
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/empty",
       "response": {
         "status": 404,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "route_not_found",
@@ -198,7 +198,7 @@
           "WWW-Authenticate"
         ]
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -211,16 +211,16 @@
         "method": "POST",
         "path": "/no/such/path",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer probe-token-000000000001"
         },
         "body": {}
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/empty",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/empty",
       "response": {
         "status": 404,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "route_not_found",
@@ -234,7 +234,7 @@
           "WWW-Authenticate"
         ]
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -246,7 +246,7 @@
           "/reason"
         ],
         "headers": [
-          "Rookery-Contract-Supported"
+          "Waystone-Contract-Supported"
         ]
       }
     }

@@ -15,10 +15,10 @@ import { createMessage } from './lib/messages.mjs';
 import { call, env, INIT, inproc, mcpSession, mkRepo, newRook, rk, uiRequest } from './testkit.mjs';
 
 const PROOF = ['--url', 'https://proof.example.test/1'];
-const as = (p, extra = {}) => ({ ROOKERY_PROFILE: p, ...extra });
-const USER = { ROOKERY_PROFILE: undefined }; // no profile and no agent marker: the actor is user
+const as = (p, extra = {}) => ({ WAYSTONE_PROFILE: p, ...extra });
+const USER = { WAYSTONE_PROFILE: undefined }; // no profile and no agent marker: the actor is user
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
-const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString() });
+const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString() });
 const reasonOf = (r) => { try { return r.errJson().reason; } catch { return null; } };
 
 function ok(r, what) {
@@ -88,18 +88,18 @@ test('L23 R2 R-SHARE-15 blind on a local board: the owner, the author and user s
   }
 });
 
-test('L23 R2 R-SHARE-15 blind over the client MCP: rookery_read, rookery_tasks and rookery_events hide by actor', async () => {
+test('L23 R2 R-SHARE-15 blind over the client MCP: waystone_read, waystone_tasks and waystone_events hide by actor', async () => {
   const b = newRook();
   const { id, reply } = blindTask(b);
   for (const [reader, sees] of READERS) {
     const [thread, list, events, own] = await mcpAs(b, reader, [
-      ['rookery_read', { id }], ['rookery_tasks', { op: 'list' }], ['rookery_events', { re: id, limit: 500 }], ['rookery_read', { id: reply.carol }],
+      ['waystone_read', { id }], ['waystone_tasks', { op: 'list' }], ['waystone_events', { re: id, limit: 500 }], ['waystone_read', { id: reply.carol }],
     ]);
-    checkView(thread.json.task, sees, `${reader} rookery_read`, reply);
-    assert.deepStrictEqual(thread.json.replies.map((m) => m.by).sort(), [...sees].sort(), `${reader}: rookery_read replies`);
-    checkView(list.json.tasks.find((t) => t.message.id === id).task, sees, `${reader} rookery_tasks list`, reply);
+    checkView(thread.json.task, sees, `${reader} waystone_read`, reply);
+    assert.deepStrictEqual(thread.json.replies.map((m) => m.by).sort(), [...sees].sort(), `${reader}: waystone_read replies`);
+    checkView(list.json.tasks.find((t) => t.message.id === id).task, sees, `${reader} waystone_tasks list`, reply);
     const carol = events.json.events.find((e) => e.type === 'message.posted' && (e.message?.id === reply.carol || e.stub?.id === reply.carol));
-    assert.strictEqual('message' in carol, sees.includes('carol'), `${reader}: rookery_events on carol's reply`);
+    assert.strictEqual('message' in carol, sees.includes('carol'), `${reader}: waystone_events on carol's reply`);
     if (sees.includes('carol')) assert.strictEqual(own.isError, false, own.text);
     else assert.ok(own.isError && own.text.startsWith('message_not_found: '), `${reader}: ${own.text}`);
   }
@@ -114,7 +114,7 @@ test('R17 R-LOCAL-C1 a read-only wait records no lapse; the same wait with write
     ok(rk(b, ['tasks', 'join', shared, '--lease', '1m', '--json'], as('carol', at(T0))), 'join');
     const count = () => ok(rk(b, ['events', '--limit', '500', '--json']), 'events').events.length;
     const before = count();
-    const extra = { ...at(T0 + 3_600_000), ...(readOnly ? { ROOKERY_READONLY: '1' } : {}) };
+    const extra = { ...at(T0 + 3_600_000), ...(readOnly ? { WAYSTONE_READONLY: '1' } : {}) };
     for (const id of [single, shared]) rk(b, ['wait', id, '--timeout', '1s', '--json'], as('dave', extra));
     const expired = ok(rk(b, ['events', '--type', 'task.expired', '--limit', '500', '--json']), 'expired').events;
     if (readOnly) {
@@ -130,7 +130,7 @@ async function manyTasks(b, n) {
   try { return Array.from({ length: n }, (_, i) => T.createTask(ctx, { channel: 'q', text: `task ${i}` }).message.id); } finally { close(); }
 }
 
-test('R20 tasks list returns the oldest 500 with more: true, over the CLI and rookery_tasks', async () => {
+test('R20 tasks list returns the oldest 500 with more: true, over the CLI and waystone_tasks', async () => {
   const b = newRook();
   const ids = await manyTasks(b, 501);
   const list = ok(rk(b, ['tasks', 'list', '--json']), 'tasks list');
@@ -139,7 +139,7 @@ test('R20 tasks list returns the oldest 500 with more: true, over the CLI and ro
   const human = rk(b, ['tasks', 'list']);
   assert.strictEqual(human.code, 0, human.err);
   assert.strictEqual(human.err.trim().split('\n').filter(Boolean).length, 1, `one stderr line says more tasks exist: ${human.err}`);
-  const [mcpList] = await mcpAs(b, 'alice', [['rookery_tasks', { op: 'list' }]]);
+  const [mcpList] = await mcpAs(b, 'alice', [['waystone_tasks', { op: 'list' }]]);
   assert.deepStrictEqual([mcpList.json.tasks.length, mcpList.json.more], [500, true]);
   const b2 = newRook();
   await manyTasks(b2, 500);
@@ -152,7 +152,7 @@ test('R20 a limit over 500 reads 500, on read and events over the CLI and the MC
   const read = ok(rk(b, ['read', 'q', '--limit', '900', '--json']), 'read');
   const events = ok(rk(b, ['events', '--limit', '900', '--json']), 'events');
   assert.deepStrictEqual([read.threads.length, events.events.length], [500, 500]);
-  const [r, e] = await mcpAs(b, 'alice', [['rookery_read', { channel: 'q', limit: 900 }], ['rookery_events', { limit: 900 }]]);
+  const [r, e] = await mcpAs(b, 'alice', [['waystone_read', { channel: 'q', limit: 900 }], ['waystone_events', { limit: 900 }]]);
   assert.deepStrictEqual([r.json.threads.length, e.json.events.length], [500, 500]);
 });
 
@@ -183,17 +183,17 @@ test('R-SHARE-7 a local shared finish reads its reason from stdin with --reason-
 test('L5 R-SHARE-2 a local shared create from a root that is already a single task returns it with notShared, on the CLI and the MCP', async () => {
   const b = newRook();
   const id = ok(rk(b, ['tasks', 'create', 'q', 'a single task', '--json'], as('alice')), 'create').message.id;
-  const line = new RegExp(`^rookery: (\\S+:)?${id} was already a single task; it is not shared$`, 'm');
+  const line = new RegExp(`^waystone: (\\S+:)?${id} was already a single task; it is not shared$`, 'm');
   const cli = rk(b, ['tasks', 'create', id, '--shared', '--json'], as('alice'));
   assert.strictEqual(cli.code, 0, cli.err);
   assert.deepStrictEqual([cli.json().notShared, cli.json().task.participation ?? 'single', cli.json().message.id], [true, 'single', id]);
   assert.match(cli.err, line, 'the CLI says so on stderr');
   const human = rk(b, ['tasks', 'create', id, '--shared'], as('alice'));
   assert.deepStrictEqual([human.code, line.test(human.err)], [0, true], `the human form says so too: ${human.err}`);
-  const [m] = await mcpAs(b, 'alice', [['rookery_tasks', { op: 'create', root: id, participation: 'shared' }]]);
+  const [m] = await mcpAs(b, 'alice', [['waystone_tasks', { op: 'create', root: id, participation: 'shared' }]]);
   assert.strictEqual(m.isError, false, m.text);
   assert.strictEqual(m.json.notShared, true, m.text);
-  assert.ok((m.json.notes ?? []).some((n) => line.test(`rookery: ${n}`) || line.test(n)), `the MCP puts the line in notes: ${JSON.stringify(m.json.notes)}`);
+  assert.ok((m.json.notes ?? []).some((n) => line.test(`waystone: ${n}`) || line.test(n)), `the MCP puts the line in notes: ${JSON.stringify(m.json.notes)}`);
   // The control: a shared root again and a new shared create say nothing.
   const fresh = rk(b, ['tasks', 'create', 'q', 'shared', '--shared', '--json'], as('alice'));
   assert.deepStrictEqual([fresh.code, 'notShared' in fresh.json(), fresh.err.includes('not shared')], [0, false, false]);
@@ -236,7 +236,7 @@ test('R18 a CLI download by an actor other than user skips a broken or empty boa
   writeFileSync(empty, '');
   const snap = () => [garbage, empty].map((f) => [f, readFileSync(f).toString('hex'), statSync(f).size]);
   const before = snap();
-  for (const [what, extra] of [['read-only', { ROOKERY_READONLY: '1' }], ['writable', {}]]) {
+  for (const [what, extra] of [['read-only', { WAYSTONE_READONLY: '1' }], ['writable', {}]]) {
     const out = join(b.root, `got-${what}`);
     const r = rk(b, ['download', file, '--out', out, '--json'], as('bob', extra));
     assert.strictEqual(r.code, 0, `${what}: ${r.out} ${r.err}`);
@@ -267,15 +267,15 @@ test('R20 ruling 20a the profile task list filters for before the 500 cap: the n
 test('L33 read-only refuses a local join, finish and shared create on the CLI and the MCP, with read_only and no event', async () => {
   const b = newRook();
   const id = ok(rk(b, ['tasks', 'create', 'q', 'shared', '--shared', '--json'], as('alice')), 'create').message.id;
-  const RO = { ROOKERY_READONLY: '1' };
+  const RO = { WAYSTONE_READONLY: '1' };
   const events = () => ok(rk(b, ['events', '--json'], as('alice')), 'events').events.length;
   const before = events();
   for (const [args, who] of [[['tasks', 'join', id], 'bob'], [['tasks', 'finish', id, '--outcome', 'failed', '--reason', 'no'], 'alice'], [['tasks', 'create', 'q', 'another', '--shared'], 'alice']]) {
     const r = rk(b, [...args, '--json'], as(who, RO));
     assert.deepStrictEqual([r.code !== 0, reasonOf(r)], [true, 'read_only'], `${args.join(' ')}: ${r.err}`);
   }
-  const s = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'join', id }), call(3, 'rookery_tasks', { op: 'finish', id, outcome: 'failed', reason: 'no' }),
-    call(4, 'rookery_tasks', { op: 'create', channel: 'q', text: 'another', participation: 'shared' })], as('alice', RO));
+  const s = await mcpSession(b, [INIT(), call(2, 'waystone_tasks', { op: 'join', id }), call(3, 'waystone_tasks', { op: 'finish', id, outcome: 'failed', reason: 'no' }),
+    call(4, 'waystone_tasks', { op: 'create', channel: 'q', text: 'another', participation: 'shared' })], as('alice', RO));
   for (const n of [2, 3, 4]) {
     const x = s.replies.find((y) => y?.id === n);
     assert.deepStrictEqual([x?.result?.isError, x?.result?.content[0].text.split(':')[0]], [true, 'read_only'], `call ${n}: ${JSON.stringify(x)}`);

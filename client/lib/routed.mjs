@@ -11,7 +11,7 @@ import { copyView, serverInboxItems } from './copy.mjs';
 import { BLOCKING, claimOpOf, dropOp, enqueue, findOp, heldClaim, listOps, openServerStore, proposerOf, reconcileStores, retryOp, sendOutbox, serversView } from './outbox.mjs';
 import { pullServer } from './pull.mjs';
 import { loadRouting, routeCheckout, SERVER_NAME_RE } from './routing.mjs';
-import { clock, rookeryHome } from './store.mjs';
+import { clock, waystoneHome } from './store.mjs';
 import { charCount, checkChannel, checkIdemKey, checkLabels, checkText, cut, jparse, newId, parseSchemaRef } from './util.mjs';
 import { cardOpts, int, kv, lease, readText, textOf } from './verbs.mjs';
 
@@ -60,7 +60,7 @@ const agentOf = (actor) => (actor === 'user' ? undefined : actor);
 const clientKey = () => `rk-${randomBytes(12).toString('hex')}`;
 // A note the CLI writes to stderr. The MCP server collects it into the tool result instead (B17): its stdout is the
 // JSON-RPC channel, and a note on stderr reaches no one.
-const note = (c, text) => { if (Array.isArray(c.notes)) c.notes.push(text); else process.stderr.write(`rookery: ${text}\n`); };
+const note = (c, text) => { if (Array.isArray(c.notes)) c.notes.push(text); else process.stderr.write(`waystone: ${text}\n`); };
 const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 // ---- shared tasks (wave 4, R-SHARE) ---------------------------------------------------------------------------
@@ -124,7 +124,7 @@ function checkFinish(o) {
 function parseExplicit(value, config) {
   const m = /^([a-z0-9][a-z0-9._-]{0,63}):([a-z0-9][a-z0-9._-]{0,63})$/.exec(String(value));
   if (!m) usage(`--board takes <server>:<board>, not ${JSON.stringify(cut(String(value), 80))}`, 'for a local board use --name <board>');
-  if (!config?.valid || !config.servers.has(m[1])) usage(`--board names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <ROOKERY_HOME>/routing.json');
+  if (!config?.valid || !config.servers.has(m[1])) usage(`--board names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <WAYSTONE_HOME>/routing.json');
   return { server: m[1], board: m[2] };
 }
 
@@ -166,7 +166,7 @@ function routeCreate(c, config, { label }) {
 function routeTarget(ref, config) {
   const m = QUALIFIED_RE.exec(String(ref ?? ''));
   if (!m) return null;
-  if (!config?.valid || !config.servers.has(m[1])) usage(`${m[1]}:${m[2]}:${m[3]} names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <ROOKERY_HOME>/routing.json');
+  if (!config?.valid || !config.servers.has(m[1])) usage(`${m[1]}:${m[2]}:${m[3]} names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <WAYSTONE_HOME>/routing.json');
   return { server: m[1], board: m[2], basis: 'target', remoteKey: null, target: m[3] };
 }
 
@@ -465,7 +465,7 @@ async function sendWrite(c, config, plan) {
       const why = storeReason(e);
       if (!why) throw e;
       const out = committedResult(plan, ids, why);
-      if (!c.mcp) process.stderr.write(`rookery: ${out.result.op}: ${out.result.detail}\n`);
+      if (!c.mcp) process.stderr.write(`waystone: ${out.result.op}: ${out.result.detail}\n`);
       return out;
     }
   };
@@ -480,7 +480,7 @@ function committedResult(plan, ids, why) {
   const id = op.proposes ?? op.target ?? plan.id ?? null;
   const result = {
     ref: id ? `${server}:${board}:${id}` : null, where: `${server}:${board}`, state: 'queued', op: ids[0], reason: null,
-    detail: `the op is in the outbox, but its state could not be read after the commit (${why}); rookery sync sends it, and rookery outbox shows it`,
+    detail: `the op is in the outbox, but its state could not be read after the commit (${why}); waystone sync sends it, and waystone outbox shows it`,
   };
   if (ids.length > 1) result.ops = ids;
   return { result, exit: 0 };
@@ -488,7 +488,7 @@ function committedResult(plan, ids, why) {
 
 // The ops are committed, with their keys, before any request (R-SYNC-C2).
 function enqueueWrite(c, config, plan) {
-  const home = rookeryHome(c.env);
+  const home = waystoneHome(c.env);
   const { server, board } = plan.route;
   reconcileStores(home, config);
   const agent = agentOf(c.actor.actor);
@@ -521,7 +521,7 @@ function enqueueWrite(c, config, plan) {
 }
 
 async function finishWrite(c, plan, ids, deadline) {
-  const home = rookeryHome(c.env);
+  const home = waystoneHome(c.env);
   const { server, board } = plan.route;
   // The MCP server (R10, R13): one deadline for the write, and no token mark from a process that may not see the variable.
   const sink = c.mcp ? c.mcp.outcomesOf(server) : null;
@@ -581,7 +581,7 @@ function writeResult({ home, server, board, ids, entry, plan }) {
 function defaultDetail(server, reason) {
   if (!reason) return null;
   if (reason === 'unreachable' || reason === 'backoff') return `${server} did not answer`;
-  if (reason === 'locked') return `another rookery process is sending to ${server}`;
+  if (reason === 'locked') return `another waystone process is sending to ${server}`;
   if (reason === 'dependency') return 'it waits on an earlier op in the outbox';
   return null;
 }
@@ -591,9 +591,9 @@ export const writeLine = (r) => `${r.ref ?? '-'} → ${r.where} (${r.state}${r.r
 // ---- sync and outbox ------------------------------------------------------------------------------------------
 
 export async function runSync(c) {
-  const home = rookeryHome(c.env);
+  const home = waystoneHome(c.env);
   const config = loadRouting(c.env);
-  if (config && !config.valid) process.stderr.write(`rookery: routing stays local: the routing config is not valid: ${config.error}\n`);
+  if (config && !config.valid) process.stderr.write(`waystone: routing stays local: the routing config is not valid: ${config.error}\n`);
   const names = config?.valid ? [...config.servers.keys()] : [];
   if (c.o.server !== undefined && !names.includes(c.o.server)) usage(`no server named ${JSON.stringify(cut(String(c.o.server), 64))} in a valid routing config`);
   reconcileStores(home, config);
@@ -610,7 +610,7 @@ export async function runSync(c) {
     } catch (e) {
       s.pulled = { boards: [], inbox: 'unreadable' };
       const why = storeReason(e) ?? (typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : 'internal');
-      process.stderr.write(`rookery: the local copy of ${name} could not be used (${why}); its pull was skipped\n`);
+      process.stderr.write(`waystone: the local copy of ${name} could not be used (${why}); its pull was skipped\n`);
     }
     return s;
   }));
@@ -642,15 +642,15 @@ export const syncText = (r) => (r.servers.length ? r.servers.map((s) => `${s.nam
 
 export function runOutbox(c) {
   if (c.o.server !== undefined && !SERVER_NAME_RE.test(String(c.o.server))) usage('--server takes a server name');
-  return { ops: listOps(rookeryHome(c.env), c.o.server, loadRouting(c.env)) };
+  return { ops: listOps(waystoneHome(c.env), c.o.server, loadRouting(c.env)) };
 }
 export const outboxText = (r) => (r.ops.length ? r.ops.map((o) => `${o.id} ${o.server}:${o.board} ${o.op} ${o.state}${o.reason ? `: ${o.reason}` : ''}${o.ref ? ` ${o.ref}` : ''}`).join('\n') : 'the outbox is empty');
 
 function onOp(c, fn) {
-  const home = rookeryHome(c.env);
+  const home = waystoneHome(c.env);
   reconcileStores(home, loadRouting(c.env));
   const at = findOp(home, c.pos[0], c.o.server);
-  if (!at) usage(`no op ${JSON.stringify(cut(String(c.pos[0]), 64))} waits in the outbox`, 'rookery outbox lists the ops');
+  if (!at) usage(`no op ${JSON.stringify(cut(String(c.pos[0]), 64))} waits in the outbox`, 'waystone outbox lists the ops');
   const store = openServerStore(home, at.name);
   try { return { op: fn(store) }; } finally { store.close(); }
 }
@@ -667,7 +667,7 @@ export function runDrop(c) {
 // The keys brief --json gains (brief "Output"): routing when routing.json exists, servers when it exists or a server store
 // does. Mark lines join `warnings`. Reads only: no network, no rename.
 export function routingBrief(env, cwd, warnings) {
-  const home = rookeryHome(env);
+  const home = waystoneHome(env);
   const config = loadRouting(env);
   const out = {};
   if (config) {
@@ -699,7 +699,7 @@ function withCopy(env, servers) {
 // The server items that inbox and brief add after the local ones, when routing exists (G16, the W2-1 precedent): each
 // server's copied items in the server's order. Offline.
 export function serverItems(env) {
-  const home = rookeryHome(env);
+  const home = waystoneHome(env);
   const config = loadRouting(env);
   if (!config && !serversView(home, config).length) return [];
   return serverInboxItems(env, config);
@@ -715,7 +715,7 @@ export function briefCopyLines(b, env) {
     if (s.marks.some((m) => BLOCKING.includes(m.kind))) why.push('marked');
     if (s.marks.some((m) => m.kind === 'token')) why.push('token');
     if (s.backoffUntil && s.backoffUntil > now) why.push('backoff');
-    const age = s.copy.unreadable ? 'unreadable (a newer rookery wrote it)' : s.copy.syncedAt ? `synced ${s.copy.age}` : 'not synced yet';
+    const age = s.copy.unreadable ? 'unreadable (a newer waystone wrote it)' : s.copy.syncedAt ? `synced ${s.copy.age}` : 'not synced yet';
     L.push(`copy of ${s.name}: ${age}${why.length ? `; using the copy (${why.join(', ')})` : ''}`);
   }
   return L;
@@ -739,7 +739,7 @@ export function briefRoutingText(b) {
 
 // inbox: one line for each marked server first (R-VER-C3).
 export function inboxServers(env) {
-  const home = rookeryHome(env);
+  const home = waystoneHome(env);
   const config = loadRouting(env);
   const servers = withCopy(env, serversView(home, config));
   if (!config && !servers.length) return null;

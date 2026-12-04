@@ -110,10 +110,10 @@ test('W2-2 C49 R-VER-C6 brief --json servers copy', async () => {
     for (const x of copy.boards) assert.deepStrictEqual(keys(x), ['board', 'reason', 'status', 'syncedAt']);
 
     // 60 more servers at the same URL, each routed: every one fails its name check, so the brief has 60 warnings.
-    const servers = { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } };
+    const servers = { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' } };
     const projects = [{ remotes: ['git.example.test/org/web'], server: 'example', board: WEB }];
     for (let i = 10; i < 70; i++) {
-      servers[`s${i}`] = { url: f.url, token: 'env:ROOKERY_TOKEN' };
+      servers[`s${i}`] = { url: f.url, token: 'env:WAYSTONE_TOKEN' };
       projects.push({ remotes: [`git.example.test/org/s${i}`], server: `s${i}`, board: WEB });
     }
     writeRouting(b, { servers, projects });
@@ -187,7 +187,7 @@ test('W2-2 C50 R-ROUTE-C8 inbox server items by type', async () => {
 test('W2-2 N4 R-VER-C6 the server copy age leaves out an unsynced board', async () => {
   const { b, f, r } = await box({ boards: [WEB, 'ops'] });
   try {
-    const servers = { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } };
+    const servers = { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' } };
     const web = { remotes: ['git.example.test/org/web'], server: 'example', board: WEB };
     writeRouting(b, { servers, projects: [web, { remotes: ['git.example.test/org/ops'], server: 'example', board: 'ops' }] });
     await cli(b, ['sync'], at(T0), r);

@@ -1,5 +1,5 @@
 // test_sync_ver.mjs — the client's side of versioning, against the fake server (test ruling 4): R-VER-C1 to R-VER-C5 and
-// R-VER-C7 to R-VER-C10, and R-AUTH-6 (the agent of each batch op). Time is ROOKERY_NOW, with ROOKERY_JITTER=0, and every
+// R-VER-C7 to R-VER-C10, and R-AUTH-6 (the agent of each batch op). Time is WAYSTONE_NOW, with WAYSTONE_JITTER=0, and every
 // assertion about what was sent reads the fake server's log. The CLI runs with rkAsync, because the fake server answers
 // from this process.
 import assert from 'node:assert';
@@ -9,7 +9,7 @@ import { briefJson, mkRepo, newRook, outboxOps, rk, routedRepo, serverOf, syncAs
 
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 const MIN = 60_000;
-const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString(), WAYSTONE_JITTER: '0' });
 const CARD = ['--status', 'in-progress', '--asked', 'a', '--did', 'd'];
 const marksOf = (b, r, extra = {}) => serverOf(briefJson(b, extra, r), 'example')?.marks ?? [];
 const markOf = (b, r, kind, extra) => marksOf(b, r, extra).find((m) => m.kind === kind);
@@ -37,7 +37,7 @@ test('R-VER-C1 a version refusal keeps every write for that server in its outbox
   const f = await startFake({ name: 'example' });
   const g = await startFake({ name: 'group' });
   try {
-    const r = routedRepo(b, { url: f.url, servers: { group: { url: g.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/other'], server: 'group', board: 'team-web' }] });
+    const r = routedRepo(b, { url: f.url, servers: { group: { url: g.url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/other'], server: 'group', board: 'team-web' }] });
     // The second server has a queued op, held by an op result of 503 with no transport back-off.
     const other = mkRepo(b, 'other', { origin: 'https://git.example.test/org/other.git' });
     g.opResult = () => ({ status: 503, error: errorBody('unavailable') });
@@ -65,12 +65,12 @@ test('R-VER-C2 the refusal marks the server with its range and side', async () =
     await writeAsync(b, ['post', 'c2', 'refused'], {}, r);
     const m = markOf(b, r, 'upgrade_required');
     assert.ok(m, `brief has the mark: ${JSON.stringify(marksOf(b, r))}`);
-    assert.deepStrictEqual([m.range, m.upgrade, m.hint], [{ min: '0.5.0', current: '0.6.0' }, 'client', 'update the rookery client']);
+    assert.deepStrictEqual([m.range, m.upgrade, m.hint], [{ min: '0.5.0', current: '0.6.0' }, 'client', 'update the waystone client']);
   } finally { await f.close(); }
 });
 
 test('R-VER-C3 brief and inbox show the mark with its range, side and hint', async () => {
-  for (const [upgrade, minimum, current, hint] of [['client', '0.5.0', '0.6.0', 'update the rookery client'], ['server', '0.2.0', '0.2.0', "the server's operator must update it"]]) {
+  for (const [upgrade, minimum, current, hint] of [['client', '0.5.0', '0.6.0', 'update the waystone client'], ['server', '0.2.0', '0.2.0', "the server's operator must update it"]]) {
     const { b, f, r } = await box();
     try {
       refuse(f, { upgrade, minimum, current });
@@ -128,7 +128,7 @@ test('R-VER-C4 a due check of a marked server that is down makes one meta reques
     assert.strictEqual(w.result?.reason, 'upgrade_required', w.err);
     f.metaAnswer = () => HANG;
     f.clear();
-    const down = (ms) => ({ ...at(ms), ROOKERY_NET_TIMEOUT_MS: '500' });
+    const down = (ms) => ({ ...at(ms), WAYSTONE_NET_TIMEOUT_MS: '500' });
     const first = await writeAsync(b, ['post', 'n1', 'check due'], down(T0 + 2 * MIN), r);
     assert.deepStrictEqual([first.code, first.result?.state], [0, 'queued'], first.err);
     assert.strictEqual(f.log.length, 1, 'the due check sends one GET /meta');
@@ -147,8 +147,8 @@ test('R-VER-C4 a due check runs inside a transport back-off', async () => {
     await writeAsync(b, ['post', 'f08', 'refused'], at(T0), r); // upgrade_required, next check at T0 + 1 min
     // Two failed name checks, after a change of the URL's form, start a transport back-off that lasts past T0 + 1 min.
     f.metaAnswer = () => HANG;
-    const down = (ms) => ({ ...at(ms), ROOKERY_NET_TIMEOUT_MS: '500' });
-    writeRouting(b, { servers: { example: { url: f.url.replace(/\/$/, ''), token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
+    const down = (ms) => ({ ...at(ms), WAYSTONE_NET_TIMEOUT_MS: '500' });
+    writeRouting(b, { servers: { example: { url: f.url.replace(/\/$/, ''), token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
     await writeAsync(b, ['post', 'f08', 'name check 1'], down(T0 + 10_000), r); // back-off until T0 + 40 s
     await writeAsync(b, ['post', 'f08', 'name check 2'], down(T0 + 41_000), r); // back-off until T0 + 101 s
     f.metaAnswer = null;
@@ -221,7 +221,7 @@ test('R-VER-C8 an op whose capability the server does not list stays queued and 
   } finally { await f.close(); }
 });
 
-test('R-VER-C9 a response without Rookery-Contract-Supported is a transport error, not a refusal', async () => {
+test('R-VER-C9 a response without Waystone-Contract-Supported is a transport error, not a refusal', async () => {
   const cases = [
     ['a bare 502', () => ({ status: 502, body: '<html>Bad Gateway</html>', supported: false })],
     ['a refusal body without the header', () => ({ ...refusal({ upgrade: 'client' }), supported: false })],
@@ -288,7 +288,7 @@ test('R-VER-C10 a stripped header keeps the mark and sends one probe for each ba
 
 // The config moves `example` to another server with the same name, so the next write runs a name check (R-ROUTE-C10)
 // before the mark's step is due.
-const moveTo = (b, url) => writeRouting(b, { servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
+const moveTo = (b, url) => writeRouting(b, { servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/web'], server: 'example', board: 'team-web' }] });
 
 test('R-VER-C10 a name check run before the step is due sends no probe, and the step stays (C-NIT-2)', async () => {
   const { b, f, r } = await box();
@@ -343,7 +343,7 @@ test('R-AUTH-6 op agent', async () => {
       assert.strictEqual(ops.length, 1, `${args.join(' ')}: one op`);
       assert.strictEqual(ops[0].agent, agent, `${args.join(' ')}: ops[0].agent`);
       if (agent === undefined) assert.ok(!('agent' in ops[0]), 'the field is absent for user');
-      assert.ok(f.log.every((e) => !('rookery-agent' in e.headers)), `${args.join(' ')}: no request carries Rookery-Agent`);
+      assert.ok(f.log.every((e) => !('waystone-agent' in e.headers)), `${args.join(' ')}: no request carries Waystone-Agent`);
     }
   } finally { await f.close(); }
 });

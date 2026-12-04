@@ -9,10 +9,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-from rookery_conformance.checks import ResponseChecker  # noqa: E402
-from rookery_conformance.http import Client  # noqa: E402
-from rookery_conformance.replay import Replayer  # noqa: E402
-from rookery_conformance.spec import Spec  # noqa: E402
+from waystone_conformance.checks import ResponseChecker  # noqa: E402
+from waystone_conformance.http import Client  # noqa: E402
+from waystone_conformance.replay import Replayer  # noqa: E402
+from waystone_conformance.spec import Spec  # noqa: E402
 
 SPEC = Spec()
 _seed = os.environ.get("CONFORMANCE_SEED")
@@ -42,7 +42,7 @@ def replay(double, fx, **kw):
 
 def cli(argv):
     """Run the CLI in process. Returns (exit status, output lines)."""
-    from rookery_conformance.cli import main
+    from waystone_conformance.cli import main
 
     buf = io.StringIO()
     code = main(argv, stream=buf)

@@ -70,7 +70,7 @@ describe('edit and delete', () => {
   test('R-MSG-8, R-LABEL-7: a delete is soft: empty text, blocks and attachments, revision + 1, and the two labels', async () => {
     const id = await idOf({ labels: { team: 'a' } });
     const d = await del(id);
-    assert.deepEqual(d.body.message, { ...d.body.message, text: '', blocks: [], attachments: [], revision: 2, labels: { team: 'a', 'rookery.deleted': 'true', 'rookery.inbox': 'done' } });
+    assert.deepEqual(d.body.message, { ...d.body.message, text: '', blocks: [], attachments: [], revision: 2, labels: { team: 'a', 'waystone.deleted': 'true', 'waystone.inbox': 'done' } });
     assert.deepEqual((await msg(id, { person: 'bob' })).body.message, d.body.message);
   });
 
@@ -230,31 +230,31 @@ describe('reactions and labels', () => {
     assert.equal((await label(id, { set: { x: 'y' }, ifUnset: ['k'] })).body.reason, 'label_conflict');
     assert.equal(await head(), h);
     assert.deepEqual((await msg(id)).body.message.labels, { k: 'v' });
-    assert.equal((await label(id, { set: { x: 'y' }, if: { k: 'v' }, ifUnset: ['rookery.deleted'] })).status, 200);
+    assert.equal((await label(id, { set: { x: 'y' }, if: { k: 'v' }, ifUnset: ['waystone.deleted'] })).status, 200);
     // A reserved key in a condition is fine, and a deleted message's labels show it.
     const d = await idOf({});
     await del(d);
-    assert.equal((await label(d, { set: { x: 'y' }, if: { 'rookery.deleted': 'true' } })).body.reason, 'message_deleted');
-    // Not a card, so it has no rookery.status and the condition fails.
+    assert.equal((await label(d, { set: { x: 'y' }, if: { 'waystone.deleted': 'true' } })).body.reason, 'message_deleted');
+    // Not a card, so it has no waystone.status and the condition fails.
     const plain = await idOf({});
-    assert.equal((await label(plain, { set: { x: 'y' }, if: { 'rookery.status': 'done' } })).body.reason, 'label_conflict');
+    assert.equal((await label(plain, { set: { x: 'y' }, if: { 'waystone.status': 'done' } })).body.reason, 'label_conflict');
     // The Test line: a done card (with the repo that R-CARD-3 asks for, and the proof that R-PROOF-1 asks for).
     const done = await s.req('POST', '/boards/alpha/cards', { person: 'alice', body: { status: 'done', asked: 'a', did: 'd', repo: 'demo', proof: [{ kind: 'url', url: 'https://ci.example.test/1' }] } });
     assert.equal(done.status, 201, JSON.stringify(done.body));
-    const r2 = await label(done.body.message.id, { set: { x: 'y' }, if: { 'rookery.status': 'done' } });
+    const r2 = await label(done.body.message.id, { set: { x: 'y' }, if: { 'waystone.status': 'done' } });
     assert.deepEqual([r2.status, r2.body.message.labels.x], [200, 'y']);
   });
 
   test('R-LABEL-1, R-LABEL-2, R-PREC-4: argument errors come first; reserved keys cannot be set or unset', async () => {
     const id = await idOf({});
-    assert.equal((await label(id, { set: { 'rookery.inbox': 'done' } })).body.reason, 'reserved_label');
+    assert.equal((await label(id, { set: { 'waystone.inbox': 'done' } })).body.reason, 'reserved_label');
     assert.equal((await label(id, { unset: ['board.task'] })).body.reason, 'reserved_label');
     assert.equal((await label(id, { set: { 'a\nb': 'v' } })).body.reason, 'invalid_label');
     assert.equal((await label(id, { unset: ['Bad'] })).body.reason, 'invalid_label');
     assert.equal((await label(id, { if: { k: 1 } })).body.reason, 'invalid_label');
     assert.equal((await label(id, { set: { a: 'b' }, if: { k: 'x'.repeat(257) } })).body.reason, 'invalid_label');
     assert.equal((await label(id, { set: { a: 'b' }, if: { k: 'a\u0007b' } })).body.reason, 'invalid_label');
-    assert.equal((await label('msg_000000000missing00', { set: { 'rookery.x': 'y' } })).body.reason, 'reserved_label');
+    assert.equal((await label('msg_000000000missing00', { set: { 'waystone.x': 'y' } })).body.reason, 'reserved_label');
     assert.equal((await label('msg_000000000missing00', { set: { a: 'b' }, if: { k: 'x' } })).body.reason, 'message_not_found');
     assert.equal((await label(id, { set: { a: 'b' }, unset: ['a'] })).body.reason, 'usage');
   });
@@ -271,7 +271,7 @@ describe('reactions and labels', () => {
 });
 
 // The label cap of a message (see "Spec questions" in README.md): at most 64 caller labels, and 16 KiB of label bytes
-// (keys plus values, UTF-8). board.* and rookery.* labels count against the bytes, not against the 64.
+// (keys plus values, UTF-8). board.* and waystone.* labels count against the bytes, not against the 64.
 describe('the label cap of a message', () => {
   // n labels l000, l001, ... (4-byte keys), each value `size` bytes.
   const fill = (n, size = 1, from = 0) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`l${String(from + i).padStart(3, '0')}`, 'v'.repeat(size)]));
@@ -299,7 +299,7 @@ describe('the label cap of a message', () => {
     capped(await post({ channel: 'cap', labels: { ...fill(64, 252), l000: 'v'.repeat(253) } }), BYTES);
     assert.equal((await reply(id, { text: 'r', labels: fill(64, 252) })).status, 201);
     capped(await reply(id, { text: 'r', labels: fill(65) }), COUNT);
-    // board.task and a card's rookery.* labels count against the bytes, not against the 64; a card's repo label counts
+    // board.task and a card's waystone.* labels count against the bytes, not against the 64; a card's repo label counts
     // against both.
     const t = await task({ labels: fill(64) });
     assert.equal(t.status, 201);

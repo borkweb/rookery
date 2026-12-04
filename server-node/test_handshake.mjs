@@ -17,7 +17,7 @@ describe('meta', () => {
     for (const version of [null, '0.0.1', '9.0.0']) {
       const r = await s.req('GET', '/meta', { version });
       assert.equal(r.status, 200);
-      assert.equal(r.headers.get('rookery-contract-supported'), RANGE);
+      assert.equal(r.headers.get('waystone-contract-supported'), RANGE);
       assert.equal(r.headers.get('deprecation'), null);
     }
   });
@@ -50,8 +50,8 @@ describe('the version check', () => {
         assert.equal(r.body.upgrade, 'client');
         assert.deepEqual(r.body.contract, { minimum: '0.2.0', current: '0.4.0' });
         assert.equal(r.body.clientVersion, sent);
-        assert.equal(r.headers.get('upgrade'), 'rookery-contract/0.4.0');
-        assert.equal(r.headers.get('rookery-contract-supported'), RANGE);
+        assert.equal(r.headers.get('upgrade'), 'waystone-contract/0.4.0');
+        assert.equal(r.headers.get('waystone-contract-supported'), RANGE);
       }
     }
   });
@@ -72,21 +72,21 @@ describe('the version check', () => {
     }
   });
 
-  test('R-VER-11: /mcp needs no Rookery-Contract header, so a request with none reaches authentication', async () => {
+  test('R-VER-11: /mcp needs no Waystone-Contract header, so a request with none reaches authentication', async () => {
     const r = await s.req('POST', '/mcp', { version: null, body: { jsonrpc: '2.0', id: 1, method: 'ping' } });
     assert.equal(r.status, 401);
     const old = await s.req('POST', '/mcp', { version: '0.0.1', body: { jsonrpc: '2.0', id: 1, method: 'ping' } });
     assert.equal(old.status, 426);
   });
 
-  test('R-VER-1, R-AUTH-1: every response carries Rookery-Contract-Supported: a 404, a 401 and a 403', async () => {
+  test('R-VER-1, R-AUTH-1: every response carries Waystone-Contract-Supported: a 404, a 401 and a 403', async () => {
     const responses = [
       await s.req('GET', '/no/such/path', { person: 'alice' }),
       await s.req('GET', '/boards'),
       await s.req('GET', '/boards/alpha', { person: 'carol' }),
     ];
     assert.deepEqual(responses.map((r) => r.status), [404, 401, 403]);
-    for (const r of responses) assert.equal(r.headers.get('rookery-contract-supported'), RANGE);
+    for (const r of responses) assert.equal(r.headers.get('waystone-contract-supported'), RANGE);
   });
 });
 
@@ -149,7 +149,7 @@ describe('transport', () => {
       const { port, hostname } = new URL(s.url);
       const sock = connect(Number(port), hostname);
       await new Promise((r) => sock.once('connect', r));
-      sock.write(`POST /boards/alpha/messages HTTP/1.1\r\nHost: x\r\nRookery-Contract: 0.3.0\r\nAuthorization: Bearer ${TOKENS.alice}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"ch`);
+      sock.write(`POST /boards/alpha/messages HTTP/1.1\r\nHost: x\r\nWaystone-Contract: 0.3.0\r\nAuthorization: Bearer ${TOKENS.alice}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"ch`);
       await sleep(100);
       sock.destroy();
       await sleep(200);
@@ -167,7 +167,7 @@ describe('transport', () => {
       await new Promise((r) => sock.once('connect', r));
       const t0 = Date.now();
       const answer = new Promise((r) => { let got = ''; sock.on('data', (d) => { got += d; if (got.includes('\r\n\r\n')) r({ head: got.split('\r\n')[0], ms: Date.now() - t0 }); }); });
-      sock.write('POST /boards/alpha/messages HTTP/1.1\r\nHost: x\r\nRookery-Contract: 0.3.0\r\nAuthorization: Bearer not-a-token-0000000000000\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"channel"');
+      sock.write('POST /boards/alpha/messages HTTP/1.1\r\nHost: x\r\nWaystone-Contract: 0.3.0\r\nAuthorization: Bearer not-a-token-0000000000000\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"channel"');
       const r = await Promise.race([answer, sleep(3000).then(() => ({ head: 'no answer', ms: Date.now() - t0 }))]);
       assert.equal(r.head, 'HTTP/1.1 401 Unauthorized', `${r.head} after ${r.ms} ms`);
       assert.ok(r.ms < 1000, `${r.ms} ms`);

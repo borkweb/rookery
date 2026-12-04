@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/mcp.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/mcp.schema.json",
   "title": "MCP JSON-RPC messages",
   "description": "The JSON-RPC 2.0 messages of the HTTP MCP endpoint that the contract constrains (openapi/mcp.yaml).",
   "$defs": {
@@ -124,7 +124,7 @@
               ],
               "properties": {
                 "name": {
-                  "const": "rookery"
+                  "const": "waystone"
                 },
                 "version": {
                   "type": "string"
@@ -133,19 +133,19 @@
             },
             "instructions": {
               "type": "string",
-              "pattern": "rookery contract [0-9]+\\.[0-9]+\\.[0-9]+"
+              "pattern": "waystone contract [0-9]+\\.[0-9]+\\.[0-9]+"
             },
             "_meta": {
               "type": "object",
               "required": [
-                "rookery/contract",
-                "rookery/server"
+                "waystone/contract",
+                "waystone/server"
               ],
               "properties": {
-                "rookery/contract": {
+                "waystone/contract": {
                   "$ref": "contract-version.schema.json#/$defs/range"
                 },
-                "rookery/server": {
+                "waystone/server": {
                   "$ref": "ids.schema.json#/$defs/serverName"
                 }
               }
@@ -191,14 +191,14 @@
                 "properties": {
                   "name": {
                     "enum": [
-                      "rookery_brief",
-                      "rookery_inbox",
-                      "rookery_resolve",
-                      "rookery_card",
-                      "rookery_post",
-                      "rookery_read",
-                      "rookery_tasks",
-                      "rookery_events"
+                      "waystone_brief",
+                      "waystone_inbox",
+                      "waystone_resolve",
+                      "waystone_card",
+                      "waystone_post",
+                      "waystone_read",
+                      "waystone_tasks",
+                      "waystone_events"
                     ]
                   },
                   "description": {

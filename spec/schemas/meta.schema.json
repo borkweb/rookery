@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/meta.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/meta.schema.json",
   "title": "Meta",
   "description": "GET /meta: contract range, server identity, capabilities, limits and policies. Reachable without a compatible version and without a token (R-VER-5).",
   "type": "object",
@@ -232,7 +232,7 @@
           "$ref": "ids.schema.json#/$defs/actor"
         },
         "step": {
-          "description": "Where the agent part came from: 'Rookery-Agent header' or 'none'.",
+          "description": "Where the agent part came from: 'Waystone-Agent header' or 'none'.",
           "type": "string"
         },
         "displayName": {

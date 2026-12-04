@@ -1,14 +1,14 @@
-// copy.mjs — the local copy of a server's boards (W2-2): <ROOKERY_HOME>/servers/<config name>/copy.db, next to the
+// copy.mjs — the local copy of a server's boards (W2-2): <WAYSTONE_HOME>/servers/<config name>/copy.db, next to the
 // server's state.db. It holds the boards this machine syncs (their cursors and status), their messages, task views and
 // links, the server's inbox items, the follows and unfollows, and the pull lease. It never holds a token or a URL, only
 // their SHA-256 (F32). Reads open the file read-only and only when it exists: a read never creates it (G24).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { fail, RookeryError, usage } from './errors.mjs';
+import { fail, WaystoneError, usage } from './errors.mjs';
 import { ageOf, cliPrefix } from './inbox.mjs';
 import { listServerStores, openServerStore, serversDir } from './outbox.mjs';
 import { SERVER_NAME_RE, loadRouting } from './routing.mjs';
-import { SCHEMA_VERSION, Store, clock, loadSqliteSync, openPrivateStore, rookeryHome } from './store.mjs';
+import { SCHEMA_VERSION, Store, clock, loadSqliteSync, openPrivateStore, waystoneHome } from './store.mjs';
 import { BOARD_RE, cut, jparse } from './util.mjs';
 
 const SCHEMA = `
@@ -57,7 +57,7 @@ function migrateCopy(store) {
 }
 
 // Open the copy read-only, for read, inbox and brief: null when it does not exist, and { unreadable: true } when a newer
-// rookery wrote it (G24: it reads as absent and never fails the command).
+// waystone wrote it (G24: it reads as absent and never fails the command).
 export function openCopyRead(home, name) {
   if (typeof name !== 'string' || !SERVER_NAME_RE.test(name) || name === 'local') return null;
   const file = copyFile(home, name);
@@ -73,7 +73,7 @@ export function openCopyRead(home, name) {
     return store;
   } catch (e) {
     try { db?.close(); } catch { /* not open */ }
-    if (e instanceof RookeryError && e.code === 'sqlite_unavailable') throw e;
+    if (e instanceof WaystoneError && e.code === 'sqlite_unavailable') throw e;
     return { unreadable: true };
   }
 }
@@ -150,8 +150,8 @@ export const isMessage = (m) => isObj(m) && isStr(m.id) && MSG_ID.test(m.id)
   && (m.revision === undefined || Number.isInteger(m.revision)) && strMap(m.labels) && reactionMap(m.reactions)
   && objList(m.attachments) && objList(m.blocks);
 export const rootOf = (m) => (typeof m.re === 'string' && MSG_ID.test(m.re) ? m.re : m.id);
-// R-MSG-8: a delete is soft, and leaves the label rookery.deleted=true.
-export const isDeleted = (m) => m?.labels?.['rookery.deleted'] === 'true';
+// R-MSG-8: a delete is soft, and leaves the label waystone.deleted=true.
+export const isDeleted = (m) => m?.labels?.['waystone.deleted'] === 'true';
 // The message ID at the end of a qualified ID.
 export const tailId = (q) => (typeof q === 'string' ? q.split(':').pop() : null);
 
@@ -190,14 +190,14 @@ function parseServerBoard(c, verb) {
   const m = SERVER_BOARD.exec(raw);
   if (!m) usage(`${verb} takes <server>:<board>, not ${JSON.stringify(cut(raw, 80))}`, 'a board name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
   const config = loadRouting(c.env);
-  if (!config?.valid || !config.servers.has(m[1])) usage(`${verb} names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <ROOKERY_HOME>/routing.json');
+  if (!config?.valid || !config.servers.has(m[1])) usage(`${verb} names the server ${m[1]}, which is not in a valid routing config`, 'list the server in <WAYSTONE_HOME>/routing.json');
   return { server: m[1], board: m[2], config };
 }
 
 // follow <server>:<board>: the next sync builds the board's copy. Writes only local files; no network.
 export function runFollow(c) {
   const { server, board } = parseServerBoard(c, 'follow');
-  const home = rookeryHome(c.env);
+  const home = waystoneHome(c.env);
   // G24: state.db too, so that the W2-1 listing and the rename of a server directory see this one.
   openServerStore(home, server).close();
   const copy = openCopy(home, server);
@@ -215,9 +215,9 @@ export function runFollow(c) {
 export function runUnfollow(c) {
   const { server, board, config } = parseServerBoard(c, 'unfollow');
   if (configBoards(config, server).has(board)) {
-    usage(`${server}:${board} is synced because routing.json routes a project to it`, `remove that project from <ROOKERY_HOME>/routing.json, or point it at another board`);
+    usage(`${server}:${board} is synced because routing.json routes a project to it`, `remove that project from <WAYSTONE_HOME>/routing.json, or point it at another board`);
   }
-  const home = rookeryHome(c.env);
+  const home = waystoneHome(c.env);
   const state = openServerStore(home, server);
   let seq = null;
   try { seq = state.get('SELECT MAX(seq) AS seq FROM ops WHERE board = ?', board)?.seq ?? null; } finally { state.close(); }
@@ -246,8 +246,8 @@ export function readCopy(env, qid) {
   const m = QUALIFIED.exec(String(qid));
   if (!m) usage(`read takes a message id, a channel or <server>:<board>:<id>, not ${JSON.stringify(cut(String(qid), 80))}`);
   const [, server, board, id] = m;
-  const notFound = () => fail('message_not_found', `no copy of ${qid} on this machine`, `run rookery sync, or rookery follow ${server}:${board}`);
-  const copy = openCopyRead(rookeryHome(env), server);
+  const notFound = () => fail('message_not_found', `no copy of ${qid} on this machine`, `run waystone sync, or waystone follow ${server}:${board}`);
+  const copy = openCopyRead(waystoneHome(env), server);
   if (!copy || copy.unreadable) return notFound();
   try {
     const row = copy.get('SELECT json FROM messages WHERE board = ? AND id = ? AND deleted = 0', board, id);
@@ -266,7 +266,7 @@ export function readCopy(env, qid) {
 // brief's `copy` of one server: null with no copy.db; else the oldest sync time of its synced boards that have a copy,
 // and each board's status (G23).
 export function copyView(env, name) {
-  const copy = openCopyRead(rookeryHome(env), name);
+  const copy = openCopyRead(waystoneHome(env), name);
   if (!copy) return null;
   if (copy.unreadable) return Object.defineProperty({ syncedAt: null, age: null, boards: [] }, 'unreadable', { value: true, enumerable: false });
   try {
@@ -281,7 +281,7 @@ export function copyView(env, name) {
 // The server's inbox items from the copy, in the server's order, as inbox and brief show them (G16): the local item's
 // keys plus `where`, with `for` dropped and `id` qualified by the config name.
 export function copyInboxItems(env, name) {
-  const copy = openCopyRead(rookeryHome(env), name);
+  const copy = openCopyRead(waystoneHome(env), name);
   if (!copy || copy.unreadable) return [];
   const now = clock(env)();
   const p = cliPrefix(env);
@@ -315,7 +315,7 @@ export function copyInboxItems(env, name) {
 // The server items of every server with a copy, in server-name order: the servers of the config and every server
 // directory under the home.
 export function serverInboxItems(env, config) {
-  const home = rookeryHome(env);
+  const home = waystoneHome(env);
   const names = new Set(listServerStores(home));
   if (config?.valid) for (const n of config.servers.keys()) names.add(n);
   return [...names].sort().flatMap((n) => copyInboxItems(env, n));

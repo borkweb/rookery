@@ -11,7 +11,7 @@ import { assertLocal, briefJson, git, gitIsolation, mkRepo, newRook, outboxOps, 
 
 const KEY = 'git.example.test/org/web';
 const config = (url, { board, remotes = [KEY], pins } = {}) => ({
-  servers: { example: { url, token: 'env:ROOKERY_TOKEN' } },
+  servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } },
   projects: [{ remotes, server: 'example', ...(board ? { board } : {}) }],
   ...(pins ? { pins } : {}),
 });
@@ -49,10 +49,10 @@ test('R-ROUTE-C2 global origin and board are ignored', async () => {
   const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
   const global = gitIsolation(b).GIT_CONFIG_GLOBAL;
   git(b, r, ['config', '--file', global, 'remote.origin.url', 'https://leak.example.test/x']);
-  git(b, r, ['config', '--file', global, 'rookery.board', 'leak']);
+  git(b, r, ['config', '--file', global, 'waystone.board', 'leak']);
   const routing = briefJson(b, {}, r).routing;
   assert.strictEqual(routing.key, KEY, "the repo's own origin, not the global one");
-  assert.notStrictEqual(routing.board, 'leak', 'the global rookery.board is never read');
+  assert.notStrictEqual(routing.board, 'leak', 'the global waystone.board is never read');
   assert.strictEqual(routing.reason, 'no_board', 'no board is set: the project has none, and the checkout has none');
 });
 
@@ -61,11 +61,11 @@ test('R-ROUTE-C5 git environment does not route', async () => {
   writeRouting(b, config(await deadUrl(), { board: 'general' }));
   const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
   const other = mkRepo(b, 'other', { origin: 'https://leak.example.test/other/repo.git' });
-  git(b, other, ['config', '--local', 'rookery.board', 'leak']);
+  git(b, other, ['config', '--local', 'waystone.board', 'leak']);
   const hostile = {
     GIT_DIR: { GIT_DIR: join(other, '.git') },
-    GIT_CONFIG_PARAMETERS: { GIT_CONFIG_PARAMETERS: "'remote.origin.url'='https://leak.example.test/p' 'rookery.board'='leak'" },
-    GIT_CONFIG_COUNT: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'remote.origin.url', GIT_CONFIG_VALUE_0: 'https://leak.example.test/c', GIT_CONFIG_KEY_1: 'rookery.board', GIT_CONFIG_VALUE_1: 'leak' },
+    GIT_CONFIG_PARAMETERS: { GIT_CONFIG_PARAMETERS: "'remote.origin.url'='https://leak.example.test/p' 'waystone.board'='leak'" },
+    GIT_CONFIG_COUNT: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'remote.origin.url', GIT_CONFIG_VALUE_0: 'https://leak.example.test/c', GIT_CONFIG_KEY_1: 'waystone.board', GIT_CONFIG_VALUE_1: 'leak' },
   };
   for (const [name, extra] of Object.entries(hostile)) {
     const routing = briefJson(b, extra, r).routing;
@@ -105,11 +105,11 @@ test("R-ROUTE-C4 a pin matches the checkout's real path, not a subdirectory, a p
   assert.strictEqual(briefJson(b, {}, link).routing.key, KEY, 'the pin names the checkout, the write runs through the link');
 });
 
-test('R-ROUTE-C6 the board is the label, then rookery.board, then the project; else the write stays local', async () => {
+test('R-ROUTE-C6 the board is the label, then waystone.board, then the project; else the write stays local', async () => {
   const b = newRook();
   writeRouting(b, config(await deadUrl()));
   const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
-  git(b, r, ['config', '--local', 'rookery.board', 'team-api']);
+  git(b, r, ['config', '--local', 'waystone.board', 'team-api']);
 
   let w = write(b, ['card', 'c6', ...CARD, '--label', 'board=team-web'], {}, r);
   assert.deepStrictEqual([w.code, w.result?.where], [0, 'example:team-web'], `a card labeled board=team-web: ${w.err}`);
@@ -127,26 +127,26 @@ test('R-ROUTE-C6 the board is the label, then rookery.board, then the project; e
   assert.strictEqual(briefJson(b, {}, r).routing.reason, g.routing.reason, 'routing describes the checkout, not the last write');
 
   // A checkout setting that is not a board name is not used.
-  git(b, r, ['config', '--local', 'rookery.board', 'Not A Board']);
-  assert.strictEqual(briefJson(b, {}, r).routing.reason, 'bad_board:checkout', 'a bad rookery.board');
+  git(b, r, ['config', '--local', 'waystone.board', 'Not A Board']);
+  assert.strictEqual(briefJson(b, {}, r).routing.reason, 'bad_board:checkout', 'a bad waystone.board');
 
-  // rookery.board only in the person's global config, and no project board: no board is set.
-  git(b, r, ['config', '--local', '--unset', 'rookery.board']);
-  git(b, r, ['config', '--global', 'rookery.board', 'team-api']);
+  // waystone.board only in the person's global config, and no project board: no board is set.
+  git(b, r, ['config', '--local', '--unset', 'waystone.board']);
+  git(b, r, ['config', '--global', 'waystone.board', 'team-api']);
   const routing = briefJson(b, {}, r).routing;
-  assert.deepStrictEqual([routing.board, routing.reason], [null, 'no_board'], 'rookery.board in the global config only');
+  assert.deepStrictEqual([routing.board, routing.reason], [null, 'no_board'], 'waystone.board in the global config only');
   const before = outboxOps(b, {}, r).length;
   w = write(b, ['card', 'c6', ...CARD], {}, r);
   assertLocal(w, 'a card with no board');
   assert.strictEqual(outboxOps(b, {}, r).length, before, 'nothing more is queued');
 });
 
-test('R-ROUTE-C6 ROOKERY_BOARD never chooses a routed board', async () => {
+test('R-ROUTE-C6 WAYSTONE_BOARD never chooses a routed board', async () => {
   const b = newRook();
   writeRouting(b, config(await deadUrl()));
   const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
-  git(b, r, ['config', '--local', 'rookery.board', 'team-api']);
-  const w = write(b, ['card', 'c6', ...CARD], { ROOKERY_BOARD: 'other' }, r);
+  git(b, r, ['config', '--local', 'waystone.board', 'team-api']);
+  const w = write(b, ['card', 'c6', ...CARD], { WAYSTONE_BOARD: 'other' }, r);
   assert.deepStrictEqual([w.code, w.result?.where], [0, 'example:team-api'], `${w.out} ${w.err}`);
 });
 
@@ -154,11 +154,11 @@ test('R-ROUTE-C6 linked worktree without worktreeConfig', async () => {
   const b = newRook();
   writeRouting(b, config(await deadUrl()));
   const r = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
-  git(b, r, ['config', '--local', 'rookery.board', 'team-api']);
+  git(b, r, ['config', '--local', 'waystone.board', 'team-api']);
   git(b, r, ['worktree', 'add', '-q', join(b.root, 'web-wt'), '-b', 'wt']);
   assert.strictEqual(git(b, r, ['config', '--local', '--get', 'extensions.worktreeConfig'], { check: false }).code, 1, 'the repo has no worktreeConfig extension');
   const routing = briefJson(b, {}, join(b.root, 'web-wt')).routing;
-  assert.deepStrictEqual([routing.key, routing.board, routing.reason], [KEY, 'team-api', null], 'the worktree reads rookery.board from the repository config');
+  assert.deepStrictEqual([routing.key, routing.board, routing.reason], [KEY, 'team-api', null], 'the worktree reads waystone.board from the repository config');
   const w = write(b, ['post', 'c5', 'from the worktree'], {}, join(b.root, 'web-wt'));
   assert.strictEqual(w.result?.where, 'example:team-api', `the post from the worktree: ${w.err}`);
 });

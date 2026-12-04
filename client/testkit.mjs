@@ -1,6 +1,6 @@
-// testkit.mjs — fixtures for the rookery tests (not a test file). Every test builds its environment from scratch, never
-// from process.env: a temporary HOME and ROOKERY_HOME, and a PATH that holds only the stub herdr, node's directory and
-// /usr/bin:/bin, so a live herdr or an installed rookery is unreachable.
+// testkit.mjs — fixtures for the waystone tests (not a test file). Every test builds its environment from scratch, never
+// from process.env: a temporary HOME and WAYSTONE_HOME, and a PATH that holds only the stub herdr, node's directory and
+// /usr/bin:/bin, so a live herdr or an installed waystone is unreachable.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { resolveActor } from './lib/actor.mjs';
 import { openStore } from './lib/store.mjs';
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
-export const CLI = join(HERE, 'rookery.mjs');
+export const CLI = join(HERE, 'waystone.mjs');
 export const MCP = join(HERE, 'mcp.mjs');
 export const NODE = process.execPath;
 const NODE_DIR = dirname(NODE);
@@ -31,7 +31,7 @@ function removeBox(root) {
 export function newRook() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'rook-')));
   process.on('exit', () => removeBox(root));
-  const b = { root, bin: join(root, 'bin'), home: join(root, 'home'), log: join(root, 'herdr.log'), rk: join(root, 'rookery-home') };
+  const b = { root, bin: join(root, 'bin'), home: join(root, 'home'), log: join(root, 'herdr.log'), rk: join(root, 'waystone-home') };
   for (const d of [b.bin, b.home]) mkdirSync(d, { recursive: true });
   writeFileSync(join(b.bin, 'herdr'), HERDR_STUB, { mode: 0o755 });
   return b;
@@ -79,7 +79,7 @@ function herdrWrapper(b, settings) {
 
 // An undefined value in `extra` removes the variable.
 export function env(b, extra = {}) {
-  const e = { PATH: undefined, ...gitIsolation(b), ROOKERY_HOME: b.rk, ROOKERY_PROFILE: 'tester', HERDR_STUB_LOG: b.log, ...extra };
+  const e = { PATH: undefined, ...gitIsolation(b), WAYSTONE_HOME: b.rk, WAYSTONE_PROFILE: 'tester', HERDR_STUB_LOG: b.log, ...extra };
   for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k];
   if (!('PATH' in extra)) e.PATH = `${herdrWrapper(b, Object.fromEntries(Object.entries(e).filter(([k]) => k.startsWith('HERDR_STUB_'))))}:${stubPath(b)}`;
   return e;
@@ -105,14 +105,14 @@ export function rkAsync(b, args, extra = {}, opts = {}) {
 
 // An in-process context on the box's store: the domain functions without a spawn.
 export async function inproc(b, { as = 'tester', extra = {} } = {}) {
-  const e = env(b, { ROOKERY_PROFILE: undefined, ...extra });
+  const e = env(b, { WAYSTONE_PROFILE: undefined, ...extra });
   const store = await openStore({ env: e });
   const ctx = makeCtx({ store, env: e, ...resolveActor(e, { as }) });
   return { ctx, store, close: () => store.close() };
 }
 
-// Run a rookery command as another profile on the same store.
-export const as = (b, profile, args, extra = {}) => rk(b, args, { ROOKERY_PROFILE: profile, ...extra });
+// Run a waystone command as another profile on the same store.
+export const as = (b, profile, args, extra = {}) => rk(b, args, { WAYSTONE_PROFILE: profile, ...extra });
 
 // Speak newline-delimited JSON-RPC to mcp.mjs. messages: objects; returns the parsed stdout lines.
 export async function mcpSession(b, messages, extra = {}, { nodeArgs = [], exactEnv } = {}) {
@@ -132,7 +132,7 @@ export const call = (id, name, args) => ({ jsonrpc: '2.0', id, method: 'tools/ca
 export const toolJson = (reply) => JSON.parse(reply.result.content[0].text);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// One HTTP request to a running `rookery ui`. node:http, so the test sets Host itself (null sends none). By default the
+// One HTTP request to a running `waystone ui`. node:http, so the test sets Host itself (null sends none). By default the
 // request carries the right Host, the token and the contract version; a write also carries the own Origin.
 export async function uiRequest(ui, { method = 'GET', path = '/', host, origin, token, contract = '0.3.0', agent, body, headers = {} } = {}) {
   const { request } = await import('node:http');
@@ -142,9 +142,9 @@ export async function uiRequest(ui, { method = 'GET', path = '/', host, origin, 
   const theOrigin = origin === undefined ? (method === 'GET' || method === 'HEAD' ? null : `http://${theHost}`) : origin;
   if (theOrigin !== null) h.Origin = theOrigin;
   const theToken = token === undefined ? ui.token : token;
-  if (theToken !== null) h['Rookery-UI-Token'] = theToken;
-  if (contract !== null) h['Rookery-Contract'] = contract;
-  if (agent !== undefined) h['Rookery-Agent'] = agent;
+  if (theToken !== null) h['Waystone-UI-Token'] = theToken;
+  if (contract !== null) h['Waystone-Contract'] = contract;
+  if (agent !== undefined) h['Waystone-Agent'] = agent;
   const data = body === undefined ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
   if (data) { h['Content-Type'] = 'application/json'; h['Content-Length'] = data.length; }
   return new Promise((resolve, reject) => {
@@ -172,31 +172,31 @@ export const ALICE = 'alice-token-000000000001';
 export const BOB = 'bob-token-000000000001';
 export const CONTRACT_VERSION = '0.3.0';
 
-// <ROOKERY_HOME>/routing.json: an object is written as JSON, a string as it is.
+// <WAYSTONE_HOME>/routing.json: an object is written as JSON, a string as it is.
 export function writeRouting(b, cfg) {
   mkdirSync(b.rk, { recursive: true });
   writeFileSync(join(b.rk, 'routing.json'), typeof cfg === 'string' ? cfg : JSON.stringify(cfg, null, 2));
 }
 
-// One routed project: a checkout whose origin gives `key`, a server `name` at `url` with the token in ROOKERY_TOKEN, and
-// the project's board. Returns the checkout's path. The CLI environment needs { ROOKERY_TOKEN: token } (tokenEnv).
+// One routed project: a checkout whose origin gives `key`, a server `name` at `url` with the token in WAYSTONE_TOKEN, and
+// the project's board. Returns the checkout's path. The CLI environment needs { WAYSTONE_TOKEN: token } (tokenEnv).
 export function routedRepo(b, { url, name = 'example', key = 'git.example.test/org/web', board = 'team-web', repo = 'web', servers = {}, projects = [] } = {}) {
   const r = mkRepo(b, repo, { origin: `https://${key}.git` });
   writeRouting(b, {
-    servers: { [name]: { url, token: 'env:ROOKERY_TOKEN' }, ...servers },
+    servers: { [name]: { url, token: 'env:WAYSTONE_TOKEN' }, ...servers },
     projects: [{ remotes: [key], server: name, ...(board ? { board } : {}) }, ...projects],
   });
   return r;
 }
-export const tokenEnv = (token = ALICE, extra = {}) => ({ ROOKERY_TOKEN: token, ...extra });
+export const tokenEnv = (token = ALICE, extra = {}) => ({ WAYSTONE_TOKEN: token, ...extra });
 
 // One HTTP request to a server under test, as a client of the contract would send it. Returns { status, headers, json }.
 export async function api(url, method, path, { token = ALICE, body, key, agent, contract = CONTRACT_VERSION } = {}) {
   const headers = {};
-  if (contract) headers['Rookery-Contract'] = contract;
+  if (contract) headers['Waystone-Contract'] = contract;
   if (token) headers.Authorization = `Bearer ${token}`;
   if (key) headers['Idempotency-Key'] = key;
-  if (agent) headers['Rookery-Agent'] = agent;
+  if (agent) headers['Waystone-Agent'] = agent;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(new URL(path.replace(/^\//, ''), url), { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
   const text = await res.text();
@@ -262,7 +262,7 @@ export async function writeAsync(b, args, extra = {}, cwd, input) {
   return { ...r, result: json };
 }
 
-// `rookery sync [args] --json` without blocking this process: its exit code and its parsed result.
+// `waystone sync [args] --json` without blocking this process: its exit code and its parsed result.
 export async function syncAsync(b, args = [], extra = {}, cwd) {
   const r = await rkAsync(b, ['sync', ...args, '--json'], tokenEnv(undefined, extra), { cwd });
   let json = null;

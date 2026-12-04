@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/labels.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/labels.schema.json",
   "title": "Label map",
-  "description": "Key to value. The prefixes 'board.' and 'rookery.' are reserved: only the server writes them (R-LABEL-2). Reserved keys in use: board.task, rookery.card, rookery.status, rookery.inbox, rookery.source, rookery.source-ref, rookery.choice, rookery.deleted, rookery.for, rookery.origin.",
+  "description": "Key to value. The prefixes 'board.' and 'waystone.' are reserved: only the server writes them (R-LABEL-2). Reserved keys in use: board.task, waystone.card, waystone.status, waystone.inbox, waystone.source, waystone.source-ref, waystone.choice, waystone.deleted, waystone.for, waystone.origin.",
   "type": "object",
   "propertyNames": {
     "$ref": "ids.schema.json#/$defs/labelKey"

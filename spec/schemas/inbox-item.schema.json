@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/inbox-item.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/inbox-item.schema.json",
   "title": "Inbox item",
   "description": "One item that waits on the authenticated person (R-INBOX-1). The server sends no 'answer' command and no 'age': the client composes both (DEFAULT D-41).",
   "type": "object",

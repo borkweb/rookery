@@ -17,7 +17,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -88,18 +88,18 @@
           "clock": "2030-01-01T00:00:00.000Z"
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reset": true,
           "cursor": "c0000000000"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
       "variable": [
         "/cursor"
       ]
@@ -110,7 +110,7 @@
         "method": "POST",
         "path": "/boards/alpha/tasks",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -118,11 +118,11 @@
           "text": "lapses"
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/taskCreate",
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0007gggggggggg",
@@ -159,7 +159,7 @@
           "cursor": "c0000000402"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
       "variable": [
         "/message/id",
         "/cursor"
@@ -174,19 +174,19 @@
         "method": "POST",
         "path": "/boards/alpha/tasks/msg_0mx5ab0007gggggggggg/claim",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001",
-          "Rookery-Agent": "codex:c0dec0de"
+          "Waystone-Agent": "codex:c0dec0de"
         },
         "body": {
           "leaseMs": 60000
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/claim",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/claim",
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0007gggggggggg",
@@ -231,7 +231,7 @@
           "cursor": "c0000000403"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/claim.schema.json#/$defs/result",
+      "responseSchema": "https://waystone.invalid/contract/schemas/claim.schema.json#/$defs/result",
       "variable": [
         "/token",
         "/cursor"
@@ -247,25 +247,25 @@
         "method": "POST",
         "path": "/test/clock/advance",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
           "ms": 61000
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testClockAdvance",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testClockAdvance",
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "now": "2030-01-01T00:01:01.000Z",
           "frozen": true
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testClockState"
+      "responseSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testClockState"
     },
     {
       "name": "a read shows ready and writes nothing",
@@ -273,14 +273,14 @@
         "method": "GET",
         "path": "/boards/alpha/messages/msg_0mx5ab0007gggggggggg",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer bob-token-000000000001"
         }
       },
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "ref": "test:alpha:msg_0mx5ab0007gggggggggg",
@@ -319,7 +319,7 @@
           "cursor": "c0000000403"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/threadView",
+      "responseSchema": "https://waystone.invalid/contract/schemas/envelopes.schema.json#/$defs/threadView",
       "note": "cursor equals the claim's cursor: the read wrote no event (R-LEASE-1)."
     },
     {
@@ -328,9 +328,9 @@
         "method": "POST",
         "path": "/boards/alpha/tasks/msg_0mx5ab0007gggggggggg/complete",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001",
-          "Rookery-Agent": "codex:c0dec0de"
+          "Waystone-Agent": "codex:c0dec0de"
         },
         "body": {
           "epoch": 1,
@@ -344,11 +344,11 @@
           ]
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/complete",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/complete",
       "response": {
         "status": 409,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "reason": "claim_lost",
@@ -359,7 +359,7 @@
           ]
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/error.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/error.schema.json",
       "variable": [
         "/message",
         "/hint",
@@ -372,14 +372,14 @@
         "method": "GET",
         "path": "/events?boards=alpha&after=c0000000403",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer bob-token-000000000001"
         }
       },
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0"
         },
         "body": {
           "events": [
@@ -443,7 +443,7 @@
           "more": false
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
+      "responseSchema": "https://waystone.invalid/contract/schemas/envelopes.schema.json#/$defs/eventsPage",
       "variable": [
         "/events/*/cursor",
         "/cursor"

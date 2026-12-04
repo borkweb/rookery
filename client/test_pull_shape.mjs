@@ -16,14 +16,14 @@ test('W2-2 C46 R-SYNC-C1 secrets never reach copy.db', async () => {
     try {
       const u = new URL(f.url);
       const url = `${u.protocol}//carol:${SECRET}@${u.host}${u.pathname}`;
-      let token = 'env:ROOKERY_TOKEN';
+      let token = 'env:WAYSTONE_TOKEN';
       if (how === 'file') {
         const file = join(b.rk, 'token.txt');
         writeFileSync(file, `${TOKEN}\n`, { mode: 0o600 });
         token = `file:${file}`;
       }
       writeRouting(b, { servers: { example: { url, token } }, projects: [{ remotes: [KEY], server: 'example', board: WEB }] });
-      const env = how === 'env' ? { ROOKERY_TOKEN: TOKEN } : { ROOKERY_TOKEN: '' };
+      const env = how === 'env' ? { WAYSTONE_TOKEN: TOKEN } : { WAYSTONE_TOKEN: '' };
       const m = f.post(WEB, { text: 'copied' }).id;
       const outs = [];
       for (const args of [['post', 'c46', 'one'], ['sync'], ['brief'], ['inbox']]) {
@@ -51,10 +51,10 @@ test('W2-2 C48 R-ROUTE-C9 sync --json pulled shape', async () => {
     f.forbid.add('ops');
     const dead = await deadUrl();
     writeRouting(b, {
-      servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' }, gone: { url: dead, token: 'env:ROOKERY_TOKEN' } },
+      servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' }, gone: { url: dead, token: 'env:WAYSTONE_TOKEN' } },
       projects: [{ remotes: [KEY], server: 'example', board: WEB }, { remotes: ['git.example.test/org/gone'], server: 'gone', board: WEB }],
     });
-    const s = await cli(b, ['sync'], { ROOKERY_NET_TIMEOUT_MS: '1000' }, r);
+    const s = await cli(b, ['sync'], { WAYSTONE_NET_TIMEOUT_MS: '1000' }, r);
     for (const name of ['example', 'gone']) {
       const p = pulledOf(s, name);
       assert.deepStrictEqual(keys(p), ['boards', 'inbox'], `${name}: ${s.out} ${s.err}`);

@@ -88,7 +88,7 @@ for p, d in schemas.items():
 print(f"[schemas] {nref} $refs resolve")
 
 by_id = {d["$id"]: d for d in schemas.values() if "$id" in d}
-BASE = "https://rookery.invalid/contract/schemas/"
+BASE = "https://waystone.invalid/contract/schemas/"
 
 
 def end_only(pattern):
@@ -162,9 +162,9 @@ for y in ("sync.yaml", "mcp.yaml"):
 
 # 5. local error codes appear in errors.md
 src = ""
-for p in glob.glob(f"{CLIENT}/lib/*.mjs") + [f"{CLIENT}/rookery.mjs", f"{CLIENT}/mcp.mjs"]:
+for p in glob.glob(f"{CLIENT}/lib/*.mjs") + [f"{CLIENT}/waystone.mjs", f"{CLIENT}/mcp.mjs"]:
     src += open(p).read()
-codes = set(re.findall(r"(?:fail|RookeryError|usage)\(\s*'([a-z_]+)'", src))
+codes = set(re.findall(r"(?:fail|WaystoneError|usage)\(\s*'([a-z_]+)'", src))
 codes |= set(re.findall(r"add\('([a-z_]+)'", src))  # watcher config problems
 codes.add("usage")
 errors_md = f"{SPEC}/rules/errors.md"
@@ -437,7 +437,7 @@ if os.path.exists(errors_md):
 
 # 12. no spec file cites a path outside the repo: links and ../ paths must resolve inside it, and no home or temp path.
 # The home prefix is split so that the standalone-words test does not match this line.
-OUTSIDE = re.compile(r"/Us" r"ers/|/home/|/private/|/tmp/|file://|~/(?!\.rookery\b)")
+OUTSIDE = re.compile(r"/Us" r"ers/|/home/|/private/|/tmp/|file://|~/(?!\.waystone\b)")
 UP = re.compile(r"(?<![.\w])(?:\.\./)+[\w.{}/-]*")
 REPO = os.path.dirname(SPEC)
 nout = 0
@@ -467,7 +467,7 @@ for p in sorted(glob.glob(f"{SPEC}/**/*", recursive=True)):
             bad(f"{rel}: link {t} does not resolve")
 print(f"[paths] {nout} relative paths checked; no home, temp or outside-repo path allowed")
 
-# 13. profiles: every OpenAPI operation lists x-rookery-profiles, a subset of {server, local} that includes server, and the
+# 13. profiles: every OpenAPI operation lists x-waystone-profiles, a subset of {server, local} that includes server, and the
 #     operations marked local are exactly the table in profiles/local.md (R-UI-C7).
 import yaml  # noqa: E402
 
@@ -484,13 +484,13 @@ for y in ("sync.yaml", "mcp.yaml"):
             if method not in ("get", "put", "post", "delete", "patch", "head", "options"):
                 continue
             nops += 1
-            prof = op.get("x-rookery-profiles")
+            prof = op.get("x-waystone-profiles")
             name = op.get("operationId", f"{method} {route}")
             if not isinstance(prof, list) or not prof:
-                bad(f"{y} {name}: no x-rookery-profiles")
+                bad(f"{y} {name}: no x-waystone-profiles")
                 continue
             if not set(prof) <= PROFILES or len(set(prof)) != len(prof) or "server" not in prof:
-                bad(f"{y} {name}: x-rookery-profiles {prof} must be distinct names from {sorted(PROFILES)} and include server")
+                bad(f"{y} {name}: x-waystone-profiles {prof} must be distinct names from {sorted(PROFILES)} and include server")
             if "local" in prof:
                 local_ops.add(name)
 lp = f"{SPEC}/profiles/local.md"

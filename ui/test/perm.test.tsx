@@ -34,7 +34,7 @@ it('shows no write control on a read-only board, from the first render, and says
   fakeServer({ ...routes, 'GET /boards/general': () => ({ body: board('general', false) }) });
   render(<ThreadScreen board="general" id="msg_aaaaaaaa" onChanged={() => {}} />);
   expect(await screen.findByRole('note')).toBeTruthy();
-  expect(screen.getByRole('note').textContent).toContain('ROOKERY_READONLY');
+  expect(screen.getByRole('note').textContent).toContain('WAYSTONE_READONLY');
   expect(screen.getByText('text of msg_aaaaaaaa', { selector: 'p' })).toBeTruthy();
   expect(writeButtons()).toEqual([]);
 });

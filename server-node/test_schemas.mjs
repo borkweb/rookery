@@ -78,13 +78,13 @@ describe('schema create', () => {
     }
   });
 
-  test('R-SCHEMA-3: a rookery- name is reserved_schema', async () => {
-    const r = await create('rookery-mine@1', { type: 'object' });
+  test('R-SCHEMA-3: a waystone- name is reserved_schema', async () => {
+    const r = await create('waystone-mine@1', { type: 'object' });
     assert.deepEqual([r.status, r.body.reason], [400, 'reserved_schema']);
   });
 
   test('R-SCHEMA-4: the built-ins are listed first and read back as the local built-ins', async () => {
-    for (const ref of ['rookery-proof@1', 'rookery-handoff@1']) {
+    for (const ref of ['waystone-proof@1', 'waystone-handoff@1']) {
       const r = await s.req('GET', `/boards/alpha/schemas/${ref}`, { person: 'bob' });
       assert.equal(r.status, 200, ref);
       assert.deepEqual(r.body, BUILTIN[ref]);
@@ -92,7 +92,7 @@ describe('schema create', () => {
     const list = await s.req('GET', '/boards/beta/schemas', { person: 'carol' });
     assert.deepEqual(list.body.schemas, Object.values(BUILTIN));
     const own = (await s.req('GET', '/boards/alpha/schemas', { person: 'bob' })).body.schemas;
-    assert.deepEqual(own.slice(0, 2).map((x) => x.name), ['rookery-proof', 'rookery-handoff']);
+    assert.deepEqual(own.slice(0, 2).map((x) => x.name), ['waystone-proof', 'waystone-handoff']);
     assert.ok(own.some((x) => x.name === 'rec' && x.version === 1));
     const none = await s.req('GET', '/boards/alpha/schemas/rec@9', { person: 'bob' });
     assert.deepEqual([none.status, none.body.reason], [422, 'schema_not_found']);

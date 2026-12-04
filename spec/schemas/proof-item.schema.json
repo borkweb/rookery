@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/proof-item.schema.json",
-  "title": "rookery-proof@1",
-  "description": "One proof item, the data of a rookery-proof@1 block and an item of a card's proof list. This is the local built-in definition, unchanged: the server records proof origin outside it (DEFAULT D-24). additionalProperties is false because the built-in schema is immutable (R-SCHEMA-4).",
+  "$id": "https://waystone.invalid/contract/schemas/proof-item.schema.json",
+  "title": "waystone-proof@1",
+  "description": "One proof item, the data of a waystone-proof@1 block and an item of a card's proof list. This is the local built-in definition, unchanged: the server records proof origin outside it (DEFAULT D-24). additionalProperties is false because the built-in schema is immutable (R-SCHEMA-4).",
   "type": "object",
   "required": [
     "kind",

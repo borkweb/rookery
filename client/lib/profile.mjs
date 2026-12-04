@@ -1,4 +1,4 @@
-// profile.mjs — the local profile of the server contract (spec/profiles/local.md): the operations that `rookery ui` serves
+// profile.mjs — the local profile of the server contract (spec/profiles/local.md): the operations that `waystone ui` serves
 // to the web UI, on the store's own functions. The person is always `user`; a local profile p other than `user` is the actor
 // `user/p` (R-UI-C4); every qualified ID is `local:<board>:<id>` (R-UI-C5). The access checks (Host, token, Origin and the
 // version handshake) are in ui.mjs and run before anything here.
@@ -17,7 +17,7 @@ import { callerItem } from './proof.mjs';
 import { createReplays, MAX_REPLAYS, REPLAY_MS } from './replays.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
 import { hiddenFor, stateAt } from './shared.mjs';
-import { openStore, rookeryHome } from './store.mjs';
+import { openStore, waystoneHome } from './store.mjs';
 import { cancelTask, completeTask, listTasks, releaseTask } from './tasks.mjs';
 import { BOARD_RE, checkChannel, checkIdemKey, checkLabelKey, checkLabels, checkLabelValue, checkProfile, checkText, jparse, MAX_ATTACHMENTS, PROFILE_RE } from './util.mjs';
 import { versions } from './version.mjs';
@@ -41,7 +41,7 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 const FILE_ID_RE = /^file_[0-9a-f]{64}$/;
 const LINK_ID_RE = /^lnk_[0-9a-z]{8,64}$/;
 const FILE_KINDS = ['diff', 'screenshot', 'log', 'report'];
-const PROOF = BUILTIN['rookery-proof@1'];
+const PROOF = BUILTIN['waystone-proof@1'];
 
 // A response with a status other than 200.
 export const withStatus = (httpStatus, body) => ({ httpStatus, body });
@@ -129,15 +129,15 @@ const channelFilter = (v) => {
   return v;
 };
 
-// The actor of a request: no Rookery-Agent (or `user`) is the person; anything else is an agent with the local profile
+// The actor of a request: no Waystone-Agent (or `user`) is the person; anything else is an agent with the local profile
 // grammar, or source:<name> with the source grammar (R-AUTH-3). Returns the local profile name.
 export function agentOf(headers) {
-  const h = headers['rookery-agent'];
+  const h = headers['waystone-agent'];
   if (h === undefined || h === '' || h === 'user') return { profile: 'user', agent: null };
   if (typeof h !== 'string' || !PROFILE_RE.test(h)) checkProfile(String(h));
   // A source identity comes only from --source on the CLI, never from --as or a profile (R-SOURCE-3), and the UI has no
   // power the CLI lacks (R-UI-C4, DEFAULT D-93).
-  if (h.startsWith('source:')) fail('invalid_profile', `${JSON.stringify(h.slice(0, 60))} is the identity of a source`, 'a source writes with rookery --source <name>; rookery ui acts as user or user/<profile>');
+  if (h.startsWith('source:')) fail('invalid_profile', `${JSON.stringify(h.slice(0, 60))} is the identity of a source`, 'a source writes with waystone --source <name>; waystone ui acts as user or user/<profile>');
   return { profile: h, agent: h };
 }
 
@@ -155,13 +155,13 @@ function parseRef(raw, board) {
 // keeps no links, so it is empty; a test passes its own to check the backlinks view (R-VIEW-3). sourceStatus is the status
 // a stub shows for a source on a board that is not one of this home's boards.
 export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, maxReplays = MAX_REPLAYS }) {
-  const home = rookeryHome(env);
+  const home = waystoneHome(env);
   const stores = new Map();
   const waits = new Set();
   const replays = createReplays({ replayMs, maxReplays }); // the writes other than a reply (R-IDEM-4 to R-IDEM-6)
   const pageKey = randomBytes(32); // signs page tokens, so a token this start did not issue is refused (R-SEARCH-2)
 
-  // A page token: where the last page ended, bound to its query by an HMAC. Only this start of rookery ui can make one.
+  // A page token: where the last page ended, bound to its query by an HMAC. Only this start of waystone ui can make one.
   const mac = (kind, query, last) => createHmac('sha256', pageKey).update(`${kind}\0${query}\0${last}`).digest('base64url').slice(0, 32);
   const pageToken = (kind, query, last) => `${Buffer.from(last).toString('base64url')}.${mac(kind, query, last)}`;
   function readPage(kind, query, token) {
@@ -208,7 +208,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     return out;
   }
 
-  const ctxOf = (store, profile = 'user') => makeCtx({ store, env, actor: profile, step: 'Rookery-Agent header', explicit: false, surface: 'ui' });
+  const ctxOf = (store, profile = 'user') => makeCtx({ store, env, actor: profile, step: 'Waystone-Agent header', explicit: false, surface: 'ui' });
 
   // R-SHARE-15 (7), ruling R18: a stored file that only replies hidden from `reader` use is hidden from it. A file with
   // no use at all (uploaded, not yet attached) is not, and the uses on every board count, as the file store is shared.
@@ -231,7 +231,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     const path = typeof id === 'string' && FILE_ID_RE.test(id) ? stored(home, id) : null;
     let st = null;
     try { st = path ? statSync(path) : null; } catch { /* not held */ }
-    if (!st?.isFile() || fileHiddenSync(id.slice(5), reader)) fail('proof_missing_file', `no stored file ${JSON.stringify(String(id).slice(0, 80))}`, 'attach a file that rookery already holds');
+    if (!st?.isFile() || fileHiddenSync(id.slice(5), reader)) fail('proof_missing_file', `no stored file ${JSON.stringify(String(id).slice(0, 80))}`, 'attach a file that waystone already holds');
     return { id, name: name ?? 'file', type: type ?? 'application/octet-stream', size: st.size, sha256: id.slice(5) };
   }
 
@@ -359,8 +359,8 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     const m = messageOf(ctx, row);
     const t = row.re ? null : taskRow(ctx.store, row.id);
     const view = t ? taskView(ctx, t) : null;
-    const kind = t ? 'task' : m.labels['rookery.card'] ? 'card' : 'message';
-    const status = row.deleted ? 'deleted' : view ? view.state : kind === 'card' ? m.labels['rookery.status'] : 'message';
+    const kind = t ? 'task' : m.labels['waystone.card'] ? 'card' : 'message';
+    const status = row.deleted ? 'deleted' : view ? view.state : kind === 'card' ? m.labels['waystone.status'] : 'message';
     return { ref: qid(board, row.id), board, id: row.id, status, stub: false, kind, message: mapMessage(m), ...(view ? { task: mapTask(board, view) } : {}) };
   }
 
@@ -369,7 +369,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
   const ops = {
     getMeta: () => ({
       contract: RANGE,
-      server: { name: SERVER_NAME, software: 'rookery', softwareVersion: versions().cli },
+      server: { name: SERVER_NAME, software: 'waystone', softwareVersion: versions().cli },
       // Only the names whose operations this profile serves in full (R-UI-C6): it serves wait on GET /events, but no upload
       // (files) and no link add or remove (links).
       capabilities: ['events.wait'],
@@ -383,7 +383,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       now: iso(makeCtx({ store: null, env, actor: 'user' }).now()),
     }),
 
-    getMe: (r) => ({ person: 'user', agent: r.agent, actor: actorOf(r.profile), step: r.agent ? 'Rookery-Agent header' : 'none' }),
+    getMe: (r) => ({ person: 'user', agent: r.agent, actor: actorOf(r.profile), step: r.agent ? 'Waystone-Agent header' : 'none' }),
 
     listBoards: async () => { await openBoards(); return { server: SERVER_NAME, boards: boardNames().filter((n) => stores.has(n)).map(boardView) }; },
     getBoard: (r) => boardView(r.board),
@@ -539,7 +539,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const tasks = Object.fromEntries(STATES.map((s) => [s, 0]));
       // A shared task counts in the state that recording its lapsed participations gives (R-SHARE-3).
       for (const t of r.store.all('SELECT * FROM tasks')) tasks[stateAt(r.store, t, now)] += 1;
-      const open = Number(r.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND json_extract(labels, '$."rookery.inbox"') = 'open'`).n);
+      const open = Number(r.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND json_extract(labels, '$."waystone.inbox"') = 'open'`).n);
       return { board: r.board, tasks, cards: { open }, cursor };
     },
 
@@ -833,8 +833,8 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
   // Run one routed request: read-only mode (R-UI-C9), the board (step 5 of R-PREC-1), the actor and the idempotency key
   // (arguments, step 7), the idempotency lookup (step 8), then the operation.
   async function run(rt, req) {
-    if (closed) fail('store_unwritable', 'rookery ui is stopping', 'start it again');
-    if (rt.write && readOnly(env)) fail('read_only', `${rt.op} refused: ROOKERY_READONLY is set, so rookery ui only reads`, 'unset ROOKERY_READONLY and start rookery ui again to write');
+    if (closed) fail('store_unwritable', 'waystone ui is stopping', 'start it again');
+    if (rt.write && readOnly(env)) fail('read_only', `${rt.op} refused: WAYSTONE_READONLY is set, so waystone ui only reads`, 'unset WAYSTONE_READONLY and start waystone ui again to write');
     const r = { ...req, params: rt.params };
     if ('board' in rt.params) { r.board = rt.params.board; r.store = await needBoard(r.board); }
     Object.assign(r, agentOf(req.headers));

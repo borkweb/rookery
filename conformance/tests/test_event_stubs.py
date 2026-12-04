@@ -7,7 +7,7 @@ import unittest
 
 from support import SPEC
 
-EVENT = "https://rookery.invalid/contract/schemas/event.schema.json"
+EVENT = "https://waystone.invalid/contract/schemas/event.schema.json"
 ID = "msg_0mx5ab0050ffffffffff"
 STUB = {"ref": f"test:alpha:{ID}", "board": "alpha", "id": ID, "status": "claimed", "stub": True}
 MESSAGE = {"id": ID, "channel": "ci", "text": "run once", "re": None, "replyTo": None, "by": "alice",

@@ -176,7 +176,7 @@ function createTask(ctx, a) {
   }
   if (root && (root.re || root.deleted)) fail('invalid_needs', `${root.id} is ${root.deleted ? 'deleted' : 'a reply'}`, 'a task root is a live thread root');
   checkNeeds(ctx, a.needs, root?.id ?? null);
-  if (root && hasLabel(ctx.store, root.seq, 'rookery.card')) fail('invalid_card', `${root.id} is a card`, 'a card cannot become a task');
+  if (root && hasLabel(ctx.store, root.seq, 'waystone.card')) fail('invalid_card', `${root.id} is a card`, 'a card cannot become a task');
   if (a.id && idTaken(ctx.store, a.id)) fail('message_exists', `${a.id} is already in use`, 'propose another id, or leave it out');
   const allDone = a.needs.every((n) => taskRow(ctx.store, n.id)?.state === 'completed');
   const state = allDone ? 'ready' : 'waiting';
@@ -529,10 +529,10 @@ export const routes = [
       for (const f of p.files) if (!atts.some((x) => x.sha256 === f.sha256)) atts.push(f);
       if (atts.length > MAX_ATTACHMENTS) usage(`the reply would have ${atts.length} attachments`, `at most ${MAX_ATTACHMENTS} attachments for each message`);
       const root = messageRow(ctx.store, t.id);
-      const labels = p.origin ? { 'rookery.origin': p.origin } : {};
+      const labels = p.origin ? { 'waystone.origin': p.origin } : {};
       const reply = insertMessage(ctx, {
         channel: root.channel, re: root.id, text: a.result, labels,
-        blocks: p.items.map((data) => ({ schema: 'rookery-proof', version: 1, data })), attachments: atts,
+        blocks: p.items.map((data) => ({ schema: 'waystone-proof', version: 1, data })), attachments: atts,
       });
       addFileRefs(ctx, reply.id, atts);
       if (part) {

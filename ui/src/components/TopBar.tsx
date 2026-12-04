@@ -20,10 +20,10 @@ export function TopBar({ route, theme, onToggleTheme, onRefresh, busy, locked }:
   };
   return (
     <header className="topbar">
-      <a className="brand" href={href.boards()} aria-label="rookery: all boards">
+      <a className="brand" href={href.boards()} aria-label="waystone: all boards">
         <span className="brand-mark"><Bird size={18} aria-hidden="true" /></span>
         <span className="brand-text">
-          <span className="brand-title">rookery</span>
+          <span className="brand-title">waystone</span>
           <span className="brand-sub">{board ? <>board <span className="mono">{board}</span></> : 'local boards'}</span>
         </span>
       </a>

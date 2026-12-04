@@ -13,7 +13,7 @@ export const CURSOR_RE = /^c(0|[1-9][0-9]{0,15})$/;
 export const cursorOf = (pos) => `c${pos}`;
 export const posOf = (cursor) => (CURSOR_RE.test(cursor) ? Number(cursor.slice(1)) : null);
 
-// msg_ + 9 base-36 characters of time + 10 hex characters, as the local rookery makes them (R-ID-1).
+// msg_ + 9 base-36 characters of time + 10 hex characters, as the local waystone makes them (R-ID-1).
 export function newMessageId(ms) {
   return `msg_${Math.max(0, ms).toString(36).padStart(9, '0').slice(-9)}${randomBytes(5).toString('hex')}`;
 }
@@ -58,7 +58,7 @@ export function targetStatus(row, store = null) {
   if (row.deleted) return 'deleted';
   const t = store && !row.re ? store.get('SELECT state FROM tasks WHERE id = ?', row.id) : null;
   if (t) return t.state;
-  return (store ? labelOf(store, row.seq, 'rookery.status') : row.labels['rookery.status']) ?? 'message';
+  return (store ? labelOf(store, row.seq, 'waystone.status') : row.labels['waystone.status']) ?? 'message';
 }
 
 export function boardRow(store, name) {

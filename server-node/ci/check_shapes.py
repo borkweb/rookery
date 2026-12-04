@@ -17,7 +17,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError, val
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
-BASE = "https://rookery.invalid/contract/schemas/"
+BASE = "https://waystone.invalid/contract/schemas/"
 
 
 def end_only(pattern):

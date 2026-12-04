@@ -1,6 +1,6 @@
-// token.ts — the access token of `rookery ui --require-token` (R-UI-C3, DEFAULT D-92). Without --require-token the server
+// token.ts — the access token of `waystone ui --require-token` (R-UI-C3, DEFAULT D-92). Without --require-token the server
 // needs no token, the printed URL has none, and the page sends its requests without one. With it, the page gets the token
-// once, in the fragment of the URL that `rookery ui` printed or opened: `#token=<32 hex>`, and `&board=<name>` when --board
+// once, in the fragment of the URL that `waystone ui` printed or opened: `#token=<32 hex>`, and `&board=<name>` when --board
 // was given. takeLaunch reads the fragment and at once replaces it with a route that holds no token, so the token leaves
 // the address bar and the history. The token lives only in this module's memory: never in localStorage, sessionStorage
 // or a cookie. A reload therefore has no token, and a server that requires one asks the person to open the URL again.

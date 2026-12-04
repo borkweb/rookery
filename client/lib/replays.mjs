@@ -1,6 +1,6 @@
 // replays.mjs — the replay record of the writes other than creates (contract R-IDEM-4 to R-IDEM-6). A create keeps its key in
 // the store (messages.idem_key, tasks.idem_key); every other write keeps its first success here, in this process's memory,
-// for one key scope. `rookery ui` and the MCP server each hold one record for as long as they run.
+// for one key scope. `waystone ui` and the MCP server each hold one record for as long as they run.
 import { fail } from './errors.mjs';
 
 export const REPLAY_MS = 3_600_000;

@@ -10,10 +10,10 @@ import { api, BOB, board, briefJson, newRook, outboxOps, resetBody, rk, routedRe
 const KEY = 'git.example.test/org/web';
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 const MIN = 60_000;
-const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString(), WAYSTONE_JITTER: '0' });
 const CARD = ['--status', 'in-progress', '--asked', 'a', '--did', 'd'];
 const opsOf = (b, r, extra = {}) => serverOf(briefJson(b, extra, r), 'example')?.ops ?? [];
-const config = (url) => ({ servers: { example: { url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+const config = (url) => ({ servers: { example: { url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
 
 test('R-SYNC-C2 migrateOp returns the op, or attention when it cannot migrate it', async () => {
   const { MIGRATIONS, migrateOp } = await import('./lib/outbox.mjs');

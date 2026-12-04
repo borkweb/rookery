@@ -158,9 +158,9 @@ const PROOF_ITEM = {
 };
 
 export const BUILTIN = Object.freeze({
-  'rookery-proof@1': { name: 'rookery-proof', version: 1, description: 'One proof item: a command, file, url or note.', definition: PROOF_ITEM },
-  'rookery-handoff@1': {
-    name: 'rookery-handoff', version: 1, description: 'A handoff card.',
+  'waystone-proof@1': { name: 'waystone-proof', version: 1, description: 'One proof item: a command, file, url or note.', definition: PROOF_ITEM },
+  'waystone-handoff@1': {
+    name: 'waystone-handoff', version: 1, description: 'A handoff card.',
     definition: {
       type: 'object',
       required: ['asked', 'did', 'status'],

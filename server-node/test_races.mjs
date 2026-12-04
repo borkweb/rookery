@@ -85,7 +85,7 @@ describe('R-IDEM-6 race group', () => {
     // Send the whole request, then close the socket before the answer arrives.
     await new Promise((resolve) => {
       const body = JSON.stringify({ channel: 'gone', text: 'hung up' });
-      const req = request(`${s.url}/boards/alpha/messages`, { method: 'POST', headers: { 'Rookery-Contract': '0.3.0', Authorization: `Bearer ${TOKENS.alice}`, 'Idempotency-Key': 'k10', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } });
+      const req = request(`${s.url}/boards/alpha/messages`, { method: 'POST', headers: { 'Waystone-Contract': '0.3.0', Authorization: `Bearer ${TOKENS.alice}`, 'Idempotency-Key': 'k10', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } });
       req.on('error', () => resolve());
       req.on('response', (res) => { res.resume(); resolve(); });
       req.on('finish', () => { req.destroy(); resolve(); });

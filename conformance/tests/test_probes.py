@@ -5,8 +5,8 @@ import unittest
 
 import support  # noqa: F401  (puts the suite on the import path)
 from live_double import LiveDouble
-from rookery_conformance.http import Client
-from rookery_conformance.probes import long_poll_probe, write_probe
+from waystone_conformance.http import Client
+from waystone_conformance.probes import long_poll_probe, write_probe
 
 CONTROL = "test-control-token-0000000000001"
 
@@ -74,7 +74,7 @@ class Probes(unittest.TestCase):
 
     def test_the_write_probe_fails_when_the_holds_do_not_overlap(self):
         # Each hold lasts its 2 s, but the second half starts only after the first half has answered.
-        from rookery_conformance.http import Response, json_body
+        from waystone_conformance.http import Response, json_body
 
         base = time.monotonic() - 2.2
         lock, calls = __import__("threading").Lock(), []

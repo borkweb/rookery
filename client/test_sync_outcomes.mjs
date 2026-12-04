@@ -2,8 +2,8 @@
 // server (test ruling 4): a 503, a 429 with Retry-After, a success, a 307, a 401, a 403 on the whole batch, and op results
 // of 503 and 424. Then the ops held behind a refused or expired op (step 8, F18), retention ageing and the retry of an
 // expired claim (R-SYNC-C4, step 9), a held claim's epoch and token, and concurrent writers against a server that does not
-// replay (C11). Every assertion reads the fake server's request log, or the frozen surfaces. Time is ROOKERY_NOW, with
-// ROOKERY_JITTER=0, so the transport back-off is exactly 30 s after the first failure.
+// replay (C11). Every assertion reads the fake server's request log, or the frozen surfaces. Time is WAYSTONE_NOW, with
+// WAYSTONE_JITTER=0, so the transport back-off is exactly 30 s after the first failure.
 import assert from 'node:assert';
 import test from 'node:test';
 import { applied, errorBody, startFake } from './fakeserver.mjs';
@@ -11,7 +11,7 @@ import { briefJson, newRook, outboxOps, rkAsync, routedRepo, serverOf, sleep, sy
 
 const T0 = Date.parse('2030-01-01T00:00:00.000Z');
 const MIN = 60_000;
-const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+const at = (ms) => ({ WAYSTONE_NOW: new Date(ms).toISOString(), WAYSTONE_JITTER: '0' });
 const ok = applied('example');
 const unavailable = () => ({ status: 503, body: errorBody('unavailable') });
 const T = 'example:team-web:msg_0000000000aa';
@@ -266,7 +266,7 @@ test('R-ROUTE-C9 outbox retry releases a no_project hold (ruling 18)', async () 
     f.answer = unavailable;
     const w = await writeAsync(b, ['post', 'o', 'orphaned'], {}, r);
     assert.strictEqual(w.result?.state, 'queued', w.err);
-    writeRouting(b, { servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/elsewhere'], server: 'example', board: 'team-web' }] });
+    writeRouting(b, { servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/elsewhere'], server: 'example', board: 'team-web' }] });
     f.answer = null;
     f.clear();
     await syncAsync(b, ['--now'], {}, r);
@@ -291,7 +291,7 @@ test('R-ROUTE-C9 outbox retry releases a no_project hold that only the view show
     assert.strictEqual(w.result?.state, 'queued', w.err);
     // The project moves away, and no send runs before the retry: the stored reason is still the 503's, and only brief
     // and outbox show the hold.
-    writeRouting(b, { servers: { example: { url: f.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/elsewhere'], server: 'example', board: 'team-web' }] });
+    writeRouting(b, { servers: { example: { url: f.url, token: 'env:WAYSTONE_TOKEN' } }, projects: [{ remotes: ['git.example.test/org/elsewhere'], server: 'example', board: 'team-web' }] });
     assert.deepStrictEqual(outboxOps(b, {}, r).map((o) => [o.state, o.reason]), [['queued', 'no_project']], 'the view shows the hold');
     assert.strictEqual((await rkAsync(b, ['outbox', 'retry', w.result.op], tokenEnv(), { cwd: r })).code, 0);
     f.answer = null;

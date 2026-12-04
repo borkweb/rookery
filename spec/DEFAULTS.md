@@ -9,7 +9,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-1 The contract repo and its layout
 
 - **Question:** Q16. Where does the contract live, and who owns it?
-- **Default:** The contract lives in the rookery repo, beside the local client: `spec/` (this folder) and `client/` today, and later `conformance/` (the suite) and one folder for each server, for example `server-php/` and `server-node/` or `server-rust/`. A change to the contract and to each implementation goes in one pull request. An organization's deployment config for its own server stays in that organization's private repo.
+- **Default:** The contract lives in the waystone repo, beside the local client: `spec/` (this folder) and `client/` today, and later `conformance/` (the suite) and one folder for each server, for example `server-php/` and `server-node/` or `server-rust/`. A change to the contract and to each implementation goes in one pull request. An organization's deployment config for its own server stays in that organization's private repo.
 - **Alternative:** The spec in its own repo, and the client and each server in theirs.
 - **Why:** The design overview makes the contract the product (decision 13). One repo lets a contract change fail the client and every server in the same CI run until each one matches.
 
@@ -29,17 +29,17 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** Plain semver: every 0.x minor may break, so a client must match the server's minor.
 - **Why:** A team's server and every local client update at different times. A 0.x line that breaks on each minor would force lock-step upgrades during the period with the most change.
 
-### D-4 A request with no `Rookery-Contract` header is refused
+### D-4 A request with no `Waystone-Contract` header is refused
 
 - **Question:** None in the design overview. What does a server do with a request that names no version?
 - **Default:** It refuses with `426 upgrade_required` and `clientVersion: null`, as for a version below the minimum. A malformed value is treated the same way (R-VER-3).
 - **Alternative:** Treat a missing header as the server's `minimum`.
-- **Why:** A client that sends no version is either very old or not a rookery client. Guessing a version risks silent misbehavior after a later minimum rise. Refusing is the safer default, and `GET /meta` stays open so that the client can learn the range.
+- **Why:** A client that sends no version is either very old or not a waystone client. Guessing a version risks silent misbehavior after a later minimum rise. Refusing is the safer default, and `GET /meta` stays open so that the client can learn the range.
 
 ### D-5 Two refusal codes, 426 and 400
 
 - **Question:** None in the design overview. One code or two, and which HTTP status?
-- **Default:** `upgrade_required` with HTTP 426 when the client must upgrade, and `server_upgrade_required` with HTTP 400 when the client's major is newer than the server supports. Both carry `upgrade` (`client` or `server`), `contract` and `clientVersion`. A 426 carries `Upgrade: rookery-contract/<current>`, which RFC 9110 requires on every 426.
+- **Default:** `upgrade_required` with HTTP 426 when the client must upgrade, and `server_upgrade_required` with HTTP 400 when the client's major is newer than the server supports. Both carry `upgrade` (`client` or `server`), `contract` and `clientVersion`. A 426 carries `Upgrade: waystone-contract/<current>`, which RFC 9110 requires on every 426.
 - **Alternative:** One code, `upgrade_required`, for both sides, told apart by `upgrade`. Or 501 for the server-behind case.
 - **Why:** Two codes let an old client that knows only the code tell the two cases apart and show the right hint. 426 means "the client must change to continue", which fits the first case. For the second case, a 5xx such as 501 is retried by many HTTP stacks and proxies, which works against the client's no-retry rule (R-VER-C4). A 4xx is not retried, and the body says which side must act.
 
@@ -47,20 +47,20 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 
 - **Question:** None in the design overview. How does a server warn a client that is about to fall below the minimum?
 - **Default:** `Deprecation: @<epoch seconds of deprecatedSince>` (RFC 9745), `Sunset: <HTTP-date of minimumRisesAt>` (RFC 8594) when a date is known, and `Link: <base>/meta; rel="deprecation"`. They appear only for versions at or above `minimum` and below `deprecatedBelow` (R-VER-8).
-- **Alternative:** A custom `Rookery-Contract-Warning` header.
+- **Alternative:** A custom `Waystone-Contract-Warning` header.
 - **Why:** Standard headers work with generic HTTP tooling and need no new parser. The meta endpoint carries the same dates in RFC 3339 for clients that do not read headers.
 
 ### D-7 The MCP endpoint checks the version header only when present
 
 - **Question:** None in the design overview. How does the handshake apply to agents' MCP clients?
-- **Default:** `Rookery-Contract` is optional on the MCP endpoint. When present, the server applies the same check and refusal as on the sync API, as an HTTP 426 or 400 carrying a JSON-RPC error `-32001` whose `data` is the error body. When absent, the server accepts the request. The `initialize` result carries the range in `_meta["rookery/contract"]` and the text `rookery contract <current>` in `instructions` (R-VER-11).
+- **Default:** `Waystone-Contract` is optional on the MCP endpoint. When present, the server applies the same check and refusal as on the sync API, as an HTTP 426 or 400 carrying a JSON-RPC error `-32001` whose `data` is the error body. When absent, the server accepts the request. The `initialize` result carries the range in `_meta["waystone/contract"]` and the text `waystone contract <current>` in `instructions` (R-VER-11).
 - **Alternative:** Require the header on MCP too, or ignore it there.
 - **Why:** Many MCP clients cannot set custom headers, and MCP negotiates its own `protocolVersion`. The tools' input schemas, served by `tools/list`, already describe the arguments an agent may send, so an agent without the header still sends a compatible call. A client that can send the header gets the same protection as the sync API.
 
 ### D-8 Test-mode endpoints are not exempt from the version check
 
 - **Question:** Q20, in part.
-- **Default:** `/test/*` requires `Rookery-Contract` like every endpoint except `/meta` (R-TEST-3).
+- **Default:** `/test/*` requires `Waystone-Contract` like every endpoint except `/meta` (R-TEST-3).
 - **Alternative:** Exempt the test endpoints.
 - **Why:** The suite always sends the header, so an exemption gains nothing. It would only add a second code path, and an exempt path is one more difference between a test server and a production one.
 
@@ -78,7 +78,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 - **Question:** None in the design overview. Lease expiry is lazy, but a watcher that waits for `task.expired` needs it recorded without another write.
 - **Default:** Every write records lapsed leases first (R-LEASE-2). Among reads, only `GET /events` with `wait` greater than 0 records them: before it reads, and again when a lease on its boards lapses during the wait. It then returns only an event that matches its filter, and otherwise waits on. Its boards are those in `boards` plus the readable boards of its `ids`. A plain `GET /events` writes nothing (R-LEASE-5, R-MSG-13). Changed in 0.2.0: the title said "only", and the wake rule was open.
 - **Alternative:** Every events pull records expiry, or none does.
-- **Why:** This copies the local code: `rookery events` never writes, and `rookery wait` sweeps on each poll. The local tests assert that reads change nothing, including the event count.
+- **Why:** This copies the local code: `waystone events` never writes, and `waystone wait` sweeps on each poll. The local tests assert that reads change nothing, including the event count.
 
 ### D-11 A bounded long-poll
 
@@ -106,7 +106,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-14 The person acting directly plays the part of `user`
 
 - **Question:** None in the design overview. Locally `user` is the human, by convention. What is it on a server?
-- **Default:** A request with no `Rookery-Agent` header, or with the value `user`, acts as the person directly. The actor is then the bare person handle (R-AUTH-3).
+- **Default:** A request with no `Waystone-Agent` header, or with the value `user`, acts as the person directly. The actor is then the bare person handle (R-AUTH-3).
 - **Alternative:** A reserved agent name `<person>/user`.
 - **Why:** It keeps the local meaning: `--as user` relays the human's own words. The local client maps `--as user` to no header. The bare handle reads naturally in `by`.
 
@@ -155,7 +155,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-21 Who may resolve an inbox item, and whom a card waits on
 
 - **Question:** Q9. Who may answer an inbox item on a team board?
-- **Default:** An item is for one person: a card's `for` field (stored as `rookery.for`), else the person who wrote it; a task's owner's person; a link's creator. That person may resolve it, and so may anyone with `resolve` on the board (R-INBOX-2, R-INBOX-7, R-CARD-6).
+- **Default:** An item is for one person: a card's `for` field (stored as `waystone.for`), else the person who wrote it; a task's owner's person; a link's creator. That person may resolve it, and so may anyone with `resolve` on the board (R-INBOX-2, R-INBOX-7, R-CARD-6).
 - **Alternative:** Any board member may resolve, or only the person.
 - **Why:** The design overview says "only the person that an item is for (or a named group)". The `resolve` grant is that group, and the policy in D-18 gives it to team leads.
 
@@ -164,7 +164,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 - **Question:** None in the design overview. Locally, an agent may resolve with any explicit `--as`.
 - **Default:** Resolve needs the person acting directly (no agent). An agent gets `as_required`, and over MCP it relays the person's words with `as: "user"`. A source card is not resolved at all: its source tool closes it (R-INBOX-8, R-SOURCE-6).
 - **Alternative:** Accept any explicit agent, as locally.
-- **Why:** On a server, an answer is a decision that other people see and act on. Requiring the person records the claim that a human answered, as locally: it keeps an honest agent from answering by mistake, and the local rule already pushes agents to `--as user`. It is not access control: any process with the person's token can omit `Rookery-Agent`, or pass `as: "user"` over MCP. The difference from the local code is recorded in the README. Changed in 0.2.0: the reason no longer says that every answer is attributable to a human.
+- **Why:** On a server, an answer is a decision that other people see and act on. Requiring the person records the claim that a human answered, as locally: it keeps an honest agent from answering by mistake, and the local rule already pushes agents to `--as user`. It is not access control: any process with the person's token can omit `Waystone-Agent`, or pass `as: "user"` over MCP. The difference from the local code is recorded in the README. Changed in 0.2.0: the reason no longer says that every answer is attributable to a human.
 
 ### D-23 Checkout leases and who breaks them
 
@@ -173,17 +173,17 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 - **Alternative:** 7 days, or the owner may break too.
 - **Why:** Three days covers a long weekend offline without leaving a task reserved for a week. Breaking is a team-lead act, and the event records it, as the design overview's risks ask.
 
-### D-24 Proof origin only, with `rookery-proof@1` unchanged
+### D-24 Proof origin only, with `waystone-proof@1` unchanged
 
 - **Question:** Q11. Which proof options are in the first version?
-- **Default:** Option 1 only, origin. The meta `proofPolicy.origins` lists `server` (always: the server hashed an uploaded file) and optionally `client`. With `client`, a `command` item that a client says it ran is stored `verified: true` when the request names its machine in `Rookery-Machine`, and the message gets `rookery.origin=<machine>`. The person and agent come from `by`. `ci` and `runner` are reserved names for later versions (R-PROOF-5, R-PROOF-6).
-- **Alternative:** A `rookery-proof@2` block with an `origin` object on each item.
-- **Why:** The design overview calls option 1 the minimum. Built-in schemas are immutable (R-SCHEMA-4), and adding a field to `rookery-proof@1` would break that rule. A message label records the origin without a new block version, because every client-verified item in one write shares one origin.
+- **Default:** Option 1 only, origin. The meta `proofPolicy.origins` lists `server` (always: the server hashed an uploaded file) and optionally `client`. With `client`, a `command` item that a client says it ran is stored `verified: true` when the request names its machine in `Waystone-Machine`, and the message gets `waystone.origin=<machine>`. The person and agent come from `by`. `ci` and `runner` are reserved names for later versions (R-PROOF-5, R-PROOF-6).
+- **Alternative:** A `waystone-proof@2` block with an `origin` object on each item.
+- **Why:** The design overview calls option 1 the minimum. Built-in schemas are immutable (R-SCHEMA-4), and adding a field to `waystone-proof@1` would break that rule. A message label records the origin without a new block version, because every client-verified item in one write shares one origin.
 
 ### D-25 MCP agents get an actor for each session
 
 - **Question:** Q13. Do agents whose MCP client passes no session ID get a per-session actor through the remote transport?
-- **Default:** Yes. When no `as` and no `Rookery-Agent` is given, the agent is `mcp:<client name>:<first 8 characters of the Mcp-Session-Id>` (R-MCP-7). Those 8 characters are lower-case hex from at least 32 random bits, and the server never gives two sessions of one person the same default actor (the cleaned client name plus the 8) within `max(maxCheckoutLeaseMs, idempotencyRetentionMs)`, the longest time a claim or a key scope of that actor can matter, create keys excepted, which R-IDEM-7 keeps as long as the object exists (R-MCP-3). Changed after the 0.2.0 review: the 8 characters had no charset and no randomness, so an upper-case or timestamp-first session ID broke the actor grammar or gave two sessions one actor.
+- **Default:** Yes. When no `as` and no `Waystone-Agent` is given, the agent is `mcp:<client name>:<first 8 characters of the Mcp-Session-Id>` (R-MCP-7). Those 8 characters are lower-case hex from at least 32 random bits, and the server never gives two sessions of one person the same default actor (the cleaned client name plus the 8) within `max(maxCheckoutLeaseMs, idempotencyRetentionMs)`, the longest time a claim or a key scope of that actor can matter, create keys excepted, which R-IDEM-7 keeps as long as the object exists (R-MCP-3). Changed after the 0.2.0 review: the 8 characters had no charset and no randomness, so an upper-case or timestamp-first session ID broke the actor grammar or gave two sessions one actor.
 - **Alternative:** `mcp:<client name>`, as the local server does.
 - **Why:** Over HTTP the server issues the session ID itself, so it can tell two Codex sessions apart even though Codex passes no session ID of its own. Two sessions of one client then hold separate claims, which is the point of claims. An agent that wants to finish elsewhere passes the same `as` on both sides, as the local tool description already says.
 
@@ -192,7 +192,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 - **Question:** None in the design overview. Does the guard on source cards apply on a server, where no client runs the source tool?
 - **Default:** Yes. On a server the source is the agent `source:<name>` under the authenticated person. Only the card's exact `by` actor updates it, edits, deletes or moves it, changes its caller labels or closes it; neither its person nor a manager may (R-OWN-1, R-SOURCE-4, R-MOVE-2). Resolve on a source card is refused with `source_card` for everyone (R-SOURCE-3 to R-SOURCE-6).
 - **Alternative:** Drop the guard on servers, or let the person acting directly change a source card.
-- **Why:** A source card mirrors state that lives in the tool. A change made in rookery would be lost or contradicted at the tool's next update, so every change goes through the tool. The token still names the person, so on a server the source identity is tied to an authenticated agent, not only to a name.
+- **Why:** A source card mirrors state that lives in the tool. A change made in waystone would be lost or contradicted at the tool's next update, so every change goes through the tool. The token still names the person, so on a server the source identity is tied to an authenticated agent, not only to a name.
 
 ### D-27 User schemas belong to one board
 
@@ -239,7 +239,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-33 MCP durations and cursors follow the wire format
 
 - **Question:** None in the design overview.
-- **Default:** `rookery_tasks` takes `leaseMs` (integer milliseconds) instead of `lease` (`30m`), and `rookery_events` takes `after` as an opaque string instead of an integer.
+- **Default:** `waystone_tasks` takes `leaseMs` (integer milliseconds) instead of `lease` (`30m`), and `waystone_events` takes `after` as an opaque string instead of an integer.
 - **Alternative:** Keep the local argument types and convert on the server.
 - **Why:** The contract has one rule for durations and cursors (R-TIME-2, R-TIME-3). Duration strings stay a convenience of the local CLI.
 
@@ -262,7 +262,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-36 The base URL is opaque
 
 - **Question:** Q19. Does a server run inside a host application, such as a content system's REST API, or as a separate app?
-- **Default:** The contract allows both. Every path is relative to a base URL from the person's config, which may carry a prefix such as `/api/rookery/v0`. No path segment carries a `/` (channels go in query strings). A server must pass the `Authorization` header through to its code.
+- **Default:** The contract allows both. Every path is relative to a base URL from the person's config, which may carry a prefix such as `/api/waystone/v0`. No path segment carries a `/` (channels go in query strings). A server must pass the `Authorization` header through to its code.
 - **Alternative:** Fix the paths at the host root.
 - **Why:** A route inside a host application and a separate app both work, and the choice can follow hosting needs. Some hosts strip `Authorization` or reject an encoded `/`; the contract avoids depending on either.
 
@@ -297,9 +297,9 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-41 The server serves data; clients compose commands and briefs
 
 - **Question:** None in the design overview.
-- **Default:** The sync API serves no `brief`, and inbox items carry no `answer` command and no `age`: the local client composes them from its copies. The MCP endpoint's `rookery_brief` composes a server brief (R-INBOX-1, R-MCP-9).
+- **Default:** The sync API serves no `brief`, and inbox items carry no `answer` command and no `age`: the local client composes them from its copies. The MCP endpoint's `waystone_brief` composes a server brief (R-INBOX-1, R-MCP-9).
 - **Alternative:** The server returns ready-made commands.
-- **Why:** The command depends on the client's install path, and `age` depends on when it is shown. Agents on the MCP endpoint answer through `rookery_resolve`, so they need no command text.
+- **Why:** The command depends on the client's install path, and `age` depends on when it is shown. Agents on the MCP endpoint answer through `waystone_resolve`, so they need no command text.
 
 ### D-42 Who may read a file
 
@@ -312,50 +312,50 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 
 ### D-43 Source cards keyed by source and ref
 
-- **Question:** None in the design overview. How does an outside tool mirror its own items into rookery and keep them current?
-- **Default:** The tool writes a source card keyed by (board, source, ref) with `card --source <name> --source-ref <ref>`. The same key updates the card in place, and an identical write changes nothing. The tool closes the card with `card close`, with an optional answer or note. Nothing in rookery reads the tool's files or reconciles with it (R-SOURCE-1, R-SOURCE-2, R-SOURCE-5, R-SOURCE-7).
-- **Alternative:** Code inside rookery for each tool, which reads the tool's records to decide when a card is done.
-- **Why:** A key that the tool already owns makes every write idempotent, so the tool can resend its whole state at any time. With no reconciliation in rookery, rookery knows nothing of any one tool, and any tool can mirror its items with the same two flags.
+- **Question:** None in the design overview. How does an outside tool mirror its own items into waystone and keep them current?
+- **Default:** The tool writes a source card keyed by (board, source, ref) with `card --source <name> --source-ref <ref>`. The same key updates the card in place, and an identical write changes nothing. The tool closes the card with `card close`, with an optional answer or note. Nothing in waystone reads the tool's files or reconciles with it (R-SOURCE-1, R-SOURCE-2, R-SOURCE-5, R-SOURCE-7).
+- **Alternative:** Code inside waystone for each tool, which reads the tool's records to decide when a card is done.
+- **Why:** A key that the tool already owns makes every write idempotent, so the tool can resend its whole state at any time. With no reconciliation in waystone, waystone knows nothing of any one tool, and any tool can mirror its items with the same two flags.
 
 ### D-44 The source identity and its threat model
 
 - **Question:** None in the design overview. Who may change a source card, and what does that rule protect?
-- **Default:** `--source <name>` makes the writer the actor `source:<name>`, and only that actor updates the card, changes its caller labels or closes it. `--as`, a profile (`ROOKERY_PROFILE`) and an MCP `as` cannot name a `source:` actor (`invalid_profile`). Resolve refuses a source card (`source_card`) (R-SOURCE-3, R-SOURCE-4, R-SOURCE-6).
+- **Default:** `--source <name>` makes the writer the actor `source:<name>`, and only that actor updates the card, changes its caller labels or closes it. `--as`, a profile (`WAYSTONE_PROFILE`) and an MCP `as` cannot name a `source:` actor (`invalid_profile`). Resolve refuses a source card (`source_card`) (R-SOURCE-3, R-SOURCE-4, R-SOURCE-6).
 - **Alternative:** Any actor may change a source card, or the tool signs its writes with a secret.
 - **Why:** Every local process runs as one user, so no local rule is access control. The identity stops accidental and casual changes: an agent that runs `resolve`, `label` or a plain card write cannot touch a source card. It also makes impersonation explicit: the writer must pass `--source <name>`, and the event log records the actor `source:<name>`. It does not stop a process that passes `--source` on purpose. A secret would not stop it either, because the secret sits on the same disk. On a server, the source is an agent under the person's token (D-26).
 
 ### D-45 Read-only mode
 
 - **Question:** None in the design overview. How does a process that must only read, such as an agent in a sandbox, stay out of the store?
-- **Default:** `ROOKERY_READONLY`, set to any non-empty value other than `0`, makes every write verb and every MCP write tool fail with `read_only`. Reads work. No agent marker turns the mode on (R-LOCAL-C1).
+- **Default:** `WAYSTONE_READONLY`, set to any non-empty value other than `0`, makes every write verb and every MCP write tool fail with `read_only`. Reads work. No agent marker turns the mode on (R-LOCAL-C1).
 - **Alternative:** Refuse writes when an environment variable of one particular workflow is set.
-- **Why:** One generic switch works for any tool that starts a read-only agent, and the agent gets a clear code instead of a silent no-op. A switch tied to one workflow would make rookery know about that workflow.
+- **Why:** One generic switch works for any tool that starts a read-only agent, and the agent gets a clear code instead of a silent no-op. A switch tied to one workflow would make waystone know about that workflow.
 
-### D-46 The default home is `~/.rookery`
+### D-46 The default home is `~/.waystone`
 
 - **Question:** None in the design overview. Where does the local client keep its data?
-- **Default:** `ROOKERY_HOME` when it is set, else `~/.rookery` (R-LOCAL-C2).
+- **Default:** `WAYSTONE_HOME` when it is set, else `~/.waystone` (R-LOCAL-C2).
 - **Alternative:** A directory that another tool's variable names, or the platform's data directory.
-- **Why:** A dot directory named after the tool is easy to find and back up, and it depends on no other tool. `ROOKERY_HOME` covers tests and custom places.
+- **Why:** A dot directory named after the tool is easy to find and back up, and it depends on no other tool. `WAYSTONE_HOME` covers tests and custom places.
 
 ### D-47 The repo slug order
 
 - **Question:** None in the design overview. How does the client name the repo that a command is about?
-- **Default:** `ROOKERY_REPO`, then the git main worktree, then the alias map `<home>/repos.json`, then the directory name (R-LOCAL-C3).
+- **Default:** `WAYSTONE_REPO`, then the git main worktree, then the alias map `<home>/repos.json`, then the directory name (R-LOCAL-C3).
 - **Alternative:** Also read a record that another tool writes for each of its jobs.
-- **Why:** Every linked worktree of one repo gets the same slug from the main worktree, and the alias map fixes a directory name that differs from the name people use. Reading another tool's records would tie rookery to that tool. A tool that knows the slug sets `ROOKERY_REPO`.
+- **Why:** Every linked worktree of one repo gets the same slug from the main worktree, and the alias map fixes a directory name that differs from the name people use. Reading another tool's records would tie waystone to that tool. A tool that knows the slug sets `WAYSTONE_REPO`.
 
 ### D-48 Watchers have two action types, `herdr` and `exec`
 
 - **Question:** None in the design overview. What may a watcher do when an event matches?
 - **Default:** `herdr` sends one templated line to a herdr pane. `exec` runs a fixed argv with no shell and passes the event as JSON on stdin. `exec` is how a watcher starts another tool's workflow (R-LOCAL-C4).
 - **Alternative:** One action type for each tool that a watcher starts.
-- **Why:** `exec` starts any tool's workflow under one set of safety rules: no shell, no template in the argv, an allowlisted environment, and message text only on stdin. A type for each tool would grow with every integration and tie rookery to each one.
+- **Why:** `exec` starts any tool's workflow under one set of safety rules: no shell, no template in the argv, an allowlisted environment, and message text only on stdin. A type for each tool would grow with every integration and tie waystone to each one.
 
 ### D-49 The integration surface has its own version
 
 - **Question:** None in the design overview. How does a tool that builds on the local CLI know which features it can use?
-- **Default:** `rookery version --json` returns `cli`, `store` (the store's `user_version`), `contract` (this contract's `VERSION`) and `integration`. `integration` is a semver, starting at 1.0.0, for the surface that other tools build on: source cards, `card close`, read-only mode, idempotency keys, `--json` output, the `wait` and `events` cursors, `tasks` claim and complete, `inbox --json`, `brief --json` and exec watchers. A minor version only adds to it; only a major version breaks it. `rookery --version` prints the CLI version. A server never sees the integration version.
+- **Default:** `waystone version --json` returns `cli`, `store` (the store's `user_version`), `contract` (this contract's `VERSION`) and `integration`. `integration` is a semver, starting at 1.0.0, for the surface that other tools build on: source cards, `card close`, read-only mode, idempotency keys, `--json` output, the `wait` and `events` cursors, `tasks` claim and complete, `inbox --json`, `brief --json` and exec watchers. A minor version only adds to it; only a major version breaks it. `waystone --version` prints the CLI version. A server never sees the integration version.
 - **Alternative:** Tools check the CLI version or the contract version.
 - **Why:** The CLI version changes for fixes that no tool sees, and the contract version describes the server wire, not the local CLI. A separate version gives a tool one number to check for what it uses.
 
@@ -372,7 +372,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 
 - **Question:** None in the design overview. The message, the claim, the task view and the built-in blocks set `additionalProperties: false`. May a minor add a key to them, and what does an older client do with it?
 - **Default:** "Closed" binds the server: it sends no key beyond its own version's schema. A client drops the keys it does not know from a record before it validates it, so a newer minor's added keys never fail an older client. The message is the one exception: it gains no key before a major (R-VER-12, R-VER-7).
-- **Alternative:** The server shapes each response to the version in the request's `Rookery-Contract`.
+- **Alternative:** The server shapes each response to the version in the request's `Waystone-Contract`.
 - **Why:** It keeps the schemas strict for the server, which the suite tests, and lets a minor add fields to the task view and the claim without a major. Shaping each response per version would give every server more work and need its own tests. A client that validated against its own closed schema without dropping keys would refuse every addition.
 
 ### D-52 A field a client depends on comes with a capability
@@ -483,7 +483,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-67 MCP sessions outlive a plain claim, and agents keep their tokens
 
 - **Question:** None in the design overview. A claim made in an MCP session is held by that session's actor. What happens when the session expires before the work ends?
-- **Default:** An idle session stays valid for `limits.mcpSessionIdleMs`, published in meta and at least `maxLeaseMs` (24 hours), measured on the server clock (the test clock in test mode), and gets 404 after it. The `rookery_tasks` description tells agents to keep `epoch` and `token` and pass them, and that a new session continues a claim only with those or with the same `as` (R-MCP-13).
+- **Default:** An idle session stays valid for `limits.mcpSessionIdleMs`, published in meta and at least `maxLeaseMs` (24 hours), measured on the server clock (the test clock in test mode), and gets 404 after it. The `waystone_tasks` description tells agents to keep `epoch` and `token` and pass them, and that a new session continues a claim only with those or with the same `as` (R-MCP-13).
 - **Alternative:** Sessions that last as long as the longest checkout lease, or a held-claim record per person instead of per actor.
 - **Why:** A session that ends mid-claim leaves the task reserved by an actor nobody can name, until the lease lapses. A day covers every plain lease, and a session row costs a server little. Checkouts last days, and their holders are expected to keep the token. A record per person would let any of a person's agents finish another's claim, which the actor separation exists to prevent (D-15).
 
@@ -504,7 +504,7 @@ Contract version 0.4.0. The design overview (`docs/central-server.md`) leaves so
 ### D-70 Request bodies are I-JSON
 
 - **Question:** None in the design overview. JSON parsers differ on lone surrogates, duplicate keys and large numbers: PHP and Rust refuse an escaped lone surrogate that JavaScript and Python accept, and JavaScript rounds `12345678901234567890` where Python keeps it.
-- **Default:** Every JSON request body is I-JSON (RFC 7493) as rookery reads it: no lone surrogate, and every number finite. Every number is read as the nearest IEEE double, whatever its literal form, so only a number such as `1e400` is refused; anything else that breaks the rule is `400 usage` (on MCP, HTTP 400 and `-32700`, wherever the bad value sits). A duplicate key takes its last value, at its first position. A server reads the body into a generic JSON value first (in Rust, `serde_json::Value` with `preserve_order`, then `from_value`). Numbers are stored as doubles and written back as ECMA-262 writes them (R-MSG-14). Changed after the 0.2.0 delta review: duplicate keys were refused, and the number cap covered every number. Changed after the 0.2.0 recheck: on MCP, broken tool arguments got an `isError` result, which only a hand-written parser can tell from a broken envelope in PHP or Rust; and integer literals beyond 2^53 - 1 were refused, which not every standard parser lets a server detect (PHP `json_decode` reads them as the same double as a fraction), and which refused the server's own output when a JavaScript client sent it back.
+- **Default:** Every JSON request body is I-JSON (RFC 7493) as waystone reads it: no lone surrogate, and every number finite. Every number is read as the nearest IEEE double, whatever its literal form, so only a number such as `1e400` is refused; anything else that breaks the rule is `400 usage` (on MCP, HTTP 400 and `-32700`, wherever the bad value sits). A duplicate key takes its last value, at its first position. A server reads the body into a generic JSON value first (in Rust, `serde_json::Value` with `preserve_order`, then `from_value`). Numbers are stored as doubles and written back as ECMA-262 writes them (R-MSG-14). Changed after the 0.2.0 delta review: duplicate keys were refused, and the number cap covered every number. Changed after the 0.2.0 recheck: on MCP, broken tool arguments got an `isError` result, which only a hand-written parser can tell from a broken envelope in PHP or Rust; and integer literals beyond 2^53 - 1 were refused, which not every standard parser lets a server detect (PHP `json_decode` reads them as the same double as a fraction), and which refused the server's own output when a JavaScript client sent it back.
 - **Alternative:** Accept whatever each parser accepts; refuse duplicate keys; cap integer literals; or keep numbers as the text the client sent.
 - **Why:** These are the cases the standard parsers of JavaScript, PHP, Python and Rust can each detect from the parsed value or already agree on, so one request gets one answer on every server with no hand-written parser. Converting an exact integer (PHP `int`, Python `int`, Rust `u64`) to a double gives the same correctly rounded result as parsing the text, so every server reads one number the same way. All of them read a duplicate key as its last value once the body is a generic value, so defining that costs nothing, while refusing it would need a custom parser in each language. Keeping numbers as text, or capping integer literals, would need one too, and a JavaScript server must be able to conform.
 
@@ -621,7 +621,7 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 ### D-92 The local profile is loopback only, and its access token is opt-in
 
 - **Question:** Overview Q27, for the local machine: how does the browser reach the local store safely without a login?
-- **Default:** The threat model: the boundary is the local store's file permissions, which let only the person's OS user read or write it. The web UI MUST NOT widen that boundary to a browser page on another origin. So `rookery ui` listens on `127.0.0.1` or `::1` only, never on port 80, and checks `Host` on every path, the UI's files included; every write needs the profile's own `Origin`, which is `http://` plus the request's checked `Host`; and no response carries a CORS header, so a page on another origin can neither read nor write the store. By default there is no access token: another OS user on the machine, or a local process that can reach loopback but cannot read the store's files (such as a sandboxed agent), can read and write the board through the profile. `rookery ui --require-token` closes that: every API request, reads included, then needs an access token that is new at each start, delivered once in the fragment of the URL that `rookery ui` prints or opens through a launch file readable only by the person's OS user; no response, page or command line carries it (R-UI-C1 to R-UI-C3). `vectors/local-access.json` gives the access decisions with `--require-token`.
+- **Default:** The threat model: the boundary is the local store's file permissions, which let only the person's OS user read or write it. The web UI MUST NOT widen that boundary to a browser page on another origin. So `waystone ui` listens on `127.0.0.1` or `::1` only, never on port 80, and checks `Host` on every path, the UI's files included; every write needs the profile's own `Origin`, which is `http://` plus the request's checked `Host`; and no response carries a CORS header, so a page on another origin can neither read nor write the store. By default there is no access token: another OS user on the machine, or a local process that can reach loopback but cannot read the store's files (such as a sandboxed agent), can read and write the board through the profile. `waystone ui --require-token` closes that: every API request, reads included, then needs an access token that is new at each start, delivered once in the fragment of the URL that `waystone ui` prints or opens through a launch file readable only by the person's OS user; no response, page or command line carries it (R-UI-C1 to R-UI-C3). `vectors/local-access.json` gives the access decisions with `--require-token`.
 - **Alternative:** A token on every start, always (0.3.0, and 0.4.0 before this amendment); a token kept across starts and in the browser's storage; or a bearer token with a login.
 - **Why:** The person runs the web UI as an always-on local service and opens it by its plain address. A token that changes at each start and lives in page memory breaks reloads, bookmarks and new tabs, and a token kept in storage adds a secret to protect for little gain on a one-person machine, where no other OS user exists and a process that runs as the person can read the store anyway. The `Host` check stops DNS rebinding, the `Origin` check stops a page on another origin from writing even if it guessed a request shape, and without CORS such a page cannot read a response. `--require-token` keeps the full guard for a machine that other OS users share, or where sandboxed agents must not write.
 
@@ -629,14 +629,14 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 
 - **Question:** The 0.2.0 deep review: how do the local store's plain IDs and profile names map onto qualified IDs (R-ID-3) and actors (R-AUTH-4)?
 - **Default:** The local profile reports `server.name: "local"` and qualifies every ID as `local:<board>:<id>`. It answers for one person, `user`: the local profile `user` is the actor `user`, and any other local profile `p` is the actor `user/p` (R-UI-C4, R-UI-C5).
-  The UI acts as `user` or `user/<profile>`, and gets no power that the CLI lacks for that actor: release and complete use that actor's held-claim record, as `rookery tasks release` and `rookery tasks complete` do (`client/lib/tasks.mjs` `guard`, the `HOLDER` branch), so `user` cannot release or complete a claim that another actor holds. For the same reason a `Rookery-Agent` of `source:<name>` gets `invalid_profile`: locally only `--source` acts as a source (R-SOURCE-3).
+  The UI acts as `user` or `user/<profile>`, and gets no power that the CLI lacks for that actor: release and complete use that actor's held-claim record, as `waystone tasks release` and `waystone tasks complete` do (`client/lib/tasks.mjs` `guard`, the `HOLDER` branch), so `user` cannot release or complete a claim that another actor holds. For the same reason a `Waystone-Agent` of `source:<name>` gets `invalid_profile`: locally only `--source` acts as a source (R-SOURCE-3).
 - **Alternative:** Plain IDs and the bare profile names, as the local store writes them.
 - **Why:** The UI then reads the local profile with the same code as a server, and the record schemas still validate: a bare profile such as `claude:1a2b3c4d` is not a valid actor, because the person part has no `:`.
 
 ### D-94 The local profile keeps the handshake, has no test mode, and serves a named subset
 
 - **Question:** The 0.2.0 deep review: does the local profile require the version header, does it have a test mode, and which operations does it serve?
-- **Default:** It keeps the whole handshake (R-VER-1 to R-VER-5), reports `testMode: false` and answers every `/test/` path with `404 route_not_found`. It serves the operations whose `x-rookery-profiles` lists `local`, which `profiles/local.md` lists and `check-spec.py` checks; every other operation gets `404 route_not_found` (R-UI-C6, R-UI-C7). The conformance suite does not run against it.
+- **Default:** It keeps the whole handshake (R-VER-1 to R-VER-5), reports `testMode: false` and answers every `/test/` path with `404 route_not_found`. It serves the operations whose `x-waystone-profiles` lists `local`, which `profiles/local.md` lists and `check-spec.py` checks; every other operation gets `404 route_not_found` (R-UI-C6, R-UI-C7). The conformance suite does not run against it.
 - **Changed in 0.3.0 by the user's ruling:** the served operations include release and complete (`releaseTask`, `completeTask`), as holder operations of the UI's actor, with the proof rule unchanged. Claim, create and break stay out.
 - **Alternative:** Skip the header on loopback; give the local profile a test mode so the suite can run against it.
 - **Why:** With the handshake, the same UI build can talk to the local profile and to a server and learn what each supports. A test mode on the local profile would put a reset endpoint on every developer's machine for no test that the client's own tests cannot run directly.
@@ -676,10 +676,10 @@ D-72 to D-89 are for shared tasks, D-90 to D-104 for the web UI and the local pr
 - **Alternative:** The raw config value.
 - **Why:** The rewritten URL is the one git fetches from, so a short alias such as `gh:org/repo` gives the real host's key; the raw value would give the key `gh/org/repo` on one machine and a real key on another. A rewrite to a mirror gives the mirror's key, which fails closed until the person lists it.
 
-### D-108 The checkout's board setting is the git config value `rookery.board`
+### D-108 The checkout's board setting is the git config value `waystone.board`
 
 - **Question:** Overview Q6: what form does the board setting in the checkout take: an uncommitted git config value, a committed file for single-team repos, or both?
-- **Default:** Only the uncommitted git config value `rookery.board`, from the worktree config, else the repository config; the global and system configs are never read (R-ROUTE-C6). A single-team repo sets the board as the project's `board` in each person's routing config.
+- **Default:** Only the uncommitted git config value `waystone.board`, from the worktree config, else the repository config; the global and system configs are never read (R-ROUTE-C6). A single-team repo sets the board as the project's `board` in each person's routing config.
 - **Alternative:** Also a committed file in the repo that names a default board for every checkout.
 - **Why:** A committed file would let a repo choose a board for every person who clones it, and a mistake in it would send one team's cards to another team's board on many machines at once. The worktree config lets two worktrees of one repo work for two teams. A global value would apply to every repo on the machine.
 

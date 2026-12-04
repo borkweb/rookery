@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/envelopes.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/envelopes.schema.json",
   "title": "Response envelopes",
   "description": "Write results, read shapes and pages. A write result carries the message, the qualified ref and the cursor of the last event the write emitted (R-EVT-9). A client ignores fields it does not know (R-VER-7).",
   "$defs": {

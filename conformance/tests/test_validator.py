@@ -4,8 +4,8 @@ import os
 import unittest
 
 from support import SPEC
-from rookery_conformance.checks import ResponseChecker
-from rookery_conformance.spec import end_only
+from waystone_conformance.checks import ResponseChecker
+from waystone_conformance.spec import end_only
 from jsonschema import Draft202012Validator
 
 CHECK_SPEC = os.path.join(os.path.dirname(SPEC.dir), "tools", "check-spec.py")
@@ -66,7 +66,7 @@ class CrossCuttingChecks(unittest.TestCase):
         self.assertEqual(self.c.check({"schemas": [{"name": "rec", "version": 1, "description": None,
                                                     "definition": user}]}), [])
         self.assertEqual(self.c.check({"message": {**self.msg, "blocks": [block]}}), [])
-        tool = {"name": "rookery_card", "description": "x", "inputSchema": {"properties": {"task": {"type": "string"},
+        tool = {"name": "waystone_card", "description": "x", "inputSchema": {"properties": {"task": {"type": "string"},
                                                                                             "blocks": {"type": "array"}}}}
         self.assertEqual(self.c.check({"jsonrpc": "2.0", "id": 2, "result": {"tools": [tool]}}), [])
 
@@ -81,7 +81,7 @@ class CrossCuttingChecks(unittest.TestCase):
     def test_every_recorded_body_passes(self):
         import copy
         import json
-        from rookery_conformance.replay import parse_embedded
+        from waystone_conformance.replay import parse_embedded
         from support import fixtures
         n = 0
         for fx in fixtures():
@@ -96,7 +96,7 @@ class CrossCuttingChecks(unittest.TestCase):
 
 class StrictJson(unittest.TestCase):
     def test_a_number_too_large_to_be_finite_is_not_i_json(self):
-        from rookery_conformance.http import JsonError, parse_json
+        from waystone_conformance.http import JsonError, parse_json
 
         self.assertEqual(parse_json(b'{"a":1e300}'), {"a": 1e300})
         for text in (b'{"a":1e400}', b'{"a":-1e400}', b'[1e999]'):

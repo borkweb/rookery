@@ -1,4 +1,4 @@
-// ui.mjs — `rookery ui`: one loopback origin that serves the web UI's files and the local profile of the server contract
+// ui.mjs — `waystone ui`: one loopback origin that serves the web UI's files and the local profile of the server contract
 // (spec/profiles/local.md). The threat model (DEFAULT D-92): web pages in the browser never reach the store, and with
 // --require-token neither does another OS user or a process without the access token. Every request is checked in this
 // order: Host on every path (R-UI-C2), then for the API the version handshake (R-UI-C6), the token when the server
@@ -11,9 +11,9 @@ import { createServer } from 'node:http';
 import { extname, join, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { RookeryError, fail, usage } from './errors.mjs';
+import { WaystoneError, fail, usage } from './errors.mjs';
 import { CONTRACT, RANGE, createProfile } from './profile.mjs';
-import { ensureDir, openStore, rookeryHome } from './store.mjs';
+import { ensureDir, openStore, waystoneHome } from './store.mjs';
 import { BOARD_RE } from './util.mjs';
 
 export const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
@@ -45,7 +45,7 @@ const STATUS = {
 // R-UI-C2: 127.0.0.1, localhost or [::1] with our own port; the name compared ASCII case-insensitively, no trailing dot.
 export function checkHost(host, port) {
   const m = typeof host === 'string' ? /^(127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})$/i.exec(host) : null;
-  if (!m || m[2] !== String(port)) fail('forbidden', 'this Host is not the address rookery ui listens on', 'open the URL that rookery ui printed');
+  if (!m || m[2] !== String(port)) fail('forbidden', 'this Host is not the address waystone ui listens on', 'open the URL that waystone ui printed');
   return host.toLowerCase();
 }
 
@@ -54,28 +54,28 @@ function checkVersion(header) {
   const m = typeof header === 'string' ? /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/.exec(header) : null;
   const extra = (side) => ({ upgrade: side, contract: RANGE, clientVersion: m ? header : null });
   const [min] = [RANGE.minimum.split('.').map(Number)];
-  if (!m) throw Object.assign(new RookeryError('upgrade_required', 'send Rookery-Contract with a version such as 0.3.0', 'update the web UI'), { extra: extra('client') });
+  if (!m) throw Object.assign(new WaystoneError('upgrade_required', 'send Waystone-Contract with a version such as 0.3.0', 'update the web UI'), { extra: extra('client') });
   const v = m.slice(1).map(Number);
   const below = v[0] < min[0] || (v[0] === min[0] && (v[1] < min[1] || (v[1] === min[1] && v[2] < min[2])));
-  if (v[0] > min[0]) throw Object.assign(new RookeryError('server_upgrade_required', `contract ${header} is newer than this rookery`, 'update rookery'), { extra: extra('server') });
-  if (below) throw Object.assign(new RookeryError('upgrade_required', `contract ${header} is older than ${RANGE.minimum}`, 'update the web UI'), { extra: extra('client') });
+  if (v[0] > min[0]) throw Object.assign(new WaystoneError('server_upgrade_required', `contract ${header} is newer than this waystone`, 'update waystone'), { extra: extra('server') });
+  if (below) throw Object.assign(new WaystoneError('upgrade_required', `contract ${header} is older than ${RANGE.minimum}`, 'update the web UI'), { extra: extra('client') });
 }
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
 // R-UI-C3: the token, compared in constant time, when the server requires one (token is null otherwise).
 function checkToken(given, token) {
   if (token === null) return;
-  if (typeof given !== 'string' || !timingSafeEqual(digest(given), digest(token))) fail('unauthenticated', 'this request has no valid Rookery-UI-Token', 'open the URL that rookery ui printed');
+  if (typeof given !== 'string' || !timingSafeEqual(digest(given), digest(token))) fail('unauthenticated', 'this request has no valid Waystone-UI-Token', 'open the URL that waystone ui printed');
 }
 
 // R-UI-C3: a write carries the profile's own origin, http:// plus the checked Host.
 function checkOrigin(origin, host) {
-  if (typeof origin !== 'string' || origin.toLowerCase() !== `http://${host}`) fail('forbidden', 'a write must come from the page that rookery ui serves', 'use the web UI that rookery ui opened');
+  if (typeof origin !== 'string' || origin.toLowerCase() !== `http://${host}`) fail('forbidden', 'a write must come from the page that waystone ui serves', 'use the web UI that waystone ui opened');
 }
 
 // ---- responses ---------------------------------------------------------------------------------------------------
 
-const BASE_HEADERS = { 'Rookery-Contract-Supported': SUPPORTED, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' };
+const BASE_HEADERS = { 'Waystone-Contract-Supported': SUPPORTED, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' };
 
 function sendJson(res, status, body, headers = {}) {
   const text = JSON.stringify(body);
@@ -87,19 +87,19 @@ function sendJson(res, status, body, headers = {}) {
 // store's store_unwritable is the server code unavailable, with Retry-After, as is unavailable itself: a request that waited
 // 10 seconds on another with its idempotency key (R-IDEM-6). read_only is the one R-UI-C9 names.
 export function errorReply(e) {
-  if (!(e instanceof RookeryError)) {
-    return { status: 500, headers: {}, body: { reason: 'internal', message: 'an unexpected error; nothing was written', hint: 'run rookery ui with ROOKERY_DEBUG=1 and report the output', next: [] } };
+  if (!(e instanceof WaystoneError)) {
+    return { status: 500, headers: {}, body: { reason: 'internal', message: 'an unexpected error; nothing was written', hint: 'run waystone ui with WAYSTONE_DEBUG=1 and report the output', next: [] } };
   }
   const headers = {};
-  if (e.code === 'upgrade_required') headers.Upgrade = `rookery-contract/${RANGE.current}`;
-  if (e.code === 'unauthenticated') headers['WWW-Authenticate'] = 'Rookery-UI-Token';
+  if (e.code === 'upgrade_required') headers.Upgrade = `waystone-contract/${RANGE.current}`;
+  if (e.code === 'unauthenticated') headers['WWW-Authenticate'] = 'Waystone-UI-Token';
   if (e.code === 'store_unwritable' || e.code === 'unavailable') headers['Retry-After'] = '1';
   const reason = e.code === 'store_unwritable' ? 'unavailable' : e.code;
   return { status: STATUS[e.code] ?? 500, headers, body: { reason, message: e.message, hint: e.hint ?? null, next: e.hint ? [e.hint] : [], ...(e.extra ?? {}) } };
 }
 
 function sendError(res, e, debug) {
-  if (debug && !(e instanceof RookeryError)) process.stderr.write(`${e?.stack ?? e}\n`);
+  if (debug && !(e instanceof WaystoneError)) process.stderr.write(`${e?.stack ?? e}\n`);
   const { status, body, headers } = errorReply(e);
   sendJson(res, status, body, headers);
 }
@@ -172,7 +172,7 @@ async function readBody(req) {
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)); } catch { usage('the body is not valid UTF-8'); }
   let body;
   try { body = JSON.parse(text); } catch { usage('the body is not valid JSON'); }
-  // I-JSON as rookery reads it (R-MSG-14): no lone surrogate, every number finite.
+  // I-JSON as waystone reads it (R-MSG-14): no lone surrogate, every number finite.
   const walk = (v) => {
     if (typeof v === 'number' && !Number.isFinite(v)) usage('a number in the body is not finite');
     if (typeof v === 'string' && /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(v)) usage('a string in the body holds a lone surrogate');
@@ -190,8 +190,8 @@ async function handle(req, res, s) {
   const path = qi < 0 ? raw : raw.slice(0, qi);
   const seg = path.split('/')[1] ?? '';
   if (!path.startsWith('/') || !API_ROOTS.has(seg)) return serveStatic(req, res, s.root, path);
-  if (!(req.method === 'GET' && path === '/meta')) checkVersion(req.headers['rookery-contract']);
-  checkToken(req.headers['rookery-ui-token'], s.token);
+  if (!(req.method === 'GET' && path === '/meta')) checkVersion(req.headers['waystone-contract']);
+  checkToken(req.headers['waystone-ui-token'], s.token);
   const write = req.method !== 'GET' && req.method !== 'HEAD';
   if (write) checkOrigin(req.headers.origin, host);
   const rt = s.profile.route(req.method, path);
@@ -218,8 +218,8 @@ export async function startUi({ env, port = 0, root = UI_DIR, links, limits = {}
   const profile = createProfile({ env, links });
   await profile.openBoards();
   const s = { token, profile, root, port: 0 };
-  const debug = !!env.ROOKERY_DEBUG;
-  // Node answers a request with no Host with its own 400; rookery answers it, like any other wrong Host, with 403 (R-UI-C2).
+  const debug = !!env.WAYSTONE_DEBUG;
+  // Node answers a request with no Host with its own 400; waystone answers it, like any other wrong Host, with 403 (R-UI-C2).
   const server = createServer({ requireHostHeader: false, headersTimeout: lim.headersTimeout, requestTimeout: lim.requestTimeout, connectionsCheckingInterval: lim.checkEveryMs }, (req, res) => {
     handle(req, res, s).catch((e) => { if (!res.headersSent) sendError(res, e, debug); else res.destroy(); });
   });
@@ -227,7 +227,7 @@ export async function startUi({ env, port = 0, root = UI_DIR, links, limits = {}
   try {
     await new Promise((done, reject) => { server.once('error', reject); server.listen(port, LOOPBACK, () => { server.off('error', reject); done(); }); });
   } catch (e) {
-    // A port in use must not leave the boards open: `rookery ui` tries a free port next in the same process.
+    // A port in use must not leave the boards open: `waystone ui` tries a free port next in the same process.
     await profile.close();
     throw e;
   }
@@ -257,7 +257,7 @@ function openBrowser(env, home, port, url, secret) {
   const file = join(home, `ui-${port}.html`);
   rmSync(file, { force: true });
   const attr = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  writeFileSync(file, `<!DOCTYPE html>\n<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">\n<meta http-equiv="refresh" content="0; url=${attr}">\n<title>rookery</title>\n<a href="${attr}">Open rookery</a>\n`, { mode: 0o600, flag: 'wx' });
+  writeFileSync(file, `<!DOCTYPE html>\n<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">\n<meta http-equiv="refresh" content="0; url=${attr}">\n<title>waystone</title>\n<a href="${attr}">Open waystone</a>\n`, { mode: 0o600, flag: 'wx' });
   spawnOpener(env, file);
   return file;
 }
@@ -269,25 +269,25 @@ function spawnOpener(env, arg) {
   for (const k of OPEN_ENV) if (env[k] !== undefined) childEnv[k] = env[k];
   try {
     const p = spawn(cmd, [arg], { env: childEnv, stdio: 'ignore', detached: true });
-    p.on('error', () => process.stderr.write(`rookery ui: could not start ${cmd}; open the URL above yourself\n`));
+    p.on('error', () => process.stderr.write(`waystone ui: could not start ${cmd}; open the URL above yourself\n`));
     p.unref();
-  } catch { process.stderr.write(`rookery ui: could not start ${cmd}; open the URL above yourself\n`); }
+  } catch { process.stderr.write(`waystone ui: could not start ${cmd}; open the URL above yourself\n`); }
 }
 
-// The port `rookery ui` tries when no --port is given. If it is in use, rookery ui serves on a free port instead.
+// The port `waystone ui` tries when no --port is given. If it is in use, waystone ui serves on a free port instead.
 export const DEFAULT_UI_PORT = 6060;
 
 export function parsePort(v) {
   if (v === undefined) return DEFAULT_UI_PORT;
-  if (!/^[0-9]{1,5}$/.test(v) || Number(v) > 65535) usage('--port is a number from 0 to 65535', `0 picks a free port; with no --port, rookery ui tries ${DEFAULT_UI_PORT}`);
-  if (Number(v) === 80) usage('rookery ui never listens on port 80', 'a browser leaves port 80 out of Host; pick another port, or 0');
+  if (!/^[0-9]{1,5}$/.test(v) || Number(v) > 65535) usage('--port is a number from 0 to 65535', `0 picks a free port; with no --port, waystone ui tries ${DEFAULT_UI_PORT}`);
+  if (Number(v) === 80) usage('waystone ui never listens on port 80', 'a browser leaves port 80 out of Host; pick another port, or 0');
   return Number(v);
 }
 
-// `rookery ui [--port n] [--no-open] [--board b] [--require-token]`: serve until SIGINT or SIGTERM, then stop cleanly.
+// `waystone ui [--port n] [--no-open] [--board b] [--require-token]`: serve until SIGINT or SIGTERM, then stop cleanly.
 export async function runUi(c) {
   const { env, o } = c;
-  // The handlers come first, so a signal at any moment stops rookery ui through the same cleanup.
+  // The handlers come first, so a signal at any moment stops waystone ui through the same cleanup.
   let code = null;
   let wake;
   const stopped = new Promise((done) => { wake = done; });
@@ -308,9 +308,9 @@ async function serveUntilStopped(c, stopped, signalled) {
   const { env, o } = c;
   const port = parsePort(o.port);
   const requireToken = !!o['require-token'];
-  const board = o.board ?? o.name ?? env.ROOKERY_BOARD ?? 'general';
+  const board = o.board ?? o.name ?? env.WAYSTONE_BOARD ?? 'general';
   if (!BOARD_RE.test(board)) usage(`invalid board name ${JSON.stringify(String(board).slice(0, 80))}`, 'a board name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
-  const home = rookeryHome(env);
+  const home = waystoneHome(env);
   ensureDir(home);
   // The first start creates general.db, as any other verb does; another board must exist, or be made with --ensure.
   (await openStore({ env, board: 'general' })).close();
@@ -321,7 +321,7 @@ async function serveUntilStopped(c, stopped, signalled) {
   } catch (e) {
     // Only the default port falls back; a --port that is in use stays an error.
     if (o.port !== undefined || e?.code !== 'EADDRINUSE') throw e;
-    process.stderr.write(`rookery ui: port ${DEFAULT_UI_PORT} is in use; serving on a free port\n`);
+    process.stderr.write(`waystone ui: port ${DEFAULT_UI_PORT} is in use; serving on a free port\n`);
     ui = await startUi({ env, port: 0, requireToken });
   }
   let launch = null;
@@ -330,7 +330,7 @@ async function serveUntilStopped(c, stopped, signalled) {
     const named = !(board === 'general' && o.board === undefined);
     const url = !named ? ui.url : ui.token === null ? `${ui.url}#/b/${board}` : `${ui.url}&board=${board}`;
     process.stdout.write(c.json ? `${JSON.stringify({ url, port: ui.port, contract: CONTRACT })}\n` : `${url}\n`);
-    process.stderr.write(`rookery ui: serving ${home} on http://${LOOPBACK}:${ui.port}/ until Ctrl-C\n`);
+    process.stderr.write(`waystone ui: serving ${home} on http://${LOOPBACK}:${ui.port}/ until Ctrl-C\n`);
     launch = o['no-open'] ? null : openBrowser(env, home, ui.port, url, ui.token !== null);
   }
   const code = await stopped;

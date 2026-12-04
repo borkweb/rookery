@@ -577,7 +577,7 @@ describe('proof (R-PROOF)', () => {
   const complete = async (t, proof, o = {}) => op(t.id, 'complete', { ...t.creds, proof, ...(o.result ? { result: o.result } : {}) }, { person: 'bob', headers: o.headers });
   const upload = async (bytes, person = 'bob') => {
     const sha = createHash('sha256').update(bytes).digest('hex');
-    await s.req('PUT', `/files/${sha}`, { person, raw: bytes, headers: { 'Content-Type': 'text/plain', 'Rookery-File-Name': 'report.txt' } });
+    await s.req('PUT', `/files/${sha}`, { person, raw: bytes, headers: { 'Content-Type': 'text/plain', 'Waystone-File-Name': 'report.txt' } });
     return `file_${sha}`;
   };
   const replyOf = async (t, r) => (await read(t.id)).body.replies.find((m) => m.id === r.body.result);
@@ -588,7 +588,7 @@ describe('proof (R-PROOF)', () => {
     assert.equal((await read(t.id)).body.task.state, 'claimed');
     const r = await complete(t, [{ kind: 'url', url: 'https://example.test/ci' }], { result: 'done it' });
     const reply = await replyOf(t, r);
-    assert.deepEqual([reply.text, reply.blocks.length, reply.blocks[0].schema, r.body.task.result], ['done it', 1, 'rookery-proof', r.body.result]);
+    assert.deepEqual([reply.text, reply.blocks.length, reply.blocks[0].schema, r.body.task.result], ['done it', 1, 'waystone-proof', r.body.result]);
     const t2 = await claimed();
     assert.equal((await replyOf(t2, await complete(t2, URL_PROOF))).text, 'Completed.', 'no result text gives Completed.');
   });
@@ -618,19 +618,19 @@ describe('proof (R-PROOF)', () => {
     assert.equal(reply.attachments.length, 1);
   });
 
-  test('R-PROOF-5, R-PROOF-6: the server sets verified; a client-verified command needs the client origin and Rookery-Machine', async () => {
+  test('R-PROOF-5, R-PROOF-6: the server sets verified; a client-verified command needs the client origin and Waystone-Machine', async () => {
     const t = await claimed();
     const cmd = [{ kind: 'command', command: 'make test', exitCode: 0, verified: true }];
-    const r = await complete(t, cmd, { headers: { 'Rookery-Machine': 'laptop-1' } });
-    assert.deepEqual([(await replyOf(t, r)).blocks[0].data.verified, (await replyOf(t, r)).labels['rookery.origin']], [false, undefined]);
+    const r = await complete(t, cmd, { headers: { 'Waystone-Machine': 'laptop-1' } });
+    assert.deepEqual([(await replyOf(t, r)).blocks[0].data.verified, (await replyOf(t, r)).labels['waystone.origin']], [false, undefined]);
     await reset({ proofPolicy: { origins: ['server', 'client'] } });
     const t2 = await claimed();
-    const r2 = await complete(t2, cmd, { headers: { 'Rookery-Machine': 'laptop-1' } });
+    const r2 = await complete(t2, cmd, { headers: { 'Waystone-Machine': 'laptop-1' } });
     const reply = await replyOf(t2, r2);
-    assert.deepEqual([reply.blocks[0].data.verified, reply.labels['rookery.origin']], [true, 'laptop-1']);
+    assert.deepEqual([reply.blocks[0].data.verified, reply.labels['waystone.origin']], [true, 'laptop-1']);
     const t3 = await claimed();
     const r3 = await complete(t3, cmd);
-    assert.deepEqual([(await replyOf(t3, r3)).blocks[0].data.verified, (await replyOf(t3, r3)).labels['rookery.origin']], [false, undefined]);
+    assert.deepEqual([(await replyOf(t3, r3)).blocks[0].data.verified, (await replyOf(t3, r3)).labels['waystone.origin']], [false, undefined]);
   });
 
   test('R-PROOF-7: requireVerified needs a client origin at create, and a verified passing command at complete', async () => {
@@ -644,7 +644,7 @@ describe('proof (R-PROOF)', () => {
     const creds = { epoch: c.epoch, token: c.token };
     const fid = await upload(Buffer.from('x'));
     assert.deepEqual(reason(await op(id, 'complete', { ...creds, proof: [{ kind: 'file', fileId: fid }] }, { person: 'bob' })), [422, 'proof_unverified']);
-    const ok = await op(id, 'complete', { ...creds, proof: [{ kind: 'command', command: 't', exitCode: 0, verified: true }] }, { person: 'bob', headers: { 'Rookery-Machine': 'ci-1' } });
+    const ok = await op(id, 'complete', { ...creds, proof: [{ kind: 'command', command: 't', exitCode: 0, verified: true }] }, { person: 'bob', headers: { 'Waystone-Machine': 'ci-1' } });
     assert.equal(ok.status, 200);
   });
 

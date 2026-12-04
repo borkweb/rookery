@@ -3,7 +3,7 @@
 // with a 16-digit epoch and a reason of 1,000 U+0001 code points, which JSON escapes as 6,000 bytes. It measures the
 // bytes and the time of every body that carries such task views: one view, its thread read and the snapshot page that
 // holds it, which carry the reasons (R-SHARE-3); the task list of maxPageSize such tasks, paged at 4 MiB (R-BOUND-1),
-// and rookery_brief over them; GET /refs with MAX_REFS of them (R-BOUND-4); a thread read whose root links to MAX_LINKS
+// and waystone_brief over them; GET /refs with MAX_REFS of them (R-BOUND-4); a thread read whose root links to MAX_LINKS
 // of them, paged at 4 MiB (R-BOUND-3), and its link list, paged the same way (R-BOUND-5); and a /batch of maxBatchOps joins, which carry the results without their
 // reasons. It also times 100 joins in a row on one task.
 // As in bounds_tasks.mjs, no assertion is a fixed number of milliseconds, except a hang guard; each timed case is set
@@ -148,7 +148,7 @@ describe('shared tasks at their bound (B7)', () => {
     process.stdout.write(`the snapshot page holds ${page.body.tasks.length} worst tasks\n`);
   });
 
-  test(`S33: the task list of ${PAGE} worst tasks, paged at 4 MiB, and rookery_brief over them`, async () => {
+  test(`S33: the task list of ${PAGE} worst tasks, paged at 4 MiB, and waystone_brief over them`, async () => {
     const after = (path, body) => (body.more ? `${path.replace(/&after=.*$/, '')}&after=${body.next}` : null);
     const base = await paged(`/boards/alpha/tasks?channel=worst/t&limit=${PAGE / 10}`, () => null, `a task list of ${PAGE / 10}`);
     const big = await paged(`/boards/alpha/tasks?channel=worst/t&limit=${PAGE}`, after, `the task list of ${PAGE}`);
@@ -166,7 +166,7 @@ describe('shared tasks at their bound (B7)', () => {
     process.stdout.write(`one worst task view in the task list: ${vb} bytes\n`);
     assert.ok(vb < CAP * 400, `${vb} bytes`);
     const sid = await m.init('alice');
-    const brief = await beside(() => m.rpc('alice', sid, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'rookery_brief', arguments: { board: 'alpha', repo: 'w' } } }), `rookery_brief over ${PAGE} worst tasks`);
+    const brief = await beside(() => m.rpc('alice', sid, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'waystone_brief', arguments: { board: 'alpha', repo: 'w' } } }), `waystone_brief over ${PAGE} worst tasks`);
     assert.equal(brief.status, 200);
     assert.equal(JSON.parse(brief.body.result.content[0].text).tasks.length, PAGE);
   });

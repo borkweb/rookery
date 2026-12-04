@@ -48,7 +48,7 @@ authorization of the copyright holder.
 
 ## The web UI bundle
 
-This section covers the packages bundled into the web UI that `rookery ui` serves, in `client/ui/`. `npm --prefix ui run build` writes it from each package's own license file; do not edit it by hand.
+This section covers the packages bundled into the web UI that `waystone ui` serves, in `client/ui/`. `npm --prefix ui run build` writes it from each package's own license file; do not edit it by hand.
 
 ### @fontsource-variable/inter 5.3.0
 

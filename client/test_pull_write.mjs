@@ -48,7 +48,7 @@ test('W2-2 C41 R-ROUTE-C9 post-write pull', async () => {
       await cli(b, ['sync'], {}, r);
       f.answer = (e) => (isBatch(e) ? HANG : null);
       f.clear();
-      const q = await cli(b, ['post', 'c41', 'queued'], { ROOKERY_NET_TIMEOUT_MS: '500' }, r);
+      const q = await cli(b, ['post', 'c41', 'queued'], { WAYSTONE_NET_TIMEOUT_MS: '500' }, r);
       assert.deepStrictEqual([q.code, q.result?.state], [0, 'queued'], `${q.out} ${q.err}`);
       assert.ok(f.log.some(isBatch), 'the write was tried');
       assert.deepStrictEqual(f.log.filter(isEvents), [], 'a queued write makes no pull');

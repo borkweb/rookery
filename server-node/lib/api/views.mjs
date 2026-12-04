@@ -39,7 +39,7 @@ function counts(ctx) {
     }
     const open = Number(ctx.store.get(
       `SELECT COUNT(*) AS n FROM message_labels l JOIN messages m ON m.seq = l.msg
-       WHERE l.kv = (SELECT id FROM label_values WHERE key = 'rookery.inbox' AND value = 'open') AND m.board = ? AND m.deleted = 0`,
+       WHERE l.kv = (SELECT id FROM label_values WHERE key = 'waystone.inbox' AND value = 'open') AND m.board = ? AND m.deleted = 0`,
       ctx.board,
     ).n);
     return { status: 200, body: { board: ctx.board, tasks, cards: { open }, cursor } };

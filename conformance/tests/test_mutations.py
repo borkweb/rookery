@@ -16,7 +16,7 @@ def changed_value(r):
 
 
 def missing_header(r):
-    r["headers"].pop("Rookery-Contract-Supported")
+    r["headers"].pop("Waystone-Contract-Supported")
 
 
 def failed_match(r):
@@ -58,7 +58,7 @@ def replayed_off_by_one(rs):
 
 
 def wrong_header_value(r):
-    r["headers"]["Rookery-Contract-Supported"] = "min=0.2.0, current=9.9.9"
+    r["headers"]["Waystone-Contract-Supported"] = "min=0.2.0, current=9.9.9"
 
 
 def parallel_body_missing_a_field(rs):
@@ -167,7 +167,7 @@ def capture_not_carried(fx):
 MUTATIONS = [
     ("a wrong status", "post", 1, wrong_status, "status 200, expected 201"),
     ("a changed body value outside a variable pointer", "post", 1, changed_value, "body /message/text"),
-    ("a missing header", "post", 1, missing_header, "header Rookery-Contract-Supported is missing"),
+    ("a missing header", "post", 1, missing_header, "header Waystone-Contract-Supported is missing"),
     ("a failed match", "mcp-initialize-and-call", 4, failed_match, "does not match"),
     ("a parallel outcome count off by one", "claim-and-lose", 5, one_more_winner, "2 responses, expected 1"),
     ("a header from absentHeaders that is present", "post", 1, absent_header_present, "Deprecation must be absent"),
@@ -182,7 +182,7 @@ MUTATIONS = [
      '"replayed": false}: 2 responses, expected 1'),
     ("a captured value that is not carried into a later step", "post", 2, None, "body /message/id"),
     ("a wrong header value", "post", 1, wrong_header_value,
-     f"header Rookery-Contract-Supported: 'min=0.2.0, current=9.9.9', expected 'min=0.2.0, current={SPEC.version}'"),
+     f"header Waystone-Contract-Supported: 'min=0.2.0, current=9.9.9', expected 'min=0.2.0, current={SPEC.version}'"),
     ("a parallel response that only its schema catches", "same-key-claims", 2, parallel_body_missing_a_field,
      "body vs claim.schema.json#/$defs/result: /: 'leaseMs' is a required property"),
     ("a malformed body on a status the recording does not show (the winning claim)", "claim-and-lose", 5,

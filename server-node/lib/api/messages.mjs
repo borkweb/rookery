@@ -57,20 +57,20 @@ export function checkCallerLabels(labels) {
   const out = {};
   for (const [k, v] of Object.entries(labels)) {
     if (!LABEL_KEY_RE.test(k)) fail('invalid_label', `invalid label key ${JSON.stringify(k.slice(0, 80))}`, 'a key matches ^[a-z0-9][a-z0-9_.-]{0,63}$');
-    if (k.startsWith('board.') || k.startsWith('rookery.')) fail('reserved_label', `the label prefix of ${k} is reserved`, 'board. and rookery. keys are written only by the server');
+    if (k.startsWith('board.') || k.startsWith('waystone.')) fail('reserved_label', `the label prefix of ${k} is reserved`, 'board. and waystone. keys are written only by the server');
     if (typeof v !== 'string' || Buffer.byteLength(v, 'utf8') > 256 || CONTROL.test(v)) fail('invalid_label', `invalid value for label ${k}`, 'a value is at most 256 bytes of UTF-8 with no control characters');
     Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
   }
   return checkLabelCap(out);
 }
 
-// The shape of each block (R-SCHEMA-3: a rookery-* schema is reserved). Whether the schema exists is checked later.
+// The shape of each block (R-SCHEMA-3: a waystone-* schema is reserved). Whether the schema exists is checked later.
 export function checkBlocks(blocks) {
   if (blocks === undefined || blocks === null) return [];
   if (!Array.isArray(blocks)) usage('blocks must be a list', 'send blocks as [{"schema": "name@1", "data": {...}}]');
   return blocks.map((b, i) => {
     if (!isObject(b) || typeof b.schema !== 'string' || !SCHEMA_REF_RE.test(b.schema) || !('data' in b)) usage(`block ${i} needs schema (name@version) and data`, 'send {"schema": "name@1", "data": {...}}');
-    if (b.schema.startsWith('rookery-')) fail('reserved_schema', `${b.schema} is a reserved schema`, 'rookery-* blocks are written only by the card paths and complete');
+    if (b.schema.startsWith('waystone-')) fail('reserved_schema', `${b.schema} is a reserved schema`, 'waystone-* blocks are written only by the card paths and complete');
     if (depthOf(b.data) > MAX_DEPTH) usage(`block ${i}: the data nests deeper than ${MAX_DEPTH} levels`);
     return { schema: b.schema, data: b.data };
   });
@@ -184,7 +184,7 @@ function notDeleted(row) {
   return row;
 }
 
-const isSourceCard = (ctx, row) => hasLabel(ctx.store, row.seq, 'rookery.source');
+const isSourceCard = (ctx, row) => hasLabel(ctx.store, row.seq, 'waystone.source');
 const notSourceActor = (row) => fail('message_not_owned', `${row.id} is a source card of ${row.by}`, 'only the card\'s source actor changes it');
 
 // R-OWN-1: the author (the exact actor), the author's person acting directly, or a person with manage on the board. A
@@ -211,7 +211,7 @@ export function checkIfRevision(v) {
 // A label key in a condition or an unset list. Conditions may name a reserved key (R-LABEL-5); unset may not (R-LABEL-2).
 function checkKey(k, { reserved }) {
   if (typeof k !== 'string' || !LABEL_KEY_RE.test(k)) fail('invalid_label', `invalid label key ${JSON.stringify(String(k).slice(0, 80))}`, 'a key matches ^[a-z0-9][a-z0-9_.-]{0,63}$');
-  if (!reserved && (k.startsWith('board.') || k.startsWith('rookery.'))) fail('reserved_label', `the label prefix of ${k} is reserved`, 'board. and rookery. keys are written only by the server');
+  if (!reserved && (k.startsWith('board.') || k.startsWith('waystone.'))) fail('reserved_label', `the label prefix of ${k} is reserved`, 'board. and waystone. keys are written only by the server');
   return k;
 }
 
@@ -406,7 +406,7 @@ export const routes = [
       const row = notDeleted(needMessage(ctx, a));
       assertOwner(ctx, row);
       checkRevision(row, a.ifRevision);
-      setLabels(ctx.store, row.seq, { 'rookery.deleted': 'true', 'rookery.inbox': 'done' });
+      setLabels(ctx.store, row.seq, { 'waystone.deleted': 'true', 'waystone.inbox': 'done' });
       ctx.store.run("UPDATE messages SET text = '', text_fold = '', blocks = '[]', attachments = '[]', revision = revision + 1, deleted = 1, inbox_for = NULL WHERE id = ?", row.id);
       // The message no longer attaches its files, so it no longer lets its board's readers read them (R-FILE-5).
       dropFileRefs(ctx, row.id);
@@ -493,7 +493,7 @@ export const routes = [
       }
       for (const k of a.unset) if (Object.hasOwn(labels, k)) unset.push(k);
       // R-SOURCE-4, R-PREC-4: last, a caller label on a source card changes only through its exact source actor.
-      if ((Object.keys(a.set).length || a.unset.length) && Object.hasOwn(labels, 'rookery.source') && row.by !== ctx.actor) notSourceActor(row);
+      if ((Object.keys(a.set).length || a.unset.length) && Object.hasOwn(labels, 'waystone.source') && row.by !== ctx.actor) notSourceActor(row);
       if (!Object.keys(set).length && !unset.length) return writeResult(ctx, row);
       const after = { ...labels, ...set };
       for (const k of unset) delete after[k];

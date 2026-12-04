@@ -10,7 +10,7 @@ before(async () => { s = await testServer(); });
 after(async () => { await s.close(); });
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const put = (person, bytes, o = {}) => s.req('PUT', `/files/${o.sha ?? sha(bytes)}`, { person, raw: bytes, key: o.key, headers: { 'Content-Type': o.type ?? 'text/plain', ...(o.name ? { 'Rookery-File-Name': o.name } : {}) } });
+const put = (person, bytes, o = {}) => s.req('PUT', `/files/${o.sha ?? sha(bytes)}`, { person, raw: bytes, key: o.key, headers: { 'Content-Type': o.type ?? 'text/plain', ...(o.name ? { 'Waystone-File-Name': o.name } : {}) } });
 const head = (person, h) => s.req('HEAD', `/files/${h}`, { person });
 const get = (person, h) => s.req('GET', `/files/${h}`, { person });
 const post = (person, board, body) => s.req('POST', `/boards/${board}/messages`, { person, body: { channel: 'files', ...body } });
@@ -62,7 +62,7 @@ describe('upload', () => {
 
   test('R-FILE-2: a body streamed past the limit with no Content-Length is refused too', async () => {
     const res = await new Promise((resolve, reject) => {
-      const req = request(`${s.url}/files/${'0'.repeat(64)}`, { method: 'PUT', headers: { Authorization: `Bearer ${TOKENS.alice}`, 'Rookery-Contract': '0.3.0', 'Transfer-Encoding': 'chunked' } }, (r) => {
+      const req = request(`${s.url}/files/${'0'.repeat(64)}`, { method: 'PUT', headers: { Authorization: `Bearer ${TOKENS.alice}`, 'Waystone-Contract': '0.3.0', 'Transfer-Encoding': 'chunked' } }, (r) => {
         let text = '';
         r.on('data', (d) => { text += d; });
         r.on('end', () => resolve({ status: r.statusCode, body: JSON.parse(text) }));

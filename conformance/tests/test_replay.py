@@ -6,8 +6,8 @@ from unittest import mock
 
 from double import ReplayDouble
 from support import SEED, SPEC, fixture, fixtures, replay
-from rookery_conformance import replay as R
-from rookery_conformance.spec import BASE
+from waystone_conformance import replay as R
+from waystone_conformance.spec import BASE
 
 
 class EveryFixturePasses(unittest.TestCase):
@@ -130,7 +130,7 @@ class StepKeys(unittest.TestCase):
 
 class FieldLines(unittest.TestCase):
     def test_match_headers_accepts_a_match_on_any_one_field_line(self):
-        from rookery_conformance.http import Response
+        from waystone_conformance.http import Response
 
         st = fixture("test-mode-fence")["steps"][0]
         rec = st["response"]
@@ -148,7 +148,7 @@ class FieldLines(unittest.TestCase):
 
 class ParallelLive(unittest.TestCase):
     def test_the_kept_response_and_body_come_from_one_answer(self):
-        from rookery_conformance.http import HttpError, Response, json_body
+        from waystone_conformance.http import HttpError, Response, json_body
 
         st = copy.deepcopy(fixture("test-hold")["steps"][2])
         st["outcomes"] = [{"count": 1, "status": 200}, {"count": 1, "status": 400}]
@@ -192,16 +192,16 @@ class McpReadsAndWrites(unittest.TestCase):
         return issues
 
     def test_two_reads_with_nothing_written_between_may_share_a_cursor(self):
-        for first, second in [(self.call("rookery_events", boards=["alpha"]), self.call("rookery_events", boards=["alpha"])),
-                              (self.call("rookery_read", board="alpha", channel="ci"),
-                               self.call("rookery_tasks", op="list", board="alpha")),
-                              (self.call("rookery_brief", repo="r"), self.call("rookery_inbox"))]:
+        for first, second in [(self.call("waystone_events", boards=["alpha"]), self.call("waystone_events", boards=["alpha"])),
+                              (self.call("waystone_read", board="alpha", channel="ci"),
+                               self.call("waystone_tasks", op="list", board="alpha")),
+                              (self.call("waystone_brief", repo="r"), self.call("waystone_inbox"))]:
             with self.subTest(first=first["request"]["body"]["params"]["name"]):
                 self.assertEqual(self.two_calls(first, second), [])
 
     def test_two_writes_may_not_share_a_cursor(self):
-        issues = self.two_calls(self.call("rookery_post", board="alpha", channel="ci", text="a"),
-                                self.call("rookery_tasks", op="claim", board="alpha", id="msg_x"))
+        issues = self.two_calls(self.call("waystone_post", board="alpha", channel="ci", text="a"),
+                                self.call("waystone_tasks", op="claim", board="alpha", id="msg_x"))
         self.assertEqual(issues, [f"variable {self.POINTER}: '7f3a-0001' again, where the recording has 'c0000000501'; "
                                   "it stood for 'c0000000500' before"])
 
@@ -210,12 +210,12 @@ class McpReadsAndWrites(unittest.TestCase):
         import os
         import yaml
         with open(os.path.join(SPEC.dir, "openapi", "mcp.yaml")) as f:
-            tools = yaml.safe_load(f)["x-rookery-tools"]
+            tools = yaml.safe_load(f)["x-waystone-tools"]
         self.assertEqual(R.MCP_READ_TOOLS | R.MCP_WRITE_TOOLS, {t["name"] for t in tools})
         self.assertEqual(R.MCP_READ_TOOLS & R.MCP_WRITE_TOOLS, set())
-        with open(os.path.join(SPEC.dir, "schemas", "mcp-tools", "rookery_tasks.schema.json")) as f:
+        with open(os.path.join(SPEC.dir, "schemas", "mcp-tools", "waystone_tasks.schema.json")) as f:
             ops = json.load(f)
-        self.assertLessEqual(R.MCP_READ_OPS["rookery_tasks"], set(ops["properties"]["op"]["enum"]))
+        self.assertLessEqual(R.MCP_READ_OPS["waystone_tasks"], set(ops["properties"]["op"]["enum"]))
 
 
 class CaptureFeedsRepeatRule(unittest.TestCase):

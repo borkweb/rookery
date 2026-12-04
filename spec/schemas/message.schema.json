@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/message.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/message.schema.json",
   "title": "Message",
   "description": "A message: exactly these 14 keys, no more and no fewer (R-MSG-1). A new key needs a major contract version.",
   "type": "object",

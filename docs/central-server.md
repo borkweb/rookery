@@ -1,6 +1,6 @@
 # The server design
 
-rookery today is a local client: one user, one machine, SQLite files in a home folder. This page is the public design overview of a central rookery server, which an organization could run so that several people and machines share boards. It states the decisions that the server contract in `spec/` builds on, how work reaches a server, and the questions the contract had to answer. [spec/README.md](../spec/README.md) is the contract itself. The contract cites this page as "design overview", by section name, by decision number or by question number (Q1, Q2, ...).
+waystone today is a local client: one user, one machine, SQLite files in a home folder. This page is the public design overview of a central waystone server, which an organization could run so that several people and machines share boards. It states the decisions that the server contract in `spec/` builds on, how work reaches a server, and the questions the contract had to answer. [spec/README.md](../spec/README.md) is the contract itself. The contract cites this page as "design overview", by section name, by decision number or by question number (Q1, Q2, ...).
 
 The contract is version **0.4.0**. It adds a board snapshot to 0.3.0, which added shared tasks, search and views for a web UI, the local profile, and the client's routing rules to 0.2.0, the first version a server can implement. A newer server still serves the older clients. The 0.1.0 draft that came before them is withdrawn, and no server may list it. The local client sends routed writes to a server and pulls the boards it syncs into a local copy. [spec/CHANGES.md](../spec/CHANGES.md) lists what changed.
 
@@ -8,7 +8,7 @@ The contract is version **0.4.0**. It adds a board snapshot to 0.3.0, which adde
 
 | Item | Status |
 | --- | --- |
-| Contract version | `0.4.0`, in `spec/VERSION`, with `minimum` 0.2.0. `rookery version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
+| Contract version | `0.4.0`, in `spec/VERSION`, with `minimum` 0.2.0. `waystone version --json` reports it as `contract`. The 0.1.0 draft is withdrawn. |
 | Servers | `server-node/`, not deployed: it runs in CI and on a developer's machine. It serves the sync API, the MCP endpoint, the board snapshot and, since wave 4, shared tasks, and its meta lists every capability of 0.4.0, `shared-tasks` included. See [server-node/README.md](../server-node/README.md). A server in any language may implement the contract. |
 | Conformance suite | In `conformance/`. It replays every fixture over HTTP and runs the start-up checks, the production-start checks and the concurrency probes. The rule tests from the `Test:` lines are pending; `conformance/coverage.json` counts them. CI runs it against server-node, on the fixtures of the parts that have landed. See [conformance/README.md](../conformance/README.md). |
 | Local client | Works on its own, and with a routing config sends a routed project's writes to its server: one outbox for each server, `sync`, `outbox`, and the routing and server state in `brief` (wave 2, slice W2-1). `sync` also pulls each synced board into a local copy of the server, which `read <server>:<board>:<id>`, `inbox` and `brief` show offline with its age; `follow` and `unfollow` change the synced set (slice W2-2; see [CLI: Servers](cli.md#servers)). The MCP server sends its writes to a server too, and reads a server thread from the copy (follow-ups, Part B; see [MCP: Server boards](mcp.md#server-boards)). Not done yet: the web UI over a server or its copy, attachments, proof files, `--run`, `tasks run`, linked cards on boards that are not synced, and watcher events from a server. |
@@ -16,13 +16,13 @@ The contract is version **0.4.0**. It adds a board snapshot to 0.3.0, which adde
 
 ## Goal
 
-People and their agents on different machines coordinate through shared rookery servers. A person can use more than one server: for example, their employer's server for company projects and a second server for an open-source group. One server holds many boards, one for each team. Each machine keeps a local rookery that works offline. Two agents never do the same task at the same time.
+People and their agents on different machines coordinate through shared waystone servers. A person can use more than one server: for example, their employer's server for company projects and a second server for an open-source group. One server holds many boards, one for each team. Each machine keeps a local waystone that works offline. Two agents never do the same task at the same time.
 
 Each project goes to at most one server, which its git remote decides. Each card goes to exactly one board on that server: the board of the team that owns the card. A project that the person did not list stays on their machine.
 
 ## Decisions
 
-1. **Local first.** The local rookery stays the default. Personal work never leaves the machine.
+1. **Local first.** The local waystone stays the default. Personal work never leaves the machine.
 2. **Only listed projects go to a server.** The person lists them in their own config.
 3. **More than one server.** A person can use any number of servers at the same time.
 4. **The git remote picks the server.** The project's git remote URL identifies the project, and the person's config maps it to one server.
@@ -34,11 +34,11 @@ Each project goes to at most one server, which its git remote decides. Each card
 10. **Selective sync.** A machine's local copy syncs only the boards that the person works on, plus the cards that the person linked to. It never syncs the whole server.
 11. **Offline cards and the outbox.** A person can create and update cards offline. The outbox sends them when the server is reachable. Claims still need the server.
 12. **Storage.** The local store stays SQLite. A server uses the database its operator chooses, such as MySQL or Postgres.
-13. **The contract is the product.** The server API is a written contract, not one server's code. Any server that passes the conformance suite is a valid rookery server.
+13. **The contract is the product.** The server API is a written contract, not one server's code. Any server that passes the conformance suite is a valid waystone server.
 14. **Any language.** A server can be written in PHP, Node, Rust or another language, and run on ordinary hosting. No rule needs a long-running process.
 15. **Version handshake.** A client must run a compatible contract version before a server lets it communicate, so a server update never leaves connected clients talking to it wrongly. See [Contract versions and the handshake](#contract-versions-and-the-handshake).
 
-In short: each machine keeps its local rookery. The person lists shared projects in their own config, by git remote, and each listed project names one server. On that server, each card goes to one team board. Each server is the one source of truth for its boards, and each machine keeps a partial copy of each server plus one outbox for each server. Most writes work offline. Claims need a connection: the server that holds a task is the only place that grants, renews and ends a claim on it. Because a project goes to one server only, and a card lives on one board only, there is always exactly one place that decides.
+In short: each machine keeps its local waystone. The person lists shared projects in their own config, by git remote, and each listed project names one server. On that server, each card goes to one team board. Each server is the one source of truth for its boards, and each machine keeps a partial copy of each server plus one outbox for each server. Most writes work offline. Claims need a connection: the server that holds a task is the only place that grants, renews and ends a claim on it. Because a project goes to one server only, and a card lives on one board only, there is always exactly one place that decides.
 
 ## Servers and boards
 
@@ -56,16 +56,16 @@ One server holds many boards. Each board belongs to one team. A team does not ru
 The git remote picks the server (see [Which work goes to a server](#which-work-goes-to-a-server)). The board on that server comes from the first of these that is set:
 
 1. **A label on the card**, for example `board=team-web`. An agent or a person sets it for one card.
-2. **A project setting in the checkout**, the default for every card from that checkout: the git config value `rookery.board`, which is never committed (Q6). On a shared repo, each person sets their own team's board. On a single-team repo, each person's config can name the team's board as the project's default.
+2. **A project setting in the checkout**, the default for every card from that checkout: the git config value `waystone.board`, which is never committed (Q6). On a shared repo, each person sets their own team's board. On a single-team repo, each person's config can name the team's board as the project's default.
 3. **A default board in the person's config** for that project.
 
-If none of these is set, rookery does not guess. The card stays local, and `brief` says which setting is missing.
+If none of these is set, waystone does not guess. The card stays local, and `brief` says which setting is missing.
 
 The board setting can only choose a board on the server that the remote already picked. A setting or a label can never choose a server, so a file in a repo can never send work to a server that the person did not list.
 
 ### One card, one board
 
-Each card lives on exactly one board, the board of the team that owns it. It is claimed, completed and resolved there. To move a card to another team's board, a person uses an explicit move operation on the server. The move keeps the card's history and leaves a link at the old place. rookery never copies a card to a second board.
+Each card lives on exactly one board, the board of the team that owns it. It is claimed, completed and resolved there. To move a card to another team's board, a person uses an explicit move operation on the server. The move keeps the card's history and leaves a link at the old place. waystone never copies a card to a second board.
 
 ### Links between boards
 
@@ -85,7 +85,7 @@ A link always shows the linked card's current status, for example `ready`, `clai
 
 #### Full card where permitted
 
-When the person can read the linked board, rookery shows the full linked card. When the server's permissions do not allow it, the link shows a stub with only the ID, the board and the status. On a server where everyone reads every board, the stub is only a fallback.
+When the person can read the linked board, waystone shows the full linked card. When the server's permissions do not allow it, the link shows a stub with only the ID, the board and the status. On a server where everyone reads every board, the stub is only a fallback.
 
 #### Change notices
 
@@ -97,7 +97,7 @@ The project decides which server gets the work, and the project is its git remot
 
 ### The routing config
 
-The config is in the person's rookery home. It is personal state and is never committed to a repo. It holds:
+The config is in the person's waystone home. It is personal state and is never committed to a repo. It holds:
 
 - **servers:** each with a name, a URL, and a reference to its login token (never the token itself);
 - **projects:** each with one or more remote keys, one server, and an optional default board;
@@ -108,8 +108,8 @@ Example (shape only; the hosts are not real):
 ```json
 {
   "servers": {
-    "example": { "url": "https://rookery.example.test/", "token": "keychain:rookery-example" },
-    "group":   { "url": "https://rookery.group.example.test/", "token": "keychain:rookery-group" }
+    "example": { "url": "https://waystone.example.test/", "token": "keychain:waystone-example" },
+    "group":   { "url": "https://waystone.group.example.test/", "token": "keychain:waystone-group" }
   },
   "projects": [
     { "remotes": ["git.example.test/example-org/web"],     "server": "example" },
@@ -126,7 +126,7 @@ In this example, `example-org/web` has no default board, because several teams s
 
 ### The remote key
 
-rookery turns a git remote URL into a remote key, so that the same repo gives the same key on every machine:
+waystone turns a git remote URL into a remote key, so that the same repo gives the same key on every machine:
 
 1. Remove the scheme (`https://`, `ssh://`, `git://`) and the `git@host:` form. Use `host/path`.
 2. Remove any user name, password or token from the URL. Never store them.
@@ -137,12 +137,12 @@ So `git@github.com:Org/Repo.git` and `https://github.com/Org/Repo` both give `gi
 
 ### How the client finds the remote key for a write
 
-1. rookery finds the checkout of the write: the current directory, or the checkout that the writing tool names.
-2. If a pin matches that checkout path, rookery uses the pin's remote key.
-3. Otherwise, rookery reads the URL of the remote named `origin` from the main checkout's git config, after git's `url.<base>.insteadOf` rewrites, as `git remote get-url origin` prints it. All worktrees of a repo share that config, so they get the same key. No other remote is read (Q5): a checkout whose `origin` does not name the project uses a pin.
+1. waystone finds the checkout of the write: the current directory, or the checkout that the writing tool names.
+2. If a pin matches that checkout path, waystone uses the pin's remote key.
+3. Otherwise, waystone reads the URL of the remote named `origin` from the main checkout's git config, after git's `url.<base>.insteadOf` rewrites, as `git remote get-url origin` prints it. All worktrees of a repo share that config, so they get the same key. No other remote is read (Q5): a checkout whose `origin` does not name the project uses a pin.
 4. If the checkout has no `origin` and no pin, the write has no remote key.
 
-Only these sources set the remote key. An environment variable, a flag or a file in the repo cannot change it. `ROOKERY_REPO` still changes only the display slug (the `repo` label).
+Only these sources set the remote key. An environment variable, a flag or a file in the repo cannot change it. `WAYSTONE_REPO` still changes only the display slug (the `repo` label).
 
 ### Routing rules
 
@@ -151,17 +151,17 @@ Only these sources set the remote key. An environment variable, a flag or a file
 3. If the write has no remote key, it stays local.
 4. If the server is known but no board is set, the write stays local, and `brief` says so.
 5. A tool that writes on behalf of a checkout, such as a source card writer, follows the same rules for that checkout.
-6. rookery never moves a message from local to a server on its own. To share older local work, a person runs an explicit command that copies the message to a board on the server of that message's project, never to a different server.
+6. waystone never moves a message from local to a server on its own. To share older local work, a person runs an explicit command that copies the message to a board on the server of that message's project, never to a different server.
 7. A person can send a write with no project to a board on purpose, with an explicit flag that names `<server>:<board>`. The server must be in the config.
-8. rookery refuses an explicit board that names a different server from the one the write's project routes to. A project's work goes to one server only.
+8. waystone refuses an explicit board that names a different server from the one the write's project routes to. A project's work goes to one server only.
 
 ### Rules that keep work in the right place
 
-- **Fail closed.** If rookery cannot find a remote key or a board, the write stays local. If the routing config is missing or not valid, everything stays local, and `brief` says so.
-- **One project, one server, enforced.** A remote key can appear in only one project entry, and each entry names one server. If the config breaks this rule, rookery treats the whole config as not valid, and everything stays local until the person fixes it.
+- **Fail closed.** If waystone cannot find a remote key or a board, the write stays local. If the routing config is missing or not valid, everything stays local, and `brief` says so.
+- **One project, one server, enforced.** A remote key can appear in only one project entry, and each entry names one server. If the config breaks this rule, waystone treats the whole config as not valid, and everything stays local until the person fixes it.
 - **A repo cannot pick a server.** Nothing inside a repo can add the repo to the config or choose a server. A checkout setting can choose only a board, on the server that the person's config already picked.
 - **Show the destination.** Each write result and each `inbox` and `brief` item shows where it lives: `local` or `<server>:<board>`.
-- **A changed remote changes the route.** rookery reads the remote key for each write. `brief` shows the key and the board for the current checkout, so a change is visible.
+- **A changed remote changes the route.** waystone reads the remote key for each write. `brief` shows the key and the board for the current checkout, so a change is visible.
 - **Forks need their own entry.** A fork has its own remote URL. If work on a fork belongs to the upstream project, the person adds the fork's key to that project's `remotes` list.
 - **Removing a project from the config stops new writes.** Data already on the server stays there.
 - **Offline writes keep their route.** A write for a shared project waits in its server's outbox while that server is unreachable. It never falls back to local storage or to another server.
@@ -176,9 +176,9 @@ The routing rules are R-ROUTE-C1 to R-ROUTE-C10 in `spec/rules/behavior.md`. Rou
 
 ### What a person sees
 
-A person works with one local rookery and any number of servers. `inbox` and `brief` merge items from all of them, and each item shows where it comes from: `local`, or the server and board. A filter limits the view to one source.
+A person works with one local waystone and any number of servers. `inbox` and `brief` merge items from all of them, and each item shows where it comes from: `local`, or the server and board. A filter limits the view to one source.
 
-When a server is unreachable, rookery still shows the items from its local copy, with the time of the last sync. The other sources stay fully usable.
+When a server is unreachable, waystone still shows the items from its local copy, with the time of the last sync. The other sources stay fully usable.
 
 ### Per-server state
 
@@ -196,7 +196,7 @@ Personal channels stay in today's local board files. They are not a server and n
 
 ### Identity on each server
 
-A person logs in to each server separately and can have a different account name on each one. rookery records each agent under the person's account on that server, for example `alice/claude:1a2b3c4d` on one server and `asmith/claude:1a2b3c4d` on another. The server, not the client, sets the account on each write.
+A person logs in to each server separately and can have a different account name on each one. waystone records each agent under the person's account on that server, for example `alice/claude:1a2b3c4d` on one server and `asmith/claude:1a2b3c4d` on another. The server, not the client, sets the account on each write.
 
 ### Identifiers
 
@@ -218,7 +218,7 @@ A local watcher names the source that it listens to: `local`, a server, or a ser
 
 ### Moving work between sources
 
-- rookery never copies a message from one server to another.
+- waystone never copies a message from one server to another.
 - Sharing copies local work to a board on the server of its project only.
 - A move between boards on one server is a server operation that keeps the card's history (see [One card, one board](#one-card-one-board)).
 - To move work between organizations, a person does it by hand: read it on one side and write it on the other. This step is deliberate, so that work never moves between organizations by accident.
@@ -229,11 +229,11 @@ If a token for a server is missing, expired or refused, writes for that server w
 
 ### Removing a server from the config
 
-New writes for its projects then stay local, because their remote keys no longer match a listed server. Its local copy stays readable until the person deletes it with an explicit command. rookery does not send the copy anywhere.
+New writes for its projects then stay local, because their remote keys no longer match a listed server. Its local copy stays readable until the person deletes it with an explicit command. waystone does not send the copy anywhere.
 
 ## Identity and permissions
 
-Today an actor is the name that the process gives: `--as`, `ROOKERY_PROFILE`, a session variable or the MCP client name. That is safe only because every process runs as one person on one machine. Locally, by convention, only `user` resolves an inbox item.
+Today an actor is the name that the process gives: `--as`, `WAYSTONE_PROFILE`, a session variable or the MCP client name. That is safe only because every process runs as one person on one machine. Locally, by convention, only `user` resolves an inbox item.
 
 Each server needs:
 
@@ -303,7 +303,7 @@ A server that does not know shared tasks would make a single task and give one a
 
 A person reads boards in a browser as well as in the terminal. The web UI is one static app that calls the contract API, so the same app shows the local store and a team board:
 
-- **Locally**, `rookery ui` serves the app and the local profile of the API on a loopback address, with no login. By default it needs no token: its `Host` and `Origin` checks keep pages on other sites out, but other OS users and local programs can reach it. With `--require-token`, every API request needs a token that `rookery ui` hands to the person's browser once, in the fragment of the URL it prints, so another OS user or another program on the machine cannot read or write the store through the UI.
+- **Locally**, `waystone ui` serves the app and the local profile of the API on a loopback address, with no login. By default it needs no token: its `Host` and `Origin` checks keep pages on other sites out, but other OS users and local programs can reach it. With `--require-token`, every API request needs a token that `waystone ui` hands to the person's browser once, in the fragment of the URL it prints, so another OS user or another program on the machine cannot read or write the store through the UI.
 - **On a server**, the server serves the app from the same origin as its API. The contract requires no CORS; how a browser signs in to a server is left to each server.
 
 The app needs a few views that the terminal does not: search across boards, counts for each board, the history of a task, and the links that point at a card (backreferences). These are plain read endpoints of the API. A thread that a server sends in pages (contract 0.4.0) is read whole: the app follows `next` and shows the thread once every page is in, held to 20 MiB in all, as `sync` holds it; a read that stops early says that the thread is cut. Search matches text the same way on every server and database, unless the client asks for the server's wider matching. Message text renders as CommonMark with raw HTML off, links only to `http`, `https` and `mailto`, and no image that loads by itself.
@@ -316,7 +316,7 @@ The local store stays SQLite: the personal boards and one partial copy for each 
 
 ## The contract is the product
 
-No server's code defines rookery. A written contract defines it, and each server implements that contract. The contract has three parts:
+No server's code defines waystone. A written contract defines it, and each server implements that contract. The contract has three parts:
 
 1. **The sync API**, an OpenAPI document: the endpoints, request and response bodies, error codes, and headers for idempotency keys, revisions and cursors.
 2. **The HTTP MCP endpoint**, an OpenAPI document too, plus the MCP tools with their input schemas. The tools match the local MCP server's tools, with qualified IDs.
@@ -328,7 +328,7 @@ The contract also states the behavior that a schema cannot show, in plain rules 
 
 The local model carries over without change:
 
-- the message shape (14 keys), labels and the reserved `board.` and `rookery.` prefixes;
+- the message shape (14 keys), labels and the reserved `board.` and `waystone.` prefixes;
 - the task states, the operations table and the error precedence;
 - idempotency keys, revisions, claim epochs and tokens, and lease rules;
 - event types and cursors (locally one cursor for each synced board), now kept for each server and board;
@@ -357,7 +357,7 @@ The contract also holds golden fixtures: recorded request and response pairs. Th
 
 ### Proof
 
-Locally, `verified` means that rookery ran the command or hashed the file on the same machine. A server cannot check a command that ran on another laptop. The options:
+Locally, `verified` means that waystone ran the command or hashed the file on the same machine. A server cannot check a command that ran on another laptop. The options:
 
 1. Record where the proof came from: verified on `<person>/<agent>` at a named machine. The team trusts that machine as much as it trusts the person.
 2. Accept CI results as verified proof, through a CI integration or a signed result.
@@ -385,8 +385,8 @@ This contract version is separate from the CLI version and from the [integration
 
 The handshake:
 
-1. The client sends `Rookery-Contract: <version>` on every request except `GET /meta` (R-VER-2).
-2. The server publishes its range at `GET /meta` and in a `Rookery-Contract-Supported` header on every response (R-VER-1).
+1. The client sends `Waystone-Contract: <version>` on every request except `GET /meta` (R-VER-2).
+2. The server publishes its range at `GET /meta` and in a `Waystone-Contract-Supported` header on every response (R-VER-1).
 3. Before it does anything else, the server refuses a missing or malformed version, one below its minimum, or an older major with HTTP 426 (the client must upgrade), and a newer major with HTTP 400 (the server must upgrade). A refusal has no side effects (R-VER-3, R-VER-4).
 4. A version below `deprecatedBelow` is served, with `Deprecation`, `Sunset` and `Link` headers (R-VER-8).
 5. A refused client keeps its queued writes, shows "upgrade required" in `brief` and `inbox`, checks `GET /meta` with a back-off, and replays in order once it is compatible (R-VER-C1 to R-VER-C10).
@@ -402,7 +402,7 @@ Those server error codes are in the contract's own registry, `spec/rules/errors.
 - **Give team leads a way to break a lease.** A long checkout lease can block a task while its owner is away. Record each break as an event.
 - **Do not let one server become the contract.** If a rule exists only in one server's code, the other servers drift from it. Each behavior rule is written in `spec/` and tested in the suite before any server depends on it.
 - **Do not let a routing error send work to the wrong place:** personal work that reaches a server, one organization's work that reaches another organization's server, or one team's card on another team's board. Routing fails closed, the remote key comes only from git or a pin, a repo cannot pick a server, a key can appear only once, and every result shows its destination.
-- **Do not store credentials from a remote URL.** Remove the user name, password and token before rookery makes the remote key.
+- **Do not store credentials from a remote URL.** Remove the user name, password and token before waystone makes the remote key.
 - **Do not assume SQLite's locking on a server.** The claim race and the idempotency rule must hold on the server's database, under many concurrent writers.
 - **Concurrency tests over HTTP can be flaky.** The suite controls time with the test clock for lease tests, uses many parallel requests for race tests, and runs the race tests more than once.
 - **Hosting limits.** Shared hosting can limit long requests and background work. Event pulls and lease expiry work without a long-running process, through bounded long-polls and lazy expiry.

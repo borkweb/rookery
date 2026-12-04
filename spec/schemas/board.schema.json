@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/board.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/board.schema.json",
   "title": "Board",
   "description": "A team board. permissions are the caller's effective permissions on it (R-PERM-2).",
   "type": "object",

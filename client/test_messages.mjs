@@ -25,10 +25,10 @@ test('every message object has exactly the 14 message keys, through the CLI and 
   };
   const mcp = await mcpSession(b, [
     INIT(),
-    call(2, 'rookery_post', { channel: 'c/x', text: 'via mcp' }),
-    call(3, 'rookery_post', { re: root.id, text: 'reply via mcp' }),
-    call(4, 'rookery_card', { channel: 'cards/demo', status: 'in-progress', asked: 'a', did: 'd' }),
-    call(5, 'rookery_tasks', { op: 'create', channel: 'ci', text: 'task via mcp' }),
+    call(2, 'waystone_post', { channel: 'c/x', text: 'via mcp' }),
+    call(3, 'waystone_post', { re: root.id, text: 'reply via mcp' }),
+    call(4, 'waystone_card', { channel: 'cards/demo', status: 'in-progress', asked: 'a', did: 'd' }),
+    call(5, 'waystone_tasks', { op: 'create', channel: 'ci', text: 'task via mcp' }),
   ]);
   const mcpMessages = Object.fromEntries(['post', 'reply', 'card', 'task'].map((k, i) => [k, toolJson(mcp.replies[i + 1]).message]));
   for (const [where, set] of [['cli', cliMessages], ['mcp', mcpMessages]]) {
@@ -55,28 +55,28 @@ test('eight processes that post with one idempotency key make one message; a rep
 
 test('only the author or user can edit or delete; a stale revision conflicts; deleting a task root cancels it unless completed', () => {
   const b = newRook();
-  const id = rk(b, ['post', 'c/x', 'mine'], { ROOKERY_PROFILE: 'alice' }).out.trim();
-  const reason = (args, p) => rk(b, [...args, '--json'], { ROOKERY_PROFILE: p }).errJson().reason;
+  const id = rk(b, ['post', 'c/x', 'mine'], { WAYSTONE_PROFILE: 'alice' }).out.trim();
+  const reason = (args, p) => rk(b, [...args, '--json'], { WAYSTONE_PROFILE: p }).errJson().reason;
   assert.equal(reason(['edit', id, 'hijack'], 'bob'), 'message_not_owned');
   assert.equal(reason(['delete', id], 'bob'), 'message_not_owned');
   assert.equal(reason(['edit', id, 'stale', '--if-revision', '7'], 'alice'), 'revision_conflict');
-  assert.equal(rk(b, ['edit', id, 'by the user'], { ROOKERY_PROFILE: 'user' }).code, 0);
+  assert.equal(rk(b, ['edit', id, 'by the user'], { WAYSTONE_PROFILE: 'user' }).code, 0);
   const m = rk(b, ['read', id, '--json']).json().message;
   assert.deepEqual([m.text, m.revision], ['by the user', 2]);
-  assert.equal(rk(b, ['label', id, 'k=v'], { ROOKERY_PROFILE: 'bob' }).code, 0, 'a label change does not need ownership');
+  assert.equal(rk(b, ['label', id, 'k=v'], { WAYSTONE_PROFILE: 'bob' }).code, 0, 'a label change does not need ownership');
   assert.equal(rk(b, ['read', id, '--json']).json().message.revision, 2, 'and does not bump the revision');
   assert.equal(reason(['label', id, 'x=y', '--if', 'k=other'], 'bob'), 'label_conflict');
-  assert.equal(reason(['label', id, 'rookery.inbox=done'], 'bob'), 'reserved_label');
+  assert.equal(reason(['label', id, 'waystone.inbox=done'], 'bob'), 'reserved_label');
   assert.equal(reason(['edit', id, 'x', '--if-revision', '2'], 'bob'), 'message_not_owned');
 
-  const open = rk(b, ['tasks', 'create', 'ci', 'open task'], { ROOKERY_PROFILE: 'alice' }).out.trim();
-  assert.equal(rk(b, ['delete', open], { ROOKERY_PROFILE: 'alice' }).code, 0);
+  const open = rk(b, ['tasks', 'create', 'ci', 'open task'], { WAYSTONE_PROFILE: 'alice' }).out.trim();
+  assert.equal(rk(b, ['delete', open], { WAYSTONE_PROFILE: 'alice' }).code, 0);
   assert.equal(rk(b, ['read', open, '--json']).json().task.state, 'canceled');
-  const done = rk(b, ['tasks', 'create', 'ci', 'done task', '--claim'], { ROOKERY_PROFILE: 'alice' }).out.split('\n')[0];
-  assert.equal(rk(b, ['tasks', 'complete', done, '--run', 'true'], { ROOKERY_PROFILE: 'alice' }).code, 0);
-  assert.equal(rk(b, ['delete', done], { ROOKERY_PROFILE: 'alice' }).code, 0);
+  const done = rk(b, ['tasks', 'create', 'ci', 'done task', '--claim'], { WAYSTONE_PROFILE: 'alice' }).out.split('\n')[0];
+  assert.equal(rk(b, ['tasks', 'complete', done, '--run', 'true'], { WAYSTONE_PROFILE: 'alice' }).code, 0);
+  assert.equal(rk(b, ['delete', done], { WAYSTONE_PROFILE: 'alice' }).code, 0);
   assert.equal(rk(b, ['read', done, '--json']).json().task.state, 'completed');
-  assert.equal(rk(b, ['delete', id], { ROOKERY_PROFILE: 'alice' }).code, 0);
+  assert.equal(rk(b, ['delete', id], { WAYSTONE_PROFILE: 'alice' }).code, 0);
   assert.equal(reason(['react', id, '+1'], 'bob'), 'message_deleted');
 });
 
@@ -96,7 +96,7 @@ test('every input rule rejects its nearest bad value with its code', async () =>
     ['channel segment of 65 characters', post({ channel: `c/${seg(65)}` }), 'invalid_channel'],
     ['label key with a control character', post({ labels: { 'a\nb': 'v' } }), 'invalid_label'],
     ['label key under board.', post({ labels: { 'board.task': 'x' } }), 'reserved_label'],
-    ['label key under rookery.', post({ labels: { 'rookery.inbox': 'open' } }), 'reserved_label'],
+    ['label key under waystone.', post({ labels: { 'waystone.inbox': 'open' } }), 'reserved_label'],
     ['label value with a control character', post({ labels: { k: 'a\u0007b' } }), 'invalid_label'],
     ['label value of 257 bytes', post({ labels: { k: seg(257) } }), 'invalid_label'],
     ['idempotency key of 129 characters', post({ idem: seg(129) }), 'usage'],
@@ -122,7 +122,7 @@ test('every input rule rejects its nearest bad value with its code', async () =>
 });
 
 // The server's label cap of a message: at most 64 caller labels, and 16 KiB of label bytes (keys plus values, UTF-8);
-// board.* and rookery.* labels count against the bytes, not against the 64. The client refuses the same writes with
+// board.* and waystone.* labels count against the bytes, not against the 64. The client refuses the same writes with
 // the same code.
 test('a write that would give a message more than 64 caller labels or 16 KiB of them is invalid_label', async () => {
   const b = newRook();
@@ -149,7 +149,7 @@ test('a write that would give a message more than 64 caller labels or 16 KiB of 
   refused(() => post({ ...fill(64, 252), l000: 'v'.repeat(253) }), BYTES, '16,385 bytes');
   refused(() => post(fill(65), { replyTo: id }), COUNT, 'a reply of 65 labels');
   assert.ok(post(fill(64, 252), { replyTo: id }).message.id);
-  // board.task and a card's rookery.* labels count against the bytes, not against the 64; a card's repo label counts
+  // board.task and a card's waystone.* labels count against the bytes, not against the 64; a card's repo label counts
   // against both.
   assert.equal(Object.keys(createTask(ctx, { channel: 'q/cap', text: 't', labels: fill(64) }).message.labels).length, 65);
   refused(() => createTask(ctx, { channel: 'q/cap', text: 't', labels: fill(65) }), COUNT, 'a task of 65 labels');
@@ -158,7 +158,7 @@ test('a write that would give a message more than 64 caller labels or 16 KiB of 
   assert.ok(createTask(ctx, { channel: 'q/cap', text: 't', labels: full }).message.id);
   refused(() => createTask(ctx, { channel: 'q/cap', text: 't', labels: { ...full, l063: 'v'.repeat(238) } }), BYTES, 'a task of 16,385 bytes with board.task');
   assert.ok(card({ labels: fill(64) }).message.id);
-  refused(() => card({ labels: fill(64, 252) }), BYTES, 'a card of 16,384 caller bytes and its rookery labels');
+  refused(() => card({ labels: fill(64, 252) }), BYTES, 'a card of 16,384 caller bytes and its waystone labels');
   assert.ok(card({ labels: fill(63), repo: 'demo' }).message.id);
   refused(() => card({ labels: fill(64), repo: 'demo' }), COUNT, 'a card of 64 labels and a repo');
   // A label set or a task from a root counts the labels the message would have.
@@ -170,7 +170,7 @@ test('a write that would give a message more than 64 caller labels or 16 KiB of 
   assert.ok(labelMessage(ctx, m, { set: { l064: 'x' }, unset: ['l001'] }));
   refused(() => createTask(ctx, { id: m, labels: { l999: 'x' } }), COUNT, 'a task from a root of 64 labels');
   assert.equal(createTask(ctx, { id: m, labels: { l000: 'y' } }).message.labels['board.task'], 'ready');
-  // A task from a root with no labels sets only board.task, which rookery writes alone: it may take the root a few
+  // A task from a root with no labels sets only board.task, which waystone writes alone: it may take the root a few
   // bytes past 16 KiB, and never fails on the cap.
   assert.equal(createTask(ctx, { id: post(fill(64, 252)).message.id }).message.labels['board.task'], 'ready');
   // A write that does not grow a message already past a limit passes; one that grows it is refused.

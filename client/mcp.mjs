@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// mcp.mjs — rookery as a stdio MCP server: newline-delimited JSON-RPC 2.0, no dependencies. Only protocol messages go to
-// stdout. The store opens on the first tool call, so a session that never uses rookery creates no files.
+// mcp.mjs — waystone as a stdio MCP server: newline-delimited JSON-RPC 2.0, no dependencies. Only protocol messages go to
+// stdout. The store opens on the first tool call, so a session that never uses waystone creates no files.
 import { createInterface } from 'node:readline';
 import { makeServer, toolList } from './lib/tools.mjs';
 import { versions } from './lib/version.mjs';
@@ -22,7 +22,7 @@ async function handle(msg, release) {
     case 'initialize': {
       clientName = String(params?.clientInfo?.name ?? '');
       const v = params?.protocolVersion;
-      reply(id, { protocolVersion: SUPPORTED.includes(v) ? v : SUPPORTED[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'rookery', version: versions().cli } });
+      reply(id, { protocolVersion: SUPPORTED.includes(v) ? v : SUPPORTED[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'waystone', version: versions().cli } });
       return;
     }
     case 'ping': if (!isNotification) reply(id, {}); return;
@@ -47,7 +47,7 @@ rl.on('line', (line) => {
   let release;
   const turn = new Promise((r) => { release = r; });
   queue = queue.then(() => {
-    const p = handle(msg, release).catch((e) => { process.stderr.write(`rookery mcp: ${e?.message ?? e}\n`); }).finally(release);
+    const p = handle(msg, release).catch((e) => { process.stderr.write(`waystone mcp: ${e?.message ?? e}\n`); }).finally(release);
     inFlight.add(p);
     p.finally(() => inFlight.delete(p));
     return turn;

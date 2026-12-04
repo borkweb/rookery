@@ -1,5 +1,5 @@
-// A message's labels, with add and remove for the caller's own labels. The board. and rookery. prefixes are written only by
-// rookery (reserved_label), so the page never offers to remove one; a reserved or malformed key that the person types is
+// A message's labels, with add and remove for the caller's own labels. The board. and waystone. prefixes are written only by
+// waystone (reserved_label), so the page never offers to remove one; a reserved or malformed key that the person types is
 // sent, and the server's refusal shows inline.
 import { Plus, Tag, X } from 'lucide-react';
 import { type FormEvent, useContext, useState } from 'react';
@@ -9,7 +9,7 @@ import type { Message } from '../types';
 import { useWrite } from '../write';
 import { FormError, Spinner } from './ui';
 
-export const RESERVED_PREFIXES = ['board.', 'rookery.'];
+export const RESERVED_PREFIXES = ['board.', 'waystone.'];
 export const callerLabel = (k: string): boolean => !RESERVED_PREFIXES.some((p) => k.startsWith(p));
 
 export function LabelEditor({ board, m, skip = [], onDone }: { board: string; m: Message; skip?: string[]; onDone: () => void }) {
@@ -55,7 +55,7 @@ export function LabelEditor({ board, m, skip = [], onDone }: { board: string; m:
             <label className="grow">Key<input name="label-key" className="mono" value={key} onChange={(e) => setKey(e.target.value)} placeholder="review" autoComplete="off" required maxLength={64} /></label>
             <label className="grow">Value<input name="label-value" className="mono" value={value} onChange={(e) => setValue(e.target.value)} placeholder="approved" autoComplete="off" /></label>
           </div>
-          <p className="form-note">A key is a-z, 0-9, dot, underscore and dash. Keys that start with board. or rookery. belong to rookery.</p>
+          <p className="form-note">A key is a-z, 0-9, dot, underscore and dash. Keys that start with board. or waystone. belong to waystone.</p>
           <div className="form-actions">
             <button type="submit" className="btn primary" disabled={w.busy || !key.trim()}>{w.busy ? <Spinner /> : <Plus size={14} aria-hidden="true" />}Add label</button>
             <button type="button" className="btn" disabled={w.busy} onClick={() => { setAdding(false); setKey(''); setValue(''); w.clear(); }}>Close</button>

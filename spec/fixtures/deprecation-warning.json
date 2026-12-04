@@ -15,7 +15,7 @@
         "method": "POST",
         "path": "/test/reset",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Waystone-Contract": "0.2.0",
           "Authorization": "Bearer test-control-token-0000000000001"
         },
         "body": {
@@ -93,11 +93,11 @@
           }
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testReset",
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0",
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0",
           "Deprecation": "@1796083200",
           "Sunset": "Mon, 01 Mar 2027 00:00:00 GMT"
         },
@@ -106,7 +106,7 @@
           "cursor": "c0000000000"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/testResetResult",
       "variable": [
         "/cursor"
       ],
@@ -124,7 +124,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0"
         },
         "body": {
           "contract": {
@@ -189,7 +189,7 @@
           "now": "2030-01-01T00:00:00.000Z"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/meta.schema.json",
+      "responseSchema": "https://waystone.invalid/contract/schemas/meta.schema.json",
       "variable": [
         "/server/software",
         "/server/softwareVersion",
@@ -210,7 +210,7 @@
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
-          "Rookery-Contract": "0.2.0",
+          "Waystone-Contract": "0.2.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -218,11 +218,11 @@
           "text": "still works"
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/post",
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0",
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0",
           "Deprecation": "@1796083200",
           "Sunset": "Mon, 01 Mar 2027 00:00:00 GMT"
         },
@@ -247,7 +247,7 @@
           "cursor": "c0000001001"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
       "variable": [
         "/message/id",
         "/cursor"
@@ -265,7 +265,7 @@
         "method": "POST",
         "path": "/boards/alpha/messages",
         "headers": {
-          "Rookery-Contract": "0.4.0",
+          "Waystone-Contract": "0.4.0",
           "Authorization": "Bearer alice-token-000000000001"
         },
         "body": {
@@ -276,11 +276,11 @@
           }
         }
       },
-      "requestSchema": "https://rookery.invalid/contract/schemas/requests.schema.json#/$defs/post",
+      "requestSchema": "https://waystone.invalid/contract/schemas/requests.schema.json#/$defs/post",
       "response": {
         "status": 201,
         "headers": {
-          "Rookery-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0"
+          "Waystone-Contract-Supported": "min=0.2.0, current=0.4.0, deprecated-below=0.3.0"
         },
         "absentHeaders": [
           "Deprecation",
@@ -307,7 +307,7 @@
           "cursor": "c0000001002"
         }
       },
-      "responseSchema": "https://rookery.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
+      "responseSchema": "https://waystone.invalid/contract/schemas/envelopes.schema.json#/$defs/writeResult",
       "variable": [
         "/message/id",
         "/cursor"

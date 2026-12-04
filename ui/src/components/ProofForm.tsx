@@ -1,4 +1,4 @@
-// The form that completes a task. Completing needs proof (R-PROOF-1): a command that ran, a file rookery already holds, or a
+// The form that completes a task. Completing needs proof (R-PROOF-1): a command that ran, a file waystone already holds, or a
 // URL. A note alone is not proof. The server decides; when it answers proof_required, or refuses an item, the form says
 // so plainly next to the button.
 import { Plus, Trash2 } from 'lucide-react';
@@ -34,7 +34,7 @@ export function proofItems(drafts: Draft[]): ProofItem[] {
 const TITLES: Record<string, string> = {
   proof_required: 'Proof is required',
   invalid_block: 'This proof is not valid',
-  proof_missing_file: 'rookery holds no such file',
+  proof_missing_file: 'waystone holds no such file',
   proof_unverified: 'This task needs verified proof',
   claim_not_held: 'This actor holds no claim on the task',
   claim_lost: 'The claim was lost',
@@ -48,8 +48,8 @@ export function ProofError({ error }: { error: ApiError }) {
       {error.reason === 'proof_required' ? (
         <p>Add at least one command, file or URL proof item. A note or a result text alone does not count.</p>
       ) : null}
-      {error.reason === 'proof_missing_file' ? <p>A file proof names a file already in the rookery store, as <span className="mono">file_</span> and its SHA-256. The web UI cannot upload one.</p> : null}
-      {error.reason === 'proof_unverified' ? <p>Only proof that rookery checks itself counts here. Complete it from the CLI with <span className="mono">--run</span> or <span className="mono">--proof-file</span>.</p> : null}
+      {error.reason === 'proof_missing_file' ? <p>A file proof names a file already in the waystone store, as <span className="mono">file_</span> and its SHA-256. The web UI cannot upload one.</p> : null}
+      {error.reason === 'proof_unverified' ? <p>Only proof that waystone checks itself counts here. Complete it from the CLI with <span className="mono">--run</span> or <span className="mono">--proof-file</span>.</p> : null}
       <p className="mono small">{error.reason}: {error.message}</p>
     </div>
   );
@@ -77,7 +77,7 @@ export function ProofForm({ actor, onSubmit, onCancel }: { actor: string; onSubm
 
   return (
     <form className="action-form" onSubmit={submit} aria-label="Complete the task">
-      <p className="form-note">Complete as <span className="mono">{actor}</span>. Give at least one proof item: a command that ran, a file rookery holds, or a URL.</p>
+      <p className="form-note">Complete as <span className="mono">{actor}</span>. Give at least one proof item: a command that ran, a file waystone holds, or a URL.</p>
       {drafts.map((d, i) => (
         <fieldset key={i} className="proof-item">
           <legend className="sr-only">Proof item {i + 1}</legend>

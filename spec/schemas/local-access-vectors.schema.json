@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/local-access-vectors.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/local-access-vectors.schema.json",
   "title": "Local profile access vectors",
-  "description": "Cases for the Host, token and Origin checks of the local profile (R-UI-C2, R-UI-C3). Each case is one request to a profile that listens on `port`; an API case also carries a valid Rookery-Contract header. `expect` is `allowed` (the checks pass and the request reaches its handler) or the status the checks give.",
+  "description": "Cases for the Host, token and Origin checks of the local profile (R-UI-C2, R-UI-C3). Each case is one request to a profile that listens on `port`; an API case also carries a valid Waystone-Contract header. `expect` is `allowed` (the checks pass and the request reaches its handler) or the status the checks give.",
   "type": "object",
   "required": [
     "rule",
@@ -77,7 +77,7 @@
             ]
           },
           "token": {
-            "description": "The Rookery-UI-Token header: absent, a wrong value, or the profile's token.",
+            "description": "The Waystone-UI-Token header: absent, a wrong value, or the profile's token.",
             "enum": [
               "none",
               "wrong",

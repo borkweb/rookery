@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/ids.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/ids.schema.json",
   "title": "Identifier and scalar grammars",
   "description": "Every ID grammar and scalar format in the contract. Other schemas reference these through $defs.",
   "$defs": {
@@ -25,7 +25,7 @@
       "pattern": "^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63}){0,7}/?$"
     },
     "messageId": {
-      "description": "A message ID: 'msg_' and 8 to 64 characters of [0-9a-z]. Unique on its server (R-ID-1). The local rookery makes 'msg_' + 9 base-36 time characters + 10 hex characters.",
+      "description": "A message ID: 'msg_' and 8 to 64 characters of [0-9a-z]. Unique on its server (R-ID-1). The local waystone makes 'msg_' + 9 base-36 time characters + 10 hex characters.",
       "type": "string",
       "pattern": "^msg_[0-9a-z]{8,64}$"
     },
@@ -72,9 +72,9 @@
       "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$"
     },
     "callerLabelKey": {
-      "description": "A label key that a caller may write: not under the reserved prefixes 'board.' and 'rookery.' (R-LABEL-2).",
+      "description": "A label key that a caller may write: not under the reserved prefixes 'board.' and 'waystone.' (R-LABEL-2).",
       "type": "string",
-      "pattern": "^(?!board\\.)(?!rookery\\.)[a-z0-9][a-z0-9_.-]{0,63}$"
+      "pattern": "^(?!board\\.)(?!waystone\\.)[a-z0-9][a-z0-9_.-]{0,63}$"
     },
     "labelValue": {
       "description": "At most 256 bytes of UTF-8 with no control characters. JSON Schema counts characters, so R-LABEL-1 states the byte rule.",
@@ -110,7 +110,7 @@
       "pattern": "^[a-z][a-z0-9._-]{0,63}(/[a-z][a-z0-9:._-]{0,63})?$"
     },
     "localProfile": {
-      "description": "A local rookery actor. Not used on the server wire; the client maps it to an agent name (R-AUTH-6).",
+      "description": "A local waystone actor. Not used on the server wire; the client maps it to an agent name (R-AUTH-6).",
       "type": "string",
       "pattern": "^[a-z][a-z0-9:._-]{0,63}$"
     },

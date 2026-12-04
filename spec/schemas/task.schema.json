@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/task.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/task.schema.json",
   "title": "Task view",
   "description": "The task fields of a thread root. A lapsed claim reads as state ready with claim null (R-LEASE-1). No token, no token hash. A shared task (R-SHARE-3) adds participation, max, completion, blind, participants and results, and its claim is always null; a single task carries none of those six keys.",
   "type": "object",

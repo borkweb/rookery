@@ -1,5 +1,5 @@
-// The build of the web UI. It writes the bundle into client/ui/, the folder that `rookery ui` serves, with fixed file names
-// and no source maps, so the same sources always give the same bytes. The bundle must work under the CSP of `rookery ui`
+// The build of the web UI. It writes the bundle into client/ui/, the folder that `waystone ui` serves, with fixed file names
+// and no source maps, so the same sources always give the same bytes. The bundle must work under the CSP of `waystone ui`
 // (default-src 'self'): no inline script or style, no data: URL, nothing remote. src/markdown.ts and markdown-it form their
 // own chunk, assets/markdown.js, which the app imports and the root test runs with plain node.
 import react from '@vitejs/plugin-react';

@@ -12,10 +12,10 @@ import { fail } from './errors.mjs';
 import { pause } from './events.mjs';
 import { emit, eventOf, lastCursor, makeCtx, messageOf, messageRow, sweepExpired, write } from './model.mjs';
 import { insertMessage } from './messages.mjs';
-import { rookeryHome } from './store.mjs';
+import { waystoneHome } from './store.mjs';
 import { clean, cut, jparse, LABEL_KEY_RE, LABEL_VALUE_RENDER_RE, SEGMENT_RE } from './util.mjs';
 
-export const WATCHER_CHANNEL = 'rookery/watchers';
+export const WATCHER_CHANNEL = 'waystone/watchers';
 const ID_RE = /^[a-z0-9_-]{1,48}$/;
 const PANE_RE = /^[A-Za-z0-9][A-Za-z0-9:._-]*$/;
 const FIELDS = new Set(['event.type', 'event.cursor', 'message.id', 'message.channel', 'message.by']);
@@ -26,7 +26,7 @@ const BACKOFF_DEFAULT = [1000, 5000, 25000];
 // ---- environments: explicit allowlists ------------------------------------------------------------------------
 
 const BASE_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL'];
-const ROOKERY_ENV = ['ROOKERY_HOME', 'ROOKERY_BOARD'];
+const WAYSTONE_ENV = ['WAYSTONE_HOME', 'WAYSTONE_BOARD'];
 // The herdr variables a herdr child may see, by name. Source: `strings` on herdr 0.9.3 shows one list that herdr itself exports
 // into its panes (HERDR_SOCKET_PATH, HERDR_CLIENT_SOCKET_PATH, HERDR_SESSION, HERDR_BIN_PATH, HERDR_ENV, HERDR_WORKSPACE_ID,
 // HERDR_TAB_ID, HERDR_PANE_ID), and the herdr skill documents HERDR_ENV, HERDR_PANE_ID, HERDR_TAB_ID and HERDR_WORKSPACE_ID.
@@ -93,7 +93,7 @@ export function validateConfig(file) {
 
 export function loadConfig(file) {
   const { watchers, problems } = validateConfig(file);
-  if (problems.length) fail(problems[0].code, problems[0].message, 'run rookery watch --check');
+  if (problems.length) fail(problems[0].code, problems[0].message, 'run waystone watch --check');
   return watchers;
 }
 
@@ -175,7 +175,7 @@ async function attempt(w, event, labels, env, warn) {
     const line = render(a.text, event, labels, warn);
     return herdrFailure(await runAsync('herdr', ['agent', 'prompt', a.pane, line], { env: allow(env, [...BASE_ENV, ...HERDR_NAMES]) }));
   }
-  const child = { ...allow(env, [...BASE_ENV, ...ROOKERY_ENV]), ROOKERY_EVENT_CURSOR: String(event.cursor), ROOKERY_EVENT_TYPE: event.type, ROOKERY_MESSAGE_ID: event.message?.id ?? '', ROOKERY_PROFILE: `watcher:${w.id}` };
+  const child = { ...allow(env, [...BASE_ENV, ...WAYSTONE_ENV]), WAYSTONE_EVENT_CURSOR: String(event.cursor), WAYSTONE_EVENT_TYPE: event.type, WAYSTONE_MESSAGE_ID: event.message?.id ?? '', WAYSTONE_PROFILE: `watcher:${w.id}` };
   const r = await runAsync(a.argv[0], a.argv.slice(1), { env: child, input: JSON.stringify(event) });
   return r.error ? (r.error.code || 'spawn failed') : r.status !== 0 ? `exit ${r.status}` : null;
 }
@@ -183,7 +183,7 @@ async function attempt(w, event, labels, env, warn) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function backoffs(env) {
-  const raw = env.ROOKERY_WATCH_BACKOFF_MS;
+  const raw = env.WAYSTONE_WATCH_BACKOFF_MS;
   if (raw === undefined || raw === '') return BACKOFF_DEFAULT;
   const list = raw.split(',').map((x) => Number(x.trim()));
   return list.length === 3 && list.every((n) => Number.isFinite(n) && n >= 0) ? list : BACKOFF_DEFAULT;
@@ -213,7 +213,7 @@ function recordFailure(ctx, w, event, why) {
   write(ctx, () => {
     const state = ctx.store.get('SELECT failure_card FROM watchers WHERE id = ?', w.id);
     const open = state?.failure_card ? messageRow(ctx.store, state.failure_card) : null;
-    const isOpen = open && !open.deleted && jparse(open.labels, {})['rookery.inbox'] === 'open';
+    const isOpen = open && !open.deleted && jparse(open.labels, {})['waystone.inbox'] === 'open';
     const summary = `Action ${w.action.type} failed after 4 attempts on event ${event.cursor} (${event.type}): ${cut(clean(why), 40)}`;
     let card;
     if (isOpen) {
@@ -234,18 +234,18 @@ function recordFailure(ctx, w, event, why) {
 
 // ---- the runner --------------------------------------------------------------------------------------------------------
 
-// ROOKERY_WATCH_LEASE_MS is a test hook: it shortens the runner lease (300 to 60000 ms, default 60000) so a test need not wait a
+// WAYSTONE_WATCH_LEASE_MS is a test hook: it shortens the runner lease (300 to 60000 ms, default 60000) so a test need not wait a
 // minute. The lease is renewed at a third of its length without waiting on the store, so a short one does not lapse on a busy lock.
 function leaseMs(env) {
-  const n = Number(env.ROOKERY_WATCH_LEASE_MS);
-  return env.ROOKERY_WATCH_LEASE_MS !== undefined && Number.isInteger(n) && n >= 300 && n <= LEASE_DEFAULT_MS ? n : LEASE_DEFAULT_MS;
+  const n = Number(env.WAYSTONE_WATCH_LEASE_MS);
+  return env.WAYSTONE_WATCH_LEASE_MS !== undefined && Number.isInteger(n) && n >= 300 && n <= LEASE_DEFAULT_MS ? n : LEASE_DEFAULT_MS;
 }
 
 function takeLease(ctx, holder, ms) {
   const until = ctx.now() + ms;
   ctx.store.tx(() => {
     const row = ctx.store.get("SELECT holder, until FROM runner WHERE name = 'watch'");
-    if (row && row.until > ctx.now() && row.holder !== holder) fail('watcher_running', 'another rookery watch holds this board', `stop it, or wait ${+(ms / 1000).toFixed(1)} s after it was killed`);
+    if (row && row.until > ctx.now() && row.holder !== holder) fail('watcher_running', 'another waystone watch holds this board', `stop it, or wait ${+(ms / 1000).toFixed(1)} s after it was killed`);
     ctx.store.run("INSERT INTO runner (name, holder, until) VALUES ('watch', ?, ?) ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, until = excluded.until", holder, until);
   });
   return until;
@@ -297,7 +297,7 @@ async function runWatcher(base, w, { once, fromStart, endCursor, warn, stop, hel
 // --check: validate, render each template against a sample event, and ask herdr about each pane. Writes nothing.
 function check(c, file) {
   const { watchers, problems } = validateConfig(file);
-  const lines = problems.map((p) => `rookery watch --check: ${p.code}: ${p.message}`);
+  const lines = problems.map((p) => `waystone watch --check: ${p.code}: ${p.message}`);
   const sample = { type: 'message.posted', cursor: 1, message: { id: 'msg_sample', channel: 'sample/channel', by: 'sample', labels: {} } };
   const labelsOf = (text) => Object.fromEntries([...String(text).matchAll(/labels\.([^\s}]+)/g)].map(([, k]) => [k, 'sample']));
   for (const w of problems.length ? [] : watchers) {
@@ -306,7 +306,7 @@ function check(c, file) {
     if (a.type === 'herdr') {
       const r = spawnSync('herdr', ['agent', 'get', a.pane], spawnOpts(allow(c.env, [...BASE_ENV, ...HERDR_NAMES]), { input: '' }));
       const why = r.error ? (r.error.code || 'spawn failed') : r.status !== 0 ? (errorOf(r.stdout) ?? errorOf(r.stderr) ?? `exit ${r.status}`) : errorOf(r.stdout);
-      if (why) lines.push(`rookery watch --check: watcher ${w.id}: herdr agent get ${a.pane} failed (${cut(clean(why), 40)})`);
+      if (why) lines.push(`waystone watch --check: watcher ${w.id}: herdr agent get ${a.pane} failed (${cut(clean(why), 40)})`);
     }
   }
   if (!lines.length) { process.stdout.write(`ok: ${watchers.length} watcher${watchers.length === 1 ? '' : 's'}\n`); return { exit: 0 }; }
@@ -315,7 +315,7 @@ function check(c, file) {
 }
 
 export async function runWatch(c) {
-  const file = c.o.config ?? join(rookeryHome(c.env), 'watchers.json');
+  const file = c.o.config ?? join(waystoneHome(c.env), 'watchers.json');
   if (c.o.check) return check(c, file);
   const watchers = loadConfig(file);
   const ctx = c.ctx;
@@ -334,8 +334,8 @@ export async function runWatch(c) {
     process.exit(code);
   };
   // A lost lease means another watch may already deliver the same events: stop the actions as a signal does and exit 1.
-  const message = 'another rookery watch took the runner lease, or it lapsed before a renewal; this watch stopped';
-  const lost = quit(1, c.json ? JSON.stringify({ reason: 'watcher_running', message, hint: null, next: [] }) : `rookery: watcher_running: ${message}`);
+  const message = 'another waystone watch took the runner lease, or it lapsed before a renewal; this watch stopped';
+  const lost = quit(1, c.json ? JSON.stringify({ reason: 'watcher_running', message, hint: null, next: [] }) : `waystone: watcher_running: ${message}`);
   const held = () => { if (stop.now) return false; if (leaseHeld(ctx, holder)) return true; lost(); return false; };
   const renew = setInterval(() => {
     let r = 'busy';
@@ -345,7 +345,7 @@ export async function runWatch(c) {
   }, Math.floor(lease / 3));
   process.on('SIGINT', quit(130));
   process.on('SIGTERM', quit(143));
-  const warn = (m) => process.stderr.write(`rookery watch: ${clean(m)}\n`);
+  const warn = (m) => process.stderr.write(`waystone watch: ${clean(m)}\n`);
   try {
     const endCursor = lastCursor(ctx.store);
     await Promise.all(watchers.map((w) => runWatcher(ctx, w, { once: !!c.o.once, fromStart: !!c.o['from-start'], endCursor, warn, stop, held })));

@@ -48,12 +48,12 @@ function readyOrWaiting(ctx, needs) { return needsMet(ctx.store, needs) ? 'ready
 function guard(ctx, op, id, { epoch, token } = {}, { reason } = {}) {
   const row = needMessage(ctx, id);
   const t = taskRow(ctx.store, id);
-  if (!t) fail('message_not_found', `${id} is not a task`, 'create one with rookery tasks create <id>');
+  if (!t) fail('message_not_found', `${id} is not a task`, 'create one with waystone tasks create <id>');
   if (isShared(t)) return sharedGuard(ctx, op, row, t, { epoch, token }, reason);
   const from = FROM[op];
-  if (FINISHED.has(t.state) && !from.includes(t.state)) fail('task_finished', `${id} is ${t.state}`, t.state === 'failed' ? 'reopen it with rookery tasks reopen' : 'a finished task takes no more operations');
+  if (FINISHED.has(t.state) && !from.includes(t.state)) fail('task_finished', `${id} is ${t.state}`, t.state === 'failed' ? 'reopen it with waystone tasks reopen' : 'a finished task takes no more operations');
   if (op === 'claim') {
-    if (t.state === 'waiting') fail('task_waiting', `${id} waits on other tasks`, 'see its needs with rookery read <id> --json');
+    if (t.state === 'waiting') fail('task_waiting', `${id} waits on other tasks`, 'see its needs with waystone read <id> --json');
     if (t.state === 'blocked') fail('task_blocked', `${id} is blocked`, 'the owner can unblock it');
     if (t.state === 'claimed') fail('task_claimed', `${id} is claimed by ${t.claim_by}`, 'claim another task, or wait for the lease to lapse');
     if (t.for_profile && t.for_profile !== ctx.actor) fail('task_assigned', `${id} is assigned to ${t.for_profile}`, 'only the assigned profile can claim it');
@@ -69,7 +69,7 @@ function guard(ctx, op, id, { epoch, token } = {}, { reason } = {}) {
     }
     return { row, t };
   }
-  if (!from.includes(t.state)) fail('task_state', `${op} needs a task that is ${from.join(' or ')}, and ${id} is ${t.state}`, 'read the task state with rookery read <id> --json');
+  if (!from.includes(t.state)) fail('task_state', `${op} needs a task that is ${from.join(' or ')}, and ${id} is ${t.state}`, 'read the task state with waystone read <id> --json');
   if (OWNER.has(op) && ctx.actor !== t.owner && ctx.actor !== 'user') fail('task_not_owned', `${id} is owned by ${t.owner}`, 'only the owner or user can do this');
   return { row, t };
 }
@@ -94,8 +94,8 @@ function sharedGuard(ctx, op, row, t, creds, reason) {
     return { row, t, p };
   }
   const from = FROM[op];
-  if (FINISHED.has(t.state) && !from.includes(t.state)) fail('task_finished', `${t.id} is ${t.state}`, t.state === 'failed' ? 'reopen it with rookery tasks reopen' : 'a finished task takes no more operations');
-  if (!from.includes(t.state)) fail('task_state', `${op} needs a task that is ${from.join(' or ')}, and ${t.id} is ${t.state}`, 'read the task state with rookery read <id> --json');
+  if (FINISHED.has(t.state) && !from.includes(t.state)) fail('task_finished', `${t.id} is ${t.state}`, t.state === 'failed' ? 'reopen it with waystone tasks reopen' : 'a finished task takes no more operations');
+  if (!from.includes(t.state)) fail('task_state', `${op} needs a task that is ${from.join(' or ')}, and ${t.id} is ${t.state}`, 'read the task state with waystone read <id> --json');
   if (op === 'needs' && activeCount(ctx.store, t.id)) fail('task_state', `${t.id} has an active participation`, 'set its needs when no participation is active');
   if (OWNER.has(op)) notOwned(ctx, t);
   return { row, t };
@@ -106,7 +106,7 @@ function sharedGuard(ctx, op, row, t, creds, reason) {
 // join; then task_assigned. The counts are read here, inside the write's transaction, after its lapses are recorded.
 function assertJoinable(ctx, t, { claim }) {
   if (FINISHED.has(t.state)) fail('task_finished', `${t.id} is ${t.state}`, t.state === 'failed' ? 'the owner can reopen it' : 'a finished task takes no more operations');
-  if (t.state === 'waiting') fail('task_waiting', `${t.id} waits on other tasks`, 'see its needs with rookery read <id> --json');
+  if (t.state === 'waiting') fail('task_waiting', `${t.id} waits on other tasks`, 'see its needs with waystone read <id> --json');
   const mine = ctx.store.get('SELECT 1 AS x FROM participations WHERE task = ? AND active = 1 AND by_actor = ?', t.id, ctx.actor)
     || ctx.store.get('SELECT 1 AS x FROM results WHERE task = ? AND round = ? AND by_actor = ?', t.id, Number(t.round), ctx.actor);
   if (mine) fail('task_claimed', `${ctx.actor} already has a participation or a result in this round of ${t.id}`, 'use your participation; a profile joins a round once at a time and records one result in it');
@@ -238,7 +238,7 @@ export function createTask(ctx, o) {
       // A root that is already a task returns it (R-IDEM-8). A shared create whose task is single says so (L5).
       const prior = taskRow(ctx.store, id);
       if (prior) return share && !isShared(prior) ? { ...createReplay(ctx, id), notShared: true } : createReplay(ctx, id);
-      if (jparse(row.labels, {})['rookery.card']) fail('invalid_card', `${id} is a card, not a task root`, 'a card is answered with resolve; create a task from a plain message');
+      if (jparse(row.labels, {})['waystone.card']) fail('invalid_card', `${id} is a card, not a task root`, 'a card is answered with resolve; create a task from a plain message');
     }
     const needs = checkNeeds(ctx, id ?? null, o.needs ?? []);
     const state = readyOrWaiting(ctx, needs);
@@ -283,7 +283,7 @@ export function joinTask(ctx, id, { lease } = {}) {
   return write(ctx, () => {
     needMessage(ctx, id);
     const t = taskRow(ctx.store, id);
-    if (!t) fail('message_not_found', `${id} is not a task`, 'create one with rookery tasks create <id>');
+    if (!t) fail('message_not_found', `${id} is not a task`, 'create one with waystone tasks create <id>');
     if (!isShared(t)) notShared(id);
     assertJoinable(ctx, t, { claim: false });
     return joinInTx(ctx, id, lease);
@@ -488,9 +488,9 @@ export function finishTask(ctx, id, { outcome, reason } = {}) {
   return write(ctx, () => {
     needMessage(ctx, id);
     const t = taskRow(ctx.store, id);
-    if (!t) fail('message_not_found', `${id} is not a task`, 'create one with rookery tasks create <id>');
+    if (!t) fail('message_not_found', `${id} is not a task`, 'create one with waystone tasks create <id>');
     if (!isShared(t)) notShared(id);
-    if (FINISHED.has(t.state)) fail('task_finished', `${id} is ${t.state}`, t.state === 'failed' ? 'reopen it with rookery tasks reopen' : 'a finished task takes no more operations');
+    if (FINISHED.has(t.state)) fail('task_finished', `${id} is ${t.state}`, t.state === 'failed' ? 'reopen it with waystone tasks reopen' : 'a finished task takes no more operations');
     const done = outcome === 'completed' ? roundResults(ctx.store, t).filter((x) => x.outcome === 'completed').at(-1) : null;
     if (outcome === 'completed' && !done) fail('task_state', `${id} has no completed result in this round`, 'finish it as failed, or wait for a completed result');
     notOwned(ctx, t);

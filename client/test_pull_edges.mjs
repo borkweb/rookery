@@ -1,5 +1,5 @@
 // W2-2 pull edges from reviews r1 and r2: a thread read that is too large (I4, R2-1), a body between 8 and 20 MiB
-// (R2-2), a copy.db from a newer rookery (I5), slim link targets (R2-N2), the clock read late (N3), and the rulings
+// (R2-2), a copy.db from a newer waystone (I5), slim link targets (R2-N2), the clock read late (N3), and the rulings
 // that no other test pins (N1): thread reads that drop a thread, lose a reply or meet 403 (G12, G14), link events (G4,
 // G7), a snapshot that repeats `next`, halves its limit or restarts after a 400 (G6, G9), a reason that is a code only
 // (G36), a pull success that ends the back-off, the 24-hour meta refresh (G3), and follow's state.db (G24).
@@ -327,12 +327,12 @@ test('W5 A2 R-SYNC-C1 a write open adds the why column to an older copy.db; a re
   } finally { await f.close(); }
 });
 
-test('W2-2 I5 R-SYNC-C1 a copy.db from a newer rookery does not hide the send', async () => {
+test('W2-2 I5 R-SYNC-C1 a copy.db from a newer waystone does not hide the send', async () => {
   const { b, f, r } = await box();
   try {
     await cli(b, ['sync'], at(T0), r);
     f.answer = (e) => (e.method === 'POST' && isPath(e, /^\/batch$/) ? HANG : null);
-    const q = await cli(b, ['post', 'i5', 'queued'], { ...at(T0 + 1000), ROOKERY_NET_TIMEOUT_MS: '500' }, r);
+    const q = await cli(b, ['post', 'i5', 'queued'], { ...at(T0 + 1000), WAYSTONE_NET_TIMEOUT_MS: '500' }, r);
     assert.strictEqual(q.result?.state, 'queued', `${q.out} ${q.err}`);
     f.answer = null;
     const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
@@ -348,7 +348,7 @@ test('W2-2 I5 R-SYNC-C1 a copy.db from a newer rookery does not hide the send', 
 });
 
 // R2-N3: the stderr line of a pull whose copy failed names the SQLite cause.
-const skipLines = (s, why) => s.err.split('\n').filter((l) => l === `rookery: the local copy of example could not be used (${why}); its pull was skipped`);
+const skipLines = (s, why) => s.err.split('\n').filter((l) => l === `waystone: the local copy of example could not be used (${why}); its pull was skipped`);
 
 test('W2-2 R2-N3 R-SYNC-C1 a copy.db with corrupt pages: the pull is skipped as store_corrupt', async () => {
   const { b, f, r } = await box();
@@ -398,7 +398,7 @@ test('W2-2 R2-N3 R-SYNC-C1 a copy.db write lock taken during the pull: the busy 
   }
 });
 
-// A9: the seam ROOKERY_TEST_FAIL_AT=sqlite:<n> throws a node:sqlite error with result code <n> inside the events-page
+// A9: the seam WAYSTONE_TEST_FAIL_AT=sqlite:<n> throws a node:sqlite error with result code <n> inside the events-page
 // transaction. The low byte is the primary code, so 261 (an extended busy code) is store_busy too; a code outside the
 // map is internal.
 test('W5 A9 R2-N3 R-SYNC-C1 each SQLite result code of a failed pull names its cause on stderr', async () => {
@@ -409,7 +409,7 @@ test('W5 A9 R2-N3 R-SYNC-C1 each SQLite result code of a failed pull names its c
       f.post(WEB, { text: 'one' });
       await cli(b, ['sync'], at(T0), r);
       f.post(WEB, { text: 'two' }); // one events page to apply
-      const s = await cli(b, ['sync'], { ...at(T0 + MIN), ROOKERY_TEST_FAIL_AT: `sqlite:${n}` }, r);
+      const s = await cli(b, ['sync'], { ...at(T0 + MIN), WAYSTONE_TEST_FAIL_AT: `sqlite:${n}` }, r);
       assert.deepStrictEqual([pulledOf(s), s.code], [{ boards: [], inbox: 'unreadable' }, 1], `${n}: ${s.out} ${s.err}`);
       assert.strictEqual(skipLines(s, why).length, 1, `${n}: one stderr line names ${why}: ${s.err}`);
     } finally { await f.close(); }
@@ -590,7 +590,7 @@ test('W2-2 N2 R-ROUTE-C9 the post-write pull has one deadline: cut, it is pendin
     let pages = 0;
     f.answer = (x) => (isPath(x, /^\/events$/) ? { ...f.serve(x), delayMs: pages++ === 0 ? 0 : 4000 } : null);
     f.clear();
-    const w = await cli(b, ['post', 'n2', 'a slow pull'], { ROOKERY_NET_TIMEOUT_MS: '1500' }, r);
+    const w = await cli(b, ['post', 'n2', 'a slow pull'], { WAYSTONE_NET_TIMEOUT_MS: '1500' }, r);
     assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);
     assert.strictEqual(f.pulls(WEB).length, 2, 'the pull asked for a second page');
     assert.deepStrictEqual([copyIds(b).includes(e[0]), copyIds(b).includes(e[1])], [true, false], 'the deadline cut the second page: only the first is applied');
@@ -666,7 +666,7 @@ test('W2-2 N2 R-ROUTE-C9 the post-write deadline is one for the pull: two pages 
     // takes 4 s.
     f.answer = (x) => (isPath(x, /^\/events$/) ? { ...f.serve(x), delayMs: 2400 } : null);
     f.clear();
-    const w = await cli(b, ['post', 'n2', 'two slow pages'], { ROOKERY_NET_TIMEOUT_MS: '4000' }, r);
+    const w = await cli(b, ['post', 'n2', 'two slow pages'], { WAYSTONE_NET_TIMEOUT_MS: '4000' }, r);
     assert.strictEqual(w.result?.state, 'sent', `${w.out} ${w.err}`);
     assert.strictEqual(f.pulls(WEB).length, 2, 'the pull asked for a second page');
     assert.deepStrictEqual([copyIds(b).includes(e[0]), copyIds(b).includes(e[1])], [true, false], 'the shared deadline cut the second page');
@@ -680,7 +680,7 @@ test('W2-2 N3 R-SYNC-C1 synced_at and the back-off read the clock when they are 
       f.post(WEB, { text: 'slow' });
       let asked = 0;
       f.answer = (e) => (isSnap(e) ? ((asked = Date.now()), { ...f.serve(e), delayMs: 1500 }) : null);
-      const s = await cli(b, ['sync'], { ROOKERY_JITTER: '0' }, r);
+      const s = await cli(b, ['sync'], { WAYSTONE_JITTER: '0' }, r);
       assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
       const synced = Number(copyRows(b, 'SELECT synced_at FROM boards WHERE board = ?', [WEB])[0]?.synced_at);
       assert.ok(synced >= asked + 1400, `synced_at ${synced} is after the slow page came back, ${asked} + 1.5 s`);
@@ -689,11 +689,11 @@ test('W2-2 N3 R-SYNC-C1 synced_at and the back-off read the clock when they are 
   {
     const { b, f, r } = await box();
     try {
-      await cli(b, ['sync'], { ROOKERY_JITTER: '0' }, r);
+      await cli(b, ['sync'], { WAYSTONE_JITTER: '0' }, r);
       f.post(WEB, { text: 'second' });
       let asked = 0;
       f.answer = (e) => (isPath(e, /^\/events$/) ? ((asked = Date.now()), { status: 503, body: errorBody('unavailable'), delayMs: 2000 }) : null);
-      await cli(b, ['sync'], { ROOKERY_JITTER: '0' }, r);
+      await cli(b, ['sync'], { WAYSTONE_JITTER: '0' }, r);
       assert.ok(asked > 0, 'the sync pulled the board');
       f.answer = null;
       // The first transport back-off is 30 s from the 503, which came 2 s after the request: at 31 s it still holds.

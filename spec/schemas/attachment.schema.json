@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/attachment.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/attachment.schema.json",
   "title": "Attachment",
   "description": "A stored file on a message. Five keys: the local code adds sha256 to the four that the local design spec lists.",
   "type": "object",

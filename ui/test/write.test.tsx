@@ -45,5 +45,5 @@ it('sends one release for a double click', async () => {
   await act(async () => { answer(); await held; });
   await vi.waitFor(() => expect(done).toHaveBeenCalledWith('released'));
   expect(writes(sent)).toHaveLength(1);
-  expect(writes(sent)[0].headers['Rookery-Agent']).toBe('claude:1a2b3c4d');
+  expect(writes(sent)[0].headers['Waystone-Agent']).toBe('claude:1a2b3c4d');
 });

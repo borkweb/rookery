@@ -1,7 +1,7 @@
 {
-  "name": "rookery-ui",
+  "name": "waystone-ui",
   "version": "0.1.0",
-  "description": "The web UI that rookery ui serves. The build writes the bundle to client/ui/.",
+  "description": "The web UI that waystone ui serves. The build writes the bundle to client/ui/.",
   "private": true,
   "type": "module",
   "license": "MIT",

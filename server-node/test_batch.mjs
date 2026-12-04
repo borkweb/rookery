@@ -125,7 +125,7 @@ describe('the batch (R-BATCH)', () => {
     assert.deepEqual(outcomes(r), [[201, null], [400, 'invalid_profile'], [201, null], [200, null]]);
     assert.deepEqual([r.body.results[0].result.message.by, r.body.results[2].result.message.by, r.body.results[3].result.replayed], ['alice/claude:a', 'alice', true]);
     const bad = await batch([post(null, 'header')], { agent: 'Bad Agent' });
-    assert.deepEqual([bad.status, ...outcomes(bad)], [200, [201, null]], 'the batch\'s own invalid Rookery-Agent is ignored, not refused');
+    assert.deepEqual([bad.status, ...outcomes(bad)], [200, [201, null]], 'the batch\'s own invalid Waystone-Agent is ignored, not refused');
     assert.equal(bad.body.results[0].result.message.by, 'alice');
   });
 

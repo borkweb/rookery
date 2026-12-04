@@ -69,9 +69,9 @@ export function run(argv, out = (s) => process.stdout.write(s), { stdin = () => 
   const o = parse(argv);
   if (o.cmd === 'init') {
     if (existsSync(o.config)) throw new ConfigError(`${o.config} exists`);
-    const name = o.serverName ?? 'rookery';
+    const name = o.serverName ?? 'waystone';
     if (!SERVER_RE.test(name)) throw new ConfigError('--server-name breaks ^[a-z0-9][a-z0-9._-]{0,63}$');
-    write(o.config, { serverName: name, store: o.store ?? 'rookery.db', host: '127.0.0.1', port: 0, testMode: !!o.testMode, contract: { minimum: '0.2.0' }, proofPolicy: { origins: ['server'] }, persons: [], boards: [] });
+    write(o.config, { serverName: name, store: o.store ?? 'waystone.db', host: '127.0.0.1', port: 0, testMode: !!o.testMode, contract: { minimum: '0.2.0' }, proofPolicy: { origins: ['server'] }, persons: [], boards: [] });
     out(`wrote ${o.config}\n`);
     return;
   }

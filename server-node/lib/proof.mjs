@@ -1,4 +1,4 @@
-// proof.mjs — proof items (R-PROOF-1 to R-PROOF-11): a request's items checked, normalized to rookery-proof@1 and
+// proof.mjs — proof items (R-PROOF-1 to R-PROOF-11): a request's items checked, normalized to waystone-proof@1 and
 // marked verified by the server only. Used by complete (R-TASK-6) and by cards (R-CARD-1).
 import { fail, usage } from './errors.mjs';
 import { mayReadFile } from './api/files.mjs';
@@ -51,7 +51,7 @@ function attachmentOf(ctx, id) {
 
 const bad = (i, why) => fail('invalid_block', `proof item ${i}: ${why}`, 'see proof-item.schema.json');
 
-// R-PROOF-2 to R-PROOF-8, R-PROOF-11: one item normalized. `machine` is the Rookery-Machine header when the proof
+// R-PROOF-2 to R-PROOF-8, R-PROOF-11: one item normalized. `machine` is the Waystone-Machine header when the proof
 // policy has the client origin (R-PROOF-6), else null. Returns { item, files, clientVerified }.
 function normalize(ctx, raw, i, machine) {
   if (!isObject(raw) || !KINDS.has(raw.kind)) bad(i, 'an item is an object whose kind is command, file, url or note');
@@ -128,7 +128,7 @@ export function prepareProof(ctx, raw, { order, done, requireVerified, machine }
     if (failed) fail('proof_failed', `the command ${cut(failed.command, 120)} exited ${failed.exitCode}`, 'complete with a passing command, or fail the task');
   }
   if (requireVerified && !items.some((x) => x.kind === 'command' && x.verified && x.exitCode === 0)) {
-    fail('proof_unverified', 'this task needs a command item that the client verified and that exited 0', 'run the command through a client that verifies it, with Rookery-Machine');
+    fail('proof_unverified', 'this task needs a command item that the client verified and that exited 0', 'run the command through a client that verifies it, with Waystone-Machine');
   }
   const files = [];
   const seen = new Set();
@@ -138,9 +138,9 @@ export function prepareProof(ctx, raw, { order, done, requireVerified, machine }
 
 // The machine whose client-verified command items count (R-PROOF-6): the header, when the policy has client.
 export function machineOf(ctx, headers) {
-  const raw = headers?.['rookery-machine'];
+  const raw = headers?.['waystone-machine'];
   if (raw === undefined) return null;
   const m = Array.isArray(raw) ? raw[0] : raw;
-  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(m)) usage(`invalid Rookery-Machine ${JSON.stringify(String(m).slice(0, 80))}`, 'a machine name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(m)) usage(`invalid Waystone-Machine ${JSON.stringify(String(m).slice(0, 80))}`, 'a machine name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
   return ctx.state.proofPolicy.origins.includes('client') ? m : null;
 }

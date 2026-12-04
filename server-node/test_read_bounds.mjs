@@ -262,7 +262,7 @@ describe('the thread read pages (R-BOUND-1, R-BOUND-3)', () => {
     assert.deepEqual(p2.body.replies, []);
   });
 
-  test('R-BOUND-3: rookery_read with id and after gives the same pages', async () => {
+  test('R-BOUND-3: waystone_read with id and after gives the same pages', async () => {
     const { init, tool } = mcpClient({ req: (...a) => s.req(...a) });
     const r = await root();
     const [r1, r2] = [await reply(r, '1'), await reply(r, '2')];
@@ -270,15 +270,15 @@ describe('the thread read pages (R-BOUND-1, R-BOUND-3)', () => {
     setText(r2, 'b'.repeat(3000000));
     const sid = await init('bob');
     const http = (await read(r)).body;
-    const p1 = await tool('bob', sid, 'rookery_read', { board: 'alpha', id: r });
+    const p1 = await tool('bob', sid, 'waystone_read', { board: 'alpha', id: r });
     assert.deepEqual(p1.json.replies.map((m) => m.id), [r1]);
     assert.equal(p1.json.next, http.next);
-    const p2 = await tool('bob', sid, 'rookery_read', { board: 'alpha', id: r, after: p1.json.next });
+    const p2 = await tool('bob', sid, 'waystone_read', { board: 'alpha', id: r, after: p1.json.next });
     assert.deepEqual(p2.json.replies.map((m) => m.id), [r2]);
     assert.equal('message' in p2.json, false);
   });
 
-  test('R-BOUND-3: rookery_read with id and after follows a thread that moved off a board the reader cannot read, to its next page', async () => {
+  test('R-BOUND-3: waystone_read with id and after follows a thread that moved off a board the reader cannot read, to its next page', async () => {
     const { init, tool } = mcpClient({ req: (...a) => s.req(...a) });
     const r = await root();
     const [r1, r2] = [await reply(r, '1'), await reply(r, '2')];
@@ -287,10 +287,10 @@ describe('the thread read pages (R-BOUND-1, R-BOUND-3)', () => {
     assert.equal((await as('alice', 'POST', `/boards/alpha/messages/${r}/move`, { to: 'beta' })).status, 200);
     // carol reads beta only; alpha:R answers as GET /refs does, by following the move (R-MOVE-5).
     const sid = await init('carol');
-    const p1 = await tool('carol', sid, 'rookery_read', { id: `alpha:${r}` });
+    const p1 = await tool('carol', sid, 'waystone_read', { id: `alpha:${r}` });
     assert.deepEqual(p1.json.replies.map((m) => m.id), [r1]);
     assert.equal(typeof p1.json.next, 'string');
-    const p2 = await tool('carol', sid, 'rookery_read', { id: `alpha:${r}`, after: p1.json.next });
+    const p2 = await tool('carol', sid, 'waystone_read', { id: `alpha:${r}`, after: p1.json.next });
     assert.deepEqual(p2.json.replies.map((m) => m.id), [r2], 'the page after the first, not the first again');
     assert.equal('message' in p2.json, false);
     assert.equal('next' in p2.json, false);

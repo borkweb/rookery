@@ -19,7 +19,7 @@ export function BoardsScreen() {
 
   if (boards.error) return <ErrorBanner error={boards.error} />;
   if (!boards.data) return <Loading label="Loading the boards" />;
-  if (!boards.data.boards.length) return <Empty icon={<LayoutGrid size={22} aria-hidden="true" />}>No boards yet. The first rookery command creates <span className="mono">general</span>.</Empty>;
+  if (!boards.data.boards.length) return <Empty icon={<LayoutGrid size={22} aria-hidden="true" />}>No boards yet. The first waystone command creates <span className="mono">general</span>.</Empty>;
 
   const byName = new Map((counts.data ?? []).map((c) => [c.board, c]));
   const total = (k: TaskState) => (counts.data ?? []).reduce((n, c) => n + c.tasks[k], 0);
@@ -29,7 +29,7 @@ export function BoardsScreen() {
     <>
       <div className="page-head">
         <h1>Boards</h1>
-        <p className="sub">{boards.data.boards.length} board{boards.data.boards.length === 1 ? '' : 's'} in this rookery home</p>
+        <p className="sub">{boards.data.boards.length} board{boards.data.boards.length === 1 ? '' : 's'} in this waystone home</p>
       </div>
       <section className="tiles" aria-label="Totals">
         <a className="tile you" href={href.inbox()}>

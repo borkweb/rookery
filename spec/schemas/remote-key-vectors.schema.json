@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/remote-key-vectors.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/remote-key-vectors.schema.json",
   "title": "Remote key vectors",
   "description": "Cases for the remote key rule (R-ROUTE-C1): a git remote URL, the insteadOf rewrites that git applies to it (R-ROUTE-C2), and the key it gives, or null for no key.",
   "type": "object",

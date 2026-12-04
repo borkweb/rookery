@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// server.mjs — the rookery server for Node: `node server-node/server.mjs --config <file> [--store <path>] [--port <n>]`.
-// It prints one line, `rookery server listening on <url>`, once it accepts requests. See server-node/README.md.
+// server.mjs — the waystone server for Node: `node server-node/server.mjs --config <file> [--store <path>] [--port <n>]`.
+// It prints one line, `waystone server listening on <url>`, once it accepts requests. See server-node/README.md.
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Clock } from './lib/clock.mjs';
@@ -116,7 +116,7 @@ export async function startServer(config, { log = () => {} } = {}) {
   const { port } = server.address();
   const host = config.host.includes(':') ? `[${config.host}]` : config.host;
   const url = `http://${host}:${port}${config.basePath}`;
-  log(`rookery server listening on ${url}\n`);
+  log(`waystone server listening on ${url}\n`);
   const close = () => new Promise((resolve) => {
     app.notifier.close();
     server.close(() => { app.store.close(); resolve(); });

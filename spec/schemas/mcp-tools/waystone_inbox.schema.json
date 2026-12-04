@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waystone.invalid/contract/schemas/mcp-tools/waystone_inbox.schema.json",
+  "title": "waystone_inbox",
+  "description": "List the items that wait on your person across boards, oldest first.",
+  "type": "object",
+  "properties": {
+    "boards": {
+      "description": "Limit to these boards (the source filter).",
+      "type": "array",
+      "items": {
+        "$ref": "../ids.schema.json#/$defs/boardName"
+      }
+    },
+    "repo": {
+      "description": "The repo slug (the repo label), not a path: the server cannot read your disk.",
+      "$ref": "../ids.schema.json#/$defs/repoSlug"
+    },
+    "as": {
+      "description": "The agent to act as under your person, or \"user\" to relay your person's own words unchanged. It can never name another person (R-MCP-7).",
+      "anyOf": [
+        {
+          "$ref": "../ids.schema.json#/$defs/agent"
+        },
+        {
+          "const": "user"
+        }
+      ]
+    }
+  },
+  "required": [],
+  "additionalProperties": false,
+  "x-waystone-changed": "From the local tool: Items name the server and board (qualified id). No answer command or age: the agent answers with waystone_resolve. The local as could name any profile; here it names an agent under your person or \"user\". Undeclared arguments are ignored, not refused (R-MCP-8)."
+}

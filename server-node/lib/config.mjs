@@ -108,7 +108,7 @@ export function loadConfig(file) {
 export function checkConfig(raw, baseDir = process.cwd()) {
   const bad = (m) => { throw new ConfigError(m); };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) bad('the config must be a JSON object');
-  const serverName = raw.serverName ?? 'rookery';
+  const serverName = raw.serverName ?? 'waystone';
   if (typeof serverName !== 'string' || !SERVER_RE.test(serverName)) bad('serverName breaks ^[a-z0-9][a-z0-9._-]{0,63}$');
   if (raw.store !== undefined && typeof raw.store !== 'string') bad('store must be a path');
   const store = raw.store === undefined ? null : isAbsolute(raw.store) ? raw.store : resolve(baseDir, raw.store);
@@ -117,7 +117,7 @@ export function checkConfig(raw, baseDir = process.cwd()) {
   if (typeof host !== 'string') bad('host must be a string');
   if (!Number.isInteger(port) || port < 0 || port > 65535) bad('port must be an integer from 0 to 65535');
   const basePath = raw.basePath ?? '';
-  if (typeof basePath !== 'string' || (basePath && !/^(\/[A-Za-z0-9._~-]+)+$/.test(basePath))) bad('basePath must be empty or like /api/rookery/v0');
+  if (typeof basePath !== 'string' || (basePath && !/^(\/[A-Za-z0-9._~-]+)+$/.test(basePath))) bad('basePath must be empty or like /api/waystone/v0');
   const testMode = raw.testMode ?? false;
   if (typeof testMode !== 'boolean') bad('testMode must be true or false');
   let controlToken = null;

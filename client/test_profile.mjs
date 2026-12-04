@@ -1,5 +1,5 @@
-// test_profile.mjs — the operations of the local profile that `rookery ui` serves (spec/profiles/local.md), on the real
-// server on port 0 against a scratch ROOKERY_HOME. Seeding goes through the client's own functions.
+// test_profile.mjs — the operations of the local profile that `waystone ui` serves (spec/profiles/local.md), on the real
+// server on port 0 against a scratch WAYSTONE_HOME. Seeding goes through the client's own functions.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, test } from 'node:test';
@@ -258,7 +258,7 @@ test('reactions and labels write as the actor; a failed label condition is 409 l
   const c = await post(`/boards/general/messages/${seed.root}/labels`, { set: { triage: 'again' }, if: { triage: 'open' } });
   assert.equal(c.status, 409);
   assert.equal(c.json.reason, 'label_conflict');
-  assert.equal((await post(`/boards/general/messages/${seed.root}/labels`, { set: { 'rookery.x': '1' } })).json.reason, 'reserved_label');
+  assert.equal((await post(`/boards/general/messages/${seed.root}/labels`, { set: { 'waystone.x': '1' } })).json.reason, 'reserved_label');
 });
 
 test('only the person resolves: an agent gets 403 as_required, even for a missing item (R-INBOX-8, R-PREC-5)', async () => {
@@ -338,8 +338,8 @@ test('a body over 1 MB is 413 request_too_large; a body that is not a JSON objec
   for (const body of ['[1]', '{', '"text"']) assert.equal((await post(`/boards/general/messages/${seed.root}/replies`, body)).json.reason, 'usage', body);
 });
 
-test('with ROOKERY_READONLY set, every write is refused with read_only and nothing is written (R-UI-C9)', async () => {
-  const ro = await startUi({ env: env(b, { ROOKERY_READONLY: '1' }) });
+test('with WAYSTONE_READONLY set, every write is refused with read_only and nothing is written (R-UI-C9)', async () => {
+  const ro = await startUi({ env: env(b, { WAYSTONE_READONLY: '1' }) });
   try {
     const before = await eventCount();
     const r = await uiRequest(ro, { method: 'POST', path: `/boards/general/messages/${seed.root}/replies`, body: { text: 'no' } });
@@ -425,7 +425,7 @@ test('arguments are checked before the idempotency lookup, and the in-memory rec
   const keyed = { agent: 'claude', headers: { 'Idempotency-Key': 'complete-once' } };
   assert.equal((await post(`/boards/general/tasks/${task}/complete`, { proof }, keyed)).status, 200);
   const bad = await post(`/boards/general/tasks/${task}/complete`, { proof: [...proof, { kind: 'note' }] }, keyed);
-  assert.equal(bad.status, 422, 'a proof item that breaks rookery-proof@1 is refused before the key replays');
+  assert.equal(bad.status, 422, 'a proof item that breaks waystone-proof@1 is refused before the key replays');
   assert.equal(bad.json.reason, 'invalid_block');
   assert.equal((await post(`/boards/general/tasks/${task}/complete`, { proof }, keyed)).json.replayed, true);
   const { createProfile } = await import('./lib/profile.mjs');
@@ -446,12 +446,12 @@ test('arguments are checked before the idempotency lookup, and the in-memory rec
   await q.close();
 });
 
-test('each proof item is checked against rookery-proof@1, as the CLI checks it: a note with no summary is invalid_block (U1-9)', async () => {
+test('each proof item is checked against waystone-proof@1, as the CLI checks it: a note with no summary is invalid_block (U1-9)', async () => {
   const id = await freshTask('empty note', { claimAs: 'claude' });
   const r = await post(`/boards/general/tasks/${id}/complete`, { proof: [{ kind: 'url', url: 'https://example.com/ci/1' }, { kind: 'note' }] }, { agent: 'claude' });
   assert.equal(r.status, 422, r.text);
   assert.equal(r.json.reason, 'invalid_block');
-  assert.match(r.json.message, /rookery-proof@1/);
+  assert.match(r.json.message, /waystone-proof@1/);
   assert.equal((await ok(`/boards/general/messages/${id}`)).task.state, 'claimed', 'nothing was written');
 });
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/link.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/link.schema.json",
   "title": "Link",
   "description": "A link from a thread root to a message on any board of the same server, with the target's status (R-LINK-1..R-LINK-8).",
   "type": "object",

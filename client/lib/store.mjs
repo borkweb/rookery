@@ -1,12 +1,12 @@
 // store.mjs — the only module that touches node:sqlite. A board is one file: <home>/<board>.db.
 //
 // node:sqlite is loaded with a dynamic import() under a temporary process.emitWarning filter that drops only the
-// SQLite ExperimentalWarning, so no rookery command prints it. Everything else here keeps the file private (0600,
+// SQLite ExperimentalWarning, so no waystone command prints it. Everything else here keeps the file private (0600,
 // home 0700), opens it safely when several processes race on a new store, and runs each write in BEGIN IMMEDIATE.
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { RookeryError, fail } from './errors.mjs';
+import { WaystoneError, fail } from './errors.mjs';
 import { BOARD_RE } from './util.mjs';
 
 // The schema version of the private stores (the routing state, the copy). A board store has its own version below.
@@ -14,7 +14,7 @@ export const SCHEMA_VERSION = 1;
 // A board store: version 1, and version 2 adds shared tasks (R-SHARE-1 to R-SHARE-16). A new board store starts at
 // version 2. A version 1 store is read as it is, every task a single task, and moves to version 2 in the transaction of
 // its first write, which reads user_version again first, so a read and a read-only process never write it (ruling R4).
-// A rookery that knows only version 1 refuses a version 2 store (store_too_new), so it never runs a single-task
+// A waystone that knows only version 1 refuses a version 2 store (store_too_new), so it never runs a single-task
 // operation on a shared task; a board that no new client has written stays readable to it.
 export const BOARD_SCHEMA_VERSION = 2;
 export const DEFAULT_BOARD = 'general';
@@ -89,15 +89,15 @@ export function migrateBoard(db, from) {
 
 // ---- homes, clock ---------------------------------------------------------------------------------------
 
-// The home holds the board files, the files store, repos.json and watchers.json: ROOKERY_HOME, else ~/.rookery.
-export const rookeryHome = (env) => env.ROOKERY_HOME || join(env.HOME || homedir(), '.rookery');
+// The home holds the board files, the files store, repos.json and watchers.json: WAYSTONE_HOME, else ~/.waystone.
+export const waystoneHome = (env) => env.WAYSTONE_HOME || join(env.HOME || homedir(), '.waystone');
 
-// One clock for all of rookery. ROOKERY_NOW (ISO time or epoch milliseconds) sets this value only, never timer lengths.
+// One clock for all of waystone. WAYSTONE_NOW (ISO time or epoch milliseconds) sets this value only, never timer lengths.
 export function clock(env = process.env) {
-  const raw = env.ROOKERY_NOW;
+  const raw = env.WAYSTONE_NOW;
   if (raw === undefined || raw === '') return () => Date.now();
   const t = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
-  if (!Number.isFinite(t)) fail('usage', `ROOKERY_NOW is not an ISO time or epoch milliseconds: ${JSON.stringify(raw.slice(0, 40))}`, 'unset ROOKERY_NOW');
+  if (!Number.isFinite(t)) fail('usage', `WAYSTONE_NOW is not an ISO time or epoch milliseconds: ${JSON.stringify(raw.slice(0, 40))}`, 'unset WAYSTONE_NOW');
   return () => t;
 }
 
@@ -113,7 +113,7 @@ let sqlite = null;
 async function loadSqlite() {
   if (sqlite) return sqlite;
   const [maj, min] = process.versions.node.split('.').map(Number);
-  if (maj < 22 || (maj === 22 && min < 13)) fail('node_too_old', `Node ${process.versions.node} is too old for rookery`, 'Install Node 22.13 or later');
+  if (maj < 22 || (maj === 22 && min < 13)) fail('node_too_old', `Node ${process.versions.node} is too old for waystone`, 'Install Node 22.13 or later');
   const orig = process.emitWarning;
   process.emitWarning = function emitWarning(warning, ...rest) {
     const type = typeof rest[0] === 'string' ? rest[0] : rest[0]?.type;
@@ -123,7 +123,7 @@ async function loadSqlite() {
   try {
     sqlite = await import('node:sqlite');
   } catch (e) {
-    fail('sqlite_unavailable', `node:sqlite cannot be loaded (${e.code ?? e.message})`, 'run rookery with a Node that has node:sqlite (22.13 or later) and without --no-experimental-sqlite');
+    fail('sqlite_unavailable', `node:sqlite cannot be loaded (${e.code ?? e.message})`, 'run waystone with a Node that has node:sqlite (22.13 or later) and without --no-experimental-sqlite');
   } finally {
     process.emitWarning = orig;
   }
@@ -132,7 +132,7 @@ async function loadSqlite() {
 
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 // A lock another process holds is not a sandbox: the hint says to retry, not to switch to the MCP tools.
-const BUSY_HINT = 'another rookery process holds the store; run the command again in a moment';
+const BUSY_HINT = 'another waystone process holds the store; run the command again in a moment';
 const isBusy = (e) => /locked|busy/i.test(String(e?.message)) || /BUSY|LOCKED/.test(String(e?.errstr ?? ''));
 
 // journal_mode switches can return SQLITE_BUSY without waiting on the busy handler; retry for a few seconds.
@@ -182,7 +182,7 @@ export class Store {
   userVersion() { return this.db.prepare('PRAGMA user_version').get().user_version; }
   assertVersion() {
     const v = this.userVersion();
-    if (v > this.maxVersion) fail('store_too_new', `the store is schema version ${v}; this rookery knows ${this.maxVersion}`, 'Update rookery and restart the session');
+    if (v > this.maxVersion) fail('store_too_new', `the store is schema version ${v}; this waystone knows ${this.maxVersion}`, 'Update waystone and restart the session');
   }
 
   // A write for work that has a next chance (the watcher's lease renewal): it never waits on a lock another process holds, so it
@@ -229,9 +229,9 @@ export class Store {
 
 // Open (and on first use create) the store of one board. Returns null when create is false and there is no file.
 export async function openStore({ env = process.env, board, ensure = false, create = true, busyMs = 5000 } = {}) {
-  const name = board || env.ROOKERY_BOARD || DEFAULT_BOARD;
+  const name = board || env.WAYSTONE_BOARD || DEFAULT_BOARD;
   if (!BOARD_RE.test(name)) fail('usage', `invalid board name ${JSON.stringify(name.slice(0, 80))}`, 'a board name matches ^[a-z0-9][a-z0-9._-]{0,63}$');
-  const home = rookeryHome(env);
+  const home = waystoneHome(env);
   const file = join(home, `${name}.db`);
   if (!existsSync(file)) {
     if (!create) return null;
@@ -249,8 +249,8 @@ export async function openStore({ env = process.env, board, ensure = false, crea
     retryBusy(() => db.exec('PRAGMA journal_mode=WAL'), busyMs);
   } catch (e) {
     try { db?.close(); } catch { /* not open */ }
-    if (e.code === 'ROOKERY' || e.exit) throw e;
-    fail('store_unwritable', `cannot open the store ${file}: ${e.code ?? e.message}`, isBusy(e) ? BUSY_HINT : 'use the rookery MCP tools');
+    if (e.code === 'WAYSTONE' || e.exit) throw e;
+    fail('store_unwritable', `cannot open the store ${file}: ${e.code ?? e.message}`, isBusy(e) ? BUSY_HINT : 'use the waystone MCP tools');
   }
   const store = new Store(db, file, home, name);
   store.busyMs = busyMs;
@@ -265,7 +265,7 @@ export async function openStore({ env = process.env, board, ensure = false, crea
   } catch (e) {
     store.close();
     if (e.exit) throw e;
-    fail('store_unwritable', `cannot write the store ${file}: ${e.message}`, isBusy(e) ? BUSY_HINT : 'use the rookery MCP tools');
+    fail('store_unwritable', `cannot write the store ${file}: ${e.message}`, isBusy(e) ? BUSY_HINT : 'use the waystone MCP tools');
   }
   return store;
 }
@@ -277,7 +277,7 @@ export async function openStore({ env = process.env, board, ensure = false, crea
 export function loadSqliteSync() {
   if (sqlite) return sqlite;
   const [maj, min] = process.versions.node.split('.').map(Number);
-  if (maj < 22 || (maj === 22 && min < 13)) fail('node_too_old', `Node ${process.versions.node} is too old for rookery`, 'Install Node 22.13 or later');
+  if (maj < 22 || (maj === 22 && min < 13)) fail('node_too_old', `Node ${process.versions.node} is too old for waystone`, 'Install Node 22.13 or later');
   const orig = process.emitWarning;
   process.emitWarning = function emitWarning(warning, ...rest) {
     const type = typeof rest[0] === 'string' ? rest[0] : rest[0]?.type;
@@ -288,7 +288,7 @@ export function loadSqliteSync() {
     sqlite = process.getBuiltinModule('node:sqlite') ?? null;
     if (!sqlite) throw new Error('no node:sqlite');
   } catch (e) {
-    fail('sqlite_unavailable', `node:sqlite cannot be loaded (${e.code ?? e.message})`, 'run rookery with a Node that has node:sqlite (22.13 or later) and without --no-experimental-sqlite');
+    fail('sqlite_unavailable', `node:sqlite cannot be loaded (${e.code ?? e.message})`, 'run waystone with a Node that has node:sqlite (22.13 or later) and without --no-experimental-sqlite');
   } finally {
     process.emitWarning = orig;
   }
@@ -310,7 +310,7 @@ export function openPrivateStore(dir, file, name, schema, { busyMs = 5000 } = {}
   } catch (e) {
     try { db?.close(); } catch { /* not open */ }
     if (e.exit) throw e;
-    throw keepErrcode(e, new RookeryError('store_unwritable', `cannot open the store of ${name}: ${e.code ?? 'error'}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home'));
+    throw keepErrcode(e, new WaystoneError('store_unwritable', `cannot open the store of ${name}: ${e.code ?? 'error'}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the waystone home'));
   }
   const store = new Store(db, file, dir, name);
   store.busyMs = busyMs;
@@ -320,7 +320,7 @@ export function openPrivateStore(dir, file, name, schema, { busyMs = 5000 } = {}
   } catch (e) {
     store.close();
     if (e.exit) throw e;
-    throw keepErrcode(e, new RookeryError('store_unwritable', `cannot write the store of ${name}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the rookery home'));
+    throw keepErrcode(e, new WaystoneError('store_unwritable', `cannot write the store of ${name}`, isBusy(e) ? BUSY_HINT : 'check the permissions of the waystone home'));
   }
   return store;
 }

@@ -1,6 +1,6 @@
 // api.ts — every request of the web UI goes through here, to the page's own origin only (R-UI-C10). Each request sends the
-// contract handshake (Rookery-Contract), and the access token (Rookery-UI-Token) when the page has one; a write may act as
-// an agent profile with Rookery-Agent (R-UI-C4, DEFAULT D-93). A 401 switches the whole page to the "open the printed URL"
+// contract handshake (Waystone-Contract), and the access token (Waystone-UI-Token) when the page has one; a write may act as
+// an agent profile with Waystone-Agent (R-UI-C4, DEFAULT D-93). A 401 switches the whole page to the "open the printed URL"
 // screen: the server requires a token (--require-token) that the page lacks.
 import { getToken } from './token';
 
@@ -32,14 +32,14 @@ export function onUnauthorized(fn: Listener): () => void {
 }
 export const isLocked = (): boolean => locked;
 
-// A new token from the URL: the page may try again. The server may have started again, without ROOKERY_READONLY, so a
+// A new token from the URL: the page may try again. The server may have started again, without WAYSTONE_READONLY, so a
 // read_only refusal seen before no longer holds.
 export function unlock(): void {
   locked = false;
   readOnlySeen = false;
 }
 
-// A write refused with read_only means ROOKERY_READONLY is set: the page hides its write controls from then on (R-UI-C9).
+// A write refused with read_only means WAYSTONE_READONLY is set: the page hides its write controls from then on (R-UI-C9).
 export function onReadOnly(fn: Listener): () => void {
   readOnly.add(fn);
   return () => readOnly.delete(fn);
@@ -60,12 +60,12 @@ export async function apiBytes(path: string, opts: { signal?: AbortSignal } = {}
   const token = getToken();
   let res: Response;
   try {
-    const headers: Record<string, string> = { 'Rookery-Contract': CONTRACT };
-    if (token !== null) headers['Rookery-UI-Token'] = token;
+    const headers: Record<string, string> = { 'Waystone-Contract': CONTRACT };
+    if (token !== null) headers['Waystone-UI-Token'] = token;
     res = await fetch(path, { headers, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: opts.signal });
   } catch (e) {
     if ((e as Error)?.name === 'AbortError') throw e;
-    throw new ApiError(0, 'network', 'rookery ui did not answer', 'check that rookery ui is still running, then open the URL it printed');
+    throw new ApiError(0, 'network', 'waystone ui did not answer', 'check that waystone ui is still running, then open the URL it printed');
   }
   if (res.ok) return res.arrayBuffer();
   let err: { reason?: string; message?: string; hint?: string | null } = {};
@@ -74,7 +74,7 @@ export async function apiBytes(path: string, opts: { signal?: AbortSignal } = {}
     locked = true;
     for (const fn of unauthorized) fn();
   }
-  throw new ApiError(res.status, err.reason ?? `http_${res.status}`, err.message ?? `rookery ui answered ${res.status}`, err.hint ?? null);
+  throw new ApiError(res.status, err.reason ?? `http_${res.status}`, err.message ?? `waystone ui answered ${res.status}`, err.hint ?? null);
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -85,9 +85,9 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
 export async function apiSized<T>(path: string, opts: RequestOptions = {}): Promise<{ data: T; bytes: number }> {
   const token = getToken();
   const method = opts.method ?? 'GET';
-  const headers: Record<string, string> = { 'Rookery-Contract': CONTRACT, Accept: 'application/json' };
-  if (token !== null) headers['Rookery-UI-Token'] = token;
-  if (opts.agent) headers['Rookery-Agent'] = opts.agent;
+  const headers: Record<string, string> = { 'Waystone-Contract': CONTRACT, Accept: 'application/json' };
+  if (token !== null) headers['Waystone-UI-Token'] = token;
+  if (opts.agent) headers['Waystone-Agent'] = opts.agent;
   let body: string | undefined;
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
@@ -99,7 +99,7 @@ export async function apiSized<T>(path: string, opts: RequestOptions = {}): Prom
     res = await fetch(path, { method, headers, body, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: opts.signal });
   } catch (e) {
     if ((e as Error)?.name === 'AbortError') throw e;
-    throw new ApiError(0, 'network', 'rookery ui did not answer', 'check that rookery ui is still running, then open the URL it printed');
+    throw new ApiError(0, 'network', 'waystone ui did not answer', 'check that waystone ui is still running, then open the URL it printed');
   }
   let data: unknown = null;
   let bytes = 0;
@@ -118,7 +118,7 @@ export async function apiSized<T>(path: string, opts: RequestOptions = {}): Prom
     readOnlySeen = true;
     for (const fn of readOnly) fn();
   }
-  throw new ApiError(res.status, err.reason ?? `http_${res.status}`, err.message ?? `rookery ui answered ${res.status}`, err.hint ?? null);
+  throw new ApiError(res.status, err.reason ?? `http_${res.status}`, err.message ?? `waystone ui answered ${res.status}`, err.hint ?? null);
 }
 
 // A path segment, encoded.

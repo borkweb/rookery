@@ -3,7 +3,7 @@
 // as the CLI does for the same arguments (B2). Only the result differs: notes go into the result, never to stderr or
 // stdout (B17), and a refused op is an error result (R8).
 import { randomBytes } from 'node:crypto';
-import { RookeryError, usage } from './errors.mjs';
+import { WaystoneError, usage } from './errors.mjs';
 import { netTimeoutMs } from './outbox.mjs';
 import { QUALIFIED_RE, routeMcp, storeReason } from './routed.mjs';
 import { cut } from './util.mjs';
@@ -16,9 +16,9 @@ const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !==
 
 // The qualified ID a write names, if any: it routes to its own server and board, whatever `repo` or `board` say.
 function targetOf(name, args) {
-  if (name === 'rookery_post') return args.re;
-  if (name === 'rookery_resolve') return args.id;
-  if (name === 'rookery_tasks') return args.op === 'create' ? args.root : args.id;
+  if (name === 'waystone_post') return args.re;
+  if (name === 'waystone_resolve') return args.id;
+  if (name === 'waystone_tasks') return args.op === 'create' ? args.root : args.id;
   return undefined;
 }
 
@@ -27,11 +27,11 @@ function targetOf(name, args) {
 export function cliForm(name, args) {
   const where = isServerBoard(args.board) ? { board: args.board } : args.board !== undefined && args.board !== null ? { name: args.board } : {};
   switch (name) {
-    case 'rookery_post':
+    case 'waystone_post':
       return args.re !== undefined && args.re !== null
         ? { key: 'reply', pos: [args.re, args.text], o: drop({ labels: args.labels, blocks: args.blocks, attachments: args.attachments, 'idempotency-key': args.id, ...where }) }
         : { key: 'post', pos: [args.channel, args.text], o: drop({ labels: args.labels, blocks: args.blocks, attachments: args.attachments, 'idempotency-key': args.id, ...where }) };
-    case 'rookery_card': {
+    case 'waystone_card': {
       const isSource = args.source !== undefined || args.sourceRef !== undefined;
       return {
         key: 'card', pos: args.channel === undefined || args.channel === null ? [] : [args.channel],
@@ -42,7 +42,7 @@ export function cliForm(name, args) {
         }),
       };
     }
-    case 'rookery_resolve':
+    case 'waystone_resolve':
       return { key: 'resolve', pos: [args.id], o: drop({ answer: args.answer, dismiss: args.dismiss ? true : undefined, note: args.note, 'idempotency-key': args.idempotencyKey, ...where }) };
     default: {
       const key = args.idempotencyKey;
@@ -70,7 +70,7 @@ export function cliForm(name, args) {
 }
 
 // Route one write tool call. Returns { result } for a write that went to a server's outbox, or { local: true, notes }
-// for a local one. Throws a RookeryError for a refused op (R8) or an error before the queue (B10).
+// for a local one. Throws a WaystoneError for a refused op (R8) or an error before the queue (B10).
 // actor: resolveActor's result; serialize(server, fn): runs fn after the earlier sends to that server (R10); release():
 // lets the next MCP message start, once the ops are committed.
 export async function routeTool(env, name, args, actor, serialize, release = () => {}, outcomesOf = () => new Map()) {
@@ -82,9 +82,9 @@ export async function routeTool(env, name, args, actor, serialize, release = () 
     usage(`board names the server ${cut(args.board.split(':')[0], 64)}, but ${cut(String(ref), 120)} is on ${qualified[1]}`, 'leave out board: a qualified ID routes to its own server');
   }
   // A target write with a plain ID and a server board: the ID must say its server and board (R-ROUTE-C8).
-  const isTarget = ref !== undefined && ref !== null && !(name === 'rookery_tasks' && args.op === 'create');
+  const isTarget = ref !== undefined && ref !== null && !(name === 'waystone_tasks' && args.op === 'create');
   if (isTarget && !qualified && isServerBoard(args.board)) usage(`${cut(String(ref), 120)} is a local ID; name a server message as <server>:<board>:<id>`, 'pass the qualified ID instead of board');
-  // R11: the MCP default actor gets this process's suffix on a routed write; as, ROOKERY_PROFILE and a session ID win.
+  // R11: the MCP default actor gets this process's suffix on a routed write; as, WAYSTONE_PROFILE and a session ID win.
   const routedActor = actor.step === 'MCP clientInfo.name' ? { ...actor, actor: `${actor.actor}:${SUFFIX}` } : actor;
   const notes = [];
   const c = {
@@ -97,7 +97,7 @@ export async function routeTool(env, name, args, actor, serialize, release = () 
   } catch (e) {
     // R26: a store failure in a routed write has its code, never internal.
     const why = storeReason(e);
-    if (why) throw new RookeryError(why, `the outbox could not be used (${why})`, why === 'store_busy' ? 'another rookery process holds it; try again' : 'run rookery sync from a shell to see the cause');
+    if (why) throw new WaystoneError(why, `the outbox could not be used (${why})`, why === 'store_busy' ? 'another waystone process holds it; try again' : 'run waystone sync from a shell to see the cause');
     throw e;
   }
   if (!routed) return { local: true, notes };
@@ -105,8 +105,8 @@ export async function routeTool(env, name, args, actor, serialize, release = () 
   if (r.state === 'refused') {
     // R8: a refused op is an error result that names the op, its server's reason, and how to retry or drop it.
     const server = String(r.where ?? '').split(':')[0];
-    throw new RookeryError(String(r.reason ?? 'refused'), r.detail ?? `${server} refused the op`,
-      `the op ${r.op} stays in the outbox as refused: rookery outbox retry ${r.op} --server ${server} sends it again; rookery outbox drop ${r.op} --server ${server} removes it`);
+    throw new WaystoneError(String(r.reason ?? 'refused'), r.detail ?? `${server} refused the op`,
+      `the op ${r.op} stays in the outbox as refused: waystone outbox retry ${r.op} --server ${server} sends it again; waystone outbox drop ${r.op} --server ${server} removes it`);
   }
   return { result: notes.length ? { ...r, notes } : r };
 }

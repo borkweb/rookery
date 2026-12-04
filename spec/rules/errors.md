@@ -9,7 +9,7 @@ Contract version 0.4.0. Each error is a response with a non-2xx status and the b
 - `reason` is a code from this registry. A client MUST treat a code it does not know as a generic error with the HTTP status (R-VER-7).
 - `message` is for people. Its wording is not part of the contract.
 - `hint` is a string or `null`. `next` is a list of strings, empty when there is nothing to suggest. The local CLI puts the hint in `next`. A server MAY do the same. Like `message`, the wording of `hint` and `next` is not part of the contract: no rule or fixture compares them, and a client acts only on `reason` and the status.
-- Over the MCP endpoint, a rookery error is a tool result with `isError: true` and the text `<reason>: <message>` and, when there is a hint, `\nhint: <hint>` (R-MCP-5).
+- Over the MCP endpoint, a waystone error is a tool result with `isError: true` and the text `<reason>: <message>` and, when there is a hint, `\nhint: <hint>` (R-MCP-5).
 - A version refusal adds `upgrade`, `contract` and `clientVersion` to the body (R-VER-3).
 - An error changes nothing: no row, no event, no idempotency record, no lease change (R-PREC-6).
 
@@ -63,7 +63,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
-| `upgrade_required` | 426 | The client must upgrade. Its version is below the server's `minimum`, or its major is older than every major the server supports, or the `Rookery-Contract` header is missing or malformed (DEFAULT D-4). The body has `upgrade: "client"`, the range and the version that was sent. The response carries `Upgrade: rookery-contract/<current>` as RFC 9110 requires for 426 (DEFAULT D-5). | R-VER-3, R-VER-4, R-VER-9, R-VER-11 |
+| `upgrade_required` | 426 | The client must upgrade. Its version is below the server's `minimum`, or its major is older than every major the server supports, or the `Waystone-Contract` header is missing or malformed (DEFAULT D-4). The body has `upgrade: "client"`, the range and the version that was sent. The response carries `Upgrade: waystone-contract/<current>` as RFC 9110 requires for 426 (DEFAULT D-5). | R-VER-3, R-VER-4, R-VER-9, R-VER-11 |
 | `server_upgrade_required` | 400 | The server is behind. The client's major is newer than every major the server supports. The body has `upgrade: "server"` and the range. The status is 4xx so that no HTTP layer retries it (DEFAULT D-5). | R-VER-3, R-VER-4 |
 | `unauthenticated` | 401 | No bearer token, or the server does not accept it. The response carries `WWW-Authenticate: Bearer`. | R-AUTH-1 |
 | `route_not_found` | 404 | No such endpoint. A test-mode endpoint on a server that is not in test mode gets this same response, and so does a file that the person may not read, so that the response does not show whether it exists. | R-TEST-2, R-FILE-5, R-FILE-6 |
@@ -78,7 +78,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | --- | --- | --- | --- |
 | `board_not_found` | 404 | No board with this name on this server. A server never creates a board through the API (DEFAULT D-19). | R-PERM-1 |
 | `forbidden` | 403 | The person lacks the board permission that the operation needs, or tries to resolve an item or a link notice that is not for them. | R-PERM-3, R-PERM-4, R-INBOX-7, R-INBOX-10, R-MOVE-2, R-LEASE-7, R-SNAP-1 |
-| `invalid_profile` | 400 | A `Rookery-Agent` value, an MCP `as` value, a `for` value or a `from` filter that breaks its grammar, a `Rookery-Agent` value `source:<name>` whose name breaks the source grammar, or an MCP `as` that names a source. Local: a `--as`, a profile or an MCP `as` that starts with `source:`. | R-AUTH-3, R-CLAIM-5, R-MCP-7, R-SOURCE-3 |
+| `invalid_profile` | 400 | A `Waystone-Agent` value, an MCP `as` value, a `for` value or a `from` filter that breaks its grammar, a `Waystone-Agent` value `source:<name>` whose name breaks the source grammar, or an MCP `as` that names a source. Local: a `--as`, a profile or an MCP `as` that starts with `source:`. | R-AUTH-3, R-CLAIM-5, R-MCP-7, R-SOURCE-3 |
 | `as_required` | 403 | An agent tried to resolve an item. Only the person acting directly may resolve (DEFAULT D-22). Local: a non-`user` actor without an explicit `--as`. | R-INBOX-8 |
 | `cross_server_reference` | 400 | A reference names a different server. Links, needs, moves and replies never cross servers. | R-ID-5, R-LINK-9 |
 
@@ -86,10 +86,10 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 
 | Code | HTTP | Meaning | Rules |
 | --- | --- | --- | --- |
-| `usage` | 400 | A malformed request, or a body that is not I-JSON (R-MSG-14) (and, with status 424, the error of a batch op that `stopOnError` skipped): bad JSON, a missing or wrongly typed field, an invalid idempotency key, more than 10 attachments, a message with no text, block or attachment, a `resolve` with neither answer nor dismiss, `source` without `sourceRef` or the reverse, a card close with both `answer` and `note`, `rookery_card` with both `source` and `as`, or an MCP `rookery_tasks` op that lacks arguments (the message names them). | R-MSG-5, R-MSG-14, R-FILE-4, R-IDEM-1, R-MCP-10, R-SOURCE-1, R-SOURCE-3, R-SOURCE-5, R-BATCH-3, R-BATCH-9, R-SNAP-2 |
+| `usage` | 400 | A malformed request, or a body that is not I-JSON (R-MSG-14) (and, with status 424, the error of a batch op that `stopOnError` skipped): bad JSON, a missing or wrongly typed field, an invalid idempotency key, more than 10 attachments, a message with no text, block or attachment, a `resolve` with neither answer nor dismiss, `source` without `sourceRef` or the reverse, a card close with both `answer` and `note`, `waystone_card` with both `source` and `as`, or an MCP `waystone_tasks` op that lacks arguments (the message names them). | R-MSG-5, R-MSG-14, R-FILE-4, R-IDEM-1, R-MCP-10, R-SOURCE-1, R-SOURCE-3, R-SOURCE-5, R-BATCH-3, R-BATCH-9, R-SNAP-2 |
 | `invalid_channel` | 400 | A channel that breaks the segment grammar or has more than 8 segments. | R-MSG-3 |
 | `invalid_label` | 400 | A label key that breaks its grammar, a value over 256 bytes or with a control character, or a source name or source ref that breaks its grammar. | R-LABEL-1, R-SOURCE-1 |
-| `reserved_label` | 400 | A caller label under `board.` or `rookery.`. | R-LABEL-2 |
+| `reserved_label` | 400 | A caller label under `board.` or `waystone.`. | R-LABEL-2 |
 | `text_too_long` | 400 | Text over 10,000 characters (Unicode code points). | R-MSG-4 |
 | `message_not_found` | 404 | No message with this ID on this board, a task operation on a message that is not a task, or a card close whose source key names no card. | R-PREC-2, R-MSG-10, R-SOURCE-5 |
 | `message_moved` | 409 | The message moved to another board. `next` holds its new qualified ID. | R-MOVE-4 |
@@ -102,7 +102,7 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 | `schema_immutable` | 409 | A schema version exists with a different definition. | R-SCHEMA-2 |
 | `invalid_schema` | 400 | A schema definition uses a keyword outside the subset, or a pattern outside the I-Regexp subset. | R-SCHEMA-1, R-SCHEMA-7 |
 | `invalid_block` | 422 | Block data that does not match its schema, or a proof item that breaks the proof item rules. | R-SCHEMA-5, R-PROOF-11 |
-| `reserved_schema` | 400 | A `rookery-*` schema in a post or reply block, or a new schema under that name. | R-SCHEMA-3 |
+| `reserved_schema` | 400 | A `waystone-*` schema in a post or reply block, or a new schema under that name. | R-SCHEMA-3 |
 
 ### Cards, inbox and links
 
@@ -156,19 +156,19 @@ The **Rules** column names the rules in `behavior.md` that produce the code.
 
 ## Client-only codes
 
-The local rookery emits these codes. A server never returns them. They stay in the registry so that one table covers the local client and the servers, and so that `docs/data-model.md` can point here.
+The local waystone emits these codes. A server never returns them. They stay in the registry so that one table covers the local client and the servers, and so that `docs/data-model.md` can point here.
 
 | Code | Local meaning | Server equivalent |
 | --- | --- | --- |
 | `node_too_old` | Node below 22.13 | none |
 | `sqlite_unavailable` | Node without `node:sqlite` | none |
-| `store_unwritable` | The local store under `ROOKERY_HOME`, else `~/.rookery`, cannot be opened or written, or is busy (DEFAULT D-46) | `unavailable` (503) |
+| `store_unwritable` | The local store under `WAYSTONE_HOME`, else `~/.waystone`, cannot be opened or written, or is busy (DEFAULT D-46) | `unavailable` (503) |
 | `store_too_new` | The local store's `user_version` is newer than the code | none; the version handshake covers servers |
-| `read_only` | A write verb or an MCP write tool while `ROOKERY_READONLY` is set (DEFAULT D-45) | none; the client refuses before it writes or sends (R-LOCAL-C1) |
+| `read_only` | A write verb or an MCP write tool while `WAYSTONE_READONLY` is set (DEFAULT D-45) | none; the client refuses before it writes or sends (R-LOCAL-C1) |
 | `invalid_duration` | A duration string such as `30x` | none; the wire carries integer milliseconds (R-TIME-2) |
 | `invalid_path` | A relative path where an absolute one is needed, or an attachment path that does not exist | none; the wire carries file IDs (R-FILE-4) |
 | `timeout` | `wait` or `claim --wait` ran out of time (exit 1) | none; a long-poll that finds nothing returns an empty page (R-EVT-7) |
-| `link_exists` | `rookery link` found a file in the way | none |
+| `link_exists` | `waystone link` found a file in the way | none |
 | `insecure_config`, `invalid_watcher`, `watcher_running` | Watcher configuration (actions `herdr` and `exec` only, DEFAULT D-48) and the runner lease | none; watchers stay local (R-LOCAL-C4) |
 
 The local client also reports the server codes above when it relays a server's refusal, for example `upgrade_required` in `brief` (R-VER-C3).

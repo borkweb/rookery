@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/error.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/error.schema.json",
   "title": "Error body",
   "description": "The error body { reason, message, hint, next }. reason is a code from rules/errors.md. A client MUST treat an unknown reason as a generic error with the HTTP status (R-VER-7).",
   "type": "object",

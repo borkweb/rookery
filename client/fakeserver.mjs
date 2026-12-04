@@ -1,5 +1,5 @@
-// fakeserver.mjs — a scriptable rookery server for the W2-1 client tests (not a test file). It serves only what the
-// transport-fault tests need (test ruling 4): GET /meta and POST /batch, with no Rookery-Contract-Supported header, the
+// fakeserver.mjs — a scriptable waystone server for the W2-1 client tests (not a test file). It serves only what the
+// transport-fault tests need (test ruling 4): GET /meta and POST /batch, with no Waystone-Contract-Supported header, the
 // version refusals, clientVersion null, Deprecation and Sunset, no answer at all, 5xx, 429 and 3xx. Every case that a
 // real server can produce goes to server-node (testkit's startServerNode). It logs every request, so a test can assert
 // what was not sent.
@@ -11,7 +11,7 @@
 //   f.batches()                the ops of each POST /batch, one array per request
 //   f.meta                     the GET /meta body; change it in place (f.meta.contract.minimum = '0.4.0')
 //   f.headers                  headers added to every answer (f.headers.Deprecation = '@1796083200')
-//   f.supported = false        drop Rookery-Contract-Supported from every answer
+//   f.supported = false        drop Waystone-Contract-Supported from every answer
 //   f.answer = fn | null       fn(req) for any request but GET /meta: return { status, headers, body, delayMs? } or HANG
 //   f.metaAnswer = fn | null   the same, for GET /meta
 //   f.opResult = fn            fn(op, index, req): one batch result { status, result | error }; the default applies it
@@ -69,10 +69,10 @@ export function metaBody(name, { minimum = '0.2.0', current = CONTRACT, capabili
 // 'server' (400 server_upgrade_required).
 export function refusal({ upgrade = 'client', minimum = '0.5.0', current = '0.6.0', clientVersion = CONTRACT } = {}) {
   const client = upgrade === 'client';
-  const hint = client ? 'update the rookery client' : "ask the server's operator to update it";
+  const hint = client ? 'update the waystone client' : "ask the server's operator to update it";
   return {
     status: client ? 426 : 400,
-    headers: client ? { Upgrade: `rookery-contract/${current}` } : {},
+    headers: client ? { Upgrade: `waystone-contract/${current}` } : {},
     body: {
       reason: client ? 'upgrade_required' : 'server_upgrade_required',
       message: client ? `this server accepts contract ${minimum} and later 0.x versions; the client sent ${clientVersion}` : `the client speaks contract ${clientVersion}`,
@@ -129,7 +129,7 @@ export async function startFake({ name = 'example', meta } = {}) {
           out = { status: 200, body: { results, cursor: `c${String(++seq).padStart(10, '0')}` } };
         } else out = route(f, name, entry) ?? { status: 404, body: errorBody('route_not_found') };
       }
-      const headers = { ...(f.supported && out.supported !== false ? { 'Rookery-Contract-Supported': range() } : {}), ...f.headers, ...(out.headers ?? {}) };
+      const headers = { ...(f.supported && out.supported !== false ? { 'Waystone-Contract-Supported': range() } : {}), ...f.headers, ...(out.headers ?? {}) };
       const payload = out.body === undefined ? '' : typeof out.body === 'string' ? out.body : JSON.stringify(out.body);
       if (payload && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['Content-Type'] = typeof out.body === 'string' ? 'text/plain' : 'application/json';
       const send = () => { res.writeHead(out.status, headers); res.end(payload); };
@@ -223,7 +223,7 @@ function addModel(f, name) {
     const r = need(b).msgs.get(id);
     // R-MSG-8: a delete is soft.
     r.deleted = true;
-    Object.assign(r.m, { text: '', blocks: [], attachments: [], revision: r.m.revision + 1, labels: { ...r.m.labels, 'rookery.deleted': 'true', 'rookery.inbox': 'done' } });
+    Object.assign(r.m, { text: '', blocks: [], attachments: [], revision: r.m.revision + 1, labels: { ...r.m.labels, 'waystone.deleted': 'true', 'waystone.inbox': 'done' } });
     return emit(b, 'message.deleted', { id });
   };
   f.setTask = (b, id, view, type = 'task.created', payload = {}) => {

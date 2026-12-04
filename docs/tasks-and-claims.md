@@ -1,6 +1,6 @@
 # Tasks and claims
 
-A task is a thread root that one actor at a time can claim, work on and finish with proof. This page covers the operations and who may run each one, the order in which rookery checks an operation, leases and their lazy expiry, needs, and `tasks run`. For the flags, see [CLI](cli.md#tasks). For the states, see [Concepts](concepts.md#tasks).
+A task is a thread root that one actor at a time can claim, work on and finish with proof. This page covers the operations and who may run each one, the order in which waystone checks an operation, leases and their lazy expiry, needs, and `tasks run`. For the flags, see [CLI](cli.md#tasks). For the states, see [Concepts](concepts.md#tasks).
 
 ## Operations
 
@@ -21,14 +21,14 @@ This table comes from the operations table in `client/lib/tasks.mjs`.
 | needs | `waiting`, `ready` | The owner or `user` | `ready` or `waiting` |
 
 - **The owner** is the actor that created the task.
-- **The holder** is whoever has the claim's epoch and token. rookery checks the pair and the lease, never the actor's name. Without `--epoch` and `--token`, rookery uses the claim the current actor holds in the local claims table, which the CLI and the MCP server share.
+- **The holder** is whoever has the claim's epoch and token. waystone checks the pair and the lease, never the actor's name. Without `--epoch` and `--token`, waystone uses the claim the current actor holds in the local claims table, which the CLI and the MCP server share.
 - **`user`** may do every owner operation.
 
 `resolve` on a task blocked with `--kind person` also unblocks it.
 
 ### The order of checks
 
-rookery checks each operation in this order, and fails on the first problem:
+waystone checks each operation in this order, and fails on the first problem:
 
 1. The task exists (`message_not_found`).
 2. The task is finished and the operation does not start from that state (`task_finished`).
@@ -63,28 +63,28 @@ Each claim adds 1 to the epoch, so an old holder's token stops working the momen
 
 `tasks create --needs <id>` (repeatable) or `tasks needs <id> <ids...>` sets the tasks this one waits on. Each need must be an existing task; a task cannot need itself, and a cycle is refused (`invalid_needs`).
 
-A task with an unfinished need is `waiting`. When the last need completes, it becomes `ready` and emits `task.ready`. When a need fails or is canceled, the waiter stays `waiting`, and the inbox lists it as `stuck`, with the commands `rookery tasks needs <id> --none` and `rookery tasks cancel <id> "<reason>"`.
+A task with an unfinished need is `waiting`. When the last need completes, it becomes `ready` and emits `task.ready`. When a need fails or is canceled, the waiter stays `waiting`, and the inbox lists it as `stuck`, with the commands `waystone tasks needs <id> --none` and `waystone tasks cancel <id> "<reason>"`.
 
 ## tasks run
 
-`rookery tasks run <id> -- <argv...>` (or `--ready <channel>`) does a whole claim in one command:
+`waystone tasks run <id> -- <argv...>` (or `--ready <channel>`) does a whole claim in one command:
 
 1. It claims the task, with `--lease` if given.
 2. It starts argv directly, with no shell and with your environment. The command's stdout and stderr pass through.
 3. It renews the lease every third of the lease length.
 4. When the command ends:
 
-| Outcome | What rookery does | Exit code |
+| Outcome | What waystone does | Exit code |
 | --- | --- | --- |
 | Exit 0 | Completes the task with a verified `command` proof item and the output as an attachment. | 0 |
 | Any other exit | Fails the task with the reason `exit <n>: <command>`. | The command's code |
 | The command cannot start | Releases the claim. `usage`. | 2 |
 | Output over 25 MB | Stops the command, fails the task. `proof_too_large`. | 1 |
 | The claim is lost while it runs | Sends the command SIGTERM, writes nothing more. `claim_lost`. | 1 |
-| SIGINT or SIGTERM to rookery | Stops the command and releases the claim. | 130 or 143 |
+| SIGINT or SIGTERM to waystone | Stops the command and releases the claim. | 130 or 143 |
 
 With `--json`, `tasks run` prints `{"exit":<code>}` at the end.
 
 ## Tasks over MCP
 
-The `rookery_tasks` tool covers `create`, `list`, `claim`, `renew`, `release`, `complete`, `fail` and `block`. Unblock, reopen, cancel, assign and needs are CLI only. A claim made over MCP is stored for the MCP actor, so finishing it on the CLI needs the same actor name; see [MCP](mcp.md#actors).
+The `waystone_tasks` tool covers `create`, `list`, `claim`, `renew`, `release`, `complete`, `fail` and `block`. Unblock, reopen, cancel, assign and needs are CLI only. A claim made over MCP is stored for the MCP actor, so finishing it on the CLI needs the same actor name; see [MCP](mcp.md#actors).

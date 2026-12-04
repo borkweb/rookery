@@ -8,16 +8,16 @@ import { insertMessage } from './messages.mjs';
 import { listTasks, stuckTasks, unblockTask } from './tasks.mjs';
 import { checkText, cut, shq } from './util.mjs';
 
-const CLI = fileURLToPath(new URL('../rookery.mjs', import.meta.url));
-export const WATCHER_CHANNEL = 'rookery/watchers';
+const CLI = fileURLToPath(new URL('../waystone.mjs', import.meta.url));
+export const WATCHER_CHANNEL = 'waystone/watchers';
 
-// `rookery` when it resolves on PATH, else node plus the absolute path of rookery.mjs.
+// `waystone` when it resolves on PATH, else node plus the absolute path of waystone.mjs.
 export function cliPrefix(env) {
-  for (const d of (env.PATH ?? '').split(delimiter)) if (d && existsSync(join(d, 'rookery'))) return 'rookery';
+  for (const d of (env.PATH ?? '').split(delimiter)) if (d && existsSync(join(d, 'waystone'))) return 'waystone';
   return `node ${shq(CLI)}`;
 }
 
-const handoffBlock = (m) => m.blocks.find((b) => b.schema === 'rookery-handoff')?.data ?? null;
+const handoffBlock = (m) => m.blocks.find((b) => b.schema === 'waystone-handoff')?.data ?? null;
 
 export const ageOf = (iso_, now) => {
   const s = Math.max(0, Math.floor((now - Date.parse(iso_)) / 1000));
@@ -27,18 +27,18 @@ export const ageOf = (iso_, now) => {
   return `${Math.round(s / 86400)}d ago`;
 };
 
-// A normal card answers with `rookery resolve`. A source card answers in its source tool, which closes the card, so the
+// A normal card answers with `waystone resolve`. A source card answers in its source tool, which closes the card, so the
 // inbox prints no command for it: nothing a label says ever becomes a shell command.
-const answerCommand = (ctx, m) => (m.labels['rookery.source'] ? null : `${cliPrefix(ctx.env)} resolve ${m.id} --answer "<text>"`);
+const answerCommand = (ctx, m) => (m.labels['waystone.source'] ? null : `${cliPrefix(ctx.env)} resolve ${m.id} --answer "<text>"`);
 
 function item(ctx, board, type, m, extra) {
-  return { id: m.id, type, board, channel: m.channel, by: m.by, createdAt: m.createdAt, age: ageOf(m.createdAt, ctx.now()), question: '', options: [], recommendation: null, source: m.labels['rookery.source'] ?? null, answer: answerCommand(ctx, m), ...extra };
+  return { id: m.id, type, board, channel: m.channel, by: m.by, createdAt: m.createdAt, age: ageOf(m.createdAt, ctx.now()), question: '', options: [], recommendation: null, source: m.labels['waystone.source'] ?? null, answer: answerCommand(ctx, m), ...extra };
 }
 
 // Items from one store. `repo` filters by the repo label when given.
 export function inboxOf(ctx, board, { repo } = {}) {
   const items = [];
-  const cards = ctx.store.all(`SELECT * FROM messages WHERE deleted = 0 AND json_extract(labels, '$."rookery.inbox"') = 'open' ORDER BY seq`);
+  const cards = ctx.store.all(`SELECT * FROM messages WHERE deleted = 0 AND json_extract(labels, '$."waystone.inbox"') = 'open' ORDER BY seq`);
   for (const r of cards) {
     const m = messageOf(ctx, r);
     if (repo && m.labels.repo !== repo) continue;
@@ -89,17 +89,17 @@ export function resolveItem(ctx, id, o = {}) {
     const row = needMessage(ctx, id);
     if (row.deleted) fail('message_deleted', `${id} is deleted`);
     const m = messageOf(ctx, row);
-    if (m.labels['rookery.source']) {
-      fail('source_card', `${id} is mirrored by the source ${m.labels['rookery.source']}`, `answer it in ${m.labels['rookery.source']}, which closes this card`);
+    if (m.labels['waystone.source']) {
+      fail('source_card', `${id} is mirrored by the source ${m.labels['waystone.source']}`, `answer it in ${m.labels['waystone.source']}, which closes this card`);
     }
     const t = taskRow(ctx.store, id);
     const isTask = t && t.state === 'blocked' && t.block_kind === 'person';
-    if (!isTask && m.labels['rookery.inbox'] !== 'open') fail('invalid_card', `${id} is not waiting on anyone`, 'rookery inbox lists what waits on you');
+    if (!isTask && m.labels['waystone.inbox'] !== 'open') fail('invalid_card', `${id} is not waiting on anyone`, 'waystone inbox lists what waits on you');
     if (isTask) unblockTask(ctx, id);
     const reply = insertMessage(ctx, { channel: m.channel, text, re: m.re ?? id, replyTo: m.re ? id : null });
     if (!isTask) {
       const choice = handoffBlock(m)?.ask?.options?.find((o) => o.label === text)?.label;
-      applyLabels(ctx, id, { 'rookery.inbox': 'done', ...(choice ? { 'rookery.choice': choice } : {}) }, [], { event: true });
+      applyLabels(ctx, id, { 'waystone.inbox': 'done', ...(choice ? { 'waystone.choice': choice } : {}) }, [], { event: true });
     }
     return { message: messageOf(ctx, reply), item: id, cursor: ctx.cursor };
   });
@@ -109,9 +109,9 @@ export function resolveItem(ctx, id, o = {}) {
 
 function pathWarning(env) {
   for (const d of (env.PATH ?? '').split(delimiter)) {
-    const p = d && join(d, 'rookery');
+    const p = d && join(d, 'waystone');
     if (p && existsSync(p)) {
-      try { if (realpathSync(p) !== realpathSync(CLI)) return `the rookery on PATH links to ${realpathSync(p)}, not to this ${CLI}; run rookery link`; } catch { /* a broken link is the user's to see */ }
+      try { if (realpathSync(p) !== realpathSync(CLI)) return `the waystone on PATH links to ${realpathSync(p)}, not to this ${CLI}; run waystone link`; } catch { /* a broken link is the user's to see */ }
       return null;
     }
   }
@@ -126,18 +126,18 @@ export async function briefOf(ctx, { slug, openGeneral }) {
   const stuckIds = new Set(stuckTasks(ctx).map((s) => s.message.id));
   const tasks = tasksAll.filter(({ message: m, task }) => ['claimed', 'blocked', 'ready'].includes(task.state) || stuckIds.has(m.id))
     .map(({ message: m, task }) => ({ id: m.id, channel: m.channel, state: stuckIds.has(m.id) ? 'stuck' : task.state, text: cut(m.text.split('\n')[0], 100), by: task.claim?.by ?? task.owner }));
-  const cardRows = ctx.store.all(`SELECT * FROM messages WHERE deleted = 0 AND json_extract(labels, '$."rookery.card"') = 'handoff' ORDER BY seq DESC`);
+  const cardRows = ctx.store.all(`SELECT * FROM messages WHERE deleted = 0 AND json_extract(labels, '$."waystone.card"') = 'handoff' ORDER BY seq DESC`);
   const cards = [];
   for (const r of cardRows) {
     const m = messageOf(ctx, r);
     if (!slug || m.labels.repo !== slug) continue;
     const d = handoffBlock(m);
-    cards.push({ id: m.id, channel: m.channel, status: d?.status ?? m.labels['rookery.status'], next: d?.next ?? null, proofKinds: [...new Set((d?.proof ?? []).map((p) => p.kind))], createdAt: m.createdAt });
+    cards.push({ id: m.id, channel: m.channel, status: d?.status ?? m.labels['waystone.status'], next: d?.next ?? null, proofKinds: [...new Set((d?.proof ?? []).map((p) => p.kind))], createdAt: m.createdAt });
     if (cards.length >= 5) break;
   }
-  const watcherFailures = Number(ctx.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND channel = ? AND json_extract(labels, '$."rookery.inbox"') = 'open'`, WATCHER_CHANNEL).n);
+  const watcherFailures = Number(ctx.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND channel = ? AND json_extract(labels, '$."waystone.inbox"') = 'open'`, WATCHER_CHANNEL).n);
   const warnings = [];
-  if (ctx.env.ROOKERY_NOW) warnings.push(`ROOKERY_NOW is set to ${ctx.env.ROOKERY_NOW}; rookery time is frozen`);
+  if (ctx.env.WAYSTONE_NOW) warnings.push(`WAYSTONE_NOW is set to ${ctx.env.WAYSTONE_NOW}; waystone time is frozen`);
   const pw = pathWarning(ctx.env);
   if (pw) warnings.push(pw);
   return { actor: { name: ctx.actor, step: ctx.step }, board: ctx.store.board, repo: slug ?? null, inbox, tasks, cards, watcherFailures, warnings };
@@ -155,10 +155,10 @@ export function briefText(b, extra = [], pinned = []) {
     if (i.source) L.push(`    source: ${i.source} (answer it there)`);
     else if (i.answer) L.push(`    answer: ${i.answer}`);
   });
-  if (b.inbox.length > 8) L.push(`... ${b.inbox.length - 8} more: rookery inbox`);
+  if (b.inbox.length > 8) L.push(`... ${b.inbox.length - 8} more: waystone inbox`);
   if (b.tasks.length) L.push(`tasks (${b.tasks.length})`);
   b.tasks.slice(0, 8).forEach((t) => L.push(`  ${t.state} ${t.id} ${t.channel} by ${t.by}: ${t.text}`));
-  if (b.tasks.length > 8) L.push(`  ... ${b.tasks.length - 8} more: rookery tasks`);
+  if (b.tasks.length > 8) L.push(`  ... ${b.tasks.length - 8} more: waystone tasks`);
   if (b.cards.length) L.push('latest cards');
   b.cards.forEach((c) => L.push(`  ${c.status} ${c.id}${c.proofKinds.length ? ` proof: ${c.proofKinds.join(',')}` : ''}${c.next ? ` next: ${cut(c.next.split('\n')[0], 80)}` : ''}`));
   if (b.watcherFailures) L.push(`${b.watcherFailures} open watcher failure${b.watcherFailures === 1 ? '' : 's'}`);

@@ -1,4 +1,4 @@
-// A fake rookery ui for component tests: routes answer from a table, and every request is recorded with its method, path,
+// A fake waystone ui for component tests: routes answer from a table, and every request is recorded with its method, path,
 // query, headers and body.
 import { vi } from 'vitest';
 import { forgetToken, takeLaunch } from '../src/token';

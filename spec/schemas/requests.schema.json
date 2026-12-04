@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/requests.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/requests.schema.json",
   "title": "Request bodies",
   "description": "The JSON request bodies of the sync API. Bodies are open: a server ignores a field it does not know (R-VER-6), so no body sets additionalProperties to false.",
   "$defs": {
@@ -267,7 +267,7 @@
           "$ref": "ids.schema.json#/$defs/sourceRef"
         },
         "answer": {
-          "description": "Written as a reply. An answer that equals an option label also sets rookery.choice.",
+          "description": "Written as a reply. An answer that equals an option label also sets waystone.choice.",
           "$ref": "ids.schema.json#/$defs/text"
         },
         "note": {

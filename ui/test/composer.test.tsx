@@ -37,7 +37,7 @@ it('posts one reply as the person for a double click, then clears the text', asy
   await vi.waitFor(() => expect(done).toHaveBeenCalledTimes(1));
   expect(writes(sent)).toHaveLength(1);
   expect(writes(sent)[0].body).toEqual({ text: 'Looks good.' });
-  expect(writes(sent)[0].headers['Rookery-Agent']).toBeUndefined();
+  expect(writes(sent)[0].headers['Waystone-Agent']).toBeUndefined();
   expect((screen.getByLabelText('Reply text') as HTMLTextAreaElement).value).toBe('');
 });
 

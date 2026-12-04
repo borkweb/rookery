@@ -1,5 +1,5 @@
 // The writes the local profile allows on a task (R-UI-C7, DEFAULT D-93): release or complete a claim as the actor that holds
-// it, chosen with Rookery-Agent, and cancel as the person. Each is refused by the server when the actor may not do it; the
+// it, chosen with Waystone-Agent, and cancel as the person. Each is refused by the server when the actor may not do it; the
 // page shows the reason. In read-only mode the page shows none of them (R-UI-C9). Each form keeps one idempotency key across
 // its retries (write.ts).
 import { Ban, CheckCheck, Undo2 } from 'lucide-react';
@@ -10,7 +10,7 @@ import { useWrite } from '../write';
 import { type CompleteBody, ProofForm } from './ProofForm';
 import { FormError, Spinner } from './ui';
 
-// The Rookery-Agent value for an actor: none for the person, the local profile name for `user/<profile>`.
+// The Waystone-Agent value for an actor: none for the person, the local profile name for `user/<profile>`.
 // A source identity (source:<name>) is never sent: the server refuses it as an agent (invalid_profile).
 export const agentFor = (actor: string): string | null => {
   if (!actor.startsWith('user/')) return null;

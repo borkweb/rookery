@@ -1,10 +1,10 @@
-# The central rookery contract
+# The central waystone contract
 
 Version: `0.4.0`, in `VERSION`: the second minor after 0.2.0, the first version a server implements. A 0.4.0 server publishes `minimum: 0.2.0`, so it still serves 0.2.0 and 0.3.0 clients. The 0.1.0 draft is withdrawn (DEFAULT D-50). `CHANGES.md` lists what changed.
 
-This folder is the written contract for a central rookery server. A server in PHP, Node, Rust or any other language implements it. A language-neutral conformance suite tests it over HTTP. A server that passes the suite for a contract version is a valid rookery server for that version. No server's code defines rookery; this folder does (design overview, decision 13).
+This folder is the written contract for a central waystone server. A server in PHP, Node, Rust or any other language implements it. A language-neutral conformance suite tests it over HTTP. A server that passes the suite for a contract version is a valid waystone server for that version. No server's code defines waystone; this folder does (design overview, decision 13).
 
-The contract derives from the local rookery client in this repo (`client/`) and from the design overview of a central rookery server, [docs/central-server.md](../docs/central-server.md). Where the local code and the local design spec differ, the contract follows the code. The differences are listed below.
+The contract derives from the local waystone client in this repo (`client/`) and from the design overview of a central waystone server, [docs/central-server.md](../docs/central-server.md). Where the local code and the local design spec differ, the contract follows the code. The differences are listed below.
 
 ## Layout
 
@@ -15,7 +15,7 @@ spec/
   DEFAULTS.md            each open question the contract answered, as D-1, D-2, ...
   CHANGES.md             what changed in each version, and how each review finding was resolved
   openapi/
-    sync.yaml            the sync API (OpenAPI 3.1): for local rookeries and other clients
+    sync.yaml            the sync API (OpenAPI 3.1): for local waystones and other clients
     mcp.yaml             the HTTP MCP endpoint (OpenAPI 3.1) and its eight tools
   schemas/
     *.schema.json        every record shape (JSON Schema 2020-12)
@@ -34,17 +34,17 @@ spec/
                          (each vectors file has its own schema in schemas/ and its own check-spec section)
 ```
 
-Every operation in the two OpenAPI documents names the profiles that serve it in `x-rookery-profiles`: `server`, the whole contract that a central server implements, and `local`, the subset in `profiles/local.md`. The conformance suite runs only against the server profile.
+Every operation in the two OpenAPI documents names the profiles that serve it in `x-waystone-profiles`: `server`, the whole contract that a central server implements, and `local`, the subset in `profiles/local.md`. The conformance suite runs only against the server profile.
 
-The repo around this folder holds `client/` (the local rookery client), `tools/` (the checks), `conformance/` (the suite) and `server-node/` (a server in Node, built in parts), and later one folder for each other server, such as `server-php/` or `server-rust/` (DEFAULT D-1). The client changes with this folder in the same commit and keeps no copy of it (DEFAULT D-2).
+The repo around this folder holds `client/` (the local waystone client), `tools/` (the checks), `conformance/` (the suite) and `server-node/` (a server in Node, built in parts), and later one folder for each other server, such as `server-php/` or `server-rust/` (DEFAULT D-1). The client changes with this folder in the same commit and keeps no copy of it (DEFAULT D-2).
 
 ## Conventions
 
-- **Transport:** HTTPS and JSON. Every path is relative to the base URL that the person's config names. The base URL may carry a prefix such as `/api/rookery/v0` (DEFAULT D-36).
+- **Transport:** HTTPS and JSON. Every path is relative to the base URL that the person's config names. The base URL may carry a prefix such as `/api/waystone/v0` (DEFAULT D-36).
 - **Times** are RFC 3339 UTC strings with a `Z` suffix (R-TIME-1). HTTP headers use their own RFC formats.
 - **Durations** are integer milliseconds (R-TIME-2).
 - **Cursors** are opaque strings (R-TIME-3), even on a server that counts with integers. A client never parses or compares them.
-- **Identity:** a bearer token names the person (R-AUTH-1, R-AUTH-2). `Rookery-Agent` names the agent under the person (R-AUTH-3). An actor is `<person>` or `<person>/<agent>`.
+- **Identity:** a bearer token names the person (R-AUTH-1, R-AUTH-2). `Waystone-Agent` names the agent under the person (R-AUTH-3). An actor is `<person>` or `<person>/<agent>`.
 - **IDs** that leave a board are qualified: `<server>:<board>:<id>` (R-ID-3).
 - **Writes** take `Idempotency-Key` (R-IDEM-1). Edits take `ifRevision` (R-REV-2).
 - **Errors** use the error body `{reason, message, hint, next}` (`rules/errors.md`).
@@ -70,15 +70,15 @@ Each side has duties:
 
 The handshake:
 
-1. **The client** sends `Rookery-Contract: <version>` on every request except `GET /meta` (R-VER-2).
-2. **The server** publishes its range at `GET /meta` as `contract: {minimum, current, deprecatedBelow?, deprecatedSince?, nextMinimum?, minimumRisesAt?}`. It also sends `Rookery-Contract-Supported: min=<minimum>, current=<current>[, deprecated-below=<v>]` on every response, including errors (R-VER-1).
+1. **The client** sends `Waystone-Contract: <version>` on every request except `GET /meta` (R-VER-2).
+2. **The server** publishes its range at `GET /meta` as `contract: {minimum, current, deprecatedBelow?, deprecatedSince?, nextMinimum?, minimumRisesAt?}`. It also sends `Waystone-Contract-Supported: min=<minimum>, current=<current>[, deprecated-below=<v>]` on every response, including errors (R-VER-1).
 3. **Refusal.** Before authentication, validation, idempotency lookup or any write, the server refuses a missing or malformed header, a version below `minimum`, or an older major, with `426 upgrade_required` (`upgrade: "client"`). It refuses a newer major with `400 server_upgrade_required` (`upgrade: "server"`). Both bodies carry the range (R-VER-3, DEFAULT D-4, DEFAULT D-5).
    - A refusal has no side effects: no event, no idempotency record, no lease change (R-VER-4).
    - A batch is refused as a whole (R-VER-9).
    - `GET /meta` is exempt (R-VER-5). The test-mode endpoints are not (DEFAULT D-8).
 4. **Deprecation.** A version at or above `minimum` and below `deprecatedBelow` is served normally, with `Deprecation`, `Sunset` and `Link: rel="deprecation"` (R-VER-8, DEFAULT D-6).
-5. **The local client** keeps queuing when it is refused. Its outbox keeps every write. It marks the server "upgrade required", shows that in `brief` and `inbox`, checks `GET /meta` with a back-off, and replays in order once it is compatible (R-VER-C1 to R-VER-C7). `rookery version --json` reports the contract version it sends, beside its CLI version, its store version and the separate version of its integration surface for other local tools. A server never sees the integration version.
-6. **The MCP endpoint** checks `Rookery-Contract` only when an MCP client sends it. It also puts the range in the `initialize` result (R-VER-11, DEFAULT D-7).
+5. **The local client** keeps queuing when it is refused. Its outbox keeps every write. It marks the server "upgrade required", shows that in `brief` and `inbox`, checks `GET /meta` with a back-off, and replays in order once it is compatible (R-VER-C1 to R-VER-C7). `waystone version --json` reports the contract version it sends, beside its CLI version, its store version and the separate version of its integration surface for other local tools. A server never sees the integration version.
+6. **The MCP endpoint** checks `Waystone-Contract` only when an MCP client sends it. It also puts the range in the `initialize` result (R-VER-11, DEFAULT D-7).
 
 ## How the documents cross-reference
 
@@ -88,7 +88,7 @@ The handshake:
   - each fixture lists the rules it shows in `rules`;
   - schema descriptions cite rules where a schema cannot express one.
 - **Defaults.** A point that rests on a chosen default carries the marker `DEFAULT D-n`, and `DEFAULTS.md` has the entry: the question, the default, the main alternative and why.
-- **Schemas.** Each schema has an `$id` under `https://rookery.invalid/contract/schemas/`. The `.invalid` host never resolves, so tools must load the local files. Schemas reference each other with relative `$ref`s, which resolve against the files in this folder. The OpenAPI documents `$ref` the schemas and never redefine them.
+- **Schemas.** Each schema has an `$id` under `https://waystone.invalid/contract/schemas/`. The `.invalid` host never resolves, so tools must load the local files. Schemas reference each other with relative `$ref`s, which resolve against the files in this folder. The OpenAPI documents `$ref` the schemas and never redefine them.
 - **Request bodies are open, record shapes are closed.** Request schemas do not set `additionalProperties: false`, because a server ignores unknown fields (R-VER-6). The message, the claim, the task view and the two built-in blocks are closed. "Closed" binds the server: it sends no key beyond its own version's schema. A client drops the keys it does not know before it validates a record, so a later minor may add keys to the claim and the task view; only the message stays at 14 keys until a major (R-VER-12, DEFAULT D-51).
 
 ## Golden fixtures
@@ -122,7 +122,7 @@ Fixtures from 0.1.0: `meta`, `post`, `idempotent-replay`, `revision-conflict`, `
 
 ## How a server claims conformance
 
-A server claims conformance with one contract version, for example "rookery contract 0.4.0":
+A server claims conformance with one contract version, for example "waystone contract 0.4.0":
 
 1. Its `GET /meta` reports that version as `contract.current`, its canonical `server.name`, and `testMode` truthfully.
 2. Started in test mode with a clean store, it passes every test in `conformance/` for that version. A server cannot skip a test. It serves at least 16 requests at once, and the suite's concurrency probe runs before each group of race tests (R-TEST-9). The race tests (R-CLAIM-2, R-CLAIM-7, R-IDEM-6, R-EVT-3, R-SHARE-11, R-SHARE-12) run several times in each CI run.
@@ -151,7 +151,7 @@ Sync API (`openapi/sync.yaml`):
 | Outbox | `POST /batch` |
 | Test mode | `POST /test/reset`, `GET` and `PUT /test/clock`, `POST /test/clock/advance`, `POST /test/hold`, `POST /test/prune` |
 
-MCP (`openapi/mcp.yaml`): `POST /mcp` (JSON-RPC 2.0), `GET /mcp` (405), `DELETE /mcp` (end the session). Tools: `rookery_brief`, `rookery_inbox`, `rookery_resolve`, `rookery_card`, `rookery_post`, `rookery_read`, `rookery_tasks`, `rookery_events`.
+MCP (`openapi/mcp.yaml`): `POST /mcp` (JSON-RPC 2.0), `GET /mcp` (405), `DELETE /mcp` (end the session). Tools: `waystone_brief`, `waystone_inbox`, `waystone_resolve`, `waystone_card`, `waystone_post`, `waystone_read`, `waystone_tasks`, `waystone_events`.
 
 ### Mapping the local operations
 
@@ -164,7 +164,7 @@ MCP (`openapi/mcp.yaml`): `POST /mcp` (JSON-RPC 2.0), `GET /mcp` (405), `DELETE 
 | `card` | `POST .../cards` |
 | `card close` | `POST .../cards/close` |
 | `inbox`, `resolve` | `GET /inbox`, `POST .../resolve` |
-| `brief` | composed by the client from its copies; `rookery_brief` on MCP (DEFAULT D-41) |
+| `brief` | composed by the client from its copies; `waystone_brief` on MCP (DEFAULT D-41) |
 | `tasks list`, `tasks create` | `GET` and `POST .../tasks` |
 | `tasks claim <id>`, `tasks claim --ready` | `.../tasks/{id}/claim`, `.../tasks/claim-ready` |
 | `tasks renew`, `release`, `complete`, `fail`, `block`, `unblock`, `reopen`, `cancel`, `assign`, `needs` | `.../tasks/{id}/<op>` |
@@ -195,7 +195,7 @@ Points where the contract deliberately departs from the local code, each with it
 | --- | --- | --- |
 | Events page cursor | `cursor` is the head even when `limit` stopped the page; `scanned` is the resume point | `cursor` is the resume point (R-EVT-4) |
 | `resolve` actor | `user`, or any explicit `--as` | only the person acting directly (DEFAULT D-22) |
-| Idempotency | a create's key is scoped by board: any profile's repeat of a key replays. The other writes of `rookery ui`, and the MCP `rookery_tasks` ops other than create and `rookery_resolve`, scope their keys by actor, board, operation and target, in memory for one hour; the CLI keeps keys for creates only | every write, scoped by actor, board and kind, with a target for each write (DEFAULT D-12, DEFAULT D-55); the local store has one person and no lost responses |
+| Idempotency | a create's key is scoped by board: any profile's repeat of a key replays. The other writes of `waystone ui`, and the MCP `waystone_tasks` ops other than create and `waystone_resolve`, scope their keys by actor, board, operation and target, in memory for one hour; the CLI keeps keys for creates only | every write, scoped by actor, board and kind, with a target for each write (DEFAULT D-12, DEFAULT D-55); the local store has one person and no lost responses |
 | MCP actor | `mcp:<client>` | `mcp:<client>:<session>` (DEFAULT D-25) |
 | MCP `repo`, file proof, attachments | absolute paths | slugs and uploaded file IDs (DEFAULT D-32) |
 | MCP `lease`, `after` | `30m`, an integer | `leaseMs`, an opaque string (DEFAULT D-33) |
@@ -209,10 +209,10 @@ The local client does not sync with a server yet. These parts of the contract ha
 | --- | --- | --- |
 | R-VER-C1 to R-VER-C10, R-SYNC-C1 and later | spec only | The client has no sync, outbox or handshake code yet. These rules wait for the client's sync phase. |
 | R-VER-12 (client part: drop unknown keys before validating) | spec only | The client reads no server records yet. |
-| R-AUTH-6 (profile to `Rookery-Agent`) | spec only | The client sends no requests to a server yet. |
+| R-AUTH-6 (profile to `Waystone-Agent`) | spec only | The client sends no requests to a server yet. |
 | R-TEST-8 (refuse a test-mode server) | spec only | The client has no server config yet. |
 | R-IDEM-2: a create with `claim: true` replays as the stored claim result, token included | the replay returns the task as it is now, with no epoch or token | The local held-claim record (`local_claims`) lets the same profile finish the claim without the token, and no response is lost on one machine. The client adopts the rule with its sync phase. |
-| R-MCP-13: the `rookery_tasks` description tells agents to keep `epoch` and `token` | the local description says that a later call by the same actor needs neither | A local stdio session lasts as long as its process and its actor never changes, so the local description is true locally. |
+| R-MCP-13: the `waystone_tasks` description tells agents to keep `epoch` and `token` | the local description says that a later call by the same actor needs neither | A local stdio session lasts as long as its process and its actor never changes, so the local description is true locally. |
 | R-SCHEMA-7, for a schema that a store already held before the client took the subset, with a `pattern` outside it | creating a schema refuses such a pattern with `invalid_schema`, the same definition again included, and every pattern in the subset has the R-SCHEMA-7 meaning; but a block that names the stored schema is still checked with the pattern's old meaning, an ECMA-262 pattern without the `u` flag (`iregexp.mjs` `patternMatcher`) | No server can hold such a schema, but a local store may, and refusing its blocks would break the tools that write them on upgrade. The fix is a new version with a pattern in the subset. The client refuses or replaces such a schema with its sync phase, before it can reach a server. |
 | Shared tasks: R-SHARE-1 to R-SHARE-16, and the shared-task sentence of R-VER-C8 | spec only, ahead of the client and of every server | No client and no server implements shared tasks. Their five fixtures are written by hand from the rules, not recorded from a server, so the first server to implement them checks the fixtures as well as itself. The local client has only single tasks, and gains shared ones with its sync phase or before. |
 | Routing: R-ROUTE-C1 to R-ROUTE-C10, `vectors/remote-keys.json` | spec only | The client has no routing config, remote key or per-server outbox yet. Routing happens on the machine, so the conformance suite never runs these rules; the client's own tests will, with the vectors. `tools/check-spec.py` already checks the vectors against a reference normalizer. |
@@ -222,16 +222,16 @@ The local client does not sync with a server yet. These parts of the contract ha
 | Point | Design overview | Local code | Contract |
 | --- | --- | --- | --- |
 | Who resolves | "only `user` resolves an inbox item", by convention | any actor with an explicit `--as` (`inbox.mjs` `resolveItem`) | only the person acting directly (DEFAULT D-22) |
-| Event cursors | one cursor for each synced board | one integer cursor for each board file; `rookery ui` merges them into one order as it first reads each event (the events already stored by time, then board, then board cursor, and each later batch after them, merged the same way), so within a batch the order across boards follows the recorded times, not the commit order, with the cursor `<start id>.<position>`, valid for one start | one server-wide order that never moves; the client may keep a position for each board (DEFAULT D-9, R-EVT-2, R-EVT-3) |
+| Event cursors | one cursor for each synced board | one integer cursor for each board file; `waystone ui` merges them into one order as it first reads each event (the events already stored by time, then board, then board cursor, and each later batch after them, merged the same way), so within a batch the order across boards follows the recorded times, not the commit order, with the cursor `<start id>.<position>`, valid for one start | one server-wide order that never moves; the client may keep a position for each board (DEFAULT D-9, R-EVT-2, R-EVT-3) |
 | Operations table | "carries over without change" | 11 operations | the same 11, unchanged (R-TASK-2), plus two new server operations: `break` (`manage` only) and `move` |
 | Claims "carry an epoch and a token" | holder operations present them | `local_claims` lets the same profile omit them | the server keeps a held-claim record for each actor (DEFAULT D-16) |
 | Actor names | `alice/claude:1a2b3c4d` | the profile grammar has no `/` | `<person>/<agent>`, where the agent keeps the profile grammar (R-AUTH-4) |
-| MCP task operations | the 8 tools "as an interface" | `rookery_tasks` has 8 ops; unblock, reopen, cancel, assign and needs are CLI only | the same 8 ops; the rest are on the sync API only |
-| Idempotency of other writes | a write carries its idempotency key, and a repeat returns the stored result | the CLI keeps keys for creates only; `rookery ui` keeps a reply's key in the store, scoped to its actor, and the key of every other write in memory for one hour, at most 5,000 of them, and only while it runs; the MCP server keeps the `idempotencyKey` of its `rookery_tasks` ops other than create, and of `rookery_resolve`, in the same kind of record (`replays.mjs`) in its own process, scoped to the actor, board, operation and target; so meta's `idempotencyRetentionMs` (7 days, the schema minimum) does not hold for those writes | every write except `PUT /files` and `POST /batch` takes `Idempotency-Key`, kept at least 7 days (R-IDEM-1, R-IDEM-7) |
-| Proof files over the web UI | not named | the CLI and MCP copy a path into the store; `rookery ui` takes `fileId`, a file the store already holds, and stores the item with `verified: false` | a file item names an uploaded file by `fileId` (R-FILE-4) |
-| Events of a task create | not named | the store records `message.posted` for a task's new root, then `task.created` and `task.ready`; `rookery ui` passes them on as they are | a task create emits `task.created` and `task.ready` (fixtures `board-counts`, `task-history`) |
-| Links | a card links to cards on other boards of its server, and a link shows a stub when the person cannot read the linked board | the store keeps no links: `rookery ui` lists none, finds no backlinks, and answers a link notice with `link_not_found` | links, backlinks and link notices (R-LINK, R-VIEW-3, R-INBOX-10) |
-| Proposed message ids | not named | the CLI and MCP never propose one; through `rookery ui`, the store takes a proposed id and refuses one in use with `message_exists` | a client may propose an id (R-ID-2) |
+| MCP task operations | the 8 tools "as an interface" | `waystone_tasks` has 8 ops; unblock, reopen, cancel, assign and needs are CLI only | the same 8 ops; the rest are on the sync API only |
+| Idempotency of other writes | a write carries its idempotency key, and a repeat returns the stored result | the CLI keeps keys for creates only; `waystone ui` keeps a reply's key in the store, scoped to its actor, and the key of every other write in memory for one hour, at most 5,000 of them, and only while it runs; the MCP server keeps the `idempotencyKey` of its `waystone_tasks` ops other than create, and of `waystone_resolve`, in the same kind of record (`replays.mjs`) in its own process, scoped to the actor, board, operation and target; so meta's `idempotencyRetentionMs` (7 days, the schema minimum) does not hold for those writes | every write except `PUT /files` and `POST /batch` takes `Idempotency-Key`, kept at least 7 days (R-IDEM-1, R-IDEM-7) |
+| Proof files over the web UI | not named | the CLI and MCP copy a path into the store; `waystone ui` takes `fileId`, a file the store already holds, and stores the item with `verified: false` | a file item names an uploaded file by `fileId` (R-FILE-4) |
+| Events of a task create | not named | the store records `message.posted` for a task's new root, then `task.created` and `task.ready`; `waystone ui` passes them on as they are | a task create emits `task.created` and `task.ready` (fixtures `board-counts`, `task-history`) |
+| Links | a card links to cards on other boards of its server, and a link shows a stub when the person cannot read the linked board | the store keeps no links: `waystone ui` lists none, finds no backlinks, and answers a link notice with `link_not_found` | links, backlinks and link notices (R-LINK, R-VIEW-3, R-INBOX-10) |
+| Proposed message ids | not named | the CLI and MCP never propose one; through `waystone ui`, the store takes a proposed id and refuses one in use with `message_exists` | a client may propose an id (R-ID-2) |
 
 ## Checking this folder
 
@@ -242,7 +242,7 @@ These checks ran on this version, with the results in the hand-off:
 - every fixture body validates against the schema it names, including JSON inside MCP tool-result text;
 - every fixture can be replayed: each server-generated value (message, link and file IDs, cursors, tokens, the MCP session) outside a `variable` pointer was captured or sent in a request first;
 - `openapi-spec-validator` accepts both OpenAPI documents;
-- every error code in the local rookery source appears in `rules/errors.md`;
+- every error code in the local waystone source appears in `rules/errors.md`;
 - every cited rule ID exists;
 - every `DEFAULT D-n` marker has an entry, and every entry is cited;
 - every rule has a `Test:` line;

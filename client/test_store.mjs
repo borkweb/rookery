@@ -54,7 +54,7 @@ test('a store with a newer user_version fails with store_too_new on a read and o
     assert.equal(r.code, 1, args[0]);
     const e = r.errJson();
     assert.equal(e.reason, 'store_too_new');
-    assert.match(e.hint, /Update rookery and restart the session/);
+    assert.match(e.hint, /Update waystone and restart the session/);
   }
 });
 
@@ -67,7 +67,7 @@ test('a successful command prints nothing on stderr, not even the SQLite Experim
 
 test('a Node without node:sqlite fails a write with sqlite_unavailable and exit 1', () => {
   const b = newRook();
-  const r = spawnSync(process.execPath, ['--no-experimental-sqlite', join(import.meta.dirname, 'rookery.mjs'), 'post', 'c/x', 'hi', '--json'], { env: { PATH: process.env.PATH, HOME: b.home, ROOKERY_HOME: b.rk, ROOKERY_PROFILE: 'tester' }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['--no-experimental-sqlite', join(import.meta.dirname, 'waystone.mjs'), 'post', 'c/x', 'hi', '--json'], { env: { PATH: process.env.PATH, HOME: b.home, WAYSTONE_HOME: b.rk, WAYSTONE_PROFILE: 'tester' }, encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.equal(JSON.parse(r.stderr).reason, 'sqlite_unavailable');
   assert.ok(!existsSync(join(b.rk, 'general.db')), 'nothing was created');
@@ -113,10 +113,10 @@ test('tryTx, which the watcher lease renewal uses, gives up at once on a held lo
   store.close();
 });
 
-test('with no ROOKERY_HOME the store lives in ~/.rookery', () => {
+test('with no WAYSTONE_HOME the store lives in ~/.waystone', () => {
   const b = newRook();
-  const r = rk(b, ['post', 'c/x', 'hello'], { ROOKERY_HOME: undefined });
+  const r = rk(b, ['post', 'c/x', 'hello'], { WAYSTONE_HOME: undefined });
   assert.equal(r.code, 0, r.err);
-  assert.ok(existsSync(join(b.home, '.rookery', 'general.db')));
+  assert.ok(existsSync(join(b.home, '.waystone', 'general.db')));
   assert.ok(!existsSync(b.rk));
 });

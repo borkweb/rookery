@@ -101,7 +101,7 @@ test('fixture search-text: exact folding, newest first, stable pages, no deleted
 });
 
 // board-counts: the same tasks, claims and block. Departures: there is no test clock, so "advance the clock 61 s" is a
-// second rookery ui on the same home with ROOKERY_NOW 61 s later; the fixture's unchanged cursor becomes an unchanged
+// second waystone ui on the same home with WAYSTONE_NOW 61 s later; the fixture's unchanged cursor becomes an unchanged
 // event count in the store, and the first server's head, which must not move either. The card count, which the fixture
 // leaves at 0, is checked with a card that has an ask, as R-VIEW-1's test asks.
 test('fixture board-counts: a lapsed claim counts as ready, and counting writes nothing (R-VIEW-1)', async (t) => {
@@ -119,7 +119,7 @@ test('fixture board-counts: a lapsed claim counts as ready, and counting writes 
   assert.equal(counts.board, 'counts');
   const events = () => Number(alice.store.get('SELECT MAX(cursor) AS c FROM events').c);
   const before = events();
-  const later = await serve(t, { extra: { ROOKERY_NOW: String(Date.now() + 61_000) } });
+  const later = await serve(t, { extra: { WAYSTONE_NOW: String(Date.now() + 61_000) } });
   const lapsed = await ok(later, '/boards/counts/counts');
   assert.deepEqual(lapsed.tasks, step(fx, 'the lapse is counted, not recorded').response.body.tasks);
   assert.equal(events(), before, 'nothing was written');

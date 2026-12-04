@@ -1,5 +1,5 @@
 // Resolve (R-INBOX-8): the person answers or dismisses an item from the inbox or from its thread. The request never sends
-// Rookery-Agent, the page offers it only where the board allows resolve, the server's refusal shows inline, and the view
+// Waystone-Agent, the page offers it only where the board allows resolve, the server's refusal shows inline, and the view
 // reloads after a success.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -48,7 +48,7 @@ it('answers a card with one of its options as the person, then reloads the inbox
   await vi.waitFor(() => expect(writes(sent)).toHaveLength(1));
   const w = writes(sent)[0];
   expect(w.body).toEqual({ answer: 'ship' });
-  expect(w.headers['Rookery-Agent']).toBeUndefined();
+  expect(w.headers['Waystone-Agent']).toBeUndefined();
   expect(w.headers['Idempotency-Key']).toMatch(/^ui-[0-9a-f]{32}$/);
   await vi.waitFor(() => expect(sent.filter((r) => r.path === '/inbox').length).toBeGreaterThan(1));
 });
@@ -65,7 +65,7 @@ it('dismisses with a note', async () => {
 });
 
 it("shows the server's refusal inline and keeps the form", async () => {
-  inboxPage(() => ({ status: 409, body: { reason: 'invalid_card', message: 'msg_card0001 is not waiting on anyone', hint: 'rookery inbox lists what waits on you', next: [] } }));
+  inboxPage(() => ({ status: 409, body: { reason: 'invalid_card', message: 'msg_card0001 is not waiting on anyone', hint: 'waystone inbox lists what waits on you', next: [] } }));
   const li = await card('msg_card0001');
   fireEvent.click(within(li).getByRole('button', { name: 'Answer or dismiss' }));
   fireEvent.change(within(li).getByLabelText('Answer'), { target: { value: 'in words' } });
@@ -76,7 +76,7 @@ it("shows the server's refusal inline and keeps the form", async () => {
   expect(within(li).getByLabelText('Answer')).toBeTruthy();
 });
 
-it('answers a task blocked on the person from its thread, without Rookery-Agent', async () => {
+it('answers a task blocked on the person from its thread, without Waystone-Agent', async () => {
   const blocked = { state: 'blocked', owner: 'user', for: null, needs: [], claim: null, leaseMs: 1, result: null, reason: 'Which port?', blockKind: 'person', requireVerified: false };
   const sent = fakeServer({
     'GET /boards/general': () => ({ body: board('general', true) }),
@@ -91,5 +91,5 @@ it('answers a task blocked on the person from its thread, without Rookery-Agent'
   fireEvent.change(screen.getByLabelText('Answer'), { target: { value: '8080' } });
   fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
   expect(await screen.findByText('Answered.')).toBeTruthy();
-  expect(writes(sent).map((r) => [r.path, r.body, r.headers['Rookery-Agent']])).toEqual([['/boards/general/messages/msg_task0001/resolve', { answer: '8080' }, undefined]]);
+  expect(writes(sent).map((r) => [r.path, r.body, r.headers['Waystone-Agent']])).toEqual([['/boards/general/messages/msg_task0001/resolve', { answer: '8080' }, undefined]]);
 });

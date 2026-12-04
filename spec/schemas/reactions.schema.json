@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rookery.invalid/contract/schemas/reactions.schema.json",
+  "$id": "https://waystone.invalid/contract/schemas/reactions.schema.json",
   "title": "Reactions",
   "description": "Emoji to the list of actors that reacted, in the order they reacted. An emoji with no actors is removed.",
   "type": "object",

@@ -13,7 +13,7 @@ import test from 'node:test';
 import { INTEGRATION_VERSION } from './lib/version.mjs';
 import { HERE, newRook, NODE, rk, rkAsync, sleep } from './testkit.mjs';
 
-const PINS = { '1.0.0': 'e4069648' };
+const PINS = { '1.0.0': '865c352b' };
 
 // Keys whose values are free-form maps or lists of free-form items: only their kind is pinned.
 const FREE = new Set(['labels', 'reactions', 'payload', 'blocks', 'attachments', 'options', 'data', 'fix', 'needs', 'proof', 'warnings', 'claim', 'next']);
@@ -46,7 +46,7 @@ const SURFACE = {
   inboxItem: { age: 'string', answer: 'null', board: 'string', by: 'string', channel: 'string', createdAt: 'string', id: 'string', options: 'array', question: 'string', recommendation: 'string', source: 'string', type: 'string' },
   brief: ['actor', 'board', 'cards', 'inbox', 'repo', 'tasks', 'warnings', 'watcherFailures'],
   exitCodes: { ok: 0, error: 1, usage: 2 },
-  execEnv: ['HOME', 'PATH', 'ROOKERY_EVENT_CURSOR', 'ROOKERY_EVENT_TYPE', 'ROOKERY_HOME', 'ROOKERY_MESSAGE_ID', 'ROOKERY_PROFILE'],
+  execEnv: ['HOME', 'PATH', 'WAYSTONE_EVENT_CURSOR', 'WAYSTONE_EVENT_TYPE', 'WAYSTONE_HOME', 'WAYSTONE_MESSAGE_ID', 'WAYSTONE_PROFILE'],
 };
 const surfaceHash = () => createHash('sha256').update(JSON.stringify(SURFACE)).digest('hex').slice(0, 8);
 const keys = (o) => Object.keys(o).sort();
@@ -123,9 +123,9 @@ test('read-only mode, idempotency keys and events with cursors', () => {
   assert.equal(ev.events.length, 1, 'the replay wrote no event');
   assert.deepEqual(pin('event', shape(ev.events[0])), SURFACE.event);
   assert.equal(rk(b, ['events', '--after', String(ev.cursor), '--json']).json().events.length, 0);
-  const ro = rk(b, ['post', 'ci/x', 'no', '--json'], { ROOKERY_READONLY: '1' });
+  const ro = rk(b, ['post', 'ci/x', 'no', '--json'], { WAYSTONE_READONLY: '1' });
   assert.deepEqual([ro.code, ro.errJson().reason], [SURFACE.exitCodes.error, 'read_only']);
-  assert.equal(rk(b, ['inbox', '--json'], { ROOKERY_READONLY: '1' }).code, 0, 'reads work');
+  assert.equal(rk(b, ['inbox', '--json'], { WAYSTONE_READONLY: '1' }).code, 0, 'reads work');
 });
 
 test('wait <id> returns the next event on the card after a cursor, and exits 1 with timeout when none comes', async () => {
@@ -148,11 +148,11 @@ test('tasks: create, claim and complete with --json; a second claim is refused, 
   const made = rk(b, ['tasks', 'create', 'work/queue', 'index the docs', '--json']);
   assert.deepEqual(pin('taskCreate', keys(made.json())), SURFACE.taskCreate);
   const id = made.json().message.id;
-  const claim = rk(b, ['tasks', 'claim', id, '--json'], { ROOKERY_PROFILE: 'worker-a' });
+  const claim = rk(b, ['tasks', 'claim', id, '--json'], { WAYSTONE_PROFILE: 'worker-a' });
   assert.deepEqual(pin('taskClaim', keys(claim.json())), SURFACE.taskClaim);
-  const other = rk(b, ['tasks', 'claim', id, '--json'], { ROOKERY_PROFILE: 'worker-b' });
+  const other = rk(b, ['tasks', 'claim', id, '--json'], { WAYSTONE_PROFILE: 'worker-b' });
   assert.deepEqual([other.code, other.errJson().reason], [SURFACE.exitCodes.error, 'task_claimed']);
-  const done = rk(b, ['tasks', 'complete', id, '--run', 'true', '--json'], { ROOKERY_PROFILE: 'worker-a' });
+  const done = rk(b, ['tasks', 'complete', id, '--run', 'true', '--json'], { WAYSTONE_PROFILE: 'worker-a' });
   assert.equal(done.code, 0, done.err);
   assert.deepEqual(pin('taskComplete', keys(done.json())), SURFACE.taskComplete);
   assert.equal(done.json().task.state, 'completed');

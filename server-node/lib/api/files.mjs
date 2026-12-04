@@ -74,14 +74,14 @@ export const routes = [
     write: true,
     args(ctx, input) {
       const sha = checkSha(input.params.sha);
-      let name = input.headers?.['rookery-file-name'];
+      let name = input.headers?.['waystone-file-name'];
       if (name !== undefined) {
-        try { name = decodeURIComponent(Array.isArray(name) ? name[0] : name); } catch { usage('Rookery-File-Name is not percent-encoded UTF-8'); }
+        try { name = decodeURIComponent(Array.isArray(name) ? name[0] : name); } catch { usage('Waystone-File-Name is not percent-encoded UTF-8'); }
       }
       return {
         sha,
         bytes: input.body,
-        name: fileHeader(name, 'Rookery-File-Name', 'file'),
+        name: fileHeader(name, 'Waystone-File-Name', 'file'),
         type: fileHeader(input.headers?.['content-type'], 'Content-Type', 'application/octet-stream'),
       };
     },
