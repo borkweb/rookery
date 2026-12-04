@@ -67,6 +67,15 @@ const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !==
 
 const COMPLETION_RE = /^(any|all|owner|quorum:([1-9]|[1-9][0-9]|100))$/;
 const MAX_FINISH_REASON = 1000; // contract 0.4.0: a shared fail or finish reason is at most 1,000 code points
+// The texts of the shared-task argument errors, one wording for the CLI and the MCP server: only the argument's name
+// differs (`--max` on the CLI, `max` on MCP).
+export const SHARED_TEXT = {
+  max: (name) => [`${name} takes an integer from 1 to 100`, `leave ${name} out for no max`],
+  completion: (name) => [`${name} takes any, all, owner or quorum:<n> with n from 1 to 100`, `leave ${name} out for any`],
+  outcome: (name) => [`${name} takes completed or failed`, 'a failed finish needs a reason'],
+  reasonLong: () => [`a finish reason is at most ${MAX_FINISH_REASON} characters`, 'shorten the reason'],
+};
+export const finishReasonLong = (r) => charCount(r) > MAX_FINISH_REASON;
 
 // The shared-task fields of `tasks create`, checked (R-SHARE-2). Returns null for a single task, else the body fields.
 // --max, --completion and --blind are only for a shared task: without --shared they are usage, before anything is written.
@@ -78,10 +87,10 @@ export function sharedFields(o) {
   }
   let max;
   if (o.max !== undefined) {
-    if (!/^(?:[1-9]|[1-9][0-9]|100)$/.test(String(o.max))) usage('--max takes an integer from 1 to 100');
+    if (!/^(?:[1-9]|[1-9][0-9]|100)$/.test(String(o.max))) usage(...SHARED_TEXT.max('--max'));
     max = Number(o.max);
   }
-  if (o.completion !== undefined && !COMPLETION_RE.test(String(o.completion))) usage('--completion takes any, all, owner or quorum:<n> with n from 1 to 100');
+  if (o.completion !== undefined && !COMPLETION_RE.test(String(o.completion))) usage(...SHARED_TEXT.completion('--completion'));
   return drop({ participation: 'shared', max, completion: o.completion, blind: o.blind ? true : undefined });
 }
 
@@ -98,13 +107,13 @@ export function finishBody(c) {
 }
 function checkFinish(o) {
   if (o.outcome === undefined) usage('tasks finish needs --outcome completed or failed');
-  if (o.outcome !== 'completed' && o.outcome !== 'failed') usage('--outcome takes completed or failed');
+  if (o.outcome !== 'completed' && o.outcome !== 'failed') usage(...SHARED_TEXT.outcome('--outcome'));
   // Ruling 13: the server ignores a reason on completed, so the client neither reads nor checks nor sends one.
   if (o.outcome !== 'failed') return { outcome: o.outcome };
   const given = o.reason !== undefined || o['reason-file'] !== undefined;
   const reason = given ? checkText(textOf(o, o.reason, 'reason-file')) : undefined;
   if (!reason) usage('--outcome failed needs --reason');
-  if (charCount(reason) > MAX_FINISH_REASON) usage(`a finish reason is at most ${MAX_FINISH_REASON} characters`);
+  if (finishReasonLong(reason)) usage(...SHARED_TEXT.reasonLong());
   return { outcome: o.outcome, reason };
 }
 

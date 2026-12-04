@@ -13,11 +13,11 @@ import { checkProofShapes, prepareProof } from './proof.mjs';
 import { openStore } from './store.mjs';
 import * as T from './tasks.mjs';
 import { createReplays } from './replays.mjs';
-import { checkShared, checkSharedReason } from './shared.mjs';
+import { COMPLETION_RE, checkShared } from './shared.mjs';
 import { checkChannel, checkIdemKey, checkLabels, checkText, parseDuration } from './util.mjs';
 import { readCopy } from './copy.mjs';
 import { routeTool } from './mcproute.mjs';
-import { QUALIFIED_RE, inboxServers, routingBrief, serverItems } from './routed.mjs';
+import { QUALIFIED_RE, SHARED_TEXT, finishReasonLong, inboxServers, routingBrief, serverItems } from './routed.mjs';
 
 const STR = { type: 'string' };
 const common = {
@@ -63,16 +63,19 @@ function checkSharedArgs(args) {
   if (op === 'join') need(args, op, ['id']);
   else if (op === 'finish') {
     need(args, op, ['id', 'outcome']);
-    if (args.outcome !== 'completed' && args.outcome !== 'failed') usage('outcome takes completed or failed');
+    if (args.outcome !== 'completed' && args.outcome !== 'failed') usage(...SHARED_TEXT.outcome('outcome'));
     if (args.outcome === 'failed') {
       need(args, op, ['reason']);
       checkText(args.reason);
-      checkSharedReason(args.reason); // S's check: the same text as the local engine's
+      if (finishReasonLong(args.reason)) usage(...SHARED_TEXT.reasonLong()); // the CLI's text
     }
   } else if (op === 'create') {
     if (args.participation === undefined || args.participation === null || args.participation === 'single') return false;
     need(args, op, args.root ? [] : ['channel', 'text']);
-    // S's check (R-SHARE-2): participation, max, completion and blind, with the local engine's texts.
+    // max and completion with the CLI's texts (only the name differs), then S's check (R-SHARE-2) for the rest.
+    const set = (v) => v !== undefined && v !== null;
+    if (set(args.max) && !(Number.isInteger(args.max) && args.max >= 1 && args.max <= 100)) usage(...SHARED_TEXT.max('max'));
+    if (set(args.completion) && (typeof args.completion !== 'string' || !COMPLETION_RE.test(args.completion))) usage(...SHARED_TEXT.completion('completion'));
     checkShared(args);
   } else return false;
   return true;
