@@ -1,5 +1,5 @@
-// version.mjs — the versions a tool checks before it uses rookery. `cli` is package.json's version, `store` the schema
-// version (user_version) this code writes, `contract` the server contract in spec/VERSION (null when spec/ is not there),
+// version.mjs — the versions a tool checks before it uses rookery. `cli` is package.json's version, `store` the board
+// store's schema version (user_version) this code writes, `contract` the server contract in spec/VERSION (null when spec/ is not there),
 // and `integration` the version of the integration surface in docs/integrations.md. The integration surface follows
 // semver on its own: a change that breaks a tool bumps its major, an addition its minor.
 import { readFileSync } from 'node:fs';

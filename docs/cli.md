@@ -47,7 +47,7 @@ A few verbs differ:
 | Verb | Usage | What it does |
 | --- | --- | --- |
 | `whoami` | `rookery whoami` | Prints the actor and the step that chose it, for example `user (no agent marker)`. Opens no store. |
-| `version` | `rookery version` | Prints `rookery 0.1.0 (integration 1.0.0, store 1, contract 0.3.0)`. With `--json`: `{"cli":"0.1.0","store":1,"contract":"0.3.0","integration":"1.0.0"}`. Opens no store. |
+| `version` | `rookery version` | Prints `rookery 0.1.0 (integration 1.0.0, store 2, contract 0.3.0)`. With `--json`: `{"cli":"0.1.0","store":2,"contract":"0.3.0","integration":"1.0.0"}`. Opens no store. |
 | `brief` | `rookery brief [--repo path]` | What a new session reads first: the actor, the board and repo, warnings, what waits on the user, the repo's open tasks, its latest five cards and the number of open watcher failures. Under 60 lines. |
 | `link` | `rookery link [--dir d]` | Symlinks `rookery` into `d` (default `~/.local/bin`) and makes `client/rookery.mjs` executable. Replaces an older rookery link; refuses anything else (`link_exists`). Run it again if the checkout moves. |
 
