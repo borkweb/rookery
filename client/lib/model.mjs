@@ -173,6 +173,9 @@ export function sweepExpired(ctx) {
 export function write(ctx, fn) {
   return atOneTime(ctx, () => {
     sweepExpired(ctx);
+    // Under the one frozen reading, this sweep finds only lapses that the committed sweep above already recorded, or that
+    // another process recorded in between, so it records nothing new today (the mutant that removes it is equivalent).
+    // It stays as ruling R16 asks: the operation's checks rely on it, not on a sweep in another transaction.
     return ctx.store.tx(() => { recordLapses(ctx); return fn(); });
   });
 }
