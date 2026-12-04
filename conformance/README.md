@@ -96,9 +96,6 @@ its rule, a server can break the rest of the rule and still pass. These are foll
 
 | Rule | What the rule says that the Test line does not check |
 | --- | --- |
-| R-BOUND-1 | No page passes the bound, and the envelope, the commas and the page's `next` count toward it. The line's tasks are about 45,000 bytes each, so a server that leaves the envelope out passes it unless a page lands within a few hundred bytes of the bound. The suite tests it in a part past the line: on `gamma`, a task from a root with a `big@1` block of 4,185,304 bytes, then two short tasks. It sizes the second task's text in ASCII, measured on the page itself, so that the page of the first two would be 1 byte over the bound. That page must hold only the first task, with `more: true` and a `next` that gives the other two. |
-| R-BOUND-3 | The root and its task view count toward the first page's bound. The line's root is short. The suite tests it in a part past the line: a root with a `big@1` block of 3,000,000 bytes and 40 replies of 40,000 bytes pages with every body at most 4 MiB, and gives each reply once, in order. |
-| R-BOUND-4 | The bound holds at every contract version a request names (R-VER-10, DEFAULT D-113). The line sends the current version only. The suite tests it in a part past the line: 101 IDs sent with `Rookery-Contract: 0.2.0` get `400 usage`. |
 | R-CARD-7 | A card's write result carries the cursor of the last event it emitted, its `link.added` events included (R-EVT-9). The line checks only the links. The suite tests it in a part past the line: a card with two links answers the head after it. |
 | R-CLAIM-7 | Claim-ready takes the oldest matching ready task. The line never has two ready tasks that the actor may claim, so it cannot see the order. The suite tests the rule here: a part past the line makes two ready tasks in `o/` and expects claim-ready to take the older. |
 | R-INBOX-6 | A resolve with neither `answer` nor `dismiss` gets `400 usage`. The line checks only a dismiss. The suite tests the clause on the link notice route in a part past the line: `{}` gets `400 usage` for a notice and for an unknown link, before `link_not_found`, as `errors.md` orders it. That part needs the link routes (`POST .../links`), so a server that does not serve them fails R-INBOX-6 there with "route not served". |
@@ -198,6 +195,7 @@ an MCP text or another actor's result.
 - R-MSG-14's MCP part, a body that is not I-JSON on `/mcp`, is proven on the double only by the `mcp-i-json` replay;
   R-MCP-6 checks the same answers on a server.
 - The double ignores `rookery_events`' `wait`: it answers at once. No MCP test waits.
+- R-BOUND-1's `gamma` part sizes a task-list page to 1 byte over the bound. The first task's `big@1` block is 4,185,304 characters, which leaves about 9 KB for the envelope, both task views and the `next`, as server-node sends them, and the part fits E2's ASCII text into what remains. A correct server whose two task views together take about 9 KB more than server-node's leaves no room for E2, so the part stops with "could not size the page" and the test fails. The R-SNAP-7 edge part has the same limit.
 
 ## coverage.json
 

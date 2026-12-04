@@ -107,13 +107,15 @@ def bound_1(r):
                    f"the big task's page: more {alone[0].body.get('more')!r}, next "
                    f"{'present' if 'next' in alone[0].body else 'absent'}")
     r.part("the Test line", line)
-    r.part("a page 1 byte over the bound", lambda: bound_1_edge(r))
+    r.part("the gamma edge, 1 byte over the bound", lambda: bound_1_edge(r))
 
 
 def bound_1_edge(r):
-    """Past the line: a page whose body with its second task would be 1 byte over the bound must end before that task.
-    The envelope, the commas and the page's next all count. The size comes from an edit of the second task's text,
-    measured on the page itself, in ASCII so that no escaping of other characters changes it."""
+    """The line's gamma part: a page whose body with E2 would be 1 byte over the bound must end before E2. The envelope,
+    the comma before E2 and the page's next all count. The size comes from an edit of E2's text, measured on the page
+    itself at two lengths, in ASCII so that no escaping of other characters changes it. The first task's block leaves
+    about 9 KB for the rest of the page, so a server whose two task views take much more stops this part (README,
+    "Known limits")."""
     r.reset()
     r.schema("big@1", BIG_SCHEMA, board="gamma")
     e1 = big_root(r, "gamma", MAX_BODY - 9000, channel="q/e")
@@ -265,18 +267,20 @@ def bound_3(r):
         r.expect(thread_page(r, "alpha", root, other_next, expect=None), 400, "usage", "a next of another thread")
         r.expect(thread_page(r, "alpha", root, "x", expect=None), 400, "usage", "after=x")
     r.part("the Test line", line)
-    r.part("a root of 3 MiB counts on its page", lambda: bound_3_root(r))
+    r.part("root S of 3 MB counts toward its first page", lambda: bound_3_root(r))
 
 
 def bound_3_root(r):
-    """Past the line: the root and its task view count toward the first page's bound, so a root with a block of 3 MiB
+    """The line's root S: the root counts toward the first page's bound, so a root with a block of 3,000,000 characters
     leaves room for about 25 replies of 40,000 bytes on that page."""
     r.reset()
     r.schema("big@1", BIG_SCHEMA)
     root = big_root(r, "alpha", 3_000_000, channel="b3r")
     replies = [reply(r, root, EMOJI) for _ in range(40)]
     pages = thread_pages(r, "alpha", root)
-    bounded(r, pages, "the thread read of a root of 3 MiB")
+    bounded(r, pages, "the thread read of S")
+    first = len(pages[0].body.get("replies") or [])
+    r.true(first < 40, f"the first page of S holds {first} replies")
     r.eq([x for p in pages for x in records(p)], [("reply", i) for i in replies],
          "the replies of the pages, in order, none twice")
 
@@ -289,7 +293,7 @@ def bound_4(r):
     r.eq(len(a.at("refs") or []), 100, "the targets of GET /refs with 100 IDs")
     r.expect(r.get("/refs?ids=" + ",".join([m] * 101)), 400, "usage", "GET /refs with 101 IDs")
     r.expect(r.get("/refs?ids=" + ",".join([m] * 100) + ","), 400, "usage", "GET /refs with 100 IDs and a comma")
-    # Past the line (R-VER-10, DEFAULT D-113): the bound holds at every contract version a request names.
+    # R-VER-10, DEFAULT D-113: the bound holds at every contract version a request names.
     r.expect(r.get("/refs?ids=" + ",".join([m] * 101), version="0.2.0"), 400, "usage",
              "GET /refs with 101 IDs, naming contract 0.2.0")
 
