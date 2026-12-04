@@ -231,6 +231,9 @@
             ]
           },
           "then": {
+            "required": [
+              "more"
+            ],
             "properties": {
               "more": {
                 "const": true
