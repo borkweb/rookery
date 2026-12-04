@@ -71,6 +71,9 @@ function checkSharedArgs(args) {
       if (finishReasonLong(args.reason)) usage(...SHARED_TEXT.reasonLong()); // the CLI's text
     }
   } else if (op === 'create') {
+    // The participation itself first (S's text), so a bad value is never reported as a bad max or completion.
+    const p = args.participation;
+    if (p !== undefined && p !== null && p !== 'single' && p !== 'shared') usage('participation is single or shared', 'pass participation "shared", or leave it out for a single task');
     if (args.participation === undefined || args.participation === null || args.participation === 'single') {
       // Ruling (w6): max, completion and blind without participation shared are usage, as on the CLI.
       const set = (v) => v !== undefined && v !== null && v !== false;
@@ -179,8 +182,9 @@ export function makeServer(env, getClientName) {
     }
     // The arguments first (R-MCP-10, R-PREC-1), then the route, before any local store opens (B5).
     repoArg(args.repo);
-    checkShapes(tool, args);
+    // R-MCP-10's missing-argument names come first, then the argument types, then the shared-task arguments.
     if (name === 'rookery_tasks') checkTaskArgs(args);
+    checkShapes(tool, args);
     if (name === 'rookery_tasks') checkSharedArgs(args);
     const routed = await routeTool(env, name, args, actor, serialize, release, outcomesOf);
     if (routed.result) return routed.result;
