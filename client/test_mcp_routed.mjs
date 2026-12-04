@@ -400,6 +400,36 @@ test('B10 R-MCP-5 a wrongly typed object or list argument is usage, locally and 
   } finally { await close(); }
 });
 
+test('B10 R-SHARE-2 max, completion or blind without participation shared is usage over MCP, as on the CLI; nothing is queued or sent', async () => {
+  const hint = 'add participation shared to create a shared task';
+  const base = { op: 'create', channel: 'q', text: 'x' };
+  const cases = [
+    ['max alone', { ...base, max: 2 }, 'max needs participation shared'],
+    ['max with participation null', { ...base, participation: null, max: 2 }, 'max needs participation shared'],
+    ['completion on a single task', { ...base, participation: 'single', completion: 'all' }, 'completion needs participation shared'],
+    ['blind alone', { ...base, blind: true }, 'blind needs participation shared'],
+    ['max and blind', { ...base, max: 3, blind: true }, 'max and blind need participation shared'],
+    ['all three on a single task', { ...base, participation: 'single', max: 2, completion: 'all', blind: true }, 'max, completion and blind need participation shared'],
+  ];
+  const local = await mcp(newRook(), cases.map(([, a]) => ['rookery_tasks', a]));
+  const { b, f, repo, close } = await routed();
+  try {
+    const out = (await mcp(b, cases.map(([, a]) => ['rookery_tasks', { ...a, repo }]))).out;
+    cases.forEach(([what, , message], i) => {
+      for (const [where, o] of [['local', local.out[i]], ['routed', out[i]]]) assert.strictEqual(o.text, `usage: ${message}\nhint: ${hint}`, `${what}, ${where}`);
+    });
+    assert.deepStrictEqual([opsIn(b), f.log], [[], []], 'nothing is queued and nothing is sent');
+    // blind: false counts as not set: a single task.
+    const [plain] = (await mcp(b, [['rookery_tasks', { ...base, text: 'blind false', blind: false, repo }]])).out;
+    assert.deepStrictEqual([plain.isError, plain.json?.state], [false, 'sent'], plain.text);
+    assert.deepStrictEqual(sentOps(f).map((o) => [o.op, o.body?.text, 'participation' in (o.body ?? {}), 'blind' in (o.body ?? {})]), [['task.create', 'blind false', false, false]], 'only the blind: false create is sent, as a single task');
+    // The CLI keeps its own text.
+    const cli = await rkAsync(b, ['tasks', 'create', 'q', 'x', '--max', '3', '--json'], tokenEnv(ALICE), { cwd: repo });
+    const e = JSON.parse(cli.err.trim().split('\n').pop());
+    assert.deepStrictEqual([cli.code, e.reason, e.message, e.hint], [2, 'usage', '--max needs --shared', 'add --shared to create a shared task']);
+  } finally { await close(); }
+});
+
 test('B11 R-LOCAL-C1 read-only mode refuses every write tool in every route form, with no request and no row', async () => {
   const { b, f, repo, close } = await routed();
   try {
@@ -617,7 +647,7 @@ test('B12 R-SHARE-16 R-SHARE-2 R-SHARE-8 routed join, finish and shared create s
       [['tasks', 'create', 'q', 'plain shared', '--shared'], { op: 'create', channel: 'q', text: 'plain shared', participation: 'shared', repo }],
       [['tasks', 'create', 'q', 'every field', '--shared', '--max', '3', '--completion', 'quorum:2', '--blind'],
         { op: 'create', channel: 'q', text: 'every field', participation: 'shared', max: 3, completion: 'quorum:2', blind: true, repo }],
-      [['tasks', 'create', 'q', 'single'], { op: 'create', channel: 'q', text: 'single', participation: 'single', max: 3, completion: 'all', blind: true, repo }],
+      [['tasks', 'create', 'q', 'single'], { op: 'create', channel: 'q', text: 'single', participation: 'single', blind: false, repo }],
       [['tasks', 'join', QID], { op: 'join', id: QID }],
       [['tasks', 'join', QID, '--lease', '2h'], { op: 'join', id: QID, lease: '2h' }],
       [['tasks', 'finish', QID, '--outcome', 'completed'], { op: 'finish', id: QID, outcome: 'completed' }],

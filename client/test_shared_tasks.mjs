@@ -278,7 +278,7 @@ test('W4 C11 R21 the local MCP server serves join and finish, names missing argu
     call(11, 'rookery_tasks', { op: 'finish', id, outcome: 'failed', reason: SMILE.repeat(1001) }),
     call(12, 'rookery_tasks', { op: 'create', id: 'k-shared', channel: 'q', text: 'shared', participation: 'shared', max: 2 }),
     call(13, 'rookery_tasks', { op: 'create', id: 'k-single', channel: 'q', text: 'single', participation: 'single', max: 0, completion: 'bogus', blind: 'x' }),
-    call(14, 'rookery_tasks', { op: 'create', id: 'k-plain', channel: 'q', text: 'plain', max: 500 }),
+    call(14, 'rookery_tasks', { op: 'create', id: 'k-plain', channel: 'q', text: 'plain', participation: 'single', blind: false }),
     call(15, 'rookery_tasks', { op: 'list' }),
   ];
   const s = await mcpSession(b, [INIT(), ...calls]);
@@ -297,18 +297,19 @@ test('W4 C11 R21 the local MCP server serves join and finish, names missing argu
     9: /^usage: completion takes any, all, owner or quorum:<n> with n from 1 to 100\nhint: leave completion out for any$/,
     10: /^usage: blind must be true or false/,
     11: /^usage: a finish reason is at most 1000 characters\nhint: shorten the reason$/,
+    13: /^usage: max, completion and blind need participation shared\nhint: add participation shared to create a shared task$/,
   };
   for (const [n, re] of Object.entries(expect)) {
     const x = reply(Number(n));
     assert.equal(x?.result?.isError, true, `call ${n}: ${JSON.stringify(x)}`);
     assert.match(text(x), re, `call ${n}`);
   }
-  for (const n of [12, 13, 14]) assert.equal(reply(n)?.result?.isError, false, `call ${n}: ${JSON.stringify(reply(n))}`);
+  for (const n of [12, 14]) assert.equal(reply(n)?.result?.isError, false, `call ${n}: ${JSON.stringify(reply(n))}`);
   const shared = toolJson(reply(12));
   assert.deepEqual([shared.task.participation, shared.task.max], ['shared', 2]);
-  const made = toolJson(reply(13)).task;
+  const made = toolJson(reply(14)).task;
   for (const k of ['participation', 'max', 'completion', 'blind', 'participants']) assert.ok(!(k in made), `a single create has no ${k}`);
-  assert.deepEqual(toolJson(reply(15)).tasks.map((t) => t.message.text).sort(), ['plain', 'shared', 'single']);
+  assert.deepEqual(toolJson(reply(15)).tasks.map((t) => t.message.text).sort(), ['plain', 'shared']);
 
   // bob joins with a key: a replay keeps the token while the participation is live, and gives token null after a release.
   const tid = shared.message.id;
