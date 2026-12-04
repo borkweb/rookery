@@ -182,7 +182,7 @@
       }
     },
     "taskList": {
-      "description": "A task-list page (R-TASK-7): entries in insertion order. next is present, and more is true, exactly when more tasks follow, whether the page ended at limit or at 4 MiB (R-BOUND-1, R-BOUND-2). The body is at most 4 MiB unless its one entry alone is larger.",
+      "description": "A task-list page (R-TASK-7): entries in insertion order. On the server profile, next is present exactly when more is true, whether the page ended at limit or at 4 MiB (R-BOUND-1, R-BOUND-2); the local profile sends more: true with no next when it stops at 500 tasks (profiles/local.md). The body is at most 4 MiB unless its one entry alone is larger.",
       "type": "object",
       "required": [
         "tasks",
@@ -226,25 +226,15 @@
       "allOf": [
         {
           "if": {
-            "properties": {
-              "more": {
-                "const": true
-              }
-            },
-            "required": [
-              "more"
-            ]
-          },
-          "then": {
             "required": [
               "next"
             ]
           },
-          "else": {
-            "not": {
-              "required": [
-                "next"
-              ]
+          "then": {
+            "properties": {
+              "more": {
+                "const": true
+              }
             }
           }
         }

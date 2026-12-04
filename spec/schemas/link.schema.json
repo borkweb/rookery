@@ -150,12 +150,11 @@
       }
     },
     "list": {
-      "description": "The links from a thread root, in the order they were made (R-BOUND-5). next is present, and more is true, exactly when more links follow. The body is at most 4 MiB unless its one link alone is larger (R-BOUND-1).",
+      "description": "The links from a thread root, in the order they were made (R-BOUND-5). On the server profile, more is always present and next is present exactly when more is true; the local profile sends neither (profiles/local.md). A body is at most 4 MiB unless its one link alone is larger (R-BOUND-1).",
       "type": "object",
       "required": [
         "links",
-        "cursor",
-        "more"
+        "cursor"
       ],
       "properties": {
         "links": {
@@ -168,7 +167,7 @@
           "$ref": "ids.schema.json#/$defs/cursor"
         },
         "more": {
-          "description": "true exactly when next is present.",
+          "description": "true when more links follow. Always present on the server profile; absent on the local profile.",
           "type": "boolean"
         },
         "next": {
@@ -179,25 +178,18 @@
       "allOf": [
         {
           "if": {
-            "properties": {
-              "more": {
-                "const": true
-              }
-            },
-            "required": [
-              "more"
-            ]
-          },
-          "then": {
             "required": [
               "next"
             ]
           },
-          "else": {
-            "not": {
-              "required": [
-                "next"
-              ]
+          "then": {
+            "required": [
+              "more"
+            ],
+            "properties": {
+              "more": {
+                "const": true
+              }
             }
           }
         }
