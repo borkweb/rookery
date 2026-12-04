@@ -9,6 +9,7 @@ import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync,
 import { join } from 'node:path';
 import { errorBody, HANG, taskView } from './fakeserver.mjs';
 import { MIN, T0, WEB, at, box, boardOf, cli, copyIds, copyPath, copyRows, isPath, msg, overCap, pulledOf, qid, serverItem } from './test_pull_kit.mjs';
+import { ALICE, rkAsync, tokenEnv } from './testkit.mjs';
 
 const HOUR = 60 * MIN;
 const isSnap = (e) => isPath(e, /^\/boards\/[^/]+\/snapshot$/);
@@ -139,12 +140,23 @@ const INVALID = [
   ['replies that are not an array', (root) => ({ message: msg('t0', { id: root }), replies: {}, links: [], task: null })],
   ['links that are not an array', (root) => ({ message: msg('t0', { id: root }), replies: [], links: 'none', task: null })],
   ['a task that is neither an object nor null', (root) => ({ message: msg('t0', { id: root }), replies: [], links: [], task: 5 })],
+  ['no replies or links', (root) => ({ message: msg('t0', { id: root }), task: null })],
+  ['no replies', (root) => ({ message: msg('t0', { id: root }), links: [], task: null })],
+  ['no links', (root) => ({ message: msg('t0', { id: root }), replies: [], task: null })],
 ];
 
 // An object that is not a thread view of `root`: its replies are not an array.
 const BAD = (root) => ({ message: msg('t', { id: root }), replies: {}, links: [], task: null });
 
-async function invalidReads(cases) {
+// After a sync, the commands that render the copy still work: read (human and JSON), brief and inbox exit 0.
+async function rendersOk(b, r, root, what) {
+  for (const args of [['read', qid(root)], ['read', qid(root), '--json'], ['read', 'c'], ['brief'], ['inbox'], ['inbox', '--json']]) {
+    const x = await rkAsync(b, args, tokenEnv(ALICE), { cwd: r });
+    assert.strictEqual(x.code, 0, `${what}: ${args.join(' ')} exits 0: ${x.err}`);
+  }
+}
+
+async function invalidReads(cases, { renders = false } = {}) {
   for (const [what, body] of cases) {
     const { b, f, r } = await box();
     try {
@@ -164,6 +176,7 @@ async function invalidReads(cases) {
       assert.deepStrictEqual(keptOf(b, root), kept, `${what}: the stored task view and replies stay`);
       const shown = await cli(b, ['read', qid(root)]);
       assert.deepStrictEqual([shown.result?.message?.id, shown.result?.task?.state], [root, 'ready'], `${what}: read shows the stored thread: ${shown.out}`);
+      if (renders) await rendersOk(b, r, root, what);
       // The next sync reads it no more, and still says why.
       f.clear();
       assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['ok', 'thread_invalid'], what);
@@ -175,6 +188,82 @@ async function invalidReads(cases) {
 test('W5 A2 R-SYNC-C1 an invalid thread read keeps the stored thread and sets the root aside as invalid', () => invalidReads(INVALID));
 
 test('W5 A2 R-SYNC-C1 a 200 thread read whose body is not an object is invalid too', () => invalidReads(NOT_OBJECT));
+
+// A2 (follow-ups): a message whose field has the wrong type is not a message, at the root or in a reply.
+const TYPED = [['text', 1], ['channel', 1], ['by', {}], ['createdAt', 5], ['re', 5], ['replyTo', 5], ['revision', 1.5], ['revision', '1'],
+  ['labels', { a: 1 }], ['labels', 'a=b'], ['reactions', { '+1': 'bob' }], ['reactions', { '+1': [1] }], ['attachments', [1]], ['attachments', {}],
+  ['blocks', ['x']], ['blocks', 'x']];
+const BAD_ROOTS = TYPED.map(([k, v]) => [`a root whose ${k} is ${JSON.stringify(v)}`, (root) => ({ message: msg('t0', { id: root, [k]: v }), replies: [], links: [], task: null })]);
+const BAD_REPLIES = TYPED.filter(([k]) => k !== 're').map(([k, v]) => [`a reply whose ${k} is ${JSON.stringify(v)}`,
+  (root) => ({ message: msg('t0', { id: root }), replies: [msg('fine', { re: root }), msg('r', { re: root, [k]: v })], links: [], task: null })]);
+
+test('W5 A2 R-SYNC-C1 a thread read whose root has a field of the wrong type is invalid, and the copy still renders', () => invalidReads(BAD_ROOTS, { renders: true }));
+
+test('W5 A2 R-SYNC-C1 a thread read with one reply of the wrong field type is invalid as a whole, and the copy still renders', () => invalidReads(BAD_REPLIES, { renders: true }));
+
+// A message that leaves out fields, carries null where the schema allows it, or has a key this client does not know.
+const LOOSE = (root) => {
+  const bare = { id: root, channel: 'c', text: 't0', by: 'bob', createdAt: new Date().toISOString() };
+  const reply = msg('a loose reply', { re: root, replyTo: null, future: { x: 1 } });
+  for (const k of ['reactions', 'attachments', 'blocks', 'labels', 'revision', 'from', 'noSync']) delete reply[k];
+  return { message: { ...bare, re: null, newer: 'kept out' }, replies: [reply], links: [], task: null };
+};
+
+test('W5 A2 R-SYNC-C1 a message with fields left out, nulls or an unknown key is still valid, on a thread read, an event and a snapshot', async () => {
+  const { b, f, r } = await box();
+  try {
+    const [root] = await dirtyRoots(b, f, r, 1);
+    f.answer = (e) => (threadOf(e) === root ? { status: 200, body: LOOSE(root) } : null);
+    const s = await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(reasonOf(s), ['ok', null], `${s.out} ${s.err}`);
+    assert.deepStrictEqual(aside(b), []);
+    const shown = await cli(b, ['read', qid(root)]);
+    assert.deepStrictEqual([shown.result?.message?.text, (shown.result?.replies ?? []).map((x) => x.text)], ['t0', ['a loose reply']], shown.out);
+    await rendersOk(b, r, root, 'loose');
+    // The same shapes in an event and in a snapshot.
+    f.answer = null;
+    const ev = f.post(WEB, { text: 'by event' });
+    for (const k of ['reactions', 'attachments', 'blocks', 'from', 'noSync']) delete ev[k];
+    ev.future = 1;
+    f.emit(WEB, 'message.edited', { id: ev.id });
+    await cli(b, ['sync'], {}, r);
+    assert.ok(copyIds(b).includes(ev.id), 'the event applies');
+    f.expireNext = WEB;
+    assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['reread', null]);
+    assert.ok(copyIds(b).includes(ev.id), 'the snapshot applies it');
+    await rendersOk(b, r, ev.id, 'loose by snapshot');
+  } finally { await f.close(); }
+});
+
+test('W5 A2 R-SYNC-C1 an event or snapshot message of the wrong field type is skipped, and the other messages apply', async () => {
+  const { b, f, r } = await box();
+  try {
+    const cases = [['text', 1], ['labels', { a: 1 }], ['revision', '2'], ['reactions', { x: 'y' }], ['blocks', [null]]];
+    const olds = cases.map(([k]) => f.post(WEB, { text: `old ${k}` }));
+    const good = f.post(WEB, { text: 'good' });
+    await cli(b, ['sync'], {}, r);
+    const stored = (id) => copyRows(b, 'SELECT json FROM messages WHERE board = ? AND id = ?', [WEB, id]).map((x) => JSON.parse(x.json));
+    const before = olds.map((m) => stored(m.id));
+    // An edit event with a bad field is skipped; a good edit in the same page applies.
+    cases.forEach(([k, v], i) => { olds[i][k] = v; f.emit(WEB, 'message.edited', { id: olds[i].id }); });
+    good.text = 'good, edited';
+    f.emit(WEB, 'message.edited', { id: good.id });
+    const fresh = f.post(WEB, { text: 1 });
+    const after = f.post(WEB, { text: 'after' });
+    const s = await cli(b, ['sync'], {}, r);
+    assert.strictEqual(boardOf(s)?.status, 'ok', `${s.out} ${s.err}`);
+    assert.deepStrictEqual(olds.map((m) => stored(m.id)), before, 'each stored message keeps its last good record');
+    assert.deepStrictEqual([stored(good.id)[0]?.text, stored(fresh.id), stored(after.id)[0]?.text], ['good, edited', [], 'after'], 'the bad new post is skipped, the rest apply');
+    await rendersOk(b, r, good.id, 'events');
+    // A snapshot of the same model skips the bad messages and keeps the rest.
+    f.expireNext = WEB;
+    assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['reread', null]);
+    const ids = copyIds(b);
+    assert.deepStrictEqual([...olds, fresh].filter((m) => ids.includes(m.id)).map((m) => m.text), [], 'no bad message is copied');
+    assert.ok(ids.includes(good.id) && ids.includes(after.id), 'the good messages are copied');
+    await rendersOk(b, r, good.id, 'snapshot');
+  } finally { await f.close(); }
+});
 
 test('W5 A2 R-SYNC-C1 thread_too_large comes before thread_invalid, a row takes the latest why, and a good read ends each', async () => {
   const { b, f, r } = await box();
