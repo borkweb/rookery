@@ -5,7 +5,7 @@
 // (G36), a pull success that ends the back-off, the 24-hour meta refresh (G3), and follow's state.db (G24).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeSync, existsSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorBody, HANG, taskView } from './fakeserver.mjs';
 import { MIN, T0, WEB, at, box, boardOf, cli, copyIds, copyPath, copyRows, isPath, msg, overCap, pulledOf, qid, serverItem } from './test_pull_kit.mjs';
@@ -97,6 +97,145 @@ test('W2-2 R2-1 R-ROUTE-C9 a set-aside root does not take a thread read from the
   } finally { await f.close(); }
 });
 
+// A8: the set-aside rows (A1, A2). [root, why] for each row of the board.
+const aside = (b) => (copyRows(b, 'SELECT root, why FROM oversized WHERE board = ? ORDER BY root', [WEB]) ?? []).map((x) => [x.root, x.why]);
+const reasonOf = (s) => [boardOf(s)?.status, boardOf(s)?.reason];
+// The parts of a root's copy that a thread read writes: its task view and its replies.
+const keptOf = (b, root) => ({
+  task: copyRows(b, 'SELECT json FROM tasks WHERE board = ? AND id = ?', [WEB, root]),
+  replies: copyRows(b, 'SELECT id, json FROM messages WHERE board = ? AND root = ? AND id != ? ORDER BY id', [WEB, root, root]),
+});
+
+test('W5 A1 R-SYNC-C1 every sync reports thread_too_large while a root stays set aside', async () => {
+  const { b, f, r } = await box();
+  try {
+    const [big, other] = await dirtyRoots(b, f, r, 2);
+    const pad = overCap();
+    f.answer = (e) => (threadOf(e) === big ? { status: 200, body: { pad } } : null);
+    assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['ok', 'thread_too_large']);
+    for (const n of [1, 2]) {
+      f.clear();
+      const s = await cli(b, ['sync'], {}, r);
+      assert.deepStrictEqual(reasonOf(s), ['ok', 'thread_too_large'], `sync ${n} after it, with no new event: ${s.out}`);
+      assert.deepStrictEqual(f.threadReads(WEB), [], 'and no thread read');
+    }
+    // A good read of the root ends it.
+    f.answer = null;
+    f.setTask(WEB, big, taskView('claimed'), 'task.claimed');
+    const s = await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(reasonOf(s), ['ok', null], s.out);
+    assert.deepStrictEqual(aside(b), []);
+    assert.strictEqual((await cli(b, ['read', qid(other)])).result?.task?.state, 'ready');
+  } finally { await f.close(); }
+});
+
+// A2: a 200 thread read whose body is not a thread view of the root.
+const NOT_OBJECT = [['a body that is not JSON', () => 'not a thread'], ['an array', () => []], ['null', () => null]];
+const INVALID = [
+  ['no message', () => ({ replies: [], links: [], task: null })],
+  ['a message that is not an object', (root) => ({ message: root, replies: [], links: [], task: null })],
+  ['a message whose id is not a message id', () => ({ message: msg('t0', { id: 'not-an-id' }), replies: [], links: [], task: null })],
+  ['the message of another root', () => ({ message: msg('another'), replies: [], links: [], task: null })],
+  ['replies that are not an array', (root) => ({ message: msg('t0', { id: root }), replies: {}, links: [], task: null })],
+  ['links that are not an array', (root) => ({ message: msg('t0', { id: root }), replies: [], links: 'none', task: null })],
+  ['a task that is neither an object nor null', (root) => ({ message: msg('t0', { id: root }), replies: [], links: [], task: 5 })],
+];
+
+// An object that is not a thread view of `root`: its replies are not an array.
+const BAD = (root) => ({ message: msg('t', { id: root }), replies: {}, links: [], task: null });
+
+async function invalidReads(cases) {
+  for (const [what, body] of cases) {
+    const { b, f, r } = await box();
+    try {
+      const [root] = await dirtyRoots(b, f, r, 1);
+      f.post(WEB, { text: 'a reply', re: root });
+      await cli(b, ['sync'], {}, r); // a good read stores the task view (ready) and the reply
+      const kept = keptOf(b, root);
+      assert.strictEqual(kept.replies.length, 1, `${what}: the reply is stored`);
+      f.setTask(WEB, root, taskView('claimed'), 'task.claimed');
+      f.answer = (e) => (threadOf(e) === root ? { status: 200, body: body(root) } : null);
+      f.clear();
+      const s = await cli(b, ['sync'], {}, r);
+      assert.deepStrictEqual(reasonOf(s), ['ok', 'thread_invalid'], `${what}: ${s.out} ${s.err}`);
+      assert.deepStrictEqual(f.threadReads(WEB).map(threadOf), [root], `${what}: one read`);
+      assert.deepStrictEqual(aside(b), [[root, 'invalid']], what);
+      assert.deepStrictEqual(copyRows(b, 'SELECT root FROM dirty WHERE board = ?', [WEB]), [], `${what}: out of dirty`);
+      assert.deepStrictEqual(keptOf(b, root), kept, `${what}: the stored task view and replies stay`);
+      const shown = await cli(b, ['read', qid(root)]);
+      assert.deepStrictEqual([shown.result?.message?.id, shown.result?.task?.state], [root, 'ready'], `${what}: read shows the stored thread: ${shown.out}`);
+      // The next sync reads it no more, and still says why.
+      f.clear();
+      assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['ok', 'thread_invalid'], what);
+      assert.deepStrictEqual(f.threadReads(WEB), [], `${what}: no read until a new event`);
+    } finally { await f.close(); }
+  }
+}
+
+test('W5 A2 R-SYNC-C1 an invalid thread read keeps the stored thread and sets the root aside as invalid', () => invalidReads(INVALID));
+
+test('W5 A2 R-SYNC-C1 a 200 thread read whose body is not an object is invalid too', () => invalidReads(NOT_OBJECT));
+
+test('W5 A2 R-SYNC-C1 thread_too_large comes before thread_invalid, a row takes the latest why, and a good read ends each', async () => {
+  const { b, f, r } = await box();
+  try {
+    const [big, bad] = await dirtyRoots(b, f, r, 2).then((x) => [...x].sort());
+    const pad = overCap();
+    f.answer = (e) => (threadOf(e) === big ? { status: 200, body: { pad } } : threadOf(e) === bad ? { status: 200, body: BAD(bad) } : null);
+    assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['ok', 'thread_too_large']);
+    assert.deepStrictEqual(aside(b), [[big, 'too_large'], [bad, 'invalid']]);
+    // The large root is read once more and is now invalid: its row takes the new why.
+    f.answer = (e) => (threadOf(e) === big || threadOf(e) === bad ? { status: 200, body: BAD(threadOf(e)) } : null);
+    f.setTask(WEB, big, taskView('claimed'), 'task.claimed');
+    assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['ok', 'thread_invalid']);
+    assert.deepStrictEqual(aside(b), [[big, 'invalid'], [bad, 'invalid']]);
+    f.answer = (e) => (threadOf(e) === bad ? { status: 200, body: BAD(bad) } : null);
+    f.setTask(WEB, big, taskView('ready'), 'task.released');
+    assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['ok', 'thread_invalid'], 'one invalid root is left');
+    assert.deepStrictEqual(aside(b), [[bad, 'invalid']]);
+    f.answer = null;
+    f.setTask(WEB, bad, taskView('claimed'), 'task.claimed');
+    assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['ok', null]);
+    assert.deepStrictEqual(aside(b), []);
+  } finally { await f.close(); }
+});
+
+test('W5 A2 R-SYNC-C1 a snapshot clears the set-aside rows of its board', async () => {
+  const { b, f, r } = await box();
+  try {
+    const [root] = await dirtyRoots(b, f, r, 1);
+    f.answer = (e) => (threadOf(e) === root ? { status: 200, body: BAD(root) } : null);
+    await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(aside(b), [[root, 'invalid']]);
+    f.answer = null;
+    f.expireNext = WEB;
+    const s = await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(reasonOf(s), ['reread', null], s.out);
+    assert.deepStrictEqual(aside(b), []);
+  } finally { await f.close(); }
+});
+
+test('W5 A2 R-SYNC-C1 a write open adds the why column to an older copy.db; a read open does not', async () => {
+  const { b, f, r } = await box();
+  try {
+    const [root] = await dirtyRoots(b, f, r, 1);
+    const pad = overCap();
+    f.answer = (e) => (threadOf(e) === root ? { status: 200, body: { pad } } : null);
+    await cli(b, ['sync'], {}, r);
+    // The copy.db of an older client: oversized without why.
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const db = new DatabaseSync(copyPath(b));
+    try { db.exec('ALTER TABLE oversized DROP COLUMN why'); } finally { db.close(); }
+    const hasWhy = () => copyRows(b, 'PRAGMA table_info(oversized)').some((c) => c.name === 'why');
+    assert.strictEqual(hasWhy(), false);
+    assert.strictEqual((await cli(b, ['read', qid(root)])).result?.message?.id, root, 'a read works on the older copy');
+    assert.strictEqual(hasWhy(), false, 'a read open does not migrate');
+    const s = await cli(b, ['sync'], {}, r);
+    assert.deepStrictEqual(reasonOf(s), ['ok', 'thread_too_large'], `${s.out} ${s.err}`);
+    assert.deepStrictEqual(aside(b), [[root, 'too_large']], 'the old row becomes too_large');
+  } finally { await f.close(); }
+});
+
 test('W2-2 I5 R-SYNC-C1 a copy.db from a newer rookery does not hide the send', async () => {
   const { b, f, r } = await box();
   try {
@@ -164,6 +303,58 @@ test('W2-2 R2-N3 R-SYNC-C1 a copy.db write lock taken during the pull: the busy 
     assert.strictEqual(skipLines(s, 'store_busy').length, 1, `one stderr line names store_busy: ${s.err}`);
   } finally {
     try { holder?.exec('ROLLBACK'); } finally { holder?.close(); }
+    await f.close();
+  }
+});
+
+// A9: the seam ROOKERY_TEST_FAIL_AT=sqlite:<n> throws a node:sqlite error with result code <n> inside the events-page
+// transaction. The low byte is the primary code, so 261 (an extended busy code) is store_busy too; a code outside the
+// map is internal.
+test('W5 A9 R2-N3 R-SYNC-C1 each SQLite result code of a failed pull names its cause on stderr', async () => {
+  const cases = [[5, 'store_busy'], [11, 'store_corrupt'], [13, 'disk_full'], [26, 'store_corrupt'], [261, 'store_busy'], [1, 'internal']];
+  for (const [n, why] of cases) {
+    const { b, f, r } = await box();
+    try {
+      f.post(WEB, { text: 'one' });
+      await cli(b, ['sync'], at(T0), r);
+      f.post(WEB, { text: 'two' }); // one events page to apply
+      const s = await cli(b, ['sync'], { ...at(T0 + MIN), ROOKERY_TEST_FAIL_AT: `sqlite:${n}` }, r);
+      assert.deepStrictEqual([pulledOf(s), s.code], [{ boards: [], inbox: 'unreadable' }, 1], `${n}: ${s.out} ${s.err}`);
+      assert.strictEqual(skipLines(s, why).length, 1, `${n}: one stderr line names ${why}: ${s.err}`);
+    } finally { await f.close(); }
+  }
+});
+
+test('W5 A9 R2-N3 R-SYNC-C1 a copy.db that is not a database is store_corrupt', async () => {
+  const { b, f, r } = await box();
+  try {
+    f.post(WEB, { text: 'one' });
+    await cli(b, ['sync'], at(T0), r);
+    writeFileSync(copyPath(b), Buffer.alloc(8192, 0x41));
+    const s = await cli(b, ['sync'], at(T0 + MIN), r);
+    assert.deepStrictEqual([pulledOf(s), s.code], [{ boards: [], inbox: 'unreadable' }, 1], `${s.out} ${s.err}`);
+    assert.strictEqual(skipLines(s, 'store_corrupt').length, 1, `one stderr line names store_corrupt: ${s.err}`);
+  } finally { await f.close(); }
+});
+
+test('W5 A9 R2-N3 R-SYNC-C1 a copy.db that another process holds when the pull opens it is store_busy', async () => {
+  const { b, f, r } = await box();
+  let holder = null;
+  try {
+    f.post(WEB, { text: 'one' });
+    await cli(b, ['sync'], at(T0), r);
+    // An exclusive lock (locking_mode EXCLUSIVE, then a write) keeps every other connection out, even from a read.
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    holder = new DatabaseSync(copyPath(b));
+    holder.exec('PRAGMA locking_mode=EXCLUSIVE');
+    holder.exec('BEGIN EXCLUSIVE');
+    holder.exec('DELETE FROM staging');
+    holder.exec('COMMIT');
+    const s = await cli(b, ['sync'], at(T0 + MIN), r);
+    assert.deepStrictEqual([pulledOf(s), s.code], [{ boards: [], inbox: 'unreadable' }, 1], `${s.out} ${s.err}`);
+    assert.strictEqual(skipLines(s, 'store_busy').length, 1, `one stderr line names store_busy: ${s.err}`);
+  } finally {
+    holder?.close();
     await f.close();
   }
 });
