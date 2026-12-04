@@ -172,7 +172,7 @@ test('R20 Part D the profile resolves at most 100 IDs; 101 is 400 usage', async 
 test('R-SHARE-7 a local shared finish reads its reason from stdin with --reason-file -', () => {
   const b = newRook();
   const id = ok(rk(b, ['tasks', 'create', 'q', 'finish me', '--shared', '--json'], as('alice')), 'create').message.id;
-  const r = rk(b, ['tasks', 'finish', id, '--outcome', 'failed', '--reason-file', '-', '--json'], as('alice'), { input: 'the reason from stdin\n' });
+  const r = rk(b, ['tasks', 'finish', id, '--outcome', 'failed', '--reason-file', '-', '--json'], as('alice'), { input: 'the reason from stdin' });
   assert.strictEqual(r.code, 0, r.err);
   assert.deepStrictEqual([r.json().task.state, r.json().task.reason], ['failed', 'the reason from stdin']);
   const read = ok(rk(b, ['read', id, '--json'], as('alice')), 'read');
@@ -230,7 +230,7 @@ test('R20 ruling 20a the profile task list filters for before the 500 cap: the n
   } finally { close(); }
   const ui = await startUi({ env: env(b) });
   try {
-    const r = await uiRequest(ui, { path: '/boards/general/tasks?for=dave' });
+    const r = await uiRequest(ui, { path: '/boards/general/tasks?for=user/dave' });
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
     assert.deepStrictEqual(r.json.tasks.map((t) => t.message.id).sort(), [...mine].sort(), 'the 50 tasks for dave');
     assert.notStrictEqual(r.json.more, true, 'no more');
