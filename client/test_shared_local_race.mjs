@@ -93,7 +93,9 @@ function v1Board(b) {
   const file = join(b.rk, 'general.db');
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(file);
-  try { db.exec(readFileSync(join(HERE, 'fixtures', 'board-v1.sql'), 'utf8')); db.exec('PRAGMA journal_mode=WAL'); } finally { db.close(); }
+  // SQLite makes sqlite_sequence itself for an AUTOINCREMENT table; a newer SQLite refuses to create it by hand.
+  const sql = readFileSync(join(HERE, 'fixtures', 'board-v1.sql'), 'utf8').split('\n').filter((l) => !/^CREATE TABLE (IF NOT EXISTS )?"?sqlite_/i.test(l)).join('\n');
+  try { db.exec(sql); db.exec('PRAGMA journal_mode=WAL'); } finally { db.close(); }
   chmodSync(file, 0o600);
   return file;
 }
