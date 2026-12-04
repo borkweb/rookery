@@ -276,7 +276,9 @@ async function runWatcher(base, w, { once, fromStart, endCursor, warn, stop, hel
     const rows = ctx.store.all('SELECT * FROM events WHERE cursor > ? ORDER BY cursor LIMIT 100', cursor);
     for (const r of rows) {
       if (once && Number(r.cursor) > endCursor) return;
-      const e = eventOf(r);
+      // As the watcher's own profile reads it: a reply of a blind result that watcher:<id> does not see is a stub with
+      // no message, which no watcher matches, so no exec child gets its text or labels (R-SHARE-15, ruling R2).
+      const e = eventOf(r, ctx);
       if (matches(ctx, w, e)) {
         if (!held()) return; // another watch took the lease between renewals: it delivers this event, not us
         const labels = messageOf(ctx, messageRow(ctx.store, e.message.id)).labels;

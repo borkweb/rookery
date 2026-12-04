@@ -11,10 +11,12 @@ import { EventLog } from './eventlog.mjs';
 import { stored } from './files.mjs';
 import { inboxOf, resolveItem } from './inbox.mjs';
 import { createMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
+import { nextLapse } from './events.mjs';
 import { iso, makeCtx, messageOf, messageRow, sweepExpired, taskRow, taskView } from './model.mjs';
 import { callerItem } from './proof.mjs';
 import { createReplays, MAX_REPLAYS, REPLAY_MS } from './replays.mjs';
 import { BUILTIN, checkBlockData } from './schemas.mjs';
+import { hiddenFor, stateAt } from './shared.mjs';
 import { openStore, rookeryHome } from './store.mjs';
 import { cancelTask, completeTask, listTasks, releaseTask } from './tasks.mjs';
 import { BOARD_RE, checkChannel, checkIdemKey, checkLabelKey, checkLabels, checkLabelValue, checkProfile, checkText, jparse, MAX_ATTACHMENTS, PROFILE_RE } from './util.mjs';
@@ -25,6 +27,8 @@ export const CONTRACT = '0.4.0';
 // R-VER-14: the minimum stays 0.3.0, so an open web UI page at 0.3.0 keeps working (0.4.0 only adds).
 export const RANGE = { minimum: '0.3.0', current: CONTRACT };
 export const MAX_PAGE = 500;
+// The most references that one GET /refs takes, as a server's (ruling R20).
+const MAX_REFS = 100;
 export const MAX_WAIT_MS = 30_000;
 const POLL_MS = 250;
 const STATES = ['waiting', 'ready', 'claimed', 'blocked', 'completed', 'failed', 'canceled'];
@@ -68,11 +72,15 @@ export function mapMessage(m) {
   return { ...m, by: actorOf(m.by), reactions: Object.fromEntries(Object.entries(m.reactions ?? {}).map(([k, v]) => [k, v.map(actorOf)])) };
 }
 
+// A shared task's participants and results name their actors too (ruling R23).
 export function mapTask(board, t) {
-  return {
+  const out = {
     ...t, owner: actorOf(t.owner), for: t.for === null ? null : actorOf(t.for), needs: t.needs.map((n) => qid(board, n)),
     claim: t.claim ? { ...t.claim, by: actorOf(t.claim.by) } : null,
   };
+  if (Array.isArray(t.participants)) out.participants = t.participants.map((p) => ({ ...p, by: actorOf(p.by) }));
+  if (Array.isArray(t.results)) out.results = t.results.map((x) => ({ ...x, by: actorOf(x.by) }));
+  return out;
 }
 
 function mapPayload(board, type, p) {
@@ -202,12 +210,28 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
 
   const ctxOf = (store, profile = 'user') => makeCtx({ store, env, actor: profile, step: 'Rookery-Agent header', explicit: false, surface: 'ui' });
 
-  // A stored file named by a request (R-FILE-4). Every stored file is the person's own; an unknown one is proof_missing_file.
-  function fileAttachment(id, name, type) {
+  // R-SHARE-15 (7), ruling R18: a stored file that only replies hidden from `reader` use is hidden from it. A file with
+  // no use at all (uploaded, not yet attached) is not, and the uses on every board count, as the file store is shared.
+  function fileHiddenSync(sha, reader) {
+    if (reader === 'user') return false;
+    const like = `%${sha}%`;
+    let used = false;
+    for (const store of stores.values()) {
+      for (const row of store.all('SELECT id, re FROM messages WHERE attachments LIKE ? OR blocks LIKE ?', like, like)) {
+        if (!row.re || !hiddenFor(store, row.id, reader)) return false;
+        used = true;
+      }
+    }
+    return used;
+  }
+
+  // A stored file named by a request (R-FILE-4). Every stored file is the person's own; an unknown one is proof_missing_file,
+  // and so is one that only replies hidden from the acting profile use (ruling R18).
+  function fileAttachment(id, name, type, reader = 'user') {
     const path = typeof id === 'string' && FILE_ID_RE.test(id) ? stored(home, id) : null;
     let st = null;
     try { st = path ? statSync(path) : null; } catch { /* not held */ }
-    if (!st?.isFile()) fail('proof_missing_file', `no stored file ${JSON.stringify(String(id).slice(0, 80))}`, 'attach a file that rookery already holds');
+    if (!st?.isFile() || fileHiddenSync(id.slice(5), reader)) fail('proof_missing_file', `no stored file ${JSON.stringify(String(id).slice(0, 80))}`, 'attach a file that rookery already holds');
     return { id, name: name ?? 'file', type: type ?? 'application/octet-stream', size: st.size, sha256: id.slice(5) };
   }
 
@@ -222,7 +246,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     if (out.length > MAX_ATTACHMENTS) usage(`at most ${MAX_ATTACHMENTS} attachments`);
     return out;
   }
-  const attachmentsOf = (shapes) => shapes.map((a) => fileAttachment(a.id, a.name, a.type));
+  const attachmentsOf = (shapes, reader) => shapes.map((a) => fileAttachment(a.id, a.name, a.type, reader));
 
   // Proof items over the web UI: a file item names a stored file (fileId) instead of a path, and a command item may name its
   // output (outputFileId). The shape is checked first; the files are looked up after the claim check (R-PREC-2).
@@ -249,12 +273,12 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
   }
 
   // The proof items and the message's attachments: the request's own attachments first, then each proof file not yet held.
-  function proofItems(shapes, attachmentShapesList) {
+  function proofItems(shapes, attachmentShapesList, reader) {
     const attachments = [];
     const add = (id, name, type) => {
       const held = attachments.find((a) => a.id === id);
       if (held) return held;
-      const a = fileAttachment(id, name, type);
+      const a = fileAttachment(id, name, type, reader);
       attachments.push(a);
       return a;
     };
@@ -314,14 +338,22 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     return row;
   }
 
-  function eventOf(board, row, position) {
+  // An event as `reader` sees it: every event of a reply hidden from that profile carries the reply's stub in place of
+  // its message, and an empty payload (R-SHARE-15 (4), ruling R2).
+  function eventOf(board, row, position, reader = 'user') {
     const e = { cursor: log.token(position), type: row.type, createdAt: row.created_at, board, actor: actorOf(row.actor ?? 'user'), payload: mapPayload(board, row.type, jparse(row.payload, {})) };
-    if (row.message) e.message = mapMessage(jparse(row.message, null));
+    if (isHiddenEvent(board, row, reader)) {
+      e.payload = {};
+      e.stub = { ref: qid(board, row.message_id), board, id: row.message_id, status: 'message', stub: true };
+    } else if (row.message) e.message = mapMessage(jparse(row.message, null));
     return e;
   }
+  const isHiddenEvent = (board, row, reader) => !!(row.message_id && row.re && row.message_id !== row.re && stores.has(board) && hiddenFor(storeOf(board), row.message_id, reader));
 
   // Link targets (R-LINK-2, R-LINK-3). Every board is the person's own, so a target is never a stub here.
   function targetOf(board, ctx, row) {
+    // R-SHARE-15 (5): a reply hidden from the acting profile is a stub with status message, as its events show it.
+    if (row.re && hiddenFor(ctx.store, row.id, ctx.actor)) return { ref: qid(board, row.id), board, id: row.id, status: 'message', stub: true };
     const m = messageOf(ctx, row);
     const t = row.re ? null : taskRow(ctx.store, row.id);
     const view = t ? taskView(ctx, t) : null;
@@ -354,7 +386,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     listBoards: async () => { await openBoards(); return { server: SERVER_NAME, boards: boardNames().filter((n) => stores.has(n)).map(boardView) }; },
     getBoard: (r) => boardView(r.board),
 
-    listChannels: (r) => listChannels(ctxOf(r.store)),
+    listChannels: (r) => listChannels(ctxOf(r.store, r.profile)),
 
     readChannel: (r) => {
       const { q } = r;
@@ -367,7 +399,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const before = q.get('before');
       if (before !== null && !MSG_RE.test(before)) usage('before must be a message id');
       const cursor = log.head();
-      const ctx = ctxOf(r.store);
+      const ctx = ctxOf(r.store, r.profile);
       // readChannel matches one local profile exactly: an actor filter becomes its profile, and the person `user` no filter.
       const threads = by && by.person !== 'user' ? []
         : readChannel(ctx, channel, { by: by?.agent ?? undefined, labels, text: q.get('text') ?? undefined, limit, before: before ?? undefined }).threads;
@@ -376,7 +408,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
 
     readThread: (r) => {
       const cursor = log.head();
-      const ctx = ctxOf(r.store);
+      const ctx = ctxOf(r.store, r.profile);
       const row = needTarget(ctx, r.board, r.params.id);
       const t = readThread(ctx, row.id);
       const from = qid(r.board, row.re ?? row.id);
@@ -385,8 +417,8 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
 
     listLinks: (r) => {
       const cursor = log.head();
-      needTarget(ctxOf(r.store), r.board, r.params.id);
-      const from = qid(r.board, needTarget(ctxOf(r.store), r.board, r.params.id).id);
+      needTarget(ctxOf(r.store, r.profile), r.board, r.params.id);
+      const from = qid(r.board, needTarget(ctxOf(r.store, r.profile), r.board, r.params.id).id);
       return { links: links().map((x) => x.link).filter((l) => l.from === from), cursor };
     },
 
@@ -402,11 +434,12 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const before = q.get('before');
       if (before !== null && !MSG_RE.test(before)) usage('before must be a message id');
       const cursor = log.head();
-      const ctx = ctxOf(r.store);
+      const ctx = ctxOf(r.store, r.profile);
       const beforeSeq = before === null ? Infinity : needTarget(ctx, r.board, before).seq;
-      const all = listTasks(ctx, { channel, states, repo: repo ?? undefined }).tasks
-        .filter(({ message: m, task }) => (!forTest || actorMatches(forTest, task.for)) && messageRow(ctx.store, m.id).seq < beforeSeq);
-      return { tasks: all.slice(0, limit).map(({ message: m, task }) => ({ ref: qid(r.board, m.id), message: mapMessage(m), task: mapTask(r.board, task) })), cursor, more: all.length > limit };
+      const listed = listTasks(ctx, { channel, states, repo: repo ?? undefined });
+      const all = listed.tasks.filter(({ message: m, task }) => (!forTest || actorMatches(forTest, task.for)) && messageRow(ctx.store, m.id).seq < beforeSeq);
+      // The engine stops at 500 tasks with more: true (ruling R20); that more holds here too.
+      return { tasks: all.slice(0, limit).map(({ message: m, task }) => ({ ref: qid(r.board, m.id), message: mapMessage(m), task: mapTask(r.board, task) })), cursor, more: all.length > limit || !!listed.more };
     },
 
     getInbox: async (r) => {
@@ -416,7 +449,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const cursor = log.head();
       const items = [];
       for (const board of boards) {
-        const ctx = ctxOf(storeOf(board));
+        const ctx = ctxOf(storeOf(board), r.profile);
         for (const i of inboxOf(ctx, board, repo === null ? {} : { repo })) {
           const row = messageRow(ctx.store, i.id);
           const m = messageOf(ctx, row);
@@ -434,14 +467,17 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     resolveRefs: async (r) => {
       const raw = r.q.get('ids');
       if (raw === null || raw === '') usage('ids is required', 'GET /refs?ids=<ref>,<ref>');
-      const refs = raw.split(',').map((x) => parseRef(x, null));
+      const list = raw.split(',');
+      // At most 100 references, as a server's GET /refs takes (ruling R20).
+      if (list.length > MAX_REFS) usage(`${list.length} references`, `at most ${MAX_REFS} references for each request`);
+      const refs = list.map((x) => parseRef(x, null));
       await openBoards();
       const cursor = log.head();
       const refsOut = refs.map((ref) => {
         const boards = ref.board ? [ref.board] : boardNames().filter((n) => stores.has(n));
         for (const board of boards) {
           if (!stores.has(board)) continue;
-          const ctx = ctxOf(storeOf(board));
+          const ctx = ctxOf(storeOf(board), r.profile);
           const row = messageRow(ctx.store, ref.id);
           if (row) return targetOf(board, ctx, row);
         }
@@ -472,9 +508,11 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const hits = [];
       for (const board of boards) {
         const store = storeOf(board);
-        const ctx = ctxOf(store);
+        const ctx = ctxOf(store, r.profile);
         const at = postedPositions(board);
         for (const row of store.all('SELECT * FROM messages WHERE deleted = 0')) {
+          // R-SHARE-15 (8): a reply hidden from this profile is no hit.
+          if (row.re && hiddenFor(store, row.id, r.profile)) continue;
           if (channel && !(channel.endsWith('/') ? row.channel === channel.slice(0, -1) || row.channel.startsWith(channel) : row.channel === channel)) continue;
           if (!simpleFold(row.text).includes(folded)) continue;
           // A message with no position yet was written after this search's head, so it belongs to a later search.
@@ -492,10 +530,11 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     // Counts as reads show them: a lapsed claim counts as ready, and nothing is written (R-VIEW-1).
     boardCounts: (r) => {
       const cursor = log.head();
-      const ctx = ctxOf(r.store);
+      const ctx = ctxOf(r.store, r.profile);
       const now = ctx.now();
       const tasks = Object.fromEntries(STATES.map((s) => [s, 0]));
-      for (const t of r.store.all('SELECT state, claim_until FROM tasks')) tasks[t.state === 'claimed' && t.claim_until < now ? 'ready' : t.state] += 1;
+      // A shared task counts in the state that recording its lapsed participations gives (R-SHARE-3).
+      for (const t of r.store.all('SELECT * FROM tasks')) tasks[stateAt(r.store, t, now)] += 1;
       const open = Number(r.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND json_extract(labels, '$."rookery.inbox"') = 'open'`).n);
       return { board: r.board, tasks, cards: { open }, cursor };
     },
@@ -510,7 +549,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       if (!row || !taskRow(r.store, id)) fail('message_not_found', `${id} is not a task on ${r.board}`, 'list the tasks with GET /boards/{board}/tasks');
       log.ingest();
       const root = row.re ?? row.id;
-      const page = eventPage(from, limit, new Set([r.board]), (board, e) => EVENT_TYPES.has(e.type) && e.re === root);
+      const page = eventPage(from, limit, new Set([r.board]), (board, e) => EVENT_TYPES.has(e.type) && e.re === root, r.profile);
       return { ...page, truncated: false };
     },
 
@@ -521,7 +560,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const to = qid(r.board, targetId(r.board, r.params.id));
       const after = readPage('backlinks', to, r.q.get('page'));
       const cursor = log.head();
-      needTarget(ctxOf(r.store), r.board, r.params.id);
+      needTarget(ctxOf(r.store, r.profile), r.board, r.params.id);
       const key = (l) => `${l.createdAt}\0${l.id}`;
       const all = links().filter((x) => x.link.to === to).sort((a, b) => (key(a.link) < key(b.link) ? -1 : key(a.link) > key(b.link) ? 1 : 0))
         .filter((x) => after === null || key(x.link) > after);
@@ -529,7 +568,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const backlinks = page.map(({ link, sourceStatus }) => {
         const src = parseRef(link.from, null);
         const row = src.board && stores.has(src.board) ? messageRow(storeOf(src.board), src.id) : null;
-        if (row) return { link, source: targetOf(src.board, ctxOf(storeOf(src.board)), row) };
+        if (row) return { link, source: targetOf(src.board, ctxOf(storeOf(src.board), r.profile), row) };
         return { link: null, source: { ref: link.from, board: src.board, id: src.id, status: sourceStatus ?? 'message', stub: true } };
       });
       return { backlinks, next: all.length > limit ? pageToken('backlinks', to, key(page.at(-1).link)) : null, cursor };
@@ -554,7 +593,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
         const replay = idem && ctx.store.get('SELECT 1 AS x FROM messages WHERE idem_key = ?', idem);
         // The target before the files, as R-PREC-1 orders them; a replay looks at neither.
         if (!replay && !messageRow(ctx.store, id)) fail('message_not_found', `no message ${id} on ${r.board}`, 'list a channel with GET /boards/{board}/threads');
-        const out = createMessage(ctx, { replyTo: id, text, labels, userBlocks: blocks, attachments: replay ? [] : attachmentsOf(shapes), idem, id: b.id });
+        const out = createMessage(ctx, { replyTo: id, text, labels, userBlocks: blocks, attachments: replay ? [] : attachmentsOf(shapes, r.profile), idem, id: b.id });
         return withStatus(out.replayed ? 200 : 201, writeResult(r.board, ctx, out));
       };
     },
@@ -619,7 +658,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const id = targetId(r.board, r.params.id);
       return () => {
         const ctx = ctxOf(r.store, r.profile);
-        const out = completeTask(ctx, id, { text, prepare: () => proofItems(proof, shapes), ...creds });
+        const out = completeTask(ctx, id, { text, prepare: () => proofItems(proof, shapes, r.profile), ...creds });
         return writeResult(r.board, ctx, out, { extra: { result: out.result } });
       };
     },
@@ -637,21 +676,24 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
   };
 
   // A stored file, by its SHA-256. ui.mjs opens it: a file that is not stored gets the answer of an unknown path (R-FILE-5).
-  function fileOf(r, body) {
+  // A file that only replies hidden from the acting profile use gets the answer of an unknown path (ruling R18).
+  async function fileOf(r, body) {
     const sha = r.params.sha256;
     if (!SHA_RE.test(sha)) fail('route_not_found', 'no such file', null);
+    await openBoards();
+    if (fileHiddenSync(sha, r.profile)) fail('route_not_found', 'no such file', null);
     return { file: stored(home, `file_${sha}`), body };
   }
 
   // One page of events after the position `from`: at most `limit` that match, the cursor of the last one when more follow,
   // else the head, since every event up to it was read (R-EVT-4).
-  function eventPage(from, limit, wanted, matches) {
+  function eventPage(from, limit, wanted, matches, reader = 'user') {
     const events = [];
     let stop = 0;
     for (const { position, board, row } of log.walk(from, wanted)) {
       if (!matches(board, row)) continue;
       if (events.length === limit) return { events, cursor: log.token(stop), more: true };
-      events.push(eventOf(board, row, position));
+      events.push(eventOf(board, row, position, reader));
       stop = position;
     }
     return { events, cursor: log.token(log.entries.length), more: false };
@@ -694,11 +736,13 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       if (Object.keys(labels).length) {
         const root = m ? messageRow(storeOf(board), m.re ?? m.id) : null;
         const rootLabels = root ? jparse(root.labels, {}) : {};
-        if (!Object.entries(labels).every(([k, v]) => m?.labels?.[k] === v || rootLabels[k] === v)) return false;
+        // A hidden reply's own labels never match, so a filter cannot probe them; its root's labels do (R-SHARE-15).
+        const own = isHiddenEvent(board, row, r.profile) ? {} : m?.labels ?? {};
+        if (!Object.entries(labels).every(([k, v]) => own[k] === v || rootLabels[k] === v)) return false;
       }
       return true;
     };
-    const page = () => eventPage(from, limit, wanted, matches);
+    const page = () => eventPage(from, limit, wanted, matches, r.profile);
     // A waiting pull records the lapsed claims of the boards it covers before it reads, and again whenever one lapses
     // (R-LEASE-5), as the CLI's wait does.
     const sweep = () => { for (const b of wanted) sweepExpired(ctxOf(storeOf(b))); };
@@ -711,9 +755,11 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       result = page();
       if (result.events.length || closed || r.signal?.aborted || Date.now() >= deadline) return result;
       let ms = Math.min(POLL_MS, deadline - Date.now());
+      // Wake at the next lease end of each board: a claim, or a participation in any open state (R-LEASE-5).
       for (const b of wanted) {
-        const lease = storeOf(b).get("SELECT MIN(claim_until) AS u FROM tasks WHERE state = 'claimed'")?.u;
-        if (lease !== null && lease !== undefined) ms = Math.min(ms, Math.max(5, lease - ctxOf(storeOf(b)).now() + 5));
+        const now = ctxOf(storeOf(b)).now();
+        const lease = nextLapse(storeOf(b), now);
+        if (lease !== null) ms = Math.min(ms, Math.max(5, lease - now + 5));
       }
       await pause(ms, r.signal);
       sweep();

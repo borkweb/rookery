@@ -58,9 +58,14 @@ export function emit(ctx, type, { row = null, payload = {}, actor = ctx.actor } 
   return ctx.cursor;
 }
 
-export const eventOf = (r) => {
+// An event as `ctx.actor` reads it. Every event of a reply hidden from that profile carries a stub of the reply in
+// place of its message, and an empty payload (R-SHARE-15 (4), ruling R2), as on a server.
+export const eventOf = (r, ctx = null) => {
   const e = { cursor: Number(r.cursor), type: r.type, createdAt: r.created_at, payload: jparse(r.payload, {}) };
-  if (r.message) e.message = jparse(r.message, null);
+  if (ctx && r.message_id && r.re && r.message_id !== r.re && hiddenFor(ctx.store, r.message_id, ctx.actor)) {
+    e.payload = {};
+    e.stub = { id: r.message_id, status: 'message', stub: true };
+  } else if (r.message) e.message = jparse(r.message, null);
   if (r.actor) e.actor = r.actor;
   return e;
 };

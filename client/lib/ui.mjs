@@ -35,7 +35,7 @@ const STATUS = {
   unauthenticated: 401, forbidden: 403, as_required: 403, message_not_owned: 403, task_assigned: 403, task_not_owned: 403, read_only: 403,
   board_not_found: 404, route_not_found: 404, message_not_found: 404, link_not_found: 404,
   message_deleted: 409, message_exists: 409, message_moved: 409, revision_conflict: 409, label_conflict: 409, schema_immutable: 409, source_card: 409,
-  nothing_ready: 409, task_claimed: 409, task_waiting: 409, task_blocked: 409, task_finished: 409, task_state: 409, claim_not_held: 409, claim_lost: 409,
+  nothing_ready: 409, task_claimed: 409, task_full: 409, task_not_shared: 409, task_waiting: 409, task_blocked: 409, task_finished: 409, task_state: 409, claim_not_held: 409, claim_lost: 409,
   proof_too_large: 413, request_too_large: 413, schema_not_found: 422, invalid_block: 422, invalid_card: 422, invalid_needs: 422,
   proof_required: 422, proof_failed: 422, proof_unverified: 422, proof_missing_file: 422, upgrade_required: 426, store_unwritable: 503, unavailable: 503,
 };

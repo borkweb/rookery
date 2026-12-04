@@ -120,7 +120,9 @@ function pathWarning(env) {
 
 export async function briefOf(ctx, { slug, openGeneral }) {
   const inbox = await inboxAll(ctx, slug ? { repo: slug } : {}, openGeneral);
-  const tasksAll = slug ? listTasks(ctx, { repo: slug }).tasks : [];
+  // Only the states the brief shows (stuck tasks are waiting), so the list cap of 500 (ruling R20) counts only those. A
+  // shared task's claim is null, so its by is its owner.
+  const tasksAll = slug ? listTasks(ctx, { repo: slug, states: ['claimed', 'blocked', 'ready', 'waiting'] }).tasks : [];
   const stuckIds = new Set(stuckTasks(ctx).map((s) => s.message.id));
   const tasks = tasksAll.filter(({ message: m, task }) => ['claimed', 'blocked', 'ready'].includes(task.state) || stuckIds.has(m.id))
     .map(({ message: m, task }) => ({ id: m.id, channel: m.channel, state: stuckIds.has(m.id) ? 'stuck' : task.state, text: cut(m.text.split('\n')[0], 100), by: task.claim?.by ?? task.owner }));
