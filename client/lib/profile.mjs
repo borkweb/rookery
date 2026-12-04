@@ -390,7 +390,22 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     listBoards: async () => { await openBoards(); return { server: SERVER_NAME, boards: boardNames().filter((n) => stores.has(n)).map(boardView) }; },
     getBoard: (r) => boardView(r.board),
 
-    listChannels: (r) => listChannels(ctxOf(r.store, r.profile)),
+    listChannels: (r) => {
+      const repo = r.q.get('repo');
+      if (repo !== null && !SLUG_RE.test(repo)) usage('repo is a repo slug');
+      return listChannels(ctxOf(r.store, r.profile), repo === null ? {} : { repo });
+    },
+
+    listRepos: (r) => {
+      const rows = r.store.all(
+        `SELECT json_extract(labels, '$.repo') AS repo, COUNT(*) AS count
+         FROM messages
+         WHERE deleted = 0 AND re IS NULL AND json_extract(labels, '$.repo') IS NOT NULL
+         GROUP BY repo
+         ORDER BY repo`,
+      );
+      return { repos: rows.map((row) => ({ repo: row.repo, count: Number(row.count) })), cursor: log.head() };
+    },
 
     readChannel: (r) => {
       const { q } = r;
@@ -537,11 +552,18 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     boardCounts: (r) => {
       const cursor = log.head();
       const ctx = ctxOf(r.store, r.profile);
+      const repo = r.q.get('repo');
+      if (repo !== null && !SLUG_RE.test(repo)) usage('repo is a repo slug');
       const now = ctx.now();
       const tasks = Object.fromEntries(STATES.map((s) => [s, 0]));
       // A shared task counts in the state that recording its lapsed participations gives (R-SHARE-3).
-      for (const t of r.store.all('SELECT * FROM tasks')) tasks[stateAt(r.store, t, now)] += 1;
-      const open = Number(r.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND json_extract(labels, '$."waystone.inbox"') = 'open'`).n);
+      const taskRows = repo === null
+        ? r.store.all('SELECT * FROM tasks')
+        : r.store.all(`SELECT t.* FROM tasks t JOIN messages m ON m.id = t.id WHERE m.deleted = 0 AND json_extract(m.labels, '$.repo') = ?`, repo);
+      for (const t of taskRows) tasks[stateAt(r.store, t, now)] += 1;
+      const open = repo === null
+        ? Number(r.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND json_extract(labels, '$."waystone.inbox"') = 'open'`).n)
+        : Number(r.store.get(`SELECT COUNT(*) AS n FROM messages WHERE deleted = 0 AND json_extract(labels, '$."waystone.inbox"') = 'open' AND json_extract(labels, '$.repo') = ?`, repo).n);
       return { board: r.board, tasks, cards: { open }, cursor };
     },
 
@@ -808,6 +830,7 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     ['GET', /^\/boards$/, 'listBoards', []],
     ['GET', /^\/boards\/([^/]+)$/, 'getBoard', ['board']],
     ['GET', /^\/boards\/([^/]+)\/channels$/, 'listChannels', ['board']],
+    ['GET', /^\/boards\/([^/]+)\/repos$/, 'listRepos', ['board']],
     ['GET', /^\/boards\/([^/]+)\/threads$/, 'readChannel', ['board']],
     ['GET', /^\/boards\/([^/]+)\/messages\/([^/]+)$/, 'readThread', ['board', 'id']],
     ['GET', /^\/boards\/([^/]+)\/messages\/([^/]+)\/links$/, 'listLinks', ['board', 'id']],

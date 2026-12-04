@@ -5,7 +5,7 @@ import { seg } from '../api';
 import { Empty, ErrorBanner, Loading, Section } from '../components/ui';
 import { useApi } from '../hooks';
 import { href } from '../router';
-import type { ReportsData } from '../types';
+import type { RepoCount, ReportsData } from '../types';
 
 const WINDOWS = ['7d', '30d', 'all'] as const;
 
@@ -19,10 +19,12 @@ export function fmtMs(ms: number): string {
   return `${h}h ${m % 60}m`;
 }
 
-export function ReportsScreen({ board }: { board: string }) {
+export function ReportsScreen({ board, repo = null }: { board: string; repo?: string | null }) {
   const [since, setSince] = useState<(typeof WINDOWS)[number]>('30d');
   const q = new URLSearchParams();
   if (since !== 'all') q.set('since', since);
+  if (repo) q.set('repo', repo);
+  const repos = useApi<{ repos: RepoCount[] }>(`/boards/${seg(board)}/repos`);
   const res = useApi<ReportsData>(`/boards/${seg(board)}/reports${q.toString() ? `?${q}` : ''}`);
 
   if (res.error) return <ErrorBanner error={res.error} />;
@@ -31,20 +33,38 @@ export function ReportsScreen({ board }: { board: string }) {
   const { wait, rework, stages } = res.data;
   const stageEntries = Object.entries(stages.totalsMs);
   const maxStageMs = Math.max(1, ...stageEntries.map(([, v]) => v));
+  const repoList = repos.data?.repos ?? [];
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head page-head-row">
         <div>
-          <h1>Reports</h1>
-          <p className="sub">Waiting on me, rework, and time per stage on <span className="mono">{board}</span></p>
+          <h1>Reports{repo ? ` · ${repo}` : ''}</h1>
+          <p className="sub">Waiting on me, rework, and time per stage on <span className="mono">{board}</span>{repo ? <> · <a href={href.board(board, { repo })}>back to {repo}</a></> : null}</p>
         </div>
-        <div className="chips" role="group" aria-label="Report window">
-          {WINDOWS.map((w) => (
-            <button key={w} type="button" className={`chip-btn${since === w ? ' on' : ''}`} onClick={() => setSince(w)}>
-              {w}
-            </button>
-          ))}
+        <div className="repo-switcher">
+          {repoList.length > 0 || repo ? (
+            <select
+              aria-label="Filter reports by repository"
+              className="graph-select mono repo-select"
+              value={repo ?? ''}
+              onChange={(e) => {
+                window.location.hash = href.reports(board, e.target.value || null);
+              }}
+            >
+              <option value="">All repos</option>
+              {repoList.map((r) => (
+                <option key={r.repo} value={r.repo}>{r.repo} ({r.count})</option>
+              ))}
+            </select>
+          ) : null}
+          <div className="chips" role="group" aria-label="Report window">
+            {WINDOWS.map((w) => (
+              <button key={w} type="button" className={`chip-btn${since === w ? ' on' : ''}`} onClick={() => setSince(w)}>
+                {w}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
-// One board: its counts, what waits on the person, and its tasks, threads or cards, filtered by channel.
-import { CircleCheck, CircleDot, Clock, FileText, Hand, Inbox, ListTodo, MessagesSquare, OctagonAlert, StickyNote, TriangleAlert, XCircle } from 'lucide-react';
+// One board: its counts, what waits on the person, and its tasks, threads or cards, filtered by repo and channel.
+import { BarChart3, CircleCheck, CircleDot, Clock, FileText, FolderGit2, Hand, Inbox, ListTodo, MessagesSquare, OctagonAlert, StickyNote, TriangleAlert, XCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 import { seg } from '../api';
@@ -11,7 +11,7 @@ import { useApi } from '../hooks';
 import { useThreadPages } from '../pages';
 import { permsOf, useRefusedWrites } from '../perm';
 import { href, type Route } from '../router';
-import type { Board, Channel, Counts, InboxItem, TaskItem, TaskState, ThreadSummary } from '../types';
+import type { Board, Channel, Counts, InboxItem, RepoCount, TaskItem, TaskState, ThreadSummary } from '../types';
 
 type BoardRoute = Extract<Route, { name: 'board' }>;
 
@@ -29,10 +29,12 @@ const MAX_CHANNELS = 40;
 
 export function BoardScreen({ route }: { route: BoardRoute }) {
   const b = seg(route.board);
+  const rq = route.repo ? `?repo=${seg(route.repo)}` : '';
   const board = useApi<Board>(`/boards/${b}`);
-  const counts = useApi<Counts>(board.data ? `/boards/${b}/counts` : null);
-  const channels = useApi<{ channels: Channel[] }>(board.data ? `/boards/${b}/channels` : null);
-  const inbox = useApi<{ items: InboxItem[] }>(board.data ? `/inbox?boards=${b}` : null);
+  const repos = useApi<{ repos: RepoCount[] }>(board.data ? `/boards/${b}/repos` : null);
+  const counts = useApi<Counts>(board.data ? `/boards/${b}/counts${rq}` : null);
+  const channels = useApi<{ channels: Channel[] }>(board.data ? `/boards/${b}/channels${rq}` : null);
+  const inbox = useApi<{ items: InboxItem[] }>(board.data ? `/inbox?boards=${b}${route.repo ? `&repo=${seg(route.repo)}` : ''}` : null);
   const refused = useRefusedWrites();
 
   if (board.error) {
@@ -45,14 +47,49 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
   if (!board.data) return <Loading label="Loading the board" />;
 
   const openCards = route.view === 'cards' && route.state === 'open';
-  const link = (o: { channel?: string | null; view?: string | null; state?: string | null }) =>
-    href.board(route.board, { channel: route.channel, view: route.view, state: route.state, ...o });
+  const link = (o: { repo?: string | null; channel?: string | null; view?: string | null; state?: string | null }) =>
+    href.board(route.board, { repo: route.repo, channel: route.channel, view: route.view, state: route.state, ...o });
+  const repoList = repos.data?.repos ?? [];
+  const nextChannelForRepo = route.channel?.endsWith('/') ? route.channel : null;
 
   return (
     <>
-      <div className="page-head">
-        <h1>{board.data.title}</h1>
-        <p className="sub mono">{board.data.ref}</p>
+      <div className="page-head page-head-row">
+        <div>
+          <h1>
+            {route.repo ? (
+              <><a className="crumb-board" href={link({ repo: null, channel: nextChannelForRepo })}>{board.data.title}</a><span className="crumb-sep">/</span>{route.repo}</>
+            ) : board.data.title}
+          </h1>
+          <p className="sub mono">{board.data.ref}{route.repo ? ` · repo:${route.repo}` : ''}</p>
+        </div>
+        {repoList.length > 0 || route.repo ? (
+          <div className="repo-switcher" role="group" aria-label="Repository filter">
+            <FolderGit2 size={14} aria-hidden="true" className="muted" />
+            <select
+              aria-label="Filter by repository"
+              className="graph-select mono repo-select"
+              value={route.repo ?? ''}
+              onChange={(e) => {
+                const val = e.target.value || null;
+                window.location.hash = link({ repo: val, channel: nextChannelForRepo });
+              }}
+            >
+              <option value="">All repos ({repoList.length})</option>
+              {repoList.map((r) => (
+                <option key={r.repo} value={r.repo}>{r.repo} ({r.count})</option>
+              ))}
+            </select>
+            {route.repo ? (
+              <>
+                <a className="chip-btn on mono" href={link({ repo: null, channel: nextChannelForRepo })} title="Show every repository">{route.repo} ×</a>
+                <a className="chip-btn" href={href.reports(route.board, route.repo)} title={`Time reports for ${route.repo}`}>
+                  <BarChart3 size={12} aria-hidden="true" />Reports
+                </a>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <section className="tiles tiles-8" aria-label="Counts">
@@ -98,8 +135,8 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
       </section>
       {channels.error ? <ErrorBanner error={channels.error} /> : null}
 
-      {route.view === 'tasks' ? <TaskList board={route.board} channel={route.channel} state={route.state} /> : (
-        <ThreadList key={`${route.board}|${route.channel ?? ''}|${route.view}|${openCards}`} board={route.board} channel={route.channel}
+      {route.view === 'tasks' ? <TaskList board={route.board} repo={route.repo} channel={route.channel} state={route.state} /> : (
+        <ThreadList key={`${route.board}|${route.repo ?? ''}|${route.channel ?? ''}|${route.view}|${openCards}`} board={route.board} repo={route.repo} channel={route.channel}
           cards={route.view === 'cards'} open={openCards} channels={channels.data?.channels ?? null} />
       )}
     </>
@@ -181,15 +218,16 @@ function ChannelPicker({ channels, active, link }: {
   );
 }
 
-function TaskList({ board, channel, state }: { board: string; channel: string | null; state: string | null }) {
+function TaskList({ board, repo, channel, state }: { board: string; repo: string | null; channel: string | null; state: string | null }) {
   const q = new URLSearchParams({ limit: String(TASK_LIMIT) });
+  if (repo) q.set('repo', repo);
   if (channel) q.set('channel', channel);
   if (state) q.set('state', state);
   const tasks = useApi<{ tasks: TaskItem[]; more: boolean }>(`/boards/${seg(board)}/tasks?${q}`);
   if (tasks.error) return <ErrorBanner error={tasks.error} />;
   if (!tasks.data) return <Loading label="Loading the tasks" />;
   if (!tasks.data.tasks.length) {
-    return <Empty icon={<ListTodo size={22} aria-hidden="true" />}>No {state ? `${state === 'completed' ? 'done' : state} ` : ''}tasks{channel ? <> in <span className="mono">{channel}</span></> : ''}.</Empty>;
+    return <Empty icon={<ListTodo size={22} aria-hidden="true" />}>No {state ? `${state === 'completed' ? 'done' : state} ` : ''}tasks{repo ? <> for <span className="mono">{repo}</span></> : ''}{channel ? <> in <span className="mono">{channel}</span></> : ''}.</Empty>;
   }
   return (
     <div className="grid tasks-grid" role="region" aria-label="Tasks">
@@ -205,7 +243,12 @@ function TaskList({ board, channel, state }: { board: string; channel: string | 
           <a key={m.id} className={`row st-row-${t.state}`} href={href.thread(board, m.id)}>
             <div className="title-cell">
               <span className="row-title">{firstLine(m.text) || <span className="muted">(no text)</span>}</span>
-              <span className="row-meta"><span className="repo-pill">{m.channel}</span><span className="mono">{m.id}</span>{t.needs.length ? <span>needs {t.needs.length}</span> : null}</span>
+              <span className="row-meta">
+                {!repo && m.labels.repo ? <span className="repo-tag mono">{m.labels.repo}</span> : null}
+                <span className="repo-pill">{m.channel}</span>
+                <span className="mono">{m.id}</span>
+                {t.needs.length ? <span>needs {t.needs.length}</span> : null}
+              </span>
             </div>
             <div><StatePill state={t.state} /></div>
             <div className="claim-cell">{t.claim ? <><Actor actor={t.claim.by} /><span className="muted small">until {ago(t.claim.until)}</span></> : <span className="muted">·</span>}</div>
@@ -214,16 +257,19 @@ function TaskList({ board, channel, state }: { board: string; channel: string | 
           </a>
         ))}
       </div>
-      {tasks.data.more ? <p className="more-note">Showing the first {TASK_LIMIT} tasks. Pick a channel or a state to narrow the list.</p> : null}
+      {tasks.data.more ? <p className="more-note">Showing the first {TASK_LIMIT} tasks. Pick a repo, channel or state to narrow the list.</p> : null}
     </div>
   );
 }
 
 // Threads, or cards, newest first, with "Older" for the rest. Cards are asked of the server by label: every handoff card,
 // or with `open`, every root that waits on the person (waystone.inbox=open), the set the "Open cards" tile counts.
-function ThreadList({ board, channel, cards, open, channels }: { board: string; channel: string | null; cards: boolean; open: boolean; channels: Channel[] | null }) {
+function ThreadList({ board, repo, channel, cards, open, channels }: { board: string; repo: string | null; channel: string | null; cards: boolean; open: boolean; channels: Channel[] | null }) {
   const list = channel ? [channel] : channels ? channels.slice(0, MAX_CHANNELS).map((c) => c.channel) : null;
-  const labels = !cards ? [] : open ? ['waystone.inbox=open'] : ['waystone.card=handoff'];
+  const labels = [
+    ...(!cards ? [] : open ? ['waystone.inbox=open'] : ['waystone.card=handoff']),
+    ...(repo ? [`repo=${repo}`] : []),
+  ];
   const pages = useThreadPages(board, list, labels);
   if (pages.error && !pages.threads.length) return <ErrorBanner error={pages.error} />;
   if (!pages.ready) return <Loading label={cards ? 'Loading the cards' : 'Loading the threads'} />;
@@ -231,7 +277,7 @@ function ThreadList({ board, channel, cards, open, channels }: { board: string; 
   const threads = pages.threads;
   const noun = cards ? (open ? 'open cards' : 'cards') : 'threads';
   if (!threads.length) {
-    return <Empty icon={cards ? <FileText size={22} aria-hidden="true" /> : <MessagesSquare size={22} aria-hidden="true" />}>No {noun}{channel ? <> in <span className="mono">{channel}</span></> : ' on this board'}.</Empty>;
+    return <Empty icon={cards ? <FileText size={22} aria-hidden="true" /> : <MessagesSquare size={22} aria-hidden="true" />}>No {noun}{repo ? <> for <span className="mono">{repo}</span></> : ''}{channel ? <> in <span className="mono">{channel}</span></> : repo ? '' : ' on this board'}.</Empty>;
   }
   return (
     <div className="grid threads-grid" role="region" aria-label={cards ? 'Cards' : 'Threads'}>
@@ -251,7 +297,12 @@ function ThreadList({ board, channel, cards, open, channels }: { board: string; 
             <a key={m.id} className={`row${open ? ' needs-you' : ''}`} href={href.thread(board, m.id)}>
               <div className="title-cell">
                 <span className="row-title">{firstLine(m.text) || <span className="muted">(no text)</span>}</span>
-                <span className="row-meta"><span className="repo-pill">{m.channel}</span><span className="mono">{m.id}</span>{open ? <span className="you-tag">needs you</span> : null}</span>
+                <span className="row-meta">
+                  {!repo && m.labels.repo ? <span className="repo-tag mono">{m.labels.repo}</span> : null}
+                  <span className="repo-pill">{m.channel}</span>
+                  <span className="mono">{m.id}</span>
+                  {open ? <span className="you-tag">needs you</span> : null}
+                </span>
               </div>
               <div>{t.task ? <StatePill state={t.task.state} /> : card ? <CardPill status={m.labels['waystone.status']} /> : <span className="pill plain">message</span>}</div>
               <div><Actor actor={m.by} /></div>
@@ -266,8 +317,8 @@ function ThreadList({ board, channel, cards, open, channels }: { board: string; 
         <div className="pager">
           <button type="button" className="btn" onClick={() => void pages.older()} disabled={pages.loading}>Older {noun}</button>
         </div>
-      ) : <p className="more-note">That is every {cards ? (open ? 'open card' : 'card') : 'thread'}{channel ? ' in this channel' : ''}, newest first.</p>}
-      {!channel && channels && channels.length > MAX_CHANNELS ? <p className="more-note">Showing the first {MAX_CHANNELS} channels. Pick a channel to see the rest.</p> : null}
+      ) : <p className="more-note">That is every {cards ? (open ? 'open card' : 'card') : 'thread'}{repo ? ` for ${repo}` : ''}{channel ? ' in this channel' : ''}, newest first.</p>}
+      {!channel && channels && channels.length > MAX_CHANNELS ? <p className="more-note">Showing the first {MAX_CHANNELS} channels. Pick a repo or channel to see the rest.</p> : null}
     </div>
   );
 }

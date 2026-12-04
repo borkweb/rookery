@@ -49,7 +49,7 @@ export function App() {
               {route.name === 'graph' ? <GraphScreen board={route.board} id={route.id} /> : null}
               {route.name === 'search' ? <SearchScreen q={route.q} board={route.board} /> : null}
               {route.name === 'inbox' ? <InboxScreen /> : null}
-              {route.name === 'reports' ? <ReportsScreen board={route.board} /> : null}
+              {route.name === 'reports' ? <ReportsScreen board={route.board} repo={route.repo} /> : null}
               {route.name === 'missing' ? <Empty>No page here. <a href="#/">Show the boards</a>.</Empty> : null}
             </ErrorBoundary>
           </main>

@@ -39,6 +39,7 @@ export type Task = {
 export type Board = { name: string; ref: string; title: string; team: string; permissions: { read: boolean; write: boolean; claim: boolean; resolve: boolean; manage: boolean } };
 export type Counts = { board: string; tasks: Record<TaskState, number>; cards: { open: number }; cursor: string };
 export type Channel = { channel: string; count: number };
+export type RepoCount = { repo: string; count: number };
 export type ThreadSummary = { message: Message; replyCount: number; lastReplyAt: string | null; task?: Task };
 export type TaskItem = { ref: string; message: Message; task: Task };
 export type Link = { id: string; from: string; to: string; kind?: string; createdAt: string; by?: string; note?: string };

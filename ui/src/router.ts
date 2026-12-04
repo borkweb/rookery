@@ -5,12 +5,12 @@ import { hasLaunchFragment, takeLaunch } from './token';
 
 export type Route =
   | { name: 'boards' }
-  | { name: 'board'; board: string; channel: string | null; view: 'tasks' | 'threads' | 'cards'; state: string | null }
+  | { name: 'board'; board: string; repo: string | null; channel: string | null; view: 'tasks' | 'threads' | 'cards'; state: string | null }
   | { name: 'thread'; board: string; id: string }
   | { name: 'graph'; board: string; id: string }
   | { name: 'search'; q: string; board: string | null }
   | { name: 'inbox' }
-  | { name: 'reports'; board: string }
+  | { name: 'reports'; board: string; repo: string | null }
   | { name: 'missing'; path: string };
 
 export function parseRoute(hash: string): Route {
@@ -21,11 +21,11 @@ export function parseRoute(hash: string): Route {
   const parts = path.split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
   if (parts.length === 0) return { name: 'boards' };
   if (parts[0] === 'inbox' && parts.length === 1) return { name: 'inbox' };
-  if (parts[0] === 'reports' && parts.length === 1) return { name: 'reports', board: q.get('board') ?? 'general' };
+  if (parts[0] === 'reports' && parts.length === 1) return { name: 'reports', board: q.get('board') ?? 'general', repo: q.get('repo') };
   if (parts[0] === 'search' && parts.length === 1) return { name: 'search', q: q.get('q') ?? '', board: q.get('board') };
   if (parts[0] === 'b' && parts.length === 2) {
     const v = q.get('view');
-    return { name: 'board', board: parts[1], channel: q.get('channel'), view: v === 'threads' || v === 'cards' ? v : 'tasks', state: q.get('state') };
+    return { name: 'board', board: parts[1], repo: q.get('repo'), channel: q.get('channel'), view: v === 'threads' || v === 'cards' ? v : 'tasks', state: q.get('state') };
   }
   if (parts[0] === 'b' && parts.length === 4 && parts[2] === 'm') return { name: 'thread', board: parts[1], id: parts[3] };
   if (parts[0] === 'b' && parts.length === 5 && parts[2] === 'm' && parts[4] === 'graph') return { name: 'graph', board: parts[1], id: parts[3] };
@@ -43,9 +43,9 @@ function query(o: Record<string, string | null | undefined>): string {
 export const href = {
   boards: () => '#/',
   inbox: () => '#/inbox',
-  reports: (board?: string | null) => `#/reports${query({ board: board && board !== 'general' ? board : null })}`,
-  board: (board: string, o: { channel?: string | null; view?: string | null; state?: string | null } = {}) =>
-    `#/b/${enc(board)}${query({ channel: o.channel, view: o.view === 'tasks' ? null : o.view, state: o.state })}`,
+  reports: (board?: string | null, repo?: string | null) => `#/reports${query({ board: board && board !== 'general' ? board : null, repo })}`,
+  board: (board: string, o: { repo?: string | null; channel?: string | null; view?: string | null; state?: string | null } = {}) =>
+    `#/b/${enc(board)}${query({ repo: o.repo, channel: o.channel, view: o.view === 'tasks' ? null : o.view, state: o.state })}`,
   thread: (board: string, id: string) => `#/b/${enc(board)}/m/${enc(id)}`,
   graph: (board: string, id: string) => `#/b/${enc(board)}/m/${enc(id)}/graph`,
   search: (q: string, board?: string | null) => `#/search${query({ q, board })}`,

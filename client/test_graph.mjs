@@ -3,6 +3,7 @@ import test from 'node:test';
 import { writeCard, writeSourceCard } from './lib/cards.mjs';
 import { buildGraph } from './lib/graph.mjs';
 import { createMessage } from './lib/messages.mjs';
+import { createProfile } from './lib/profile.mjs';
 import { createTask } from './lib/tasks.mjs';
 import { inproc, newRook } from './testkit.mjs';
 
@@ -97,5 +98,36 @@ test('buildGraph recognizes legacy :run source refs without kind=run and joins s
     assert.ok(g.edges.some((e) => e.from === run && e.to === q && e.type === 'join'));
   } finally {
     u.close();
+  }
+});
+
+test('profile listRepos, boardCounts and listChannels support repo filtering', async () => {
+  const b = newRook();
+  const u = await inproc(b, { as: 'user' });
+  try {
+    createTask(u.ctx, { channel: 'backlog/alpha', text: 'a1', labels: { repo: 'alpha' } });
+    createTask(u.ctx, { channel: 'backlog/beta', text: 'b1', labels: { repo: 'beta' } });
+    writeCard(u.ctx, { channel: 'cards/alpha', status: 'needs-decision', asked: 'q', did: 'd', question: 'ok?', options: [{ label: 'yes' }], recommendation: 'yes', repo: 'alpha' });
+  } finally {
+    u.close();
+  }
+  const p = createProfile({ env: { WAYSTONE_HOME: b.rk } });
+  try {
+    const req = (path, qs = '') => p.run(p.route('GET', path), { q: new URLSearchParams(qs), headers: {} });
+    const repos = await req('/boards/general/repos');
+    assert.deepEqual(repos.repos, [{ repo: 'alpha', count: 2 }, { repo: 'beta', count: 1 }]);
+
+    const countsAlpha = await req('/boards/general/counts', 'repo=alpha');
+    assert.equal(countsAlpha.tasks.ready, 1);
+    assert.equal(countsAlpha.cards.open, 1);
+
+    const countsBeta = await req('/boards/general/counts', 'repo=beta');
+    assert.equal(countsBeta.tasks.ready, 1);
+    assert.equal(countsBeta.cards.open, 0);
+
+    const chansAlpha = await req('/boards/general/channels', 'repo=alpha');
+    assert.deepEqual(chansAlpha.channels.map((c) => c.channel), ['backlog/alpha', 'cards/alpha']);
+  } finally {
+    await p.close();
   }
 });

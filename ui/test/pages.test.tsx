@@ -19,6 +19,7 @@ const ROOTS = [
 function serve(channelsHeld?: Promise<void>): Sent[] {
   return fakeServer({
     'GET /boards/general': () => ({ body: board('general') }),
+    'GET /boards/general/repos': () => ({ body: { repos: [], cursor: 'c.1' } }),
     'GET /boards/general/counts': () => ({ body: { board: 'general', tasks: { waiting: 0, ready: 0, claimed: 0, blocked: 0, completed: 0, failed: 0, canceled: 0 }, cards: { open: 1 }, cursor: 'c.1' } }),
     'GET /boards/general/channels': async () => { await channelsHeld; return { body: { channels: [{ channel: 'busy', count: 45 }, { channel: 'quiet', count: 1 }] } }; },
     'GET /inbox': () => ({ body: { items: [] } }),
@@ -31,7 +32,7 @@ function serve(channelsHeld?: Promise<void>): Sent[] {
     },
   });
 }
-const route = (o: { view: 'threads' | 'cards'; state?: string | null; channel?: string | null }) => ({ name: 'board' as const, board: 'general', channel: o.channel ?? null, view: o.view, state: o.state ?? null });
+const route = (o: { view: 'threads' | 'cards'; state?: string | null; channel?: string | null; repo?: string | null }) => ({ name: 'board' as const, board: 'general', repo: o.repo ?? null, channel: o.channel ?? null, view: o.view, state: o.state ?? null });
 const shown = () => screen.queryAllByText(/^(busy|quiet) \d+$/).map((e) => e.textContent);
 
 it('shows the newest 30 of a busy channel, holds back an older thread of another channel, and loads the rest with Older', async () => {

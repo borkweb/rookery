@@ -16,7 +16,7 @@ const search = (route: Route) => {
 };
 
 it('searches the board of a board page or a thread, and every board elsewhere', () => {
-  expect(search({ name: 'board', board: 'alpha', channel: null, view: 'tasks', state: null })).toBe('#/search?q=flaky+test&board=alpha');
+  expect(search({ name: 'board', board: 'alpha', repo: null, channel: null, view: 'tasks', state: null })).toBe('#/search?q=flaky+test&board=alpha');
   cleanup();
   expect(search({ name: 'thread', board: 'alpha', id: 'msg_aaaaaaaa' })).toBe('#/search?q=flaky+test&board=alpha');
   cleanup();

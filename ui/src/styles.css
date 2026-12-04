@@ -521,3 +521,13 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .stage-val { text-align: right; }
 .channel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .channel-select { max-width: 280px; }
+.page-head-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.crumb-board { color: var(--text-3); font-weight: 500; }
+.crumb-board:hover { color: var(--text); }
+.crumb-sep { margin: 0 6px; color: var(--text-3); font-weight: 400; }
+.repo-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.repo-select { max-width: 240px; }
+.repo-tag {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 500;
+}

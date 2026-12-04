@@ -197,10 +197,18 @@ export function readThread(ctx, id) {
 }
 
 // R-SHARE-15 (2): a channel's count leaves out the replies hidden from the acting profile.
-export function listChannels(ctx) {
-  const rows = hiding(ctx)
-    ? ctx.store.all(`SELECT channel, COUNT(*) AS count FROM messages WHERE ${notHidden('messages.id')} GROUP BY channel ORDER BY channel`, ctx.actor, ctx.actor)
-    : ctx.store.all('SELECT channel, COUNT(*) AS count FROM messages GROUP BY channel ORDER BY channel');
+export function listChannels(ctx, { repo } = {}) {
+  const where = [];
+  const params = [];
+  if (hiding(ctx)) { where.push(notHidden('messages.id')); params.push(ctx.actor, ctx.actor); }
+  if (repo !== undefined) {
+    where.push(`deleted = 0 AND (json_extract(labels, '$.repo') = ? OR EXISTS (SELECT 1 FROM messages r WHERE r.id = messages.re AND r.deleted = 0 AND json_extract(r.labels, '$.repo') = ?))`);
+    params.push(repo, repo);
+  }
+  const rows = ctx.store.all(
+    `SELECT channel, COUNT(*) AS count FROM messages${where.length ? ` WHERE ${where.join(' AND ')}` : ''} GROUP BY channel ORDER BY channel`,
+    ...params,
+  );
   return { channels: rows.map((r) => ({ channel: r.channel, count: Number(r.count) })) };
 }
 
