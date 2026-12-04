@@ -20,7 +20,8 @@ function usageOf(w, message, what) {
   let e = null;
   try { e = JSON.parse(w.err.trim().split('\n').pop()); } catch { /* none */ }
   assert.equal(w.code, 2, `${what}: exit ${w.code}: ${w.out} ${w.err}`);
-  assert.deepEqual([e?.reason, e?.message], ['usage', message], `${what}: ${w.err}`);
+  if (message === undefined) assert.equal(e?.reason, 'usage', `${what}: ${w.err}`);
+  else assert.deepEqual([e?.reason, e?.message], ['usage', message], `${what}: ${w.err}`);
   return e;
 }
 
@@ -292,10 +293,10 @@ test('W4 C11 R21 the local MCP server serves join and finish, names missing argu
     5: /^usage: rookery_tasks op=join needs: id/,
     6: /^usage: outcome takes completed or failed/,
     7: /^usage: participation is single or shared/,
-    8: /^usage: max must be an integer from 1 to 100/,
-    9: /^usage: invalid completion "some"/,
+    8: /^usage: max takes an integer from 1 to 100\nhint: leave max out for no max$/,
+    9: /^usage: completion takes any, all, owner or quorum:<n> with n from 1 to 100\nhint: leave completion out for any$/,
     10: /^usage: blind must be true or false/,
-    11: /^usage: the reason has 1,001 characters/,
+    11: /^usage: a finish reason is at most 1000 characters\nhint: shorten the reason$/,
   };
   for (const [n, re] of Object.entries(expect)) {
     const x = reply(Number(n));
@@ -364,6 +365,28 @@ test('R-VER-C8 the shared-tasks hold follows the capability, never the version t
     assert.equal(w.result?.state, 'sent', w.err);
     assert.equal(bodyOf(f, 'task.create')[0].participation, 'shared');
   } finally { await f.close(); }
+});
+
+test('R-MCP-5 the CLI and the MCP server give one message and hint for each shared-task argument error, with only the argument name changed', async () => {
+  const b = newRook();
+  const id = 'msg_0000000000aa';
+  const long = 'x'.repeat(1001);
+  const cases = [
+    ['max', ['tasks', 'create', 'q', 'x', '--shared', '--max', '0'], { op: 'create', channel: 'q', text: 'x', participation: 'shared', max: 0 }, ['--max', 'max']],
+    ['completion', ['tasks', 'create', 'q', 'x', '--shared', '--completion', 'most'], { op: 'create', channel: 'q', text: 'x', participation: 'shared', completion: 'most' }, ['--completion', 'completion']],
+    ['outcome', ['tasks', 'finish', id, '--outcome', 'done'], { op: 'finish', id, outcome: 'done' }, ['--outcome', 'outcome']],
+    ['a long reason', ['tasks', 'finish', id, '--outcome', 'failed', '--reason', long], { op: 'finish', id, outcome: 'failed', reason: long }, [null, null]],
+  ];
+  const s = await mcpSession(b, [INIT(), ...cases.map((c, i) => call(i + 2, 'rookery_tasks', c[2]))]);
+  cases.forEach(([what, args, , [flag, name]], i) => {
+    const e = usageOf(rk(b, [...args, '--json']), undefined, what);
+    const x = s.replies.find((r) => r?.id === i + 2);
+    assert.strictEqual(x?.result?.isError, true, `${what}: ${JSON.stringify(x)}`);
+    const swap = (t) => (flag ? t.split(flag).join(name) : t);
+    assert.ok(!flag || e.message.includes(flag), `${what}: the CLI names ${flag}: ${e.message}`);
+    assert.strictEqual(text(x), `usage: ${swap(e.message)}\nhint: ${swap(e.hint)}`, `${what}: the same message and hint`);
+  });
+  assert.ok(!existsSync(b.rk), 'no store home: all are argument errors');
 });
 
 test('W4 C4 a finish completed ignores a long --reason and sends none; a finish failed with 1,001 characters is usage', async () => {

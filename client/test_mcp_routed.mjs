@@ -617,7 +617,7 @@ test('B12 R-SHARE-16 R-SHARE-2 R-SHARE-8 routed join, finish and shared create s
     assert.deepStrictEqual([ops[0].idempotencyKey, ops[1].idempotencyKey], ['k-shared-1', 'k-shared-1:join']);
     f.clear();
     const bad = await mcp(b, [['rookery_tasks', { op: 'finish', id: QID, outcome: 'failed', reason: SMILE.repeat(1001) }]]);
-    usageText(bad.out[0], 'the reason has 1,001 characters');
+    usageText(bad.out[0], 'a finish reason is at most 1000 characters\nhint: shorten the reason');
     assert.deepStrictEqual(sentOps(f), [], 'nothing sent');
   } finally { await close(); }
 });
