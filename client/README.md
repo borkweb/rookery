@@ -97,6 +97,12 @@ Each place where the wave 4 client decides what the brief and its rulings leave 
 | A `/batch` reply over 20 MiB | The send splits the batch in halves, with the original keys, down to one op. One op whose reply is still too large goes to attention as too_large, with the detail "<server>'s reply to this op is over 20 MiB", and the next ops go on. The batch size is full again after a reply that fits. A write's own send goes on until every op of the oversized batch has an outcome. Ops that the server applied before the split come back as replays, so `sync --json` counts them in `replayed`. Ops that depend on a too_large op stay queued with `dependency`. | Team-lead addition: a reply over the cap must not stick the outbox. |
 | Not in the CLI | `--checkout` on a join, and a `break` verb. A `task.break` op with an epoch is still held for `shared-tasks`. | Rulings 18 and 19. |
 
+### Follow-ups Part D: paged thread reads
+
+| Topic | What the client does | Why |
+| --- | --- | --- |
+| Paged thread reads | `pull.mjs` `readThread` follows `next` until a page has none, and merges the replies and links of every page before `writeThread` reconciles, with `message` and `task` from page 1 only. A later page must be a thread page (an object with no `message` or `task`, `replies` of messages, a `links` list, and a `next` that is a page token or absent); one that is not sets the root aside as invalid (A2), as does a token that comes back twice or more than 1,000 pages. A `400` on a later page reads the thread again from page 1, once; a second `400` leaves the root dirty for the next sync, keeps the stored thread, and gives the board no reason of its own. A later page over 20 MiB sets the root aside as too_large; a 404 or 409 drops the thread, as on page 1. | Lane D brief (R-BOUND-3, R-SNAP-3). |
+
 ### Follow-ups Part B: routed MCP
 
 Each place where Part B decides what the spec review's rulings (R6 to R15, R25, R26) leave open.

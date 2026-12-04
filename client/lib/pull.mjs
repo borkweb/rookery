@@ -99,6 +99,17 @@ function validThread(view, root) {
   return view.task === undefined || view.task === null || isObj(view.task);
 }
 
+// Part D: a later page of a thread read, {ref, replies, links, cursor, next?}, with no message and no task. Its replies
+// are checked as page 1's are (A2).
+const PAGE_TOKEN_RE = /^[A-Za-z0-9._~-]{1,256}$/;
+const goodNext = (n) => n === undefined || (typeof n === 'string' && PAGE_TOKEN_RE.test(n));
+const MAX_THREAD_PAGES = 1000;
+function validThreadPage(p) {
+  if (!isObj(p) || Object.hasOwn(p, 'message') || Object.hasOwn(p, 'task')) return false;
+  if (!Array.isArray(p.replies) || !p.replies.every((x) => isMessage(cleanMessage(x)))) return false;
+  return Array.isArray(p.links) && goodNext(p.next);
+}
+
 // A root set aside (R2-1, A2): out of `dirty`, into `oversized` with why. Its last stored record stays; a later event
 // that marks it dirty gives it one more read, and a read that succeeds removes the row (writeThread).
 function setAside(copy, board, root, why) {
@@ -329,12 +340,13 @@ class Pull {
   async threads(board, gen, max) {
     const roots = this.copy.all('SELECT root FROM dirty WHERE board = ? ORDER BY rowid LIMIT ?', board, max).map((r) => r.root);
     for (const root of roots) {
-      const r = await this.get(`/boards/${enc(board)}/messages/${enc(root)}`);
+      const r = await this.readThread(board, root);
       if (r.locked) return { stop: 'locked' };
-      if (r.tooLarge) {
+      if (r.tooLarge || r.invalid) {
         // R2-1: the root leaves `dirty` for `oversized`, so it is not read again in every sync; a later event that
-        // touches it marks it dirty for one more try. Its last stored record stays. The other roots go on.
-        if (!this.txGen(board, gen, () => setAside(this.copy, board, root, 'too_large'))) return { gone: true };
+        // touches it marks it dirty for one more try. Its last stored record stays. The other roots go on. A2: a 200
+        // whose body is not a thread view (or a page that is not a thread page, Part D) is set aside as invalid.
+        if (!this.txGen(board, gen, () => setAside(this.copy, board, root, r.tooLarge ? 'too_large' : 'invalid'))) return { gone: true };
         continue;
       }
       if (r.stop) return { stop: r.stop };
@@ -343,18 +355,43 @@ class Pull {
         if (!this.txGen(board, gen, () => dropThread(this.copy, board, root))) return { gone: true };
         continue;
       }
-      if (r.http === 403) return this.setStatus(board, gen, 'forbidden');
-      // A2: a 200 whose body is not an object (not JSON, an array, null) is an invalid thread read too.
-      if (r.http === 200) {
-        if (!this.txGen(board, gen, () => setAside(this.copy, board, root, 'invalid'))) return { gone: true };
-        continue;
-      }
       if (r.http) return this.httpStatus(board, gen, r);
-      // A2: a 200 whose body is not a thread view keeps the stored thread and sets the root aside as invalid.
-      const valid = validThread(r.body, root);
-      if (!this.txGen(board, gen, () => (valid ? writeThread(this.copy, board, root, r.body) : setAside(this.copy, board, root, 'invalid')))) return { gone: true };
+      // Part D: a continuation refused twice leaves the root dirty for the next sync; the stored thread stays.
+      if (r.retry) continue;
+      if (!this.txGen(board, gen, () => writeThread(this.copy, board, root, r.view))) return { gone: true };
     }
     return {};
+  }
+
+  // One thread read, every page of it (Part D, R-BOUND-3; R-SNAP-3 reads each thread whole). Returns { view } with the
+  // first page's message and task and the replies and links of all pages in order, or { locked }, { tooLarge },
+  // { invalid }, { stop }, { http, reason } or { retry }. A continuation that gets 400 usage (a token the server no
+  // longer takes) starts the thread again from page 1, once; a second one gives { retry }.
+  async readThread(board, root, restarted = false) {
+    const path = `/boards/${enc(board)}/messages/${enc(root)}`;
+    const first = await this.get(path);
+    if (first.locked || first.tooLarge || first.stop) return first;
+    if (first.http === 200) return { invalid: true }; // A2: a 200 whose body is not an object
+    if (first.http) return first;
+    if (!validThread(first.body, root) || !goodNext(first.body.next)) return { invalid: true };
+    const view = { message: first.body.message, task: first.body.task, replies: [...(first.body.replies ?? [])], links: [...(first.body.links ?? [])] };
+    const seen = new Set();
+    let next = first.body.next;
+    while (next !== undefined) {
+      // A server that hands back a token it gave before would page forever.
+      if (seen.has(next) || seen.size >= MAX_THREAD_PAGES) return { invalid: true };
+      seen.add(next);
+      const r = await this.get(`${path}?after=${enc(next)}`);
+      if (r.locked || r.tooLarge || r.stop) return r;
+      if (r.http === 400) return restarted ? { retry: true } : this.readThread(board, root, true);
+      if (r.http === 200) return { invalid: true };
+      if (r.http) return r;
+      if (!validThreadPage(r.body)) return { invalid: true };
+      view.replies.push(...r.body.replies);
+      view.links.push(...r.body.links);
+      next = r.body.next;
+    }
+    return { view };
   }
 
   // A1: the board's reason while any root of it is set aside, in every sync and not only the one that set it aside.
