@@ -447,7 +447,29 @@ async function sendWrite(c, config, plan) {
   const ids = enqueueWrite(c, config, plan);
   if (!c.mcp) return finishWrite(c, plan, ids, null);
   c.mcp.release();
-  return c.mcp.serialize(plan.route.server, () => finishWrite(c, plan, ids, Date.now() + c.mcp.budgetMs));
+  return c.mcp.serialize(plan.route.server, async () => {
+    try {
+      return await finishWrite(c, plan, ids, Date.now() + c.mcp.budgetMs);
+    } catch (e) {
+      // Review r1: the ops are committed, so a store error from here on must not read as a write that failed. A retry
+      // with no key would queue the op again. The result says queued, and the store's reason goes in detail.
+      const why = storeReason(e);
+      if (!why) throw e;
+      return committedResult(plan, ids, why);
+    }
+  });
+}
+
+function committedResult(plan, ids, why) {
+  const { server, board } = plan.route;
+  const op = plan.ops[0];
+  const id = op.proposes ?? op.target ?? plan.id ?? null;
+  const result = {
+    ref: id ? `${server}:${board}:${id}` : null, where: `${server}:${board}`, state: 'queued', op: ids[0], reason: null,
+    detail: `the op is in the outbox, but its state could not be read after the commit (${why}); rookery sync sends it, and rookery outbox shows it`,
+  };
+  if (ids.length > 1) result.ops = ids;
+  return { result, exit: 0 };
 }
 
 // The ops are committed, with their keys, before any request (R-SYNC-C2).

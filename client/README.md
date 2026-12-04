@@ -120,7 +120,7 @@ Each place where Part B decides what the spec review's rulings (R6 to R15, R25, 
 | The deadline | The deadline starts when the write's turn in its server's chain comes. Each batch request waits only for the time left, and no round starts after it. The cut op stays queued with `unreachable`, and the detail is the send's own (for a server that never answers, "<server> did not answer"). | R10, B19. |
 | The token mark | The MCP process sets no `token` mark, not even the one that blocks: its environment may lack a variable that the shell has. | R13. |
 | `enqueue` repeats | A repeat with the same agent, board, op, target and key returns the op while it is still queued, in the CLI too. A repeat after the op was sent, refused, expired or put in attention queues a new op; for a sent one the server replays it. | R12, as ruled in review r1. |
-| Store errors | A SQLite error from a server store in a routed MCP write maps as `sync` maps it (`store_busy`, `store_corrupt`, `disk_full`), never `internal`. | R26. |
+| Store errors | A SQLite error from a server store in a routed MCP write maps as `sync` maps it (`store_busy`, `store_corrupt`, `disk_full`), never `internal`, while the ops are not yet committed. After the commit, a store error gives the result `queued`, with the store's reason in `detail`, so that a retry does not queue the op again. | R26; review r1. |
 
 ### W2-2
 
