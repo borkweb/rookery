@@ -86,7 +86,8 @@ function applyEvent(copy, board, ev) {
 }
 
 // Follow-up A2: the shape a 200 thread read must have before it replaces the stored thread (threadView): an object whose
-// message is the root, with replies and links as arrays and task an object or null when they are present.
+// message is the root, with replies (each a message) and links as arrays, both required, and task absent, null or an
+// object.
 function validThread(view, root) {
   if (!isObj(view)) return false;
   const m = cleanMessage(view.message);
