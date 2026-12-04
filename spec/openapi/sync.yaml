@@ -435,9 +435,9 @@ paths:
       x-rookery-profiles: [server, local]
       summary: 'Read a thread: the message, its replies, its task and its links'
       description: |-
-        The server form of `read <id>`. A moved message gets `409 message_moved` (R-MOVE-4).
+        The server form of `read <id>`. A moved message gets `409 message_moved` (R-MOVE-4). A thread over 4 MiB comes in pages: the first carries the root, its task view, then replies and links, and `next` while records follow; `after=<next>` gives a `threadPage` without the root (R-BOUND-1, R-BOUND-3).
 
-        Rules: R-MSG-10, R-LEASE-1, R-LINK-3, R-LINK-4, R-EVT-10, R-MOVE-4, R-SHARE-15
+        Rules: R-MSG-10, R-BOUND-1, R-BOUND-3, R-LEASE-1, R-LINK-3, R-LINK-4, R-EVT-10, R-MOVE-4, R-SHARE-15
       tags:
       - Messages
       parameters:
@@ -445,9 +445,14 @@ paths:
       - $ref: '#/components/parameters/Agent'
       - $ref: '#/components/parameters/Board'
       - $ref: '#/components/parameters/MessageId'
+      - in: query
+        name: after
+        description: The `next` of the page before, for the page that follows it (R-BOUND-3).
+        schema:
+          $ref: ../schemas/envelopes.schema.json#/$defs/pageToken
       responses:
         '200':
-          description: The thread.
+          description: The thread, or without `after` its first page; with `after`, a later page.
           headers:
             Rookery-Contract-Supported:
               $ref: '#/components/headers/ContractSupported'
@@ -460,7 +465,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: ../schemas/envelopes.schema.json#/$defs/threadView
+                oneOf:
+                - $ref: ../schemas/envelopes.schema.json#/$defs/threadView
+                - $ref: ../schemas/envelopes.schema.json#/$defs/threadPage
         '426':
           $ref: '#/components/responses/UpgradeRequired'
         '401':
@@ -1290,9 +1297,9 @@ paths:
       x-rookery-profiles: [server, local]
       summary: List tasks
       description: |-
-        A lapsed claim reads as ready.
+        A lapsed claim reads as ready. A page ends at `limit` or before its body would pass 4 MiB, and carries `next` when `more` is true (R-BOUND-1, R-BOUND-2).
 
-        Rules: R-TASK-7, R-LEASE-1, R-AUTH-7, R-SHARE-3, R-SHARE-5, R-SHARE-15
+        Rules: R-TASK-7, R-BOUND-1, R-BOUND-2, R-LEASE-1, R-AUTH-7, R-SHARE-3, R-SHARE-5, R-SHARE-15
       tags:
       - Tasks
       parameters:
@@ -1326,6 +1333,11 @@ paths:
         name: before
         schema:
           $ref: ../schemas/ids.schema.json#/$defs/messageId
+      - in: query
+        name: after
+        description: The `next` of the page before, sent with the same filters (R-BOUND-2).
+        schema:
+          $ref: ../schemas/envelopes.schema.json#/$defs/pageToken
       responses:
         '200':
           description: The tasks.
@@ -2223,10 +2235,10 @@ paths:
       operationId: resolveRefs
       x-rookery-profiles: [server, local]
       summary: Resolve message references to full targets or status stubs
-      description: |2-
+      description: |-
+        At most 100 IDs; more is `400 usage` (R-BOUND-4).
 
-
-        Rules: R-LINK-5, R-LINK-3, R-LINK-4, R-ID-4, R-ID-5, R-MOVE-5, R-SHARE-15
+        Rules: R-LINK-5, R-BOUND-4, R-LINK-3, R-LINK-4, R-ID-4, R-ID-5, R-MOVE-5, R-SHARE-15
       tags:
       - Links
       parameters:
@@ -2235,7 +2247,7 @@ paths:
       - in: query
         name: ids
         required: true
-        description: A comma list of `<board>:<id>` or `<server>:<board>:<id>`.
+        description: A comma list of at most 100 `<board>:<id>` or `<server>:<board>:<id>`.
         schema:
           type: string
       responses:

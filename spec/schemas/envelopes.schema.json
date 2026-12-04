@@ -39,6 +39,7 @@
       }
     },
     "threadView": {
+      "description": "A thread read (R-MSG-10), or the first page of one: the root, its task view, then as many replies and then links as 4 MiB allows (R-BOUND-1, R-BOUND-3). next is present only when records of the thread follow; pass it as after for a threadPage. There is no more key.",
       "type": "object",
       "required": [
         "ref",
@@ -71,6 +72,59 @@
         },
         "cursor": {
           "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "next": {
+          "description": "An opaque page token, present only when replies or links follow this page (R-BOUND-3).",
+          "$ref": "#/$defs/pageToken"
+        }
+      }
+    },
+    "threadPage": {
+      "title": "GET /boards/{board}/messages/{id}?after= result",
+      "description": "A later page of a thread read (R-BOUND-3): the replies, then the links, that follow the last record of the page that gave the token, without the root and its task view. next is present only when records follow. The body is at most 4 MiB unless its one record alone is larger (R-BOUND-1).",
+      "type": "object",
+      "required": [
+        "ref",
+        "replies",
+        "links",
+        "cursor"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "message"
+            ]
+          },
+          {
+            "required": [
+              "task"
+            ]
+          }
+        ]
+      },
+      "properties": {
+        "ref": {
+          "$ref": "ids.schema.json#/$defs/qualifiedMessageId"
+        },
+        "replies": {
+          "type": "array",
+          "items": {
+            "$ref": "message.schema.json"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "link.schema.json"
+          }
+        },
+        "cursor": {
+          "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "next": {
+          "description": "An opaque page token, present only when replies or links follow this page (R-BOUND-3).",
+          "$ref": "#/$defs/pageToken"
         }
       }
     },
@@ -123,6 +177,7 @@
       }
     },
     "taskList": {
+      "description": "A task-list page (R-TASK-7): entries in insertion order. next is present, and more is true, exactly when more tasks follow, whether the page ended at limit or at 4 MiB (R-BOUND-1, R-BOUND-2). The body is at most 4 MiB unless its one entry alone is larger.",
       "type": "object",
       "required": [
         "tasks",
@@ -155,9 +210,40 @@
           "$ref": "ids.schema.json#/$defs/cursor"
         },
         "more": {
+          "description": "true exactly when next is present.",
           "type": "boolean"
+        },
+        "next": {
+          "description": "An opaque page token, present only when more tasks follow. Pass it unchanged as after, with the same filters (R-BOUND-2).",
+          "$ref": "#/$defs/pageToken"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "more": {
+                "const": true
+              }
+            },
+            "required": [
+              "more"
+            ]
+          },
+          "then": {
+            "required": [
+              "next"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "next"
+              ]
+            }
+          }
+        }
+      ]
     },
     "eventsPage": {
       "type": "object",
@@ -260,7 +346,7 @@
       }
     },
     "pageToken": {
-      "description": "An opaque page token of search (R-SEARCH-2), backlinks (R-VIEW-3) or a board snapshot (R-SNAP-2). A client passes it back unchanged.",
+      "description": "An opaque page token of search (R-SEARCH-2), backlinks (R-VIEW-3), a board snapshot (R-SNAP-2), the task list (R-BOUND-2) or a thread read (R-BOUND-3). A client passes it back unchanged.",
       "type": "string",
       "pattern": "^[A-Za-z0-9._~-]{1,256}$"
     },

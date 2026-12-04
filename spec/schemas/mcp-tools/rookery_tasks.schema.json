@@ -188,6 +188,15 @@
       "description": "The repo slug (the repo label), not a path: the server cannot read your disk.",
       "$ref": "../ids.schema.json#/$defs/repoSlug"
     },
+    "limit": {
+      "description": "op list: the most tasks on the page (R-TASK-7).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "after": {
+      "description": "op list: the next of the page before, with the same filters (R-BOUND-2).",
+      "$ref": "../envelopes.schema.json#/$defs/pageToken"
+    },
     "as": {
       "description": "The agent to act as under your person, or \"user\" to relay your person's own words unchanged. It can never name another person (R-MCP-7).",
       "anyOf": [

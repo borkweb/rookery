@@ -52,6 +52,30 @@ Added after the wave-4 spec review and before the release, in place (D-112). No 
 
 Why: with no cap, `results` grew with every result of a round, and each failed result could carry 60,000 bytes of JSON, so one task view could pass 6 MB, past a snapshot page (R-SNAP-7). At the cap a view is at most about 0.63 MB, and about 23 KB without the entries' reasons, so a read of 500 views stays within what it could carry before 0.4.0.
 
+### Read bounds
+
+Added after the wave-5 review and before the release, in place (D-113). R-SNAP-7 bounded the snapshot; three reads still had no bound on their size.
+
+Wire changes:
+
+- `GET /boards/{board}/tasks` takes `after`, an opaque page token, and a page carries `next` exactly when `more` is `true` (R-BOUND-2). `taskList` in `envelopes.schema.json` gains `next`. A page ends at `limit`, or early, before the next entry would take the body past 4 MiB, and always holds one entry (R-BOUND-1).
+- `GET /boards/{board}/messages/{id}` takes `after`. A thread's records are the root with its task view, then its replies, then its links; a read carries `next` only when records follow its last one, and never `more`. The first page is `threadView`, which gains `next`; a page read with `after` is the new `threadPage`: `ref`, `replies`, `links`, `cursor` and `next`, with no `message` and no `task` (R-BOUND-3). A thread of 4 MiB or less is one page, as before.
+- `GET /refs` takes at most 100 IDs; more is `400 usage` (R-BOUND-4).
+- `rookery_tasks` takes `limit` and `after` for `op: list`, and `rookery_read` takes `after` with `id`.
+- No new error code and no capability. `errors.md` gains a "Task list and thread read" precedence row.
+
+New rules R-BOUND-1 to R-BOUND-4, in their own area after the board snapshot. R-TASK-7, R-MSG-10 and R-LINK-5 point to them. R-SNAP-3's thread read of a dirty root means every page of it.
+
+Why: at the counts these reads allowed, the worst shared tasks gave about 11.2 MiB for a task list or `GET /refs` of 500 and 22.6 MiB for a thread read whose root links to 1,000 of them (server-node README, B7). A message has no size limit below the 16 MiB request body, so an entry, a reply or a link target with a large block makes each read gigabytes, past what any client takes and enough to stall a server. The bound is the snapshot's, so one client limit fits every paged read. The thread read keeps its full link targets (R-LINK-3), so its links page with its replies; a continuation page carries no root, so a large root is sent once. The task list had no way to continue: it is oldest first, and `before` bounds it from above.
+
+Why no capability (R-VER-13): a client sends `after` only with a `next` from the same server, and a server that does not implement this section never sends one, so no server ignores an `after` that a client depends on.
+
+What a 0.2.0 or 0.3.0 client sees, and why R-VER-10 is not kept here: R-VER-10 allows a minor to add, not to tighten. These bounds tighten three reads, and they apply at every contract version a request names, because a bound that a client could avoid by naming an older version would bound nothing.
+
+- A task list of more than 4 MiB comes back shorter than `limit`, with `more: true`. R-TASK-7 never promised `limit` entries, and `more` was already there, so an older client reads it as a page with more to come, which it is; it cannot fetch the rest, as it could not before.
+- A thread read of more than 4 MiB comes back as its first page, with a `next` that an older client ignores (R-VER-7), so it sees a thread with fewer replies or links than it has. The client in this repo reads a thread from a server only in its pull, which is new in 0.4.0 and follows `next`.
+- `GET /refs` of 101 to 500 IDs, which server-node answered, gets `400 usage`. The contract named no limit, so another server could also have refused it. No client in this repo sends `GET /refs`.
+
 ### Version and fixtures
 
 - `VERSION` is `0.4.0`. A 0.4.0 server publishes `minimum: 0.2.0, current: 0.4.0`, so it serves 0.2.0 and 0.3.0 clients, which see none of the additions.

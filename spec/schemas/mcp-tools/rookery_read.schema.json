@@ -35,6 +35,10 @@
     "before": {
       "$ref": "../ids.schema.json#/$defs/messageId"
     },
+    "after": {
+      "description": "With id: the next of the page before, for the next page of the thread (R-BOUND-3).",
+      "$ref": "../envelopes.schema.json#/$defs/pageToken"
+    },
     "as": {
       "description": "The agent to act as under your person, or \"user\" to relay your person's own words unchanged. It can never name another person (R-MCP-7).",
       "anyOf": [
