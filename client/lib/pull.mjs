@@ -153,9 +153,9 @@ class Pull {
     this.clock = clock(env);
   }
 
-  // One GET. Returns { body }, { tooLarge }, { locked } (the lease was lost: commit nothing more), { stop } (a
+  // One GET. Returns { body, bytes }, { tooLarge }, { locked } (the lease was lost: commit nothing more), { stop } (a
   // server-level stop: the back-off, a mark or a 401) or { http, reason } for any other answer.
-  async get(path) {
+  async get(path, maxBytes = PULL_MAX_BYTES) {
     if (!renewLock(this.copy, this.holder)) return { locked: true };
     // N2: a post-write pull has one deadline for all its requests. Running out of it is not the server's fault, so it
     // starts no back-off: the rest of the pull waits for the next sync (`pending`).
@@ -166,7 +166,7 @@ class Pull {
       if (left <= 0) return { stop: 'pending' };
       if (left < timeoutMs) { timeoutMs = left; capped = true; }
     }
-    const res = await request(this.entry.url, path, { timeoutMs, maxBytes: PULL_MAX_BYTES, headers: { 'Rookery-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
+    const res = await request(this.entry.url, path, { timeoutMs, maxBytes, headers: { 'Rookery-Contract': CONTRACT, Authorization: `Bearer ${this.tok.token}` } });
     if (capped && res.transport === 'timeout') return { stop: 'pending' };
     // G6: a body over the cap is the board's problem, never the server's: no back-off.
     if (res.transport === 'too_large') return { tooLarge: true };
@@ -177,7 +177,7 @@ class Pull {
       if (kvGet(this.state, 'backoff') || getMarks(this.state).some((m) => m.kind === 'token')) {
         this.state.tx(() => { kvSet(this.state, 'backoff', null); clearMark(this.state, 'token'); });
       }
-      return { body: res.json };
+      return { body: res.json, bytes: res.bytes ?? 0 };
     }
     return { http: res.status, reason: code(res.json?.reason) };
   }
@@ -367,7 +367,9 @@ class Pull {
   // One thread read, every page of it (Part D, R-BOUND-3; R-SNAP-3 reads each thread whole). Returns { view } with the
   // first page's message and task and the replies and links of all pages in order, or { locked }, { tooLarge },
   // { invalid }, { stop }, { http, reason } or { retry }. A continuation that gets 400 usage (a token the server no
-  // longer takes) starts the thread again from page 1, once; a second one gives { retry }.
+  // longer takes) starts the thread again from page 1, once; a second one gives { retry }. The whole read, over all its
+  // pages, is held to the 20 MiB of one read: each page may use only what the pages before it left, so a thread over
+  // the cap gives { tooLarge } and its root is set aside as too_large.
   async readThread(board, root, restarted = false) {
     const path = `/boards/${enc(board)}/messages/${enc(root)}`;
     const first = await this.get(path);
@@ -377,17 +379,20 @@ class Pull {
     if (!validThread(first.body, root) || !goodNext(first.body.next)) return { invalid: true };
     const view = { message: first.body.message, task: first.body.task, replies: [...(first.body.replies ?? [])], links: [...(first.body.links ?? [])] };
     const seen = new Set();
+    let total = first.bytes;
     let next = first.body.next;
     while (next !== undefined) {
       // A server that hands back a token it gave before would page forever.
       if (seen.has(next) || seen.size >= MAX_THREAD_PAGES) return { invalid: true };
       seen.add(next);
-      const r = await this.get(`${path}?after=${enc(next)}`);
+      if (total >= PULL_MAX_BYTES) return { tooLarge: true };
+      const r = await this.get(`${path}?after=${enc(next)}`, PULL_MAX_BYTES - total);
       if (r.locked || r.tooLarge || r.stop) return r;
       if (r.http === 400) return restarted ? { retry: true } : this.readThread(board, root, true);
       if (r.http === 200) return { invalid: true };
       if (r.http) return r;
       if (!validThreadPage(r.body)) return { invalid: true };
+      total += r.bytes;
       view.replies.push(...r.body.replies);
       view.links.push(...r.body.links);
       next = r.body.next;

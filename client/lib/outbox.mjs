@@ -303,7 +303,7 @@ export function request(url, path, { method = 'GET', headers = {}, body, timeout
         res.on('end', () => {
           const h = res.headers;
           const get = (k) => { const v = h[String(k).toLowerCase()]; return v === undefined ? null : Array.isArray(v) ? v.join(', ') : String(v); };
-          finish({ status: res.statusCode, headers: { get }, json: jparse(Buffer.concat(chunks).toString('utf8'), null) });
+          finish({ status: res.statusCode, headers: { get }, json: jparse(Buffer.concat(chunks).toString('utf8'), null), bytes: size });
         });
       });
       req.on('error', () => finish({ transport: 'failed' }));
