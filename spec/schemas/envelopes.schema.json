@@ -159,6 +159,7 @@
       }
     },
     "channelPage": {
+      "description": "A channel page (R-MSG-10): roots newest first. more is true, and present, only when the page ended early at 4 MiB (R-BOUND-1, R-BOUND-6); continue with before=<the last thread's ID>.",
       "type": "object",
       "required": [
         "threads",
@@ -173,6 +174,10 @@
         },
         "cursor": {
           "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "more": {
+          "description": "Present, and true, only when the page ended early at 4 MiB (R-BOUND-6).",
+          "const": true
         }
       }
     },
@@ -346,7 +351,7 @@
       }
     },
     "pageToken": {
-      "description": "An opaque page token of search (R-SEARCH-2), backlinks (R-VIEW-3), a board snapshot (R-SNAP-2), the task list (R-BOUND-2) or a thread read (R-BOUND-3). A client passes it back unchanged.",
+      "description": "An opaque page token of search (R-SEARCH-2), backlinks (R-VIEW-3), a board snapshot (R-SNAP-2), the task list (R-BOUND-2), a thread read (R-BOUND-3) or the link list (R-BOUND-5). A client passes it back unchanged.",
       "type": "string",
       "pattern": "^[A-Za-z0-9._~-]{1,256}$"
     },

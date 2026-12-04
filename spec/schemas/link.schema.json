@@ -150,10 +150,12 @@
       }
     },
     "list": {
+      "description": "The links from a thread root, in the order they were made (R-BOUND-5). next is present, and more is true, exactly when more links follow. The body is at most 4 MiB unless its one link alone is larger (R-BOUND-1).",
       "type": "object",
       "required": [
         "links",
-        "cursor"
+        "cursor",
+        "more"
       ],
       "properties": {
         "links": {
@@ -164,8 +166,42 @@
         },
         "cursor": {
           "$ref": "ids.schema.json#/$defs/cursor"
+        },
+        "more": {
+          "description": "true exactly when next is present.",
+          "type": "boolean"
+        },
+        "next": {
+          "description": "An opaque page token, present only when more links follow. Pass it unchanged as after (R-BOUND-5).",
+          "$ref": "envelopes.schema.json#/$defs/pageToken"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "more": {
+                "const": true
+              }
+            },
+            "required": [
+              "more"
+            ]
+          },
+          "then": {
+            "required": [
+              "next"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "next"
+              ]
+            }
+          }
+        }
+      ]
     },
     "writeResult": {
       "type": "object",

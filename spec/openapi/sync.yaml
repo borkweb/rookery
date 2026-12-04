@@ -303,9 +303,9 @@ paths:
       x-rookery-profiles: [server, local]
       summary: 'Read a channel: thread roots, newest first'
       description: |-
-        The server form of `read <channel>`. Channels travel in the query, never in a path segment, so that no host has to accept an encoded `/`.
+        The server form of `read <channel>`. Channels travel in the query, never in a path segment, so that no host has to accept an encoded `/`. A page that ends early at 4 MiB carries `more: true`; continue with `before` (R-BOUND-6).
 
-        Rules: R-MSG-10, R-TIME-5, R-EVT-10, R-LEASE-1, R-AUTH-7, R-SHARE-15
+        Rules: R-MSG-10, R-BOUND-1, R-BOUND-6, R-TIME-5, R-EVT-10, R-LEASE-1, R-AUTH-7, R-SHARE-15
       tags:
       - Messages
       parameters:
@@ -813,10 +813,10 @@ paths:
       operationId: listLinks
       x-rookery-profiles: [server, local]
       summary: List the links from a thread root, each with its target's status
-      description: |2-
+      description: |-
+        In pages of at most 4 MiB: `next` is present exactly when `more` is true, and `after=<next>` continues (R-BOUND-1, R-BOUND-5).
 
-
-        Rules: R-LINK-2, R-LINK-3, R-LINK-4, R-SHARE-15
+        Rules: R-BOUND-1, R-BOUND-5, R-LINK-2, R-LINK-3, R-LINK-4, R-SHARE-15
       tags:
       - Links
       parameters:
@@ -824,6 +824,11 @@ paths:
       - $ref: '#/components/parameters/Agent'
       - $ref: '#/components/parameters/Board'
       - $ref: '#/components/parameters/MessageId'
+      - in: query
+        name: after
+        description: The `next` of the page before (R-BOUND-5).
+        schema:
+          $ref: ../schemas/envelopes.schema.json#/$defs/pageToken
       responses:
         '200':
           description: The links.
@@ -914,9 +919,9 @@ paths:
       x-rookery-profiles: [server, local]
       summary: The links that point at a message, from any board
       description: |-
-        A link from a board the caller cannot read shows only the stub of its source: no link, author or text.
+        A link from a board the caller cannot read shows only the stub of its source: no link, author or text. A page also ends early at 4 MiB, with `next` (R-BOUND-7).
 
-        Rules: R-VIEW-3, R-VIEW-4, R-LINK-2, R-LINK-3, R-LINK-4
+        Rules: R-VIEW-3, R-BOUND-1, R-BOUND-7, R-VIEW-4, R-LINK-2, R-LINK-3, R-LINK-4
       tags:
       - Links
       parameters:
@@ -1474,9 +1479,9 @@ paths:
       x-rookery-profiles: [server, local]
       summary: The events of one task's thread, oldest first
       description: |-
-        The source is the event log, so the history reaches back as far as the server keeps events; `truncated` says when it does not reach the task's start (DEFAULT D-91).
+        The source is the event log, so the history reaches back as far as the server keeps events; `truncated` says when it does not reach the task's start (DEFAULT D-91). A page also ends early at 4 MiB, with `more: true` and its last event's `cursor` (R-BOUND-8).
 
-        Rules: R-VIEW-2, R-VIEW-4, R-EVT-4, R-EVT-13, R-LINK-6, R-SHARE-15
+        Rules: R-VIEW-2, R-BOUND-1, R-BOUND-8, R-VIEW-4, R-EVT-4, R-EVT-13, R-LINK-6, R-SHARE-15
       tags:
       - Tasks
       parameters:
@@ -2167,9 +2172,9 @@ paths:
       x-rookery-profiles: [server, local]
       summary: Search message text on every board the caller can read
       description: |-
-        Without `wide`, exactly the messages whose text contains `q` under the text filter's case folding (R-MSG-10), on every server (DEFAULT D-90).
+        Without `wide`, exactly the messages whose text contains `q` under the text filter's case folding (R-MSG-10), on every server (DEFAULT D-90). A page also ends early at 4 MiB, with `next` (R-BOUND-7).
 
-        Rules: R-SEARCH-1, R-SEARCH-2, R-SEARCH-3, R-VIEW-4, R-EVT-6, R-SHARE-15
+        Rules: R-SEARCH-1, R-SEARCH-2, R-BOUND-1, R-BOUND-7, R-SEARCH-3, R-VIEW-4, R-EVT-6, R-SHARE-15
       tags:
       - Messages
       parameters:
@@ -2327,7 +2332,9 @@ paths:
 
         When the first event after `after` is older than `limits.eventRetentionMs`, the pull gets 410 `cursor_expired` (DEFAULT D-63).
 
-        Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-EVT-13, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13, R-SHARE-15
+        A page also ends early at 4 MiB, with `more: true` and its last event's `cursor` (R-BOUND-8).
+
+        Rules: R-EVT-2, R-EVT-3, R-EVT-4, R-BOUND-1, R-BOUND-8, R-EVT-5, R-EVT-6, R-EVT-7, R-EVT-11, R-EVT-13, R-LINK-6, R-LEASE-5, R-PERM-5, R-MSG-13, R-SHARE-15
       tags:
       - Events
       parameters:
