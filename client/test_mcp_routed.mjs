@@ -470,25 +470,36 @@ test('B19 R10 the deadline: no round starts after 2 x the time-out, a cut-off op
   const { b, f, repo, close } = await routed();
   try {
     // A write sends one round unless a reply is over 20 MiB; then it sends halves until each op has an outcome (wave 4).
-    // Every reply to more than one op is 21 MiB, and each takes 250 ms, so the halves run past 2 x 500 ms.
+    // The time-out is 1,000 ms, so the deadline is 2,000 ms after the write's turn comes, just before the first POST.
+    // Every reply to more than one op is 21 MiB and immediate. The single-op replies come at fixed times after the first
+    // POST, whatever the runner's speed: q1 at 500 ms and q2 at 1,250 ms. The reply to the write's own op would come
+    // 950 ms after its round starts, under the time-out of one request, at about 2,200 ms: only the deadline stops it.
     f.answer = () => HANG;
     for (const t of ['q1', 'q2']) assert.strictEqual((await rkAsync(b, ['post', 'c', t, '--json'], tokenEnv(ALICE, { ...at(T0), ...SHORT }), { cwd: repo })).code, 0);
     const pad = 'y'.repeat(21 * 1024 * 1024);
-    f.answer = (e) => (e.method === 'POST' ? {
-      status: 200, delayMs: 250,
-      body: { results: e.body.ops.map((op, i) => ({ index: i, op: op.op, status: 201, result: { message: { id: op.body?.id ?? 'x' } } })), ...(e.body.ops.length > 1 ? { pad } : {}) },
-    } : null);
+    let first = null;
+    const at$ = { q1: 500, q2: 1250 };
+    f.answer = (e) => {
+      if (e.method !== 'POST') return null;
+      first ??= Date.now();
+      const ops = e.body.ops;
+      const text = ops.length === 1 ? ops[0].body?.text : null;
+      const delayMs = text === null ? 0 : text in at$ ? Math.max(0, first + at$[text] - Date.now()) : 950;
+      return { status: 200, delayMs, body: { results: ops.map((op, i) => ({ index: i, op: op.op, status: 201, result: { message: { id: op.body?.id ?? 'x' } } })), ...(ops.length > 1 ? { pad } : {}) } };
+    };
     f.clear();
     const t0 = Date.now();
-    const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'cut off', repo }]], { ...at(T0 + 3_600_000), ROOKERY_NET_TIMEOUT_MS: '500' });
+    const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'cut off', repo }]], { ...at(T0 + 3_600_000), ROOKERY_NET_TIMEOUT_MS: '1000' });
     const [o] = s.out;
     assert.deepStrictEqual([o.json?.state, o.json?.reason, o.json?.detail], ['queued', 'unreachable', 'example did not answer'], o.text);
     const rounds = f.batches().map((ops) => ops.map((x) => x.body?.text));
-    assert.deepStrictEqual(rounds.slice(0, 3), [['q1', 'q2', 'cut off'], ['q1', 'q2'], ['q1']], 'the halves');
-    assert.ok(rounds.length <= 4, `no round starts after the deadline: ${JSON.stringify(rounds)}`);
+    assert.deepStrictEqual(rounds[0], ['q1', 'q2', 'cut off'], 'one round first');
+    assert.deepStrictEqual(rounds.filter((r) => r.length === 1), [['q1'], ['q2'], ['cut off']], `halves down to one op each: ${JSON.stringify(rounds)}`);
+    assert.deepStrictEqual(rounds.at(-1), ['cut off'], `the write's own round is the last; none starts after the deadline: ${JSON.stringify(rounds)}`);
     assert.ok(Date.now() - t0 < 8000, 'the write returned');
     assert.deepStrictEqual(f.log.filter((e) => e.method === 'GET' && !e.path.startsWith('/meta')), [], 'no pull after the write');
-    assert.deepStrictEqual(outboxOps(b).filter((x) => x.state === 'queued').map((x) => x.body?.text ?? x.op).length, 2, 'q2 and the write wait for sync');
+    const ops = outboxOps(b);
+    assert.deepStrictEqual(ops.filter((x) => x.state === 'queued').map((x) => x.id), [o.json.op], 'q1 and q2 were answered before the deadline; only the write waits for sync');
   } finally { await close(); }
 });
 
