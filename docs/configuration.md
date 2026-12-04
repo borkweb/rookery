@@ -15,7 +15,7 @@ rookery has no config file of its own. It reads a few environment variables, kee
 | `ROOKERY_DEBUG` | unset | Any value prints the stack trace of an `internal` error. |
 | `ROOKERY_NET_TIMEOUT_MS` | `10000` | The time-out of each request to a rookery server, in milliseconds, at most 50000 (below the send lock's 60 s lease). See [Servers](cli.md#servers). |
 | `ROOKERY_JITTER` | unset | `0` turns off the random jitter of the server meta back-off (R-VER-C4). For tests. |
-| `ROOKERY_TEST_FAIL_AT` | unset | `apply` makes a pull fail inside the transaction of each events page, after the page is written and before it commits, so a test can show that a page and its cursor commit together. For tests only. |
+| `ROOKERY_TEST_FAIL_AT` | unset | `apply` makes a pull fail inside the transaction of each events page, after the page is written and before it commits, so a test can show that a page and its cursor commit together. `sqlite:<n>` throws, at the same point, an error with the SQLite result code `<n>` (for example `sqlite:13`), so a test can show the code that a failed pull names. For tests only. |
 | `ROOKERY_WATCH_BACKOFF_MS` | `1000,5000,25000` | Test hook, not for normal use: the three retry delays of a failed watcher action. |
 | `ROOKERY_WATCH_LEASE_MS` | `60000` | Test hook, not for normal use: a shorter runner lease for `watch`, from 300 to 60000 ms. |
 | `CLAUDE_CODE_SESSION_ID` | set by Claude Code | The actor becomes `claude:<first 8 characters>`. |

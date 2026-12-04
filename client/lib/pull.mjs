@@ -91,9 +91,11 @@ function validThread(view, root) {
   if (!isObj(view)) return false;
   const m = cleanMessage(view.message);
   if (!isMessage(m) || m.id !== root) return false;
-  // A2: every reply must be a message too; one bad reply makes the whole read invalid, and the stored thread stays.
-  if (view.replies !== undefined && !(Array.isArray(view.replies) && view.replies.every((x) => isMessage(cleanMessage(x))))) return false;
-  if (view.links !== undefined && !Array.isArray(view.links)) return false;
+  // A2: threadView requires replies and links. writeThread deletes every stored reply and link the read does not carry,
+  // so a read without them is invalid, not empty. Every reply must be a message too; one bad reply makes the whole
+  // read invalid, and the stored thread stays.
+  if (!Array.isArray(view.replies) || !view.replies.every((x) => isMessage(cleanMessage(x)))) return false;
+  if (!Array.isArray(view.links)) return false;
   return view.task === undefined || view.task === null || isObj(view.task);
 }
 
