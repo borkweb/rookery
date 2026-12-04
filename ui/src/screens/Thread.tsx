@@ -12,10 +12,11 @@ import { askOf, ResolveForm, resolvableRoot } from '../components/Resolve';
 import { TaskActions } from '../components/TaskActions';
 import { Actor, CardPill, Empty, ErrorBanner, Labels, Loading, Section, StatePill } from '../components/ui';
 import { ago, firstLine, fullTime, shortRef } from '../format';
-import { RefreshContext, useApi } from '../hooks';
+import { RefreshContext, useApi, useThreadRead } from '../hooks';
+import { cutNote } from '../threadread';
 import { permsOf, useRefusedWrites } from '../perm';
 import { href, refHref } from '../router';
-import type { Backlinks, Board, Event, History, Message, Task, Thread } from '../types';
+import type { Backlinks, Board, Event, History, Message, Task } from '../types';
 import { asApiError } from '../write';
 
 const HIDDEN_LABELS = ['board.task'];
@@ -166,7 +167,7 @@ function BacklinksView({ board, id }: { board: string; id: string }) {
 }
 
 export function ThreadScreen({ board, id, onChanged }: { board: string; id: string; onChanged: () => void }) {
-  const thread = useApi<Thread>(`/boards/${seg(board)}/messages/${seg(id)}`);
+  const thread = useThreadRead(`/boards/${seg(board)}/messages/${seg(id)}`);
   const boardInfo = useApi<Board>(`/boards/${seg(board)}`);
   const refused = useRefusedWrites();
   const [notice, setNotice] = useState<string | null>(null);
@@ -181,7 +182,8 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
     );
   }
   if (!thread.data) return <Loading label="Loading the thread" />;
-  const t = thread.data;
+  const t = thread.data.thread;
+  const cut = cutNote(thread.data);
   const m = t.message;
   const card = m.labels['rookery.card'];
   const perms = permsOf(boardInfo.data, refused);
@@ -200,6 +202,7 @@ export function ThreadScreen({ board, id, onChanged }: { board: string; id: stri
         </div>
       </div>
       {notice ? <div className="notice" role="status">{notice}</div> : null}
+      {cut ? <p className="read-only-note thread-cut" role="note">{cut}</p> : null}
       {perms.readOnly ? <p className="read-only-note" role="note">This board is read-only here: rookery ui runs with ROOKERY_READONLY, so the page offers no writes.</p> : null}
       <div className="thread-layout">
         <div className="thread-main">

@@ -79,6 +79,11 @@ export async function apiBytes(path: string, opts: { signal?: AbortSignal } = {}
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  return (await apiSized<T>(path, opts)).data;
+}
+
+// The same request, with the size of the answer's body in bytes (UTF-8), for reads that keep a byte budget.
+export async function apiSized<T>(path: string, opts: RequestOptions = {}): Promise<{ data: T; bytes: number }> {
   const token = getToken();
   if (token === null) {
     locked = true;
@@ -102,8 +107,13 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
     throw new ApiError(0, 'network', 'rookery ui did not answer', 'check that rookery ui is still running, then open the URL it printed');
   }
   let data: unknown = null;
-  try { data = await res.json(); } catch { /* not JSON */ }
-  if (res.ok) return data as T;
+  let bytes = 0;
+  try {
+    const text = await res.text();
+    bytes = new TextEncoder().encode(text).length;
+    data = JSON.parse(text);
+  } catch { /* not JSON */ }
+  if (res.ok) return { data: data as T, bytes };
   const err = (data ?? {}) as { reason?: string; message?: string; hint?: string | null };
   if (res.status === 401) {
     locked = true;
