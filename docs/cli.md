@@ -124,8 +124,8 @@ A few verbs differ:
 
 | Verb | Usage | Notes |
 | --- | --- | --- |
-| `tasks list` | `rookery tasks list [channel] [--state a,b] [--for p] [--repo path]` | One line each: `<state> <id> <channel> <text>`. |
-| `tasks create` | `rookery tasks create <channel> [text] \| <id>` | Options: `--needs <id>` (repeatable), `--for <profile>`, `--label k=v` (repeatable), `--repo <path>`, `--file p\|-`, `--idempotency-key`, `--claim`, `--lease <d>`, `--require-verified`, `--board server:board`, and on a server board `--shared`, `--max <n>`, `--completion <rule>` and `--blind` (see [Shared tasks](#shared-tasks)). An existing root id becomes a task. Prints the id, and with `--claim` a `claimed ...` line. |
+| `tasks list` | `rookery tasks list [channel] [--state a,b] [--for p] [--repo path]` | One line each: `<state> <id> <channel> <text>`. At most 500 tasks, the oldest that match; when more match, `--json` has `more: true` and the human list says so on stderr. |
+| `tasks create` | `rookery tasks create <channel> [text] \| <id>` | Options: `--needs <id>` (repeatable), `--for <profile>`, `--label k=v` (repeatable), `--repo <path>`, `--file p\|-`, `--idempotency-key`, `--claim`, `--lease <d>`, `--require-verified`, `--board server:board`, `--shared`, `--max <n>`, `--completion <rule>` and `--blind` (see [Shared tasks](#shared-tasks)). An existing root id becomes a task. Prints the id, and with `--claim` a `claimed ...` line. |
 | `tasks claim` | `rookery tasks claim <id> \| --ready <channel> [--label k=v] [--from a] [--wait d] [--lease d] [--board server:board]` | `--ready` takes the oldest ready task in the channel (a trailing `/` for the subtree) that matches the labels and owner. `--wait` waits up to that long, then fails with `timeout`. Prints `claimed <id> epoch <n> until <time>`. With `--json` the result includes the `token`. |
 | `tasks run` | `rookery tasks run <id> \| --ready <channel> [--label k=v] [--from a] [--lease d] -- <argv...>` | Claims, runs argv with no shell, renews the lease, then completes or fails. See [Tasks and claims](tasks-and-claims.md#tasks-run). |
 | `tasks renew` | `rookery tasks renew <id> [--lease d] [--epoch n --token t]` | |
@@ -138,22 +138,23 @@ A few verbs differ:
 | `tasks cancel` | `rookery tasks cancel <id> <reason> [--reason-file p\|-]` | Owner or `user`. |
 | `tasks assign` | `rookery tasks assign <id> <profile> \| <id> --none` | Only that profile may claim it. Owner or `user`. |
 | `tasks needs` | `rookery tasks needs <id> <ids...> \| <id> --none` | Replaces the list of needs. Owner or `user`. |
-| `tasks join` | `rookery tasks join <server>:<board>:<id> [--lease d]` | Joins a shared task on a server board. See [Shared tasks](#shared-tasks). |
-| `tasks finish` | `rookery tasks finish <server>:<board>:<id> --outcome completed\|failed [--reason t \| --reason-file p\|-]` | Finishes a shared task as its owner. See [Shared tasks](#shared-tasks). |
+| `tasks join` | `rookery tasks join <id> [--lease d]` | Joins a shared task. Prints `joined <id> epoch <n> until <time>`. See [Shared tasks](#shared-tasks). |
+| `tasks finish` | `rookery tasks finish <id> --outcome completed\|failed [--reason t \| --reason-file p\|-]` | Finishes a shared task as its owner. Prints `finished <id> <state>`. See [Shared tasks](#shared-tasks). |
 
 Without `--epoch` and `--token`, a holder operation uses the claim that the current actor holds.
 
 ### Shared tasks
 
-A shared task takes several agents at once: each one joins it, and each join is a participation with its own epoch, token and lease. Shared tasks need a board on a server (contract 0.4.0, capability `shared-tasks`). These flags and verbs are not yet stable (see [Integrations](integrations.md#not-yet-stable)).
+A shared task takes several agents at once: each one joins it, and each join is a participation with its own epoch, token and lease. Shared tasks work on a local board and on a server board (contract 0.4.0, capability `shared-tasks`). On a local board they work through the CLI and the MCP server; the local profile, which serves the web UI, does not serve join and finish, and does not list `shared-tasks`. These flags and verbs are not yet stable (see [Integrations](integrations.md#not-yet-stable)).
 
 - `tasks create ... --shared` makes a shared task. `--max <n>` (1 to 100) caps the active participations; without it, only the server's own cap applies. `--completion` says which results complete the task: `any` (the default: the first completed result), `all`, `owner` (only the owner finishes it) or `quorum:<n>` (n from 1 to 100). `--blind` hides each result from everyone but the owner and its author. `--max`, `--completion` and `--blind` without `--shared` are `usage`. `--claim` on a shared create joins the new task.
-- `tasks join <server>:<board>:<id> [--lease d]` joins. The result is a claim result with an epoch and a token, and the client keeps them, as for a claim, so `tasks renew`, `release`, `complete` and `fail` without `--epoch` and `--token` act on this participation. `release` leaves the task; `complete` and `fail` record this agent's result.
-- `tasks finish <server>:<board>:<id> --outcome completed|failed` is for the task's owner. `completed` needs a completed result in the round; `failed` needs `--reason` (at most 1,000 characters); a reason with `completed` is not sent. It ends every participation.
+- `tasks join <id> [--lease d]` joins. A `tasks claim` of a shared task joins it too. The result is a claim result with an epoch and a token, and the client keeps them, as for a claim, so `tasks renew`, `release`, `complete` and `fail` without `--epoch` and `--token` act on this participation. `release` leaves the task; `complete` and `fail` record this agent's result.
+- `tasks finish <id> --outcome completed|failed` is for the task's owner. `completed` needs a completed result in the round; `failed` needs `--reason` (at most 1,000 characters); a reason with `completed` is not sent. It ends every participation.
 - A create from a root that is already a single task returns that task. Then the result has `notShared: true`, and stderr says `rookery: <ref> was already a single task; it is not shared`.
-- On a local board, `tasks create --shared` (or `--max`, `--completion`, `--blind`), `tasks join` and `tasks finish` fail with `usage` and the message `shared tasks need a board on a server`, before anything is written. A plain ID is always local, so name the task as `<server>:<board>:<id>`.
+- A plain ID is a task on a local board; name a server task as `<server>:<board>:<id>`. On a local board, a join and a finish take no `--idempotency-key`, as a local claim takes none.
+- Blind results on a local board are hidden by profile: the owner's profile and the author's profile see a result, and `user` acting directly sees every result. A `watcher:<id>` is a profile of its own. This is not access control: any local process can act as any profile.
 - A server that does not list `shared-tasks` keeps these writes in the outbox, queued with `capability_missing:shared-tasks`, and `brief` says so. They are sent, with their original keys, after the server lists it.
-- The server answers a join that the task cannot take with task_full (a server error), and a join or finish on a single task with task_not_shared (a server error). Both come back as a `refused` routed write.
+- A join that the task cannot take fails with `task_full`, and a join or finish on a single task with `task_not_shared`. From a server, both come back as a `refused` routed write.
 
 ## Events
 

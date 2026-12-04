@@ -46,7 +46,7 @@ Paths over MCP must be absolute, because the server does not know the agent's di
 | `join` | `id` | `lease`, `idempotencyKey` |
 | `finish` | `id`, `outcome` (`completed` or `failed`); `reason` for `failed` | `idempotencyKey` |
 
-`create` also takes `participation` (`single` or `shared`), and with `shared`, `max`, `completion` and `blind`. Shared tasks, `join` and `finish` work on a server board; on a local board they are `usage`. See [Shared tasks](cli.md#shared-tasks).
+`create` also takes `participation` (`single` or `shared`), and with `shared`, `max`, `completion` and `blind`. Shared tasks, `join` and `finish` work on a local board and on a server board; a `claim` of a shared task joins it. Over MCP, a local `join` and `finish` take `idempotencyKey` as the other write ops do. See [Shared tasks](cli.md#shared-tasks).
 
 `lease` is a duration string such as `30m`. Unblock, reopen, cancel, assign and needs are CLI only.
 

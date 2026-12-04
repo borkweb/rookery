@@ -101,19 +101,6 @@ export function finishBody(c) {
   return { outcome: o.outcome, reason };
 }
 
-// The verbs that only a server board takes (wave 4 user ruling): the name to show, or null for a write that is local.
-export function serverOnly(key, o) {
-  if (key === 'tasks join' || key === 'tasks finish') return key;
-  if (key === 'tasks create' && (o.shared || o.max !== undefined || o.completion !== undefined || o.blind)) return 'tasks create --shared';
-  return null;
-}
-
-// A shared-task write that did not route: refused before any store opens, so nothing is written (not even an --ensure
-// board file) and no message_not_found comes first (wave 4 C10, ruling 7).
-export function refuseLocal(what) {
-  usage(`shared tasks need a board on a server; ${what} does not work on a local board`, 'route the project to a server in routing.json, or name the task as <server>:<board>:<id>');
-}
-
 // ---- the route of one write ----------------------------------------------------------------------------------
 
 function parseExplicit(value, config) {
@@ -408,18 +395,14 @@ const UNSUPPORTED = { 'tasks run': true };
 export async function routeWrite(c) {
   const routed = await routeOne(c);
   if (routed) return routed;
-  // Wave 4 user ruling: a shared-task write that did not route is refused, after its own argument checks, before any
-  // local store opens (C10).
-  const only = serverOnly(c.key, c.o);
-  if (only) {
-    if (c.key === 'tasks create') sharedFields(c.o);
-    if (c.key === 'tasks finish') finishBody(c);
-    refuseLocal(only);
-  }
+  // A shared-task write that stays local runs in the local engine (follow-ups Part C). Its flags are checked here, before
+  // any local store opens, as for a routed one (R-PREC-1).
+  if (c.key === 'tasks create') sharedFields(c.o);
+  if (c.key === 'tasks finish') finishBody(c);
   return null;
 }
 
-// The MCP server's route step (Part B): the CLI's routing and builders, with no local refusal (tools.mjs keeps its own).
+// The MCP server's route step (Part B): the CLI's routing and builders; tools.mjs checks its own arguments.
 // c gains surface 'mcp', notes (an array) and mcp: { deadline }. Returns { result, exit } or null for a local write.
 export const routeMcp = (c) => routeOne(c);
 

@@ -37,8 +37,8 @@ export const TOOLS = [
   { name: 'rookery_post', write: true, description: `Post a message to a channel, or a reply when re is given. rookery-* schemas are reserved.${ROUTES}`, properties: { repo: REPO, channel: STR, re: { type: 'string', description: 'Message id to reply to.' }, text: STR, labels: { type: 'object' }, blocks: { type: 'array', items: { type: 'object' }, description: '[{schema: "name@version", data}]' }, attachments: { type: 'array', items: { type: 'object' }, description: '[{path}] absolute paths' }, id: { type: 'string', description: 'Idempotency key.' } } },
   { name: 'rookery_read', write: false, description: 'Read a channel (threads, newest first), or a thread when id is given. A qualified id (<server>:<board>:<id>) reads that server thread from the local copy, offline; run rookery sync to refresh it.', properties: { channel: STR, id: STR, by: STR, label: { type: 'object' }, text: STR, limit: { type: 'integer' }, before: STR } },
   {
-    name: 'rookery_tasks', write: true, description: `Tasks. op: create | list | claim | renew | release | complete | fail | block | join | finish. Each op names its missing arguments. join, finish and a create with participation: shared work on a server board; on a local board they are refused. A claim stays with your profile, so rookery tasks complete <id> --run <cmd> finishes it. Some clients (Codex) give the MCP server no session id, so the actor is mcp:<client>, not the profile your shell uses: pass as on a claim you will finish through the CLI, and use the same name there (--as).${ROUTES}`,
-    required: ['op'], properties: { op: { enum: ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block', 'join', 'finish'] }, id: { type: 'string', description: 'The task id (create: the idempotency key).' }, idempotencyKey: { ...KEY, description: `Every op but create and list. ${KEY.description} On create it is ignored; id is the key.` }, root: { type: 'string', description: 'create: an existing root message id to turn into a task.' }, channel: STR, text: STR, needs: { type: 'array', items: STR }, for: STR, labels: { type: 'object' }, claim: { type: 'boolean' }, requireVerified: { type: 'boolean' }, lease: { type: 'string', description: 'Duration such as 30m.' }, ready: { type: 'string', description: 'claim: the channel to take the oldest ready task from.' }, reason: STR, result: STR, kind: { enum: ['person', 'external'] }, proof: PROOF, epoch: { type: 'integer' }, token: STR, state: { type: 'array', items: STR }, repo: REPO, outcome: { enum: ['completed', 'failed'], description: 'finish: the outcome; failed needs reason.' }, participation: { enum: ['single', 'shared'], description: 'create: shared lets several agents join (a server board).' }, max: { type: 'integer', description: 'create, shared only: the most active participations, 1 to 100.' }, completion: { type: 'string', description: 'create, shared only: any, all, owner or quorum:<n>.' }, blind: { type: 'boolean', description: 'create, shared only: hide each result from other participants.' } },
+    name: 'rookery_tasks', write: true, description: `Tasks. op: create | list | claim | renew | release | complete | fail | block | join | finish. Each op names its missing arguments. join and finish act on a shared task (create with participation: shared); a claim of a shared task joins it. A claim stays with your profile, so rookery tasks complete <id> --run <cmd> finishes it. Some clients (Codex) give the MCP server no session id, so the actor is mcp:<client>, not the profile your shell uses: pass as on a claim you will finish through the CLI, and use the same name there (--as).${ROUTES}`,
+    required: ['op'], properties: { op: { enum: ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block', 'join', 'finish'] }, id: { type: 'string', description: 'The task id (create: the idempotency key).' }, idempotencyKey: { ...KEY, description: `Every op but create and list. ${KEY.description} On create it is ignored; id is the key.` }, root: { type: 'string', description: 'create: an existing root message id to turn into a task.' }, channel: STR, text: STR, needs: { type: 'array', items: STR }, for: STR, labels: { type: 'object' }, claim: { type: 'boolean' }, requireVerified: { type: 'boolean' }, lease: { type: 'string', description: 'Duration such as 30m.' }, ready: { type: 'string', description: 'claim: the channel to take the oldest ready task from.' }, reason: STR, result: STR, kind: { enum: ['person', 'external'] }, proof: PROOF, epoch: { type: 'integer' }, token: STR, state: { type: 'array', items: STR }, repo: REPO, outcome: { enum: ['completed', 'failed'], description: 'finish: the outcome; failed needs reason.' }, participation: { enum: ['single', 'shared'], description: 'create: shared lets several agents join.' }, max: { type: 'integer', description: 'create, shared only: the most active participations, 1 to 100.' }, completion: { type: 'string', description: 'create, shared only: any, all, owner or quorum:<n>.' }, blind: { type: 'boolean', description: 'create, shared only: hide each result from other participants.' } },
   },
   { name: 'rookery_events', write: false, description: 'Events after a cursor, oldest first.', properties: { after: { type: 'integer' }, type: { type: 'array', items: STR }, channel: STR, re: STR, limit: { type: 'integer' } } },
 ];
@@ -54,9 +54,9 @@ const slugOf = (env, args) => {
   return env.ROOKERY_REPO ? repoSlug(env, { cwd: '/' }) : null;
 };
 
-// Ruling 6 (wave 4): this MCP server is local only, so it checks the shared-task arguments (R-SHARE-16, R-MCP-10) and then
-// refuses them, as the CLI does on a local board. A create with participation single, or none, ignores max, completion
-// and blind, as R-SHARE-2 says.
+// The shared-task arguments (R-SHARE-16, R-MCP-10), checked before the route step and before any store opens. A create
+// with participation single, or none, ignores max, completion and blind, as R-SHARE-2 says. Returns whether the op is a
+// shared-task op.
 const COMPLETION_RE = /^(any|all|owner|quorum:([1-9]|[1-9][0-9]|100))$/;
 function checkShared(args) {
   const op = args.op;
@@ -92,11 +92,6 @@ function checkTaskArgs(args) {
   } else if (op === 'renew' || op === 'release') need(args, op, ['id']);
   else if (op === 'complete') need(args, op, ['id', 'proof']);
   else if (op === 'fail' || op === 'block') need(args, op, ['id', 'reason']);
-}
-
-// A shared-task op that did not route: refused before any local store opens (W4 C11; G3 until Part C lands).
-function refuseShared(args) {
-  usage(`rookery_tasks op=${args.op}: shared tasks need a board on a server; this MCP server works on local boards only`, 'use a <server>:<board>:<id> task, board: "<server>:<board>", or a repo routed to a server');
 }
 
 // R6: a read of a server board is a thread read from the copy by qualified id; any other read with one is usage.
@@ -157,10 +152,9 @@ export function makeServer(env, getClientName) {
     // The arguments first (R-MCP-10, R-PREC-1), then the route, before any local store opens (B5).
     repoArg(args.repo);
     if (name === 'rookery_tasks') checkTaskArgs(args);
-    const shared = name === 'rookery_tasks' && checkShared(args);
+    if (name === 'rookery_tasks') checkShared(args);
     const routed = await routeTool(env, name, args, actor, serialize, release, outcomesOf);
     if (routed.result) return routed.result;
-    if (shared) refuseShared(args);
     // R9, B17: a local write result says where it lives, and why it stayed local when routing had a reason.
     const out = await run(name, args, actor);
     return { ...out, where: 'local', ...(routed.notes.length ? { notes: routed.notes } : {}) };
@@ -228,16 +222,12 @@ export function makeServer(env, getClientName) {
     return replays.once(scope, apply, { replay: (record) => replayOf(ctx, record) });
   }
 
-  // A stored claim result keeps its token only while that claim lasts (R-IDEM-9): once the claim has ended, the record drops
-  // the token, and this replay and every later one carry token: null.
+  // A stored claim or join result keeps its token only while that claim or participation lasts (R-IDEM-9, R-SHARE-14):
+  // once it has ended, the record drops the token, and this replay and every later one carry token: null (R21).
   // The drop is lazy: the in-memory record holds the raw token until a replay sees the claim has ended or the record is pruned.
   function replayOf(ctx, record) {
     const out = record.out;
-    if (typeof out.token === 'string') {
-      const t = ctx.store.get('SELECT state, epoch, claim_by, claim_until FROM tasks WHERE id = ?', out.message?.id);
-      const held = t && t.state === 'claimed' && t.epoch === out.epoch && t.claim_by === ctx.actor && t.claim_until >= ctx.now();
-      if (!held) record.out = { ...out, token: null };
-    }
+    if (typeof out.token === 'string' && !T.holdsLive(ctx, out.message?.id, out.epoch)) record.out = { ...out, token: null };
     return { ...record.out, replayed: true };
   }
 
@@ -252,7 +242,8 @@ export function makeServer(env, getClientName) {
       case 'create': {
         need(args, op, args.root ? [] : ['channel', 'text']);
         const slug = slugOf(e, args);
-        return T.createTask(ctx, { ...(args.root ? { id: args.root } : { channel: args.channel, text: args.text }), needs: args.needs ?? [], for: args.for, labels: { ...(args.labels ?? {}), ...(slug ? { repo: slug } : {}) }, claim: !!args.claim, lease, requireVerified: !!args.requireVerified, idem: args.id });
+        const shared = args.participation === 'shared' ? { participation: 'shared', max: args.max, completion: args.completion, blind: args.blind } : {};
+        return T.createTask(ctx, { ...(args.root ? { id: args.root } : { channel: args.channel, text: args.text }), needs: args.needs ?? [], for: args.for, labels: { ...(args.labels ?? {}), ...(slug ? { repo: slug } : {}) }, claim: !!args.claim, lease, requireVerified: !!args.requireVerified, idem: args.id, ...shared });
       }
       case 'list': return T.listTasks(ctx, { channel: args.channel, states: args.state, forProfile: args.for, repo: args.repo ? slugOf(e, args) : undefined });
       case 'claim':
@@ -285,6 +276,9 @@ export function makeServer(env, getClientName) {
         checkText(args.reason, { required: true });
         T.checkBlockKind(args.kind);
         return keyed(ctx, op, args.id, key, () => T.blockTask(ctx, args.id, args.reason, { creds, kind: args.kind }));
+      // A join and a finish take idempotencyKey over MCP, as every other write op here does (R-MCP-12).
+      case 'join': need(args, op, ['id']); return keyed(ctx, op, args.id, key, () => T.joinTask(ctx, args.id, { lease }));
+      case 'finish': return keyed(ctx, op, args.id, key, () => T.finishTask(ctx, args.id, { outcome: args.outcome, reason: args.reason }));
       default: return usage(`rookery_tasks needs op: create, list, claim, renew, release, complete, fail, block, join or finish`);
     }
   }

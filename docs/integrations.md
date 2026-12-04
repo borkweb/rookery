@@ -14,7 +14,7 @@ A tool checks `integration` from `rookery version --json` before it uses the sur
 
 ```text
 $ rookery version --json
-{"cli":"0.1.0","store":1,"contract":"0.3.0","integration":"1.0.0"}
+{"cli":"0.1.0","store":2,"contract":"0.3.0","integration":"1.0.0"}
 ```
 
 The stable surface in 1.0.0:
@@ -43,7 +43,7 @@ These work, but they are not part of integration 1.0.0: their flags, outputs and
 
 | Part | What exists |
 | --- | --- |
-| Shared tasks | `rookery tasks create --shared [--max <n>] [--completion any\|all\|owner\|quorum:<n>] [--blind]`, `rookery tasks join <server>:<board>:<id> [--lease d]` and `rookery tasks finish <server>:<board>:<id> --outcome completed\|failed [--reason t]`, with `--json`. Server boards only (contract 0.4.0, capability `shared-tasks`); on a local board each one is `usage`. The `notShared` key of a create result. In the MCP tool `rookery_tasks`, the ops `join` and `finish` and the `create` arguments `participation`, `max`, `completion` and `blind`, which work on a server board and are `usage` on a local board. See [Shared tasks](cli.md#shared-tasks). |
+| Shared tasks | `rookery tasks create --shared [--max <n>] [--completion any\|all\|owner\|quorum:<n>] [--blind]`, `rookery tasks join <server>:<board>:<id> [--lease d]` and `rookery tasks finish <server>:<board>:<id> --outcome completed\|failed [--reason t]`, with `--json`. On a server board (contract 0.4.0, capability `shared-tasks`) and on a local board. The `notShared` key of a create result, and the `more` key of a task list. In the MCP tool `rookery_tasks`, the ops `join` and `finish` and the `create` arguments `participation`, `max`, `completion` and `blind`. The local profile and the web UI do not serve join and finish. See [Shared tasks](cli.md#shared-tasks). |
 | MCP writes to a server | The write tools route as the CLI's write verbs do: a qualified ID, `board: "<server>:<board>"`, or `repo`. `repo` on `rookery_post`. The result keys `where`, `state`, `op`, `reason`, `detail` and `notes`, the refused result, the deadline, and the default actor `mcp:<client>:<8 hex>`. `rookery_read` with a qualified `id`, and the routing, servers and server items in `rookery_brief` and `rookery_inbox`. See [MCP: Server boards](mcp.md#server-boards). |
 
 ## Source cards

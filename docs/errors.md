@@ -66,6 +66,8 @@ An error that rookery does not name (a bug) is `internal`. On the CLI, set `ROOK
 | `task_claimed`, `task_waiting`, `task_blocked`, `task_assigned` | A claim on a task that someone else holds, that waits on other tasks, that is blocked, or that is assigned to another profile. | Claim another task, or wait. See [Tasks and claims](tasks-and-claims.md). |
 | `task_finished` | An operation on a completed, failed or canceled task that the operation does not start from. | A failed task can be reopened with `rookery tasks reopen`. |
 | `task_state` | An owner operation (unblock, reopen, cancel, assign, needs) on a task in a state it does not start from. | Read the task state with `rookery read <id> --json`. |
+| `task_full` | A join of a shared task that already has its `max` active participations, or 100 participations and results in the round. | Wait for a participation to end, or join another task. See [Shared tasks](cli.md#shared-tasks). |
+| `task_not_shared` | A join or finish of a task that is not shared. | Claim it with `rookery tasks claim`, or finish it with `complete` or `fail`. |
 | `task_not_owned` | An owner operation by someone other than the owner or `user`. | Act as the owner. |
 | `claim_not_held` | A holder operation (renew, release, complete, fail, block) by an actor that holds no claim on the task and passed no `--epoch` and `--token`. | Claim it first, or pass `--epoch` and `--token` from the claim. |
 | `claim_lost` | The claim lapsed, was taken by someone else, or the epoch or token is wrong. | Claim it again. |

@@ -6,7 +6,7 @@ import { closeSourceCard, writeCard, writeSourceCard } from './cards.mjs';
 import { queryEvents, threadStart, timeoutError, waitEvent } from './events.mjs';
 import { stored } from './files.mjs';
 import { briefOf, briefText, cliPrefix, inboxAll, resolveItem } from './inbox.mjs';
-import { QUALIFIED_RE, briefCopyLines, briefRoutingText, inboxServers, outboxText, routingBrief, runDrop, runOutbox, runRetry, runSync, serverItems, serverLines, syncExit, syncText } from './routed.mjs';
+import { QUALIFIED_RE, finishBody, sharedFields, briefCopyLines, briefRoutingText, inboxServers, outboxText, routingBrief, runDrop, runOutbox, runRetry, runSync, serverItems, serverLines, syncExit, syncText } from './routed.mjs';
 import { followText, readCopy, runFollow, runUnfollow } from './copy.mjs';
 import { createMessage, deleteMessage, editMessage, labelMessage, listChannels, reactMessage, readChannel, readThread } from './messages.mjs';
 import { lastCursor } from './model.mjs';
@@ -203,17 +203,21 @@ export const VERBS = {
   'tasks list': {
     summary: 'List tasks.', args: '[channel] [--state a,b] [--for p] [--repo path]', pos: [0, 1], vals: ['state', 'for', 'repo'],
     run: (c) => T.listTasks(c.ctx, { channel: c.pos[0], states: c.o.state?.split(','), forProfile: c.o.for, repo: c.o.repo ? slugOf(c) : undefined }),
-    human: (r) => r.tasks.map(({ message: m, task }) => `${task.state} ${m.id} ${m.channel} ${cut(m.text.split('\n')[0], 80)}`).join('\n'),
+    human: (r) => {
+      // R20: a list stops at 500 tasks; say so, once, on stderr.
+      if (r.more) process.stderr.write(`rookery: the list stopped at ${T.MAX_LIST} tasks; narrow it with a channel, --state or --for\n`);
+      return r.tasks.map(({ message: m, task }) => `${task.state} ${m.id} ${m.channel} ${cut(m.text.split('\n')[0], 80)}`).join('\n');
+    },
   },
   'tasks create': {
-    summary: 'Create a task from a channel and text, or from an existing root id. --shared (server boards only) lets several agents join it.', args: '<channel> [text] | <id> [--board server:board] [--shared [--max n] [--completion any|all|owner|quorum:n] [--blind]]', pos: [1, 2], write: true,
+    summary: 'Create a task from a channel and text, or from an existing root id. --shared lets several agents join it.', args: '<channel> [text] | <id> [--board server:board] [--shared [--max n] [--completion any|all|owner|quorum:n] [--blind]]', pos: [1, 2], write: true,
     vals: ['for', 'repo', 'idempotency-key', 'lease', 'file', 'board', 'max', 'completion'], multi: ['needs', 'label'], bools: ['claim', 'require-verified', 'shared', 'blind'],
     run: (c) => {
       const isId = MSG.test(c.pos[0]);
       const slug = slugOf(c);
       return T.createTask(c.ctx, {
         ...(isId ? { id: c.pos[0] } : { channel: c.pos[0], text: textOf(c.o, c.pos[1]) }), needs: c.o.needs ?? [], for: c.o.for, labels: { ...kv(c.o.label), ...(slug ? { repo: slug } : {}) },
-        claim: !!c.o.claim, lease: lease(c.o), requireVerified: !!c.o['require-verified'], idem: c.o['idempotency-key'],
+        claim: !!c.o.claim, lease: lease(c.o), requireVerified: !!c.o['require-verified'], idem: c.o['idempotency-key'], ...(sharedFields(c.o) ?? {}),
       });
     },
     human: (r) => (r.epoch ? `${r.message.id}\nclaimed ${r.message.id} epoch ${r.epoch} until ${r.until}` : r.message.id),
@@ -238,17 +242,17 @@ export const VERBS = {
     },
     human: (r) => `claimed ${r.message.id} epoch ${r.epoch} until ${r.until}`,
   },
-  // Shared tasks are server only (wave 4): routeWrite sends these, or refuses them before any store opens. The local run is a
-  // second guard that never writes.
+  // Shared tasks (R-SHARE): routeWrite sends a qualified or routed one; a local one runs in the local engine. Like a local
+  // claim, a local join or finish takes no idempotency key.
   'tasks join': {
-    summary: 'Join a shared task on a server board (server boards only).', args: '<server>:<board>:<id> [--lease d]', pos: [1, 1], write: true, vals: ['lease'],
-    run: () => usage('shared tasks need a board on a server; tasks join does not work on a local board', 'name the task as <server>:<board>:<id>'),
-    human: () => undefined,
+    summary: 'Join a shared task.', args: '<id> [--lease d]', pos: [1, 1], write: true, vals: ['lease'],
+    run: (c) => T.joinTask(c.ctx, c.pos[0], { lease: lease(c.o) }),
+    human: (r) => `joined ${r.message.id} epoch ${r.epoch} until ${r.until}`,
   },
   'tasks finish': {
-    summary: 'Finish a shared task as its owner: completed or failed (server boards only).', args: '<server>:<board>:<id> --outcome completed|failed [--reason t | --reason-file p|-]', pos: [1, 1], write: true, vals: ['outcome', 'reason', 'reason-file'],
-    run: () => usage('shared tasks need a board on a server; tasks finish does not work on a local board', 'name the task as <server>:<board>:<id>'),
-    human: () => undefined,
+    summary: 'Finish a shared task as its owner: completed or failed.', args: '<id> --outcome completed|failed [--reason t | --reason-file p|-]', pos: [1, 1], write: true, vals: ['outcome', 'reason', 'reason-file'],
+    run: (c) => T.finishTask(c.ctx, c.pos[0], finishBody(c)),
+    human: (r) => `finished ${r.message.id} ${r.task.state}`,
   },
   'tasks run': {
     summary: 'Claim a task, run a command (no shell), renew the lease, then complete or fail it.', args: '<id> | --ready <channel> [--lease d] -- <argv...>', pos: [0, 1], write: true,
