@@ -104,6 +104,24 @@ test('rookery_card over MCP ignores internalLabels, extraBlocks and labels, so n
   assert.deepEqual(stored.blocks.map((x) => x.schema), ['rookery-handoff']);
 });
 
+test('B26 R-MCP-13 every write tool says how to reach a server board, and rookery_tasks no longer says join and finish are refused', async () => {
+  const b = newRook();
+  const s = await mcpSession(b, [INIT(), { jsonrpc: '2.0', id: 2, method: 'tools/list' }]);
+  const tools = s.replies[1].result.tools;
+  for (const name of ['rookery_card', 'rookery_post', 'rookery_resolve', 'rookery_tasks']) {
+    const d = tools.find((t) => t.name === name).description;
+    assert.ok(d.includes('qualified ID (<server>:<board>:<id>)'), `${name}: a qualified ID`);
+    assert.ok(d.includes('board: "<server>:<board>"'), `${name}: board`);
+    assert.match(d, /by repo when routing\.json routes that checkout/, `${name}: repo`);
+  }
+  const tasks = tools.find((t) => t.name === 'rookery_tasks');
+  for (const stale of [/(join|finish)[^.]*refuse/i, /local boards only/i, /need a board on a server/i, /server boards only/i]) {
+    assert.doesNotMatch(tasks.description, stale, 'the description');
+    for (const [k, p] of Object.entries(tasks.inputSchema.properties)) assert.doesNotMatch(p.description ?? '', stale, `the ${k} argument`);
+  }
+  assert.match(tasks.description, /join and finish act on a shared task/);
+});
+
 test('the rookery_tasks description tells a client without a session id to pass as on a claim it finishes elsewhere (N8)', async () => {
   const b = newRook();
   const s = await mcpSession(b, [INIT(), { jsonrpc: '2.0', id: 2, method: 'tools/list' }]);

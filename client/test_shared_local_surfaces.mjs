@@ -1,6 +1,7 @@
 // test_shared_local_surfaces.mjs — wave 5 Part C over the CLI, the client MCP and the profile: blind hiding by local
 // actor (L23, R2 (b)) and on download (R18), a read-only `wait` that writes nothing (R17), the count caps of local lists
-// (R20), a shared create from a single task (L5), a finish reason on stdin, and read-only refusals (L33). The engine's
+// (R20), a shared create from a single task (L5), a finish reason on stdin, read-only refusals (L33), the profile's
+// capabilities (L28), brief and inbox (L35) and the exact thread read (L39). The engine's
 // own tests are lane S's (test_shared_local.mjs). Pending lane S (the local shared engine, the caps and the read-only
 // sweep on w5-server) until it lands.
 import assert from 'node:assert';
@@ -11,7 +12,7 @@ import test from 'node:test';
 import { startUi } from './lib/ui.mjs';
 import * as T from './lib/tasks.mjs';
 import { createMessage } from './lib/messages.mjs';
-import { call, env, INIT, inproc, mcpSession, newRook, rk, uiRequest } from './testkit.mjs';
+import { call, env, INIT, inproc, mcpSession, mkRepo, newRook, rk, uiRequest } from './testkit.mjs';
 
 const PROOF = ['--url', 'https://proof.example.test/1'];
 const as = (p, extra = {}) => ({ ROOKERY_PROFILE: p, ...extra });
@@ -282,4 +283,83 @@ test('L33 read-only refuses a local join, finish and shared create on the CLI an
   assert.strictEqual(events(), before, 'no event');
   const t = ok(rk(b, ['read', id, '--json'], as('alice')), 'read').task;
   assert.deepStrictEqual([t.state, t.participants.length], ['ready', 0], 'the task is unchanged');
+});
+
+test('L35 R-SHARE-9 R-SHARE-6 brief lists shared tasks in ready and claimed by their owner; the inbox has no item for a stop and no blocked shared task', () => {
+  const b = newRook();
+  const repo = mkRepo(b, 'web', { origin: 'https://git.example.test/org/web.git' });
+  const run = (who, args) => rk(b, [...args, '--json'], as(who), { cwd: repo });
+  const mk = (text, max) => ok(run('alice', ['tasks', 'create', 'q', text, '--shared', '--max', String(max), '--completion', 'owner']), 'create').message.id;
+  const ready = mk('shared, a seat free', 3);
+  const full = mk('shared, full', 1);
+  for (const [who, id] of [['bob', ready], ['bob', full], ['carol', ready]]) ok(run(who, ['tasks', 'join', id]), `${who} joins`);
+  ok(run('carol', ['tasks', 'fail', ready, 'a stop']), 'carol stops with a failure');
+  ok(run('dave', ['tasks', 'join', ready]), 'dave joins');
+  assert.strictEqual(reasonOf(run('dave', ['tasks', 'block', ready, 'stuck'])), 'task_state', 'a shared task is never blocked');
+  // The control: a single task blocked on a person is an inbox item.
+  const single = ok(run('alice', ['tasks', 'create', 'q', 'single']), 'single').message.id;
+  ok(run('bob', ['tasks', 'claim', single]), 'bob claims the single task');
+  ok(run('bob', ['tasks', 'block', single, 'ask the user']), 'bob blocks it');
+  const brief = ok(run('alice', ['brief']), 'brief');
+  const row = (id) => brief.tasks.find((t) => t.id === id);
+  assert.deepStrictEqual([row(ready)?.state, row(ready)?.by], ['ready', 'alice'], `a ready shared task, by its owner: ${JSON.stringify(brief.tasks)}`);
+  assert.deepStrictEqual([row(full)?.state, row(full)?.by], ['claimed', 'alice'], 'a claimed shared task, by its owner');
+  assert.strictEqual(row(single)?.state, 'blocked', 'the control: the blocked single task');
+  const items = ok(run('alice', ['inbox']), 'inbox').items;
+  const about = (id) => items.filter((i) => JSON.stringify(i).includes(id));
+  assert.deepStrictEqual([about(ready), about(full)], [[], []], `no inbox item for the shared tasks: ${JSON.stringify(items)}`);
+  assert.strictEqual(about(single).length, 1, 'the control: the blocked single task is an item');
+  assert.deepStrictEqual(brief.inbox.items?.length ?? brief.inbox.length ?? null, items.length, 'brief shows the same inbox');
+});
+
+test('L39 R-SHARE-3 the thread read of a shared task shows every result with its reason, oldest first, and the replies, in one read', () => {
+  const b = newRook();
+  const id = ok(rk(b, ['tasks', 'create', 'q', 'three tries', '--shared', '--max', '3', '--completion', 'owner', '--json'], as('alice')), 'create').message.id;
+  for (const who of ['bob', 'carol', 'dave']) ok(rk(b, ['tasks', 'join', id, '--json'], as(who)), `${who} joins`);
+  ok(rk(b, ['tasks', 'complete', id, 'bob did it', ...PROOF, '--json'], as('bob')), 'bob completes');
+  ok(rk(b, ['tasks', 'fail', id, 'carol could not', '--json'], as('carol')), 'carol fails');
+  ok(rk(b, ['tasks', 'complete', id, 'dave did it too', ...PROOF, '--json'], as('dave')), 'dave completes');
+  const t = ok(rk(b, ['read', id, '--json'], as('alice')), 'read');
+  const replies = t.replies.map((m) => [m.by, m.text]);
+  assert.deepStrictEqual(replies, [['bob', 'bob did it'], ['dave', 'dave did it too']], 'the result replies, in the thread');
+  const byOf = Object.fromEntries(t.replies.map((m) => [m.by, m.id]));
+  assert.deepStrictEqual(t.task.results.map((r) => [r.by, r.epoch, r.outcome, r.result, r.reason]), [
+    ['bob', 1, 'completed', byOf.bob, null],
+    ['carol', 2, 'failed', null, 'carol could not'],
+    ['dave', 3, 'completed', byOf.dave, null],
+  ], 'every result with its reason, oldest first');
+  for (const r of t.task.results) assert.deepStrictEqual(Object.keys(r).sort(), ['at', 'by', 'epoch', 'outcome', 'reason', 'result']);
+  const at = t.task.results.map((r) => Date.parse(r.at));
+  assert.deepStrictEqual(at, [...at].sort((x, y) => x - y), 'oldest first by at');
+});
+
+test('L28 R-UI-C6 R-SHARE-1 the profile lists only capabilities whose operations it serves', async () => {
+  const b = newRook();
+  const id = ok(rk(b, ['tasks', 'create', 'q', 'shared', '--shared', '--json'], as('alice')), 'create').message.id;
+  const ui = await startUi({ env: env(b) });
+  try {
+    const meta = await uiRequest(ui, { path: '/meta' });
+    assert.strictEqual(meta.status, 200, meta.text);
+    // One probe for each capability the profile could list: it must reach a handler, not route_not_found.
+    const PROBES = {
+      'events.wait': async () => {
+        const head = await uiRequest(ui, { path: '/events?boards=general' });
+        assert.strictEqual(head.status, 200, head.text.slice(0, 200));
+        const t0 = Date.now();
+        const r = await uiRequest(ui, { path: `/events?boards=general&after=${encodeURIComponent(head.json.cursor)}&wait=400` });
+        assert.strictEqual(r.status, 200, `events.wait: ${r.text.slice(0, 200)}`);
+        assert.ok(Date.now() - t0 >= 300, 'events.wait: the wait is served, not ignored');
+      },
+      'shared-tasks': async () => {
+        const r = await uiRequest(ui, { method: 'POST', path: `/boards/general/tasks/${id}/join`, body: {}, agent: 'bob' });
+        assert.notStrictEqual(r.json?.reason, 'route_not_found', `shared-tasks: join reaches a handler: ${r.text.slice(0, 200)}`);
+      },
+    };
+    for (const name of meta.json.capabilities) {
+      assert.ok(PROBES[name], `the profile lists ${name}, an operation this test does not know it serves`);
+      await PROBES[name]();
+    }
+    const join = await uiRequest(ui, { method: 'POST', path: `/boards/general/tasks/${id}/join`, body: {}, agent: 'bob' });
+    if (!meta.json.capabilities.includes('shared-tasks')) assert.strictEqual(join.json?.reason, 'route_not_found', 'not listed, and not served');
+  } finally { await ui.close(); }
 });

@@ -3,7 +3,7 @@
 // outbox (state.db) and the tool results. Pending lane C (routed MCP on w5-client) until it lands.
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applied, errorBody, HANG, metaBody, startFake } from './fakeserver.mjs';
@@ -347,6 +347,28 @@ test('B9 R8 a refused result is isError, names the server reason and the op, and
     assert.ok(op, 'the op stays in the outbox as refused');
     assert.ok(o.text.startsWith('forbidden: '), o.text);
     assert.ok(o.text.endsWith(`\nhint: the op ${op} stays in the outbox as refused: rookery outbox retry ${op} --server example sends it again; rookery outbox drop ${op} --server example removes it`), o.text);
+  } finally { await close(); }
+});
+
+test('B10 R-MCP-5 R-ROUTE-C7 an error before the queue is isError with code, message and hint; nothing is queued and nothing is sent', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    const file = join(b.root, 'a-file.txt');
+    writeFileSync(file, 'some bytes\n');
+    const cases = [
+      ['usage', 'a bad argument', ['rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', max: 0, repo }]],
+      ['usage', 'attachments, not routed yet', ['rookery_post', { channel: 'c', text: 'x', attachments: [{ path: file }], repo }]],
+      ['usage', 'a file proof item, not routed yet', ['rookery_tasks', { op: 'complete', id: QID, proof: [{ kind: 'file', path: file }] }]],
+      ['invalid_path', 'a relative repo', ['rookery_post', { channel: 'c', text: 'x', repo: 'relative/web' }]],
+      ['invalid_profile', 'a bad as', ['rookery_post', { channel: 'c', text: 'x', as: 'Not A Profile!', repo }]],
+    ];
+    const s = await mcp(b, cases.map((c) => c[2]));
+    cases.forEach(([code, what], i) => {
+      const o = s.out[i];
+      assert.strictEqual(o.isError, true, `${what}: ${o.text}`);
+      assert.match(o.text, new RegExp(`^${code}: [^\\n]+\\nhint: [^\\n]+$`), `${what}: <code>: <message>, then hint: <hint>`);
+    });
+    assert.deepStrictEqual([opsIn(b), f.log], [[], []], 'nothing is queued and nothing is sent');
   } finally { await close(); }
 });
 
