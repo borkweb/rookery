@@ -519,3 +519,5 @@ a.tile:hover { border-color: var(--line-strong); transform: translateY(-1px); co
 .stage-track { height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .stage-fill { height: 100%; border-radius: 999px; background: var(--accent); }
 .stage-val { text-align: right; }
+.channel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.channel-select { max-width: 280px; }

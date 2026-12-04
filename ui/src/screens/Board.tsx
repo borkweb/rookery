@@ -1,6 +1,7 @@
 // One board: its counts, what waits on the person, and its tasks, threads or cards, filtered by channel.
 import { CircleCheck, CircleDot, Clock, FileText, Hand, Inbox, ListTodo, MessagesSquare, OctagonAlert, StickyNote, TriangleAlert, XCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useMemo } from 'react';
 import { seg } from '../api';
 import { InboxList } from '../components/InboxList';
 import { resolvableItem } from '../components/Resolve';
@@ -87,14 +88,7 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
             </a>
           ))}
         </nav>
-        <div className="chips" role="group" aria-label="Channels">
-          <a className={`chip-btn${route.channel === null ? ' on' : ''}`} aria-current={route.channel === null ? 'true' : undefined} href={link({ channel: null })}>All channels</a>
-          {(channels.data?.channels ?? []).map((c) => (
-            <a key={c.channel} className={`chip-btn mono${route.channel === c.channel ? ' on' : ''}`} aria-current={route.channel === c.channel ? 'true' : undefined} href={link({ channel: route.channel === c.channel ? null : c.channel })}>
-              {c.channel}<span className="count">{c.count}</span>
-            </a>
-          ))}
-        </div>
+        <ChannelPicker channels={channels.data?.channels ?? []} active={route.channel} link={link} />
         {route.view === 'tasks' && route.state ? (
           <a className="chip-btn on" href={link({ state: null })} title="Show every state">state: {route.state === 'completed' ? 'done' : route.state} ×</a>
         ) : null}
@@ -109,6 +103,81 @@ export function BoardScreen({ route }: { route: BoardRoute }) {
           cards={route.view === 'cards'} open={openCards} channels={channels.data?.channels ?? null} />
       )}
     </>
+  );
+}
+
+export function groupChannels(channels: Channel[]) {
+  const map = new Map<string, { prefix: string; count: number; items: Channel[] }>();
+  for (const c of channels) {
+    const slash = c.channel.indexOf('/');
+    const prefix = slash > 0 ? c.channel.slice(0, slash + 1) : c.channel;
+    let g = map.get(prefix);
+    if (!g) { g = { prefix, count: 0, items: [] }; map.set(prefix, g); }
+    g.count += c.count;
+    g.items.push(c);
+  }
+  return [...map.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
+}
+
+function ChannelPicker({ channels, active, link }: {
+  channels: Channel[];
+  active: string | null;
+  link: (o: { channel?: string | null; view?: string | null; state?: string | null }) => string;
+}) {
+  const groups = useMemo(() => groupChannels(channels), [channels]);
+  const activePrefix = useMemo(() => {
+    if (!active) return null;
+    const slash = active.indexOf('/');
+    return slash > 0 ? active.slice(0, slash + 1) : active;
+  }, [active]);
+  const subChannels = useMemo(() => {
+    if (!activePrefix) return channels;
+    return groups.find((g) => g.prefix === activePrefix)?.items ?? [];
+  }, [channels, groups, activePrefix]);
+  const exactActive = active && !active.endsWith('/') && subChannels.some((c) => c.channel === active) ? active : '';
+
+  return (
+    <div className="channel-bar" role="group" aria-label="Channels">
+      <div className="chips">
+        <a className={`chip-btn${active === null ? ' on' : ''}`} aria-current={active === null ? 'true' : undefined} href={link({ channel: null })}>All</a>
+        {groups.map((g) => {
+          const isGroup = g.prefix.endsWith('/');
+          const on = activePrefix === g.prefix;
+          const target = isGroup ? g.prefix : g.items[0].channel;
+          return (
+            <a
+              key={g.prefix}
+              className={`chip-btn mono${on ? ' on' : ''}`}
+              aria-current={on ? 'true' : undefined}
+              href={link({ channel: on && active === target ? null : target })}
+            >
+              {g.prefix}<span className="count">{g.count}</span>
+            </a>
+          );
+        })}
+      </div>
+      {subChannels.length > 1 ? (
+        <select
+          aria-label="Filter by channel"
+          className="graph-select mono channel-select"
+          value={exactActive}
+          onChange={(e) => {
+            const val = e.target.value;
+            window.location.hash = link({ channel: val || activePrefix });
+          }}
+        >
+          <option value="">{activePrefix ? `All ${activePrefix} (${subChannels.length})` : `Jump to channel (${subChannels.length})…`}</option>
+          {subChannels.map((c) => (
+            <option key={c.channel} value={c.channel}>{c.channel} ({c.count})</option>
+          ))}
+        </select>
+      ) : null}
+      {exactActive ? (
+        <a className="chip-btn mono on" href={link({ channel: activePrefix && activePrefix.endsWith('/') ? activePrefix : null })} title="Clear channel filter">
+          {exactActive} ×
+        </a>
+      ) : null}
+    </div>
   );
 }
 
