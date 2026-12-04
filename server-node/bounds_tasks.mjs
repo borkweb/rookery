@@ -371,7 +371,13 @@ describe('the bounds of one request', () => {
       const h = (await as('alice', 'GET', '/events/head')).body.cursor;
       const r = await beside(() => as('alice', 'POST', '/boards/alpha/messages', { channel: 'fat/post', text: 'after' }), `a post recording ${n} lapses with ${MAX_LABEL_BYTES} bytes of labels each`);
       assert.equal(r.status, 201);
-      const events = (await as('alice', 'GET', `/events?boards=alpha&types=task.expired&after=${h}&limit=500`)).body.events;
+      // R-BOUND-8: 500 expiries with 16 KiB of labels each pass 4 MiB, so the pull pages on from each page's cursor.
+      const events = [];
+      for (let c = h, more = true; more;) {
+        const p = (await as('alice', 'GET', `/events?boards=alpha&types=task.expired&after=${c}&limit=500`)).body;
+        events.push(...p.events);
+        ({ cursor: c, more } = p);
+      }
       assert.equal(events.length, n);
       assert.equal(events[0].message.labels.f63, FAT_LABELS.f63);
       runs.push(r);
