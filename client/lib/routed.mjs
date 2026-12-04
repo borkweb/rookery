@@ -88,8 +88,15 @@ export function sharedFields(o) {
 const joinWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
 // The body of `tasks finish` (R-SHARE-8), checked: outcome completed or failed; failed needs a reason.
+// The checked body is kept on the parsed options, so the route step and the local verb read `--reason-file -` once.
+const FINISH_BODY = Symbol('finish body');
 export function finishBody(c) {
   const { o } = c;
+  if (o[FINISH_BODY]) return o[FINISH_BODY];
+  o[FINISH_BODY] = checkFinish(o);
+  return o[FINISH_BODY];
+}
+function checkFinish(o) {
   if (o.outcome === undefined) usage('tasks finish needs --outcome completed or failed');
   if (o.outcome !== 'completed' && o.outcome !== 'failed') usage('--outcome takes completed or failed');
   // Ruling 13: the server ignores a reason on completed, so the client neither reads nor checks nor sends one.
