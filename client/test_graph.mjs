@@ -74,3 +74,28 @@ test('buildGraph links tasks, runs, slices, reviews, questions, answers and sess
     u.close();
   }
 });
+
+test('buildGraph recognizes legacy :run source refs without kind=run and joins sibling cards on run label', async () => {
+  const b = newRook();
+  const u = await inproc(b, { as: 'user' });
+  const runner = { ...u.ctx, actor: 'source:ci-runner' };
+  try {
+    const run = writeSourceCard(runner, {
+      channel: 'runs/legacy-1', source: 'ci-runner', sourceRef: 'legacy-1:run', status: 'done',
+      asked: 'legacy run', did: 'done', repo: 'app',
+      proofItems: [{ kind: 'url', summary: 'pr', url: 'https://example.test/1', verified: false }],
+      labels: { run: 'legacy-1' },
+    }).message.id;
+    const q = writeSourceCard(runner, {
+      channel: 'runs/legacy-1', source: 'ci-runner', sourceRef: 'legacy-1:Q1', status: 'needs-decision',
+      asked: 'legacy run', did: 'asked', question: 'ok?', options: [{ label: 'yes' }], recommendation: 'yes', repo: 'app',
+      labels: { run: 'legacy-1' },
+    }).message.id;
+    const g = buildGraph(u.ctx, { root: run });
+    assert.equal(g.nodes.length, 2);
+    assert.equal(g.nodes.find((n) => n.id === run).kind, 'run');
+    assert.ok(g.edges.some((e) => e.from === run && e.to === q && e.type === 'join'));
+  } finally {
+    u.close();
+  }
+});

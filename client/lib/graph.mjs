@@ -23,6 +23,7 @@ function kindOf(m, task) {
   if (VALID_KINDS.has(k)) return k;
   if (task) return 'task';
   if (m.re) return 'answer';
+  if (typeof m.labels['waystone.source-ref'] === 'string' && m.labels['waystone.source-ref'].endsWith(':run')) return 'run';
   if (typeof m.labels['waystone.source'] === 'string' && m.labels['waystone.source'].endsWith('-session')) return 'session';
   if (m.labels['waystone.inbox'] || handoffOf(m)?.ask) return 'question';
   return 'card';
