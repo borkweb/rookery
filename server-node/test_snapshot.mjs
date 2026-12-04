@@ -339,13 +339,13 @@ describe('page size (R-SNAP-6, R-SNAP-7)', () => {
     assert.deepEqual(rest.messages.map((m) => m.id), [m2, m3]);
   });
 
-  test('R-SNAP-7 at the byte: with a task root just before T, a page that would be 1 byte over ends before T, and one at the estimate\'s exact bound keeps it', async () => {
-    // The page counts every record (the task root's task view too), a comma after each record and the longest next
-    // token. Its slack over the real body is the next token (the estimate takes 35 characters; the page's own token can
-    // be shorter) and the comma it counts after the first record of each array that has one (messages and tasks here).
+  test('R-SNAP-7 at the byte: with a task root just before T, a page that would be 1 byte over ends before T, and one at the exact bound keeps it', async () => {
+    // The page counts its body exactly (pageBudget): every record, the task root's task view too, the comma between
+    // records and the envelope with its next token. So a body of exactly PAGE_BYTES keeps T, and one byte more ends the
+    // page before T.
     const st = s.app.store;
     const fill = await post('f');
-    // 40 small messages: their commas outweigh the slack of the next token, so a page that left commas out would pass.
+    // 40 small messages: a page that left out their commas would keep T at 1 byte over.
     const small = [];
     for (let i = 0; i < 40; i++) small.push(await post(`s${i}`));
     const task = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 's', text: 'a task root near the bound', claim: false })).body.message.id;
@@ -353,26 +353,25 @@ describe('page size (R-SNAP-6, R-SNAP-7)', () => {
     const tail = await post('tail');
     const setText = (id, text) => st.write(() => st.run('UPDATE messages SET text = ? WHERE id = ?', text, id));
     setText(fill, 'f'.repeat(4000000));
-    const page = async () => {
+    const page = async (n) => {
+      setText(T, 'x'.repeat(n));
       const r = await snap('alpha', 'limit=43');
       assert.equal(r.status, 200);
       return { r, size: Buffer.byteLength(r.text), ids: r.body.messages.map((m) => m.id) };
     };
-    const first = await page();
+    const first = await page(1);
     assert.deepEqual(first.ids, [fill, ...small, task, T], 'the page holds T while the body is small');
     assert.ok(first.r.body.tasks.length === 1 && first.r.body.more, 'the task record and the next token are on the page');
-    const slack = 35 - Buffer.byteLength(first.r.body.next) + 2;
-    // Grow T so that the page with T would be exactly at the estimate's bound: it keeps T.
-    const sizeAt = async (n) => { setText(T, 'x'.repeat(n)); return page(); };
+    // T's text of n bytes gives a body of first.size + n - 1 bytes while T is on the page.
     const grow = (want) => 1 + (want - first.size);
-    const atBound = await sizeAt(grow(PAGE_BYTES - slack));
-    assert.equal(atBound.size, PAGE_BYTES - slack);
-    assert.deepEqual(atBound.ids, [fill, ...small, task, T], `a body of ${atBound.size} bytes (the estimate exactly ${PAGE_BYTES}) keeps T`);
-    // One byte more, so that the estimate is exactly 1 byte over the bound: the page ends before T. A bound loosened by
-    // even 1 byte would keep T here.
-    const over = await sizeAt(grow(PAGE_BYTES - slack + 1));
+    const atBound = await page(grow(PAGE_BYTES));
+    assert.equal(atBound.size, PAGE_BYTES);
+    assert.deepEqual(atBound.ids, [fill, ...small, task, T], `a body of exactly ${PAGE_BYTES} bytes keeps T`);
+    // One byte more, so that the page with T would be exactly 1 byte over the bound: the page ends before T. A bound
+    // loosened by 1 byte keeps T here, and one tightened by 1 byte drops T above.
+    const over = await page(grow(PAGE_BYTES + 1));
     assert.ok(over.size <= PAGE_BYTES, `${over.size} bytes`);
-    assert.deepEqual(over.ids, [fill, ...small, task], 'a body whose estimate would be 1 byte over 4 MiB ends before T');
+    assert.deepEqual(over.ids, [fill, ...small, task], 'a page that would be 1 byte over 4 MiB ends before T');
     const rest = (await snap('alpha', `limit=43&after=${over.r.body.next}`)).body;
     assert.deepEqual(rest.messages.map((m) => m.id), [T, tail]);
   });
