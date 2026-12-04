@@ -1,0 +1,447 @@
+// test_mcp_routed.mjs — wave 5 Part B: the local MCP server routes writes to a server as the CLI does (B1 to B27, the
+// rulings R6 to R15 of the spec review). Every test runs mcp.mjs against the fake server and reads its request log, the
+// outbox (state.db) and the tool results. Pending lane C (routed MCP on w5-client) until it lands.
+import assert from 'node:assert';
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { errorBody, HANG, metaBody, startFake } from './fakeserver.mjs';
+import { ALICE, briefJson, call, env, INIT, MCP, mcpSession, mkRepo, newRook, NODE, outboxOps, rk, rkAsync, tokenEnv, writeRouting } from './testkit.mjs';
+
+const KEY = 'git.example.test/org/web';
+const OTHER_KEY = 'git.example.test/org/other';
+const T0 = Date.parse('2030-01-01T00:00:00.000Z');
+const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString(), ROOKERY_JITTER: '0' });
+const SHORT = { ROOKERY_NET_TIMEOUT_MS: '300' };
+const QID = 'example:team-web:msg_0000000000aa';
+
+// Two servers, example and other; the checkout `web` routes to example:team-web, `elsewhere` to other:ops.
+async function routed({ url, meta } = {}) {
+  const b = newRook();
+  const f = await startFake({ name: 'example', ...(meta ? { meta } : {}) });
+  const g = await startFake({ name: 'other' });
+  const repo = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
+  const elsewhere = mkRepo(b, 'elsewhere', { origin: `https://${OTHER_KEY}.git` });
+  writeRouting(b, {
+    servers: { example: { url: url ? url(f) : f.url, token: 'env:ROOKERY_TOKEN' }, other: { url: g.url, token: 'env:ROOKERY_TOKEN' } },
+    projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }, { remotes: [OTHER_KEY], server: 'other', board: 'ops' }],
+  });
+  return { b, f, g, repo, elsewhere, close: async () => { await f.close(); await g.close(); } };
+}
+
+// One tool result: isError, the text, and the text parsed as JSON when it is JSON.
+function outOf(reply) {
+  assert.ok(reply?.result, `a tool result: ${JSON.stringify(reply)}`);
+  const text = reply.result.content[0].text;
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* an error text */ }
+  return { isError: reply.result.isError, text, json };
+}
+
+// One mcp.mjs run: initialize, then each [tool, args] in order. Every stdout line must be JSON-RPC (B17).
+async function mcp(b, calls, extra = {}, client = 'Test Client') {
+  const s = await mcpSession(b, [INIT(client), ...calls.map(([name, args], i) => call(i + 2, name, args))], tokenEnv(ALICE, extra));
+  for (const l of s.lines) assert.strictEqual(JSON.parse(l).jsonrpc, '2.0', `stdout holds only JSON-RPC: ${l}`);
+  return { ...s, out: calls.map((_, i) => outOf(s.replies.find((r) => r?.id === i + 2))) };
+}
+
+// An mcp.mjs process that the test talks to one message at a time.
+function liveMcp(b, extra = {}) {
+  const p = spawn(NODE, [MCP], { env: env(b, tokenEnv(ALICE, extra)), cwd: b.root });
+  const waiting = new Map();
+  const replies = [];
+  let buf = '';
+  p.stdout.on('data', (d) => {
+    buf += d;
+    for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      const r = JSON.parse(line);
+      replies.push(r);
+      waiting.get(r.id)?.(r);
+    }
+  });
+  const exited = new Promise((r) => p.on('close', (code, sig) => r({ code, sig })));
+  let id = 100;
+  const send = (m) => { p.stdin.write(`${JSON.stringify(m)}\n`); return m.id === undefined ? null : new Promise((r) => waiting.set(m.id, r)); };
+  return {
+    p, replies, exited,
+    init: () => send(INIT()),
+    call: (name, args) => send(call(++id, name, args)).then(outOf),
+    send,
+    end: () => { p.stdin.end(); return exited; },
+    kill: () => { p.kill('SIGKILL'); return exited; },
+  };
+}
+
+const dbFiles = (b) => (existsSync(b.rk) ? readdirSync(b.rk).filter((n) => n.endsWith('.db')).sort() : []);
+const stateDb = (b, name = 'example') => join(b.rk, 'servers', name, 'state.db');
+const opsIn = (b, name = 'example') => {
+  if (!existsSync(stateDb(b, name))) return [];
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(stateDb(b, name), { readOnly: true });
+  try { return db.prepare('SELECT * FROM ops ORDER BY seq').all(); } finally { db.close(); }
+};
+const sentOps = (f) => f.batches().flat();
+const usageText = (o, message) => {
+  assert.strictEqual(o.isError, true, o.text);
+  assert.ok(o.text.startsWith(`usage: ${message}`), `usage: ${message}\ngot: ${o.text}`);
+};
+
+test('B1 R-ROUTE-C5 R-ROUTE-C8 the read tools never route: no request and no server store, in any argument form', async () => {
+  const { b, f, g, repo, close } = await routed();
+  try {
+    assert.strictEqual(rk(b, ['post', 'c', 'a local board exists', '--json']).code, 0);
+    const s = await mcp(b, [
+      ['rookery_brief', { repo }], ['rookery_inbox', { repo }], ['rookery_read', { channel: 'c' }], ['rookery_read', { id: QID }],
+      ['rookery_events', {}], ['rookery_tasks', { op: 'list' }], ['rookery_tasks', { op: 'list', repo }],
+    ]);
+    assert.deepStrictEqual(s.out.slice(0, 3).concat(s.out.slice(4)).map((o) => o.isError), [false, false, false, false, false, false], s.out.map((o) => o.text).join('\n'));
+    assert.deepStrictEqual([f.log, g.log], [[], []], 'no request to either server');
+    assert.ok(!existsSync(stateDb(b)) && !existsSync(stateDb(b, 'other')), 'no servers/<name>/state.db');
+  } finally { await close(); }
+});
+
+test('B22 R6 R-ROUTE-C8 rookery_read with a qualified id reads the copy offline; other reads of a server board are usage', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    f.meta.capabilities = ['batch', 'board-snapshot', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move', 'shared-tasks'];
+    f.addBoard('team-web');
+    const root = f.post('team-web', { text: 'on the server' }).id;
+    const sync = await rkAsync(b, ['sync', '--json'], tokenEnv(ALICE), { cwd: repo });
+    assert.strictEqual(sync.code, 0, sync.err);
+    const q = `example:team-web:${root}`;
+    const cliRead = await rkAsync(b, ['read', q, '--json'], tokenEnv(ALICE), { cwd: repo });
+    assert.strictEqual(cliRead.code, 0, cliRead.err);
+    f.clear();
+    const forms = [
+      ['rookery_read', { channel: 'c', board: 'example:team-web' }], ['rookery_events', { board: 'example:team-web' }],
+      ['rookery_tasks', { op: 'list', board: 'example:team-web' }], ['rookery_brief', { board: 'example:team-web' }],
+      ['rookery_inbox', { board: 'example:team-web' }],
+    ];
+    const s = await mcp(b, [['rookery_read', { id: q }], ['rookery_read', { id: 'example:team-web:msg_0000000000zz' }], ...forms]);
+    assert.strictEqual(s.out[0].isError, false, s.out[0].text);
+    assert.deepStrictEqual(s.out[0].json, JSON.parse(cliRead.out), 'the same JSON as rookery read <q> --json');
+    assert.strictEqual(s.out[1].isError, true);
+    assert.ok(s.out[1].text.startsWith('message_not_found: '), s.out[1].text);
+    forms.forEach(([tool], i) => usageText(s.out[i + 2], `${tool} reads local boards; read a server thread from the copy with rookery_read and its qualified id`));
+    assert.deepStrictEqual(f.log, [], 'no request');
+  } finally { await close(); }
+});
+
+test('B3 R-ROUTE-C7 R15 an explicit server board routes a create; an unknown server and another project are usage', async () => {
+  const { b, f, g, elsewhere, close } = await routed();
+  try {
+    const s = await mcp(b, [
+      ['rookery_post', { channel: 'c', text: 'explicit', board: 'example:team-web' }],
+      ['rookery_post', { channel: 'c', text: 'no such server', board: 'nowhere:web' }],
+      ['rookery_post', { channel: 'c', text: 'wrong server', board: 'example:team-web', repo: elsewhere }],
+      ['rookery_post', { channel: 'c', text: 'R15: no repo, any configured server', board: 'other:ops' }],
+    ]);
+    assert.deepStrictEqual([s.out[0].isError, s.out[0].json?.state, s.out[0].json?.where], [false, 'sent', 'example:team-web'], s.out[0].text);
+    assert.strictEqual(s.out[1].isError, true, s.out[1].text);
+    assert.ok(s.out[1].text.startsWith('usage: '), s.out[1].text);
+    usageText(s.out[2], "this checkout's project goes to other, so board cannot name example");
+    assert.deepStrictEqual([s.out[3].json?.state, s.out[3].json?.where], ['sent', 'other:ops'], s.out[3].text);
+    assert.deepStrictEqual(sentOps(f).map((o) => o.body?.text), ['explicit']);
+    assert.deepStrictEqual(sentOps(g).map((o) => o.body?.text), ['R15: no repo, any configured server']);
+  } finally { await close(); }
+});
+
+test('B25 R6 a plain local board on a write that routes is usage, and nothing is queued', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    const s = await mcp(b, [
+      ['rookery_post', { channel: 'c', text: 'routed, but named', repo, board: 'general' }],
+      ['rookery_card', { status: 'in-progress', asked: 'a', did: 'd', repo, board: 'general' }],
+    ]);
+    for (const o of s.out) usageText(o, 'board general picks a local board; a routed write goes to its server board');
+    assert.deepStrictEqual([f.log, opsIn(b), dbFiles(b)], [[], [], []], 'no request, no op, no board file');
+  } finally { await close(); }
+});
+
+test('B2 R6 a qualified id routes to its own board; a board on another server is usage', async () => {
+  const { b, f, close } = await routed();
+  try {
+    f.answer = () => HANG; // keep the ops queued, to read their rows
+    const s = await mcp(b, [
+      ['rookery_tasks', { op: 'release', id: QID, board: 'other:ops' }],
+      ['rookery_tasks', { op: 'release', id: QID, board: 'example:another', idempotencyKey: 'k-release-1' }],
+      ['rookery_post', { re: QID, text: 'a reply', board: 'other:ops' }],
+    ], SHORT);
+    usageText(s.out[0], `board names the server other, but ${QID} is on example`);
+    usageText(s.out[2], `board names the server other, but ${QID} is on example`);
+    assert.strictEqual(s.out[1].isError, false, s.out[1].text);
+    assert.deepStrictEqual(opsIn(b).map((o) => [o.op, o.board, o.target]), [['task.release', 'team-web', 'msg_0000000000aa']], 'on the same server, the id wins');
+  } finally { await close(); }
+});
+
+test('B4 R7 R-ROUTE-C4 the checkout is the repo argument only: no repo stays local, and ROOKERY_REPO never routes', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    const plain = mkRepo(b, 'plain');
+    const s = await mcp(b, [
+      ['rookery_post', { channel: 'c', text: 'no repo' }],
+      ['rookery_post', { channel: 'c', text: 'unlisted repo', repo: plain }],
+      ['rookery_post', { channel: 'c', text: 'routed by repo', repo }],
+    ], { ROOKERY_REPO: KEY });
+    assert.deepStrictEqual(s.out.map((o) => o.json?.where), ['local', 'local', 'example:team-web'], s.out.map((o) => o.text).join('\n'));
+    assert.deepStrictEqual(sentOps(f).map((o) => o.body?.text), ['routed by repo']);
+  } finally { await close(); }
+});
+
+test('B5 R-ROUTE-C9 a routed write opens and creates no local board', async () => {
+  const { b, repo, close } = await routed();
+  try {
+    const s = await mcp(b, [
+      ['rookery_post', { channel: 'c', text: 'routed', repo }],
+      ['rookery_post', { channel: 'c', text: 'explicit', board: 'example:team-web' }],
+      ['rookery_tasks', { op: 'claim', id: QID }],
+    ]);
+    for (const o of s.out) assert.strictEqual(o.isError, false, o.text);
+    assert.deepStrictEqual(dbFiles(b), [], 'no <home>/*.db');
+  } finally { await close(); }
+});
+
+test('B6 R12 R-MCP-12 keys pass through; a repeat of a queued op returns the same op; no key gets rk-<24 hex>', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    f.answer = () => HANG;
+    const post = { channel: 'c', text: 'keyed', repo, id: 'msg_0000000000k1' };
+    const release = { op: 'release', id: QID, idempotencyKey: 'k-release-1' };
+    const s = await mcp(b, [['rookery_post', post], ['rookery_post', post], ['rookery_tasks', release], ['rookery_tasks', release], ['rookery_post', { channel: 'c', text: 'no key', repo }]], SHORT);
+    for (const o of s.out) assert.deepStrictEqual([o.isError, o.json?.state], [false, 'queued'], o.text);
+    assert.strictEqual(s.out[0].json.op, s.out[1].json.op, 'the repeated post is the same op');
+    assert.strictEqual(s.out[2].json.op, s.out[3].json.op, 'the repeated release is the same op');
+    const rows = opsIn(b);
+    assert.strictEqual(rows.length, 3, `one row for each distinct op: ${JSON.stringify(rows.map((r) => r.op))}`);
+    const keys = rows.map((r) => JSON.parse(r.body ?? 'null')?.idempotencyKey ?? r.key ?? r.idempotency_key);
+    assert.strictEqual(keys[0], 'msg_0000000000k1');
+    assert.strictEqual(keys[1], 'k-release-1');
+    assert.match(String(keys[2]), /^rk-[0-9a-f]{24}$/);
+  } finally { await close(); }
+});
+
+test('B7 R9 R-MCP-5 a sent result: the CLI JSON plus ref, where, state and op; a local result says where: local', async () => {
+  const { b, repo, close } = await routed();
+  try {
+    const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'routed', repo }], ['rookery_post', { channel: 'c', text: 'local' }]]);
+    const [sent, local] = s.out;
+    assert.strictEqual(sent.isError, false, sent.text);
+    assert.deepStrictEqual([sent.json.state, sent.json.where], ['sent', 'example:team-web']);
+    assert.match(sent.json.op, /^op_[0-9]{12}$/);
+    assert.match(sent.json.ref, /^example:team-web:msg_/);
+    assert.strictEqual(sent.json.message?.text, 'routed', 'the server result is in it');
+    assert.deepStrictEqual([local.isError, local.json?.where, local.json?.message?.text], [false, 'local', 'local']);
+  } finally { await close(); }
+});
+
+test('B8 R-SYNC-C2 a queued result has exactly ref, where, state, op, reason and detail', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    f.answer = () => HANG;
+    const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'waits', repo }]], SHORT);
+    const [o] = s.out;
+    assert.strictEqual(o.isError, false, o.text);
+    assert.deepStrictEqual(Object.keys(o.json).sort(), ['detail', 'op', 'reason', 'ref', 'state', 'where']);
+    assert.deepStrictEqual([o.json.state, o.json.reason, o.json.where], ['queued', 'unreachable', 'example:team-web']);
+    assert.match(o.json.detail, /^example did not answer/);
+  } finally { await close(); }
+});
+
+test('B13 R-VER-C8 a routed join on a server without shared-tasks stays queued with capability_missing', async () => {
+  const meta = metaBody('example', { capabilities: ['batch', 'checkout', 'events.wait', 'files', 'links', 'mcp', 'move'] });
+  const { b, f, close } = await routed({ meta });
+  try {
+    const s = await mcp(b, [['rookery_tasks', { op: 'join', id: QID }]]);
+    assert.deepStrictEqual([s.out[0].isError, s.out[0].json?.state, s.out[0].json?.reason], [false, 'queued', 'capability_missing:shared-tasks'], s.out[0].text);
+    assert.deepStrictEqual(f.batches(), [], 'no batch');
+  } finally { await close(); }
+});
+
+test('B9 R8 a refused result is isError, names the server reason and the op, and the op stays refused', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    f.opResult = () => ({ status: 403, error: errorBody('forbidden') });
+    const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'refused', repo }]]);
+    const [o] = s.out;
+    assert.strictEqual(o.isError, true, o.text);
+    const [op] = outboxOps(b, {}, repo).filter((x) => x.state === 'refused').map((x) => x.id);
+    assert.ok(op, 'the op stays in the outbox as refused');
+    assert.ok(o.text.startsWith('forbidden: '), o.text);
+    assert.ok(o.text.endsWith(`\nhint: the op ${op} stays in the outbox as refused: rookery outbox retry ${op} --server example sends it again; rookery outbox drop ${op} --server example removes it`), o.text);
+  } finally { await close(); }
+});
+
+test('B11 R-LOCAL-C1 read-only mode refuses every write tool in every route form, with no request and no row', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    const calls = [
+      ['rookery_post', { channel: 'c', text: 'x', repo }], ['rookery_post', { channel: 'c', text: 'x', board: 'example:team-web' }], ['rookery_post', { re: QID, text: 'x' }],
+      ['rookery_card', { status: 'in-progress', asked: 'a', did: 'd', repo }], ['rookery_card', { status: 'in-progress', asked: 'a', did: 'd', board: 'example:team-web' }],
+      ['rookery_resolve', { id: QID, answer: 'yes' }],
+      ['rookery_tasks', { op: 'claim', id: QID }], ['rookery_tasks', { op: 'create', channel: 'c', text: 'x', repo }], ['rookery_tasks', { op: 'join', id: QID }],
+    ];
+    const s = await mcp(b, [...calls, ['rookery_tasks', { op: 'list' }]], { ROOKERY_READONLY: '1' });
+    s.out.slice(0, calls.length).forEach((o, i) => {
+      assert.strictEqual(o.isError, true, `${calls[i][0]}: ${o.text}`);
+      assert.ok(o.text.startsWith('read_only: '), `${calls[i][0]}: ${o.text}`);
+    });
+    assert.strictEqual(s.out.at(-1).isError, false, 'a list works');
+    assert.deepStrictEqual([f.log, opsIn(b), dbFiles(b).filter((n) => n !== 'general.db')], [[], [], []], 'no request (not even meta), no op, no board file');
+    const again = await mcp(b, [calls[0]], { ROOKERY_READONLY: '0' });
+    assert.strictEqual(again.out[0].json?.state, 'sent', 'ROOKERY_READONLY=0 writes');
+  } finally { await close(); }
+});
+
+test('B14 R11 R-MCP-7 the agent: as, the profile, the session, then mcp:<client>:<8 hex> for each process on routed writes only', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    const post = (text, extra = {}) => ['rookery_post', { channel: 'c', text, repo, ...extra }];
+    const noProfile = { ROOKERY_PROFILE: undefined };
+    const one = await mcp(b, [post('one'), post('two'), ['rookery_post', { channel: 'c', text: 'local' }]], noProfile);
+    const two = await mcp(b, [post('three')], noProfile);
+    const agents = sentOps(f).map((o) => o.agent);
+    assert.match(agents[0], /^mcp:test-client:[0-9a-f]{8}$/);
+    assert.strictEqual(agents[1], agents[0], 'one suffix for each process');
+    assert.match(agents[2], /^mcp:test-client:[0-9a-f]{8}$/);
+    assert.notStrictEqual(agents[2], agents[0], 'another process, another suffix');
+    assert.strictEqual(one.out[2].json?.message?.by, 'mcp:test-client', 'a local write keeps mcp:<client>');
+    assert.strictEqual(two.out[0].isError, false);
+    f.clear();
+    const s = await mcp(b, [post('as bob', { as: 'bob' }), post('as user', { as: 'user' }), post('as a source', { as: 'source:ci' })], noProfile);
+    await mcp(b, [post('profile')], { ROOKERY_PROFILE: 'carol' });
+    await mcp(b, [post('session')], { ROOKERY_PROFILE: undefined, CLAUDE_CODE_SESSION_ID: 'abcdef1234567890' });
+    const ops = sentOps(f);
+    assert.deepStrictEqual(ops.map((o) => o.body?.text), ['as bob', 'as user', 'profile', 'session']);
+    assert.strictEqual(ops[0].agent, 'bob');
+    assert.ok(!('agent' in ops[1]), 'as user sends no agent');
+    assert.strictEqual(ops[2].agent, 'carol');
+    assert.strictEqual(ops[3].agent, 'claude:abcdef12');
+    assert.ok(s.out[2].isError && s.out[2].text.startsWith('invalid_profile: '), s.out[2].text);
+  } finally { await close(); }
+});
+
+test('B16 R-ROUTE-C1 no result holds the token, the URL or its userinfo', async () => {
+  const { b, f, repo, close } = await routed({ url: (x) => x.url.replace('http://', 'http://u:p4ss@') });
+  try {
+    const token = 'tok-SECRET-1';
+    const results = [];
+    const run = async (calls) => { const s = await mcp(b, calls, { ROOKERY_TOKEN: token }); results.push(...s.out.map((o) => o.text)); };
+    await run([['rookery_post', { channel: 'c', text: 'sent', repo }], ['rookery_post', { channel: 'c', text: 'x', repo, board: 'general' }]]);
+    f.opResult = () => ({ status: 403, error: errorBody('forbidden') });
+    await run([['rookery_post', { channel: 'c', text: 'refused', repo }]]);
+    f.answer = () => HANG;
+    await run([['rookery_post', { channel: 'c', text: 'queued', repo }], ['rookery_tasks', { op: 'renew', id: QID }]].map(([n, a]) => [n, a]));
+    assert.ok(results.length >= 5);
+    for (const t of results) for (const secret of [token, 'tok-SECRET', 'p4ss', '127.0.0.1']) assert.ok(!t.includes(secret), `a result holds ${secret}: ${t}`);
+  } finally { await close(); }
+});
+
+test('B17 R-ROUTE-C3 stdout holds only JSON-RPC, and a write that stays local because of the config says why in notes', async () => {
+  const b = newRook();
+  const repo = mkRepo(b, 'web', { origin: `https://${KEY}.git` });
+  writeRouting(b, { servers: { example: { url: 'ftp://bad', token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'example', board: 'team-web' }] });
+  const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'stays local', repo }]]);
+  const [o] = s.out;
+  assert.deepStrictEqual([o.isError, o.json?.where], [false, 'local'], o.text);
+  assert.ok(Array.isArray(o.json.notes) && o.json.notes.some((n) => /routing stays local/.test(n)), `notes name why: ${o.text}`);
+  const plain = await mcp(b, [['rookery_post', { channel: 'c', text: 'no notes' }]]);
+  assert.ok(!('notes' in plain.out[0].json), 'notes only when there are some');
+});
+
+test('B18 R-ROUTE-C5 the config is read for each call in one process', async () => {
+  const { b, f, g, repo, close } = await routed();
+  const m = liveMcp(b);
+  try {
+    await m.init();
+    const first = await m.call('rookery_post', { channel: 'c', text: 'first', repo });
+    writeRouting(b, { servers: { other: { url: g.url, token: 'env:ROOKERY_TOKEN' } }, projects: [{ remotes: [KEY], server: 'other', board: 'ops' }] });
+    const second = await m.call('rookery_post', { channel: 'c', text: 'second', repo });
+    assert.deepStrictEqual([first.json?.where, second.json?.where], ['example:team-web', 'other:ops'], second.text);
+    assert.deepStrictEqual([sentOps(f).map((o) => o.body?.text), sentOps(g).map((o) => o.body?.text)], [['first'], ['second']]);
+  } finally { await m.end(); await close(); }
+});
+
+test('B20 R10 R-ROUTE-C9 ping, a read and a write to another server do not wait for a write to a hanging server', async () => {
+  const { b, f, g, repo, elsewhere, close } = await routed();
+  try {
+    f.answer = () => HANG;
+    f.metaAnswer = () => HANG;
+    const msgs = [INIT(), call(2, 'rookery_post', { channel: 'c', text: 'to the hanging server', repo }), { jsonrpc: '2.0', id: 3, method: 'ping' },
+      call(4, 'rookery_read', { channel: 'c' }), call(5, 'rookery_post', { channel: 'c', text: 'to the other server', repo: elsewhere })];
+    const s = await mcpSession(b, msgs, tokenEnv(ALICE, { ROOKERY_NET_TIMEOUT_MS: '2000' }));
+    const order = s.replies.filter(Boolean).map((r) => r.id);
+    const before = (id) => order.indexOf(id) < order.indexOf(2);
+    assert.ok(before(3) && before(4) && before(5), `ping, the read and the other write answer first: ${order}`);
+    assert.deepStrictEqual(sentOps(g).map((o) => o.body?.text), ['to the other server']);
+    assert.strictEqual(outOf(s.replies.find((r) => r?.id === 2)).json?.state, 'queued');
+  } finally { await close(); }
+});
+
+test('B19 R10 the deadline: no round starts after 2 x the time-out, a cut-off op says so, and no pull follows', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    f.meta.limits.maxBatchOps = 1;
+    f.answer = () => HANG;
+    // Three ops queued while the server is down; the MCP write is the fourth.
+    for (const t of ['q1', 'q2', 'q3']) assert.strictEqual((await rkAsync(b, ['post', 'c', t, '--json'], tokenEnv(ALICE, { ...at(T0), ...SHORT }), { cwd: repo })).code, 0);
+    f.answer = (e) => (e.method === 'POST' ? { status: 200, delayMs: 400, body: { results: e.body.ops.map((op, i) => ({ index: i, op: op.op, status: 201, result: { message: { id: op.body?.id ?? 'x' } } })) } } : null);
+    f.clear();
+    const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'cut off', repo }]], { ...at(T0 + 3_600_000), ROOKERY_NET_TIMEOUT_MS: '500' });
+    const [o] = s.out;
+    assert.deepStrictEqual([o.json?.state, o.json?.reason, o.json?.detail], ['queued', 'unreachable', 'example did not answer in time'], o.text);
+    assert.ok(f.batches().length < 4, `the deadline stopped the rounds: ${f.batches().length} batches`);
+    assert.deepStrictEqual(f.log.filter((e) => e.method === 'GET' && !e.path.startsWith('/meta')), [], 'no pull after the write');
+  } finally { await close(); }
+});
+
+test('B21 R-SYNC-C2 a killed MCP send leaves the op with its key, and the next sync sends it once', async () => {
+  const { b, f, repo, close } = await routed();
+  const m = liveMcp(b, { ROOKERY_NET_TIMEOUT_MS: '20000' });
+  try {
+    f.answer = (e) => (e.method === 'POST' ? HANG : null);
+    await m.init();
+    m.send(call(7, 'rookery_post', { channel: 'c', text: 'killed', repo, id: 'msg_0000000000kk' }));
+    for (let i = 0; i < 200 && !f.batches().length; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.strictEqual(f.batches().length, 1, 'the batch went out');
+    await m.kill();
+    f.answer = null;
+    const s = await rkAsync(b, ['sync', '--json'], tokenEnv(ALICE), { cwd: repo });
+    assert.strictEqual(s.code, 0, s.err);
+    const keys = f.batches().map((ops) => ops.map((o) => o.idempotencyKey));
+    assert.deepStrictEqual(keys, [['msg_0000000000kk'], ['msg_0000000000kk']], 'the sync sends the op once more, with its key');
+    assert.deepStrictEqual(outboxOps(b, {}, repo), []);
+  } finally { await m.kill(); await close(); }
+});
+
+test('B23 R14 R-VER-C3 rookery_brief and rookery_inbox show the routing and the servers, offline', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    f.opResult = () => ({ status: 403, error: errorBody('forbidden') });
+    await rkAsync(b, ['post', 'c', 'refused', '--json'], tokenEnv(ALICE), { cwd: repo });
+    const cli = briefJson(b, {}, repo);
+    f.clear();
+    const s = await mcp(b, [['rookery_brief', { repo }], ['rookery_brief', {}], ['rookery_inbox', { repo }]]);
+    const [brief, bare, inbox] = s.out;
+    assert.deepStrictEqual(brief.json.routing, cli.routing);
+    assert.deepStrictEqual(brief.json.servers, cli.servers);
+    assert.ok(brief.json.servers.find((x) => x.name === 'example').ops.some((o) => o.state === 'refused'), 'the refused op shows');
+    assert.deepStrictEqual([bare.json.routing?.key, bare.json.routing?.reason], [null, 'no_key']);
+    assert.deepStrictEqual(inbox.json.servers, cli.servers);
+    assert.deepStrictEqual(f.log, [], 'offline');
+  } finally { await close(); }
+});
+
+test('R13 B8 a token the MCP process cannot read: queued with reason token, and no mark', async () => {
+  const { b, f, repo, close } = await routed();
+  try {
+    const s = await mcp(b, [['rookery_post', { channel: 'c', text: 'no token here', repo }]], { ROOKERY_TOKEN: undefined });
+    assert.deepStrictEqual([s.out[0].json?.state, s.out[0].json?.reason], ['queued', 'token'], s.out[0].text);
+    assert.deepStrictEqual(f.log, [], 'nothing goes out');
+    const marks = briefJson(b, {}, repo).servers.find((x) => x.name === 'example')?.marks ?? [];
+    assert.deepStrictEqual(marks.filter((x) => x.kind === 'token'), [], 'no token mark for the other processes');
+  } finally { await close(); }
+});
