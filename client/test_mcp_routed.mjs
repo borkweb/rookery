@@ -438,11 +438,16 @@ test('R-MCP-10 B10 missing arguments come before shape errors, and a bad partici
     ['complete with bad proof and no id', { op: 'complete', proof: {} }, 'rookery_tasks op=complete needs: id\nhint: pass id'],
     ['an unknown participation with a bad max', { op: 'create', channel: 'q', text: 'x', participation: 'SHARED', max: 0 }, 'participation is single or shared\nhint: pass participation "shared", or leave it out for a single task'],
     ['bad labels with a channel and text', { op: 'create', channel: 'q', text: 'x', labels: 'x' }, 'labels is an object\nhint: pass labels as a JSON object, or leave it out'],
+    ['join with bad needs and no id', { op: 'join', needs: 'x' }, 'rookery_tasks op=join needs: id\nhint: pass id'],
+    ['finish with bad proof and no id or outcome', { op: 'finish', proof: {} }, 'rookery_tasks op=finish needs: id, outcome\nhint: pass id, outcome'],
+    ['finish with an id and bad labels', { op: 'finish', id: '@', labels: 'x' }, 'rookery_tasks op=finish needs: outcome\nhint: pass outcome'],
+    ['a failed finish with bad labels and no reason', { op: 'finish', id: '@', outcome: 'failed', labels: 'x' }, 'rookery_tasks op=finish needs: reason\nhint: pass reason'],
   ];
-  const local = await mcp(newRook(), cases.map(([, a]) => ['rookery_tasks', a]));
+  const withId = (a, id) => (a.id === '@' ? { ...a, id } : a); // a plain id locally, the qualified id on the route
+  const local = await mcp(newRook(), cases.map(([, a]) => ['rookery_tasks', withId(a, 'msg_0000000000aa')]));
   const { b, f, repo, close } = await routed();
   try {
-    const out = (await mcp(b, cases.map(([, a]) => ['rookery_tasks', { ...a, repo }]))).out;
+    const out = (await mcp(b, cases.map(([, a]) => ['rookery_tasks', { ...withId(a, QID), repo }]))).out;
     cases.forEach(([what, , message], i) => {
       for (const [where, o] of [['local', local.out[i]], ['routed', out[i]]]) {
         assert.strictEqual(o.isError, true, `${what}, ${where}: ${o.text}`);
