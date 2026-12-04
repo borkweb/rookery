@@ -963,7 +963,7 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-BOUND-5 | W5 | test_read_bounds.mjs (the link list's pages in order, `more` and `next` together, one page with `more: false` and no `next`, a token of another root, of a thread read or none, and a token whose link was removed) |
 | R-BOUND-6 | W5 | test_read_bounds.mjs (`more: true` only on a page that ends early, `before` continues, no `more` key at `limit` or at the last thread) |
 | R-BOUND-7 | W5 | test_read_bounds.mjs (search and backlinks pages that end early carry a `next` that `page` continues) |
-| R-BOUND-8 | W5 | test_read_bounds.mjs (events and history pages that end early carry `more: true` and their last event's `cursor`, and `after` continues) |
+| R-BOUND-8 | W5 | test_read_bounds.mjs (events and history pages that end early carry `more: true` and their last event's `cursor`, and `after` continues; a last page whose head cursor is longer than its last event's stays within 4 MiB) |
 | R-SEARCH-1 | B4 | test_views.mjs |
 | R-SEARCH-2 | B4 | test_views.mjs |
 | R-SEARCH-3 | B4 | test_views.mjs |

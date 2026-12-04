@@ -23,7 +23,7 @@ const ids = (body) => body.tasks.map((t) => t.message.id);
 async function pages(q) {
   const out = [];
   let next = null;
-  for (let i = 0; i < 1000; i++) {
+  for (let i = 0; i < 50; i++) {
     const r = await list(next ? `${q}&after=${next}` : q);
     assert.equal(r.status, 200, r.text);
     out.push(r);
@@ -144,7 +144,7 @@ describe('the thread read pages (R-BOUND-1, R-BOUND-3)', () => {
   async function threadPages(id) {
     const out = [];
     let next = null;
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < 50; i++) {
       const r = await read(id, next);
       assert.equal(r.status, 200, r.text);
       assert.equal('more' in r.body, false, 'a thread read never carries more');
@@ -402,6 +402,37 @@ describe('the other paged reads (R-BOUND-1, R-BOUND-5 to R-BOUND-8)', () => {
       assert.ok(Buffer.byteLength(ps[1].text) > PAGE_BYTES);
       assert.ok(Buffer.byteLength(ps[0].text) <= PAGE_BYTES);
       assert.ok(Buffer.byteLength(ps[2].text) <= PAGE_BYTES);
+    });
+  }
+
+  // A last page carries the head's cursor, not its last event's. When the head's is longer, the page reserves it.
+  for (const name of ['an events page', 'a task-history page']) {
+    const r = reads[name];
+    test(`${r.rule}: ${name} that ends at its last event, with a head cursor longer than that event's, stays within 4 MiB`, async () => {
+      const { key, recs } = await r.make();
+      const two = recs.slice(0, 2);
+      // The third record goes, so the page ends at its last record with more: false.
+      s.app.store.write(() => s.app.store.run('DELETE FROM events WHERE message_id = ?', recs[2]));
+      const lastPos = Number((await r.first(key)).body.events.at(-1).cursor.slice(1));
+      for (let i = 0; String((await head()).slice(1)).length <= String(lastPos).length; i++) {
+        await as('alice', 'POST', '/boards/beta/messages', { channel: 'pad', text: `p${i}` });
+      }
+      r.set(two[0], 'a'.repeat(2000000));
+      r.set(two[1], 'b'.repeat(2000000));
+      const fits = await r.first(key);
+      assert.deepEqual(r.ids(fits.body), two);
+      assert.equal(fits.body.more, false);
+      assert.ok(fits.body.cursor.length > fits.body.events.at(-1).cursor.length);
+      const room = PAGE_BYTES - Buffer.byteLength(fits.text);
+      r.set(two[1], 'b'.repeat(2000000 + room));
+      const at = await r.first(key);
+      assert.equal(Buffer.byteLength(at.text), PAGE_BYTES);
+      assert.deepEqual(r.ids(at.body), two, 'a last page of exactly 4 MiB keeps both');
+      r.set(two[1], 'b'.repeat(2000000 + room + 1));
+      const over = await r.first(key);
+      assert.ok(Buffer.byteLength(over.text) <= PAGE_BYTES, `${Buffer.byteLength(over.text)} bytes`);
+      assert.deepEqual(r.ids(over.body), [two[0]]);
+      assert.ok(r.ended(over.body));
     });
   }
 
