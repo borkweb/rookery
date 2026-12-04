@@ -225,12 +225,14 @@ test('W5 A2 R-SYNC-C1 a message with fields left out, nulls or an unknown key is
     const ev = f.post(WEB, { text: 'by event' });
     for (const k of ['reactions', 'attachments', 'blocks', 'from', 'noSync']) delete ev[k];
     ev.future = 1;
+    ev.text = 'by event, edited';
     f.emit(WEB, 'message.edited', { id: ev.id });
     await cli(b, ['sync'], {}, r);
-    assert.ok(copyIds(b).includes(ev.id), 'the event applies');
+    const storedText = () => copyRows(b, 'SELECT json FROM messages WHERE board = ? AND id = ?', [WEB, ev.id]).map((x) => JSON.parse(x.json).text);
+    assert.deepStrictEqual(storedText(), ['by event, edited'], 'the loose edit event applies');
     f.expireNext = WEB;
     assert.deepStrictEqual(reasonOf(await cli(b, ['sync'], {}, r)), ['reread', null]);
-    assert.ok(copyIds(b).includes(ev.id), 'the snapshot applies it');
+    assert.deepStrictEqual(storedText(), ['by event, edited'], 'the snapshot applies the loose message');
     await rendersOk(b, r, ev.id, 'loose by snapshot');
   } finally { await f.close(); }
 });
