@@ -425,6 +425,27 @@ test('L16 reason checks: over 10,000 is text_too_long for finish and shared fail
 
 // ---- the read surfaces and the profile -------------------------------------------------------------------------
 
+test('L30 R20 the profile task list caps after its for filter: the newest 50 of 600 are found, with no more', async () => {
+  const { e, store } = await board();
+  const c = makeCtx({ store, env: e, actor: 'user' });
+  for (let i = 0; i < 550; i++) T.createTask(c, { channel: 'many', text: `t${i}` });
+  for (let i = 0; i < 50; i++) T.createTask(c, { channel: 'many', text: `f${i}`, for: 'claude:f' });
+  assert.equal(T.listTasks(c, { match: ({ task }) => task.for === 'claude:f' }).tasks.length, 50);
+  const ui = await startUi({ env: e });
+  try {
+    const r = await uiRequest(ui, { path: '/boards/general/tasks?for=user/claude:f&limit=500' });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.tasks.length, 50);
+    assert.equal(r.json.more, false);
+    const all = await uiRequest(ui, { path: '/boards/general/tasks?limit=500' });
+    assert.equal(all.json.tasks.length, 500);
+    assert.equal(all.json.more, true);
+  } finally {
+    await ui.close();
+    store.close();
+  }
+});
+
 describe('read surfaces and the profile', () => {
 const proof = [{ kind: 'command', summary: 'ran true', command: 'true', exitCode: 0, verified: true }];
 let b; let e; let store; let ui; const s = {};

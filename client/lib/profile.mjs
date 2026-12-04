@@ -438,8 +438,10 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const cursor = log.head();
       const ctx = ctxOf(r.store, r.profile);
       const beforeSeq = before === null ? Infinity : needTarget(ctx, r.board, before).seq;
-      const listed = listTasks(ctx, { channel, states, repo: repo ?? undefined });
-      const all = listed.tasks.filter(({ message: m, task }) => (!forTest || actorMatches(forTest, task.for)) && messageRow(ctx.store, m.id).seq < beforeSeq);
+      // The actor and before filters go into the list itself, so its cap of 500 counts only the tasks that match them.
+      const match = ({ message: m, task }) => (!forTest || actorMatches(forTest, task.for)) && messageRow(ctx.store, m.id).seq < beforeSeq;
+      const listed = listTasks(ctx, { channel, states, repo: repo ?? undefined, match });
+      const all = listed.tasks;
       // The engine stops at 500 tasks with more: true (ruling R20); that more holds here too.
       return { tasks: all.slice(0, limit).map(({ message: m, task }) => ({ ref: qid(r.board, m.id), message: mapMessage(m), task: mapTask(r.board, task) })), cursor, more: all.length > limit || !!listed.more };
     },

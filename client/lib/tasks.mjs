@@ -502,9 +502,10 @@ export function finishTask(ctx, id, { outcome, reason } = {}) {
 // ---- reads ---------------------------------------------------------------------------------------------------
 
 // A list holds at most MAX_LIST tasks, the oldest that match in insertion order, and adds more: true when more match
-// (ruling R20). The state filter is the state a read shows (R-SHARE-3).
+// (ruling R20). The state filter is the state a read shows (R-SHARE-3). `match`, a caller's own filter on each
+// { message, task }, applies before the cap, so the cap counts only the tasks that match every filter.
 export const MAX_LIST = 500;
-export function listTasks(ctx, { channel, states, forProfile, repo, limit = MAX_LIST } = {}) {
+export function listTasks(ctx, { channel, states, forProfile, repo, match, limit = MAX_LIST } = {}) {
   const cap = Math.min(MAX_LIST, Math.max(1, Number.isInteger(limit) ? limit : MAX_LIST));
   const rows = ctx.store.all('SELECT m.* FROM tasks t JOIN messages m ON m.id = t.id ORDER BY m.seq');
   const tasks = [];
@@ -515,6 +516,7 @@ export function listTasks(ctx, { channel, states, forProfile, repo, limit = MAX_
     if (forProfile && view.for !== forProfile) continue;
     const message = messageOf(ctx, m);
     if (repo && message.labels.repo !== repo) continue;
+    if (match && !match({ message, task: view })) continue;
     if (tasks.length >= cap) return { tasks, cursor: lastCursor(ctx.store), more: true };
     tasks.push({ message, task: view });
   }
