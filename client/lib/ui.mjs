@@ -222,7 +222,13 @@ export async function startUi({ env, port = 0, root = UI_DIR, links, limits = {}
     handle(req, res, s).catch((e) => { if (!res.headersSent) sendError(res, e, debug); else res.destroy(); });
   });
   server.maxConnections = lim.maxConnections;
-  await new Promise((done, reject) => { server.once('error', reject); server.listen(port, LOOPBACK, () => { server.off('error', reject); done(); }); });
+  try {
+    await new Promise((done, reject) => { server.once('error', reject); server.listen(port, LOOPBACK, () => { server.off('error', reject); done(); }); });
+  } catch (e) {
+    // A port in use must not leave the boards open: `rookery ui` tries a free port next in the same process.
+    await profile.close();
+    throw e;
+  }
   s.port = server.address().port;
   const close = async () => {
     await profile.close();
@@ -255,9 +261,12 @@ function openBrowser(env, home, port, url) {
   return file;
 }
 
+// The port `rookery ui` tries when no --port is given. If it is in use, rookery ui serves on a free port instead.
+export const DEFAULT_UI_PORT = 6060;
+
 export function parsePort(v) {
-  if (v === undefined) return 0;
-  if (!/^[0-9]{1,5}$/.test(v) || Number(v) > 65535) usage('--port is a number from 0 to 65535', '0, the default, picks a free port');
+  if (v === undefined) return DEFAULT_UI_PORT;
+  if (!/^[0-9]{1,5}$/.test(v) || Number(v) > 65535) usage('--port is a number from 0 to 65535', `0 picks a free port; with no --port, rookery ui tries ${DEFAULT_UI_PORT}`);
   if (Number(v) === 80) usage('rookery ui never listens on port 80', 'a browser leaves port 80 out of Host; pick another port, or 0');
   return Number(v);
 }
@@ -292,7 +301,15 @@ async function serveUntilStopped(c, stopped, signalled) {
   // The first start creates general.db, as any other verb does; another board must exist, or be made with --ensure.
   (await openStore({ env, board: 'general' })).close();
   (await openStore({ env, board, ensure: !!o.ensure })).close();
-  const ui = await startUi({ env, port });
+  let ui;
+  try {
+    ui = await startUi({ env, port });
+  } catch (e) {
+    // Only the default port falls back; a --port that is in use stays an error.
+    if (o.port !== undefined || e?.code !== 'EADDRINUSE') throw e;
+    process.stderr.write(`rookery ui: port ${DEFAULT_UI_PORT} is in use; serving on a free port\n`);
+    ui = await startUi({ env, port: 0 });
+  }
   let launch = null;
   if (signalled() === null) {
     const url = board === 'general' && o.board === undefined ? ui.url : `${ui.url}&board=${board}`;

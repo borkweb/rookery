@@ -1,14 +1,14 @@
 // test_ui.mjs — `rookery ui`: the access checks of the local profile (R-UI-C1 to R-UI-C3, R-UI-C6), the web UI's files, and
-// the command itself. Every server here listens on port 0 and is closed by its test.
+// the command itself. Every server here listens on port 0 and is closed by its test, except where a test holds the default port.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createMessage } from './lib/messages.mjs';
-import { connect } from 'node:net';
+import { connect, createServer as netServer } from 'node:net';
 import { RookeryError } from './lib/errors.mjs';
-import { CSP, errorReply, LIMITS, runUi, startUi } from './lib/ui.mjs';
+import { CSP, DEFAULT_UI_PORT, errorReply, LIMITS, parsePort, runUi, startUi } from './lib/ui.mjs';
 import { CLI, HERE, NODE, env, inproc, newRook, rk, uiRequest } from './testkit.mjs';
 
 const ROOT = join(HERE, '..');
@@ -200,7 +200,7 @@ async function withCommand(extra, args, fn, signal = 'SIGTERM') {
 }
 
 test('rookery ui prints its URL on 127.0.0.1 with a 32-hex token, serves until SIGTERM, then exits 143', async () => {
-  const r = await withCommand({}, ['--no-open'], async (v) => {
+  const r = await withCommand({}, ['--no-open', '--port', '0'], async (v) => {
     assert.match(v.url, /^http:\/\/127\.0\.0\.1:[0-9]+\/#token=[0-9a-f]{32}$/);
     const meta = await uiRequest(v, { path: '/meta' });
     assert.equal(meta.status, 200);
@@ -211,13 +211,53 @@ test('rookery ui prints its URL on 127.0.0.1 with a 32-hex token, serves until S
 
 test('rookery ui --board names the board in the fragment, and stops on SIGINT with 130', async () => {
   rk(b, ['post', 'x', 'hi', '--name', 'side', '--ensure']);
-  const r = await withCommand({}, ['--no-open', '--board', 'side'], async (v) => {
+  const r = await withCommand({}, ['--no-open', '--port', '0', '--board', 'side'], async (v) => {
     assert.match(v.url, /#token=[0-9a-f]{32}&board=side$/);
   }, 'SIGINT');
   assert.equal(r.code, 130, r.err);
   const missing = rk(b, ['ui', '--no-open', '--board', 'nowhere']);
   assert.equal(missing.code, 1);
   assert.match(missing.err, /board_not_found/);
+});
+
+// Hold a port on 127.0.0.1 for fn. A port that something else already holds counts as held.
+async function holdingPort(port, fn) {
+  const srv = netServer();
+  const held = await new Promise((resolve, reject) => {
+    srv.once('error', (e) => (e.code === 'EADDRINUSE' ? resolve(false) : reject(e)));
+    srv.listen(port, '127.0.0.1', () => resolve(true));
+  });
+  try { return await fn(held ? srv.address().port : port); } finally { if (held) await new Promise((r) => srv.close(r)); }
+}
+
+test('with no --port, rookery ui tries port 6060; --port 0 still picks a free port', () => {
+  assert.equal(DEFAULT_UI_PORT, 6060);
+  assert.equal(parsePort(undefined), 6060);
+  assert.equal(parsePort('0'), 0);
+  assert.equal(parsePort('7000'), 7000);
+});
+
+test('with no --port and port 6060 in use, rookery ui says so on stderr and serves on a free port', async () => {
+  await holdingPort(DEFAULT_UI_PORT, async () => {
+    let port;
+    const r = await withCommand({}, ['--no-open'], async (v) => {
+      port = v.port;
+      assert.equal((await uiRequest(v, { path: '/meta' })).status, 200);
+    });
+    assert.equal(r.code, 143, r.err);
+    assert.notEqual(port, DEFAULT_UI_PORT);
+    assert.match(r.err, /rookery ui: port 6060 is in use; serving on a free port\n/);
+  });
+});
+
+test('a --port that is in use stays an error: rookery ui does not move to another port', async () => {
+  await holdingPort(0, async (port) => {
+    const r = rk(b, ['ui', '--port', String(port), '--no-open']);
+    assert.equal(r.code, 1, r.err);
+    assert.match(r.err, /EADDRINUSE/);
+    assert.doesNotMatch(r.err, /serving on a free port/);
+    assert.equal(r.out, '', 'no URL is printed');
+  });
 });
 
 test('the browser opens through a 0600 launch file: the token is never in the opener argv or environment, and the file goes at stop', async () => {
@@ -228,7 +268,7 @@ test('the browser opens through a 0600 launch file: the token is never in the op
   const opener = `#!${NODE}\nconst fs = require('node:fs');\nconst f = process.argv[2];\nfs.writeFileSync(${JSON.stringify(log + '.tmp')}, JSON.stringify({ argv: process.argv.slice(2), env: process.env, mode: fs.statSync(f).mode & 0o777, body: fs.readFileSync(f, 'utf8') }));\nfs.renameSync(${JSON.stringify(log + '.tmp')}, ${JSON.stringify(log)});\n`;
   for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), opener, { mode: 0o755 });
   let launch;
-  const r = await withCommand({ PATH: `${bin}:${env(b).PATH}`, SECRET_ELSEWHERE: 'not passed on' }, [], async (v) => {
+  const r = await withCommand({ PATH: `${bin}:${env(b).PATH}`, SECRET_ELSEWHERE: 'not passed on' }, ['--port', '0'], async (v) => {
     for (let i = 0; i < 200 && !existsSync(log); i++) await new Promise((res) => setTimeout(res, 50));
     const seen = JSON.parse(readFileSync(log, 'utf8'));
     assert.equal(seen.argv.length, 1);
