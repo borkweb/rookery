@@ -13,7 +13,8 @@ import { checkProofShapes, prepareProof } from './proof.mjs';
 import { openStore } from './store.mjs';
 import * as T from './tasks.mjs';
 import { createReplays } from './replays.mjs';
-import { charCount, checkChannel, checkIdemKey, checkLabels, checkText, parseDuration } from './util.mjs';
+import { checkShared, checkSharedReason } from './shared.mjs';
+import { checkChannel, checkIdemKey, checkLabels, checkText, parseDuration } from './util.mjs';
 import { readCopy } from './copy.mjs';
 import { routeTool } from './mcproute.mjs';
 import { QUALIFIED_RE, inboxServers, routingBrief, serverItems } from './routed.mjs';
@@ -57,8 +58,7 @@ const slugOf = (env, args) => {
 // The shared-task arguments (R-SHARE-16, R-MCP-10), checked before the route step and before any store opens. A create
 // with participation single, or none, ignores max, completion and blind, as R-SHARE-2 says. Returns whether the op is a
 // shared-task op.
-const COMPLETION_RE = /^(any|all|owner|quorum:([1-9]|[1-9][0-9]|100))$/;
-function checkShared(args) {
+function checkSharedArgs(args) {
   const op = args.op;
   if (op === 'join') need(args, op, ['id']);
   else if (op === 'finish') {
@@ -67,15 +67,13 @@ function checkShared(args) {
     if (args.outcome === 'failed') {
       need(args, op, ['reason']);
       checkText(args.reason);
-      if (typeof args.reason === 'string' && charCount(args.reason) > 1000) usage('a finish reason is at most 1000 characters');
+      checkSharedReason(args.reason); // S's check: the same text as the local engine's
     }
   } else if (op === 'create') {
-    if (args.participation === undefined || args.participation === null || args.participation === 'single') return;
-    if (args.participation !== 'shared') usage('participation takes single or shared');
+    if (args.participation === undefined || args.participation === null || args.participation === 'single') return false;
     need(args, op, args.root ? [] : ['channel', 'text']);
-    if (args.max !== undefined && args.max !== null && !(Number.isInteger(args.max) && args.max >= 1 && args.max <= 100)) usage('max takes an integer from 1 to 100');
-    if (args.completion !== undefined && !(typeof args.completion === 'string' && COMPLETION_RE.test(args.completion))) usage('completion takes any, all, owner or quorum:<n> with n from 1 to 100');
-    if (args.blind !== undefined && typeof args.blind !== 'boolean') usage('blind takes true or false');
+    // S's check (R-SHARE-2): participation, max, completion and blind, with the local engine's texts.
+    checkShared(args);
   } else return false;
   return true;
 }
@@ -152,7 +150,7 @@ export function makeServer(env, getClientName) {
     // The arguments first (R-MCP-10, R-PREC-1), then the route, before any local store opens (B5).
     repoArg(args.repo);
     if (name === 'rookery_tasks') checkTaskArgs(args);
-    if (name === 'rookery_tasks') checkShared(args);
+    if (name === 'rookery_tasks') checkSharedArgs(args);
     const routed = await routeTool(env, name, args, actor, serialize, release, outcomesOf);
     if (routed.result) return routed.result;
     // R9, B17: a local write result says where it lives, and why it stayed local when routing had a reason.
