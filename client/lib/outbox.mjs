@@ -152,9 +152,10 @@ export function enqueue(store, op, { contract = CONTRACT, remoteKey = null, basi
   const b = basis ?? (remoteKey ? 'project' : 'explicit');
   const now = clock(env)();
   return store.tx(() => {
-    // R12 (follow-ups): a repeat of an op that is not sent yet, with the same agent, board, op, target and key, is that
-    // op. The server would replay the second, but only after both went out.
-    const same = store.get("SELECT id FROM ops WHERE state != 'sent' AND board = ? AND op = ? AND COALESCE(target, '') = ? AND key = ? AND COALESCE(agent, '') = ? ORDER BY seq LIMIT 1",
+    // R12 (follow-ups, as ruled): a repeat of an op that is still queued, with the same agent, board, op, target and key,
+    // is that op. The server would replay the second, but only after both went out. A repeat after the op was sent,
+    // refused, expired or put in attention queues a new op.
+    const same = store.get("SELECT id FROM ops WHERE state = 'queued' AND board = ? AND op = ? AND COALESCE(target, '') = ? AND key = ? AND COALESCE(agent, '') = ? ORDER BY seq LIMIT 1",
       op.board, op.op, op.target ?? '', op.idempotencyKey, op.agent && op.agent !== 'user' ? op.agent : '');
     if (same) return opJson(store.board, opRow(store, same.id));
     const res = store.run(

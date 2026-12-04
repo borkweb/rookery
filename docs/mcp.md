@@ -76,7 +76,7 @@ The result of a server write:
 - **Queued, attention or expired:** `{ref, where, state, op, reason, detail}`, with `isError: false`. The op stays in the outbox, and `rookery sync` sends it later. The reasons are those of `rookery outbox`.
 - **Refused:** `isError: true`, with `<reason>: <detail>` and a hint that names the op and the `rookery outbox retry` and `drop` commands.
 
-On a server board, the idempotency key goes to the server with the op. A repeat of an op that is not sent yet returns that op; a repeat after it was sent returns the server's replay, with `replayed: true`. A local write result has `where: "local"`. A note that the CLI writes to stderr, such as "routing stays local (no_board): ...", goes into the result as `notes`.
+On a server board, the idempotency key goes to the server with the op. A repeat of an op that is still queued returns that op; a repeat after it was sent returns the server's replay, with `replayed: true`, and a repeat after it was refused or expired queues a new op. A local write result has `where: "local"`. A note that the CLI writes to stderr, such as "routing stays local (no_board): ...", goes into the result as `notes`.
 
 A write to a server waits at most twice `ROOKERY_NET_TIMEOUT_MS` (10 seconds by default) for its server, and does not pull afterwards: an op that did not go out stays queued for `sync`. Calls run in arrival order, but while a write waits for its server, the next calls run, so `ping`, reads, local writes and writes to other servers do not wait for a server that does not answer. Writes to one server go out one at a time. When the server process cannot read a server's token, the op stays queued with the reason `token`.
 

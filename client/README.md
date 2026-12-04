@@ -119,7 +119,7 @@ Each place where Part B decides what the spec review's rulings (R6 to R15, R25, 
 | Pipelined holder ops | A holder op that a client sends before the reply to its join or claim depends on that queued op, and goes in the same batch with `dependsOn` and no credentials. A client that waits for each reply gets the credentials from `claims`. | B15. |
 | The deadline | The deadline starts when the write's turn in its server's chain comes. Each batch request waits only for the time left, and no round starts after it. The cut op stays queued with `unreachable`, and the detail is the send's own (for a server that never answers, "<server> did not answer"). | R10, B19. |
 | The token mark | The MCP process sets no `token` mark, not even the one that blocks: its environment may lack a variable that the shell has. | R13. |
-| `enqueue` repeats | A repeat with the same agent, board, op, target and key returns the op that is not sent yet, in the CLI too. A repeat after the op was sent queues a new op, which the server replays. | R12. |
+| `enqueue` repeats | A repeat with the same agent, board, op, target and key returns the op while it is still queued, in the CLI too. A repeat after the op was sent, refused, expired or put in attention queues a new op; for a sent one the server replays it. | R12, as ruled in review r1. |
 | Store errors | A SQLite error from a server store in a routed MCP write maps as `sync` maps it (`store_busy`, `store_corrupt`, `disk_full`), never `internal`. | R26. |
 
 ### W2-2
