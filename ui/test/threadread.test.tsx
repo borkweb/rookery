@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api';
 import { ThreadScreen } from '../src/screens/Thread';
-import { cutNote, readThreadPages, type SizedGet } from '../src/threadread';
+import { cutNote, MAX_THREAD_PAGES, readThreadPages, type SizedGet } from '../src/threadread';
 import { board, fakeServer, msg } from './fake';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -63,12 +63,29 @@ it('cuts the read at 20 MiB over all its pages, and says so', async () => {
   expect(cutNote(r)).toMatch(/^This thread is cut: it is over 20 MiB, so the page shows only its first 2 pages \(2 replies and 2 links\)/);
 });
 
-it('a page token that comes back is cut as invalid, never a loop', async () => {
+it('a page token that comes back is cut as repeated, never a loop, and the note says so', async () => {
   const { get, asked } = fakeGet({ [PATH]: first, [`${PATH}?after=t1`]: { ...second, next: 't1' } });
   const r = await readThreadPages(PATH, get);
   expect(asked).toHaveLength(2);
-  expect(r.cut).toBe('invalid');
-  expect(cutNote(r)).toMatch(/could not be read after page 2/);
+  expect(r.cut).toBe('repeated');
+  expect(cutNote(r)).toMatch(/^This thread is cut: after page 2 the server sent a page token it had sent before/);
+  expect(cutNote(r)).not.toMatch(/could not be read/);
+});
+
+it('a thread of more than 1,000 pages is cut as too_many, and the note says so', async () => {
+  const asked: string[] = [];
+  const get: SizedGet = async (p) => {
+    asked.push(p);
+    const n = Number(new URL(`http://x${p}`).searchParams.get('after')?.slice(1) ?? 0);
+    const page = n === 0 ? first : { ...second, replies: [msg(`msg_r${String(n).padStart(9, '0')}`)], links: [], next: `t${n + 1}` };
+    return { data: page, bytes: 10 };
+  };
+  const r = await readThreadPages(PATH, get);
+  expect(r.cut).toBe('too_many');
+  expect(r.pages).toBe(MAX_THREAD_PAGES);
+  expect(asked).toHaveLength(MAX_THREAD_PAGES);
+  expect(cutNote(r)).toMatch(/^This thread is cut: it has more than 1,000 pages, the most this page reads\. The page shows 1,000 replies/);
+  expect(cutNote(r)).not.toMatch(/could not be read/);
 });
 
 it('a later page with a message is not a thread page', async () => {
@@ -111,5 +128,5 @@ it('the thread screen shows the replies of both pages, and the cut note when the
     [`GET ${PATH}/backlinks`]: () => ({ body: { backlinks: [], next: null, cursor: 'c.1' } }),
   });
   render(<ThreadScreen board="general" id="msg_root0001" onChanged={() => {}} />);
-  expect(await screen.findByText(/This thread is cut: the server sent a page that could not be read/)).toBeTruthy();
+  expect(await screen.findByText(/This thread is cut: after page 2 the server sent a page token it had sent before/)).toBeTruthy();
 });

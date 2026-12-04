@@ -11,9 +11,9 @@ import type { Thread } from './types';
 export const THREAD_MAX_BYTES = 20 * 1024 * 1024;
 export const MAX_THREAD_PAGES = 1000;
 
-// too_large: the pages so far reached the byte cap. invalid: a later page was not a thread page, a page token came back
-// twice, or the thread ran past MAX_THREAD_PAGES.
-export type ThreadCut = 'too_large' | 'invalid';
+// too_large: the pages so far reached the byte cap. invalid: a later page was not a thread page. repeated: the server
+// sent a page token it had sent before, so reading on would loop. too_many: the thread has more than MAX_THREAD_PAGES.
+export type ThreadCut = 'too_large' | 'invalid' | 'repeated' | 'too_many';
 export type ThreadRead = { thread: Thread; pages: number; cut: ThreadCut | null };
 export type SizedGet = (path: string, signal?: AbortSignal) => Promise<{ data: unknown; bytes: number }>;
 
@@ -38,7 +38,8 @@ export async function readThreadPages(path: string, get: SizedGet, opts: { signa
   const done = (cut: ThreadCut | null): ThreadRead => ({ thread, pages, cut });
   if (total > maxBytes) return done('too_large');
   while (next !== undefined) {
-    if (seen.has(next) || pages >= MAX_THREAD_PAGES) return done('invalid');
+    if (seen.has(next)) return done('repeated');
+    if (pages >= MAX_THREAD_PAGES) return done('too_many');
     seen.add(next);
     if (total >= maxBytes) return done('too_large');
     const sep = path.includes('?') ? '&' : '?';
@@ -63,9 +64,16 @@ export async function readThreadPages(path: string, get: SizedGet, opts: { signa
 
 export function cutNote(read: ThreadRead): string | null {
   if (!read.cut) return null;
-  const shown = `${read.thread.replies.length} ${read.thread.replies.length === 1 ? 'reply' : 'replies'} and ${read.thread.links.length} ${read.thread.links.length === 1 ? 'link' : 'links'}`;
+  const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+  const shown = `${count(read.thread.replies.length, 'reply', 'replies')} and ${count(read.thread.links.length, 'link', 'links')}`;
   if (read.cut === 'too_large') {
     return `This thread is cut: it is over 20 MiB, so the page shows only its first ${read.pages} ${read.pages === 1 ? 'page' : 'pages'} (${shown}). Later replies and links are not shown.`;
+  }
+  if (read.cut === 'repeated') {
+    return `This thread is cut: after page ${read.pages} the server sent a page token it had sent before, so reading on would repeat pages. The page shows ${shown}; later replies and links are not shown.`;
+  }
+  if (read.cut === 'too_many') {
+    return `This thread is cut: it has more than ${MAX_THREAD_PAGES.toLocaleString('en-US')} pages, the most this page reads. The page shows ${shown} from the first ${read.pages.toLocaleString('en-US')}; later replies and links are not shown.`;
   }
   return `This thread is cut: the server sent a page that could not be read after page ${read.pages}, so the page shows ${shown}. Later replies and links are not shown.`;
 }
