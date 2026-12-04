@@ -22,7 +22,8 @@ function ok(r, what) {
 }
 
 async function mcpAs(b, profile, calls) {
-  const s = await mcpSession(b, [INIT(), ...calls.map(([n, a], i) => call(i + 2, n, a))], profile === 'user' ? USER : as(profile));
+  // The client MCP's own actor is mcp:<client> when no profile is set, so the user reads with as: "user".
+  const s = await mcpSession(b, [INIT(), ...calls.map(([n, a], i) => call(i + 2, n, profile === 'user' ? { ...a, as: 'user' } : a))], profile === 'user' ? USER : as(profile));
   return calls.map((_, i) => {
     const r = s.replies.find((x) => x?.id === i + 2);
     return { isError: r.result.isError, json: (() => { try { return JSON.parse(r.result.content[0].text); } catch { return null; } })(), text: r.result.content[0].text };
@@ -46,10 +47,10 @@ const HIDDEN = ['at', 'by', 'epoch', 'hidden'];
 // What a reader may see: the authors whose results and replies it sees.
 const READERS = [['alice', ['bob', 'carol']], ['user', ['bob', 'carol']], ['bob', ['bob']], ['carol', ['carol']], ['dave', []]];
 
-function checkView(task, sees, what) {
+function checkView(task, sees, what, reply) {
   assert.strictEqual(task.results.length, 2, what);
   for (const r of task.results) {
-    if (sees.includes(r.by)) assert.deepStrictEqual([r.outcome, r.result, 'hidden' in r], ['completed', `${r.by} result`, false], `${what}: ${r.by}'s result shows`);
+    if (sees.includes(r.by)) assert.deepStrictEqual([r.outcome, r.result, 'hidden' in r], ['completed', reply[r.by], false], `${what}: ${r.by}'s result shows, with its reply ID`);
     else assert.deepStrictEqual(Object.keys(r).sort(), HIDDEN, `${what}: ${r.by}'s result is hidden`);
   }
 }
@@ -60,10 +61,10 @@ test('L23 R2 R-SHARE-15 blind on a local board: the owner, the author and user s
   for (const [reader, sees] of READERS) {
     const env1 = reader === 'user' ? USER : as(reader);
     const thread = ok(rk(b, ['read', id, '--json'], env1), `${reader} thread read`);
-    checkView(thread.task, sees, `${reader} thread read`);
+    checkView(thread.task, sees, `${reader} thread read`, reply);
     assert.deepStrictEqual(thread.replies.map((m) => m.by).sort(), [...sees].sort(), `${reader}: the replies of the thread read`);
     const listed = ok(rk(b, ['tasks', 'list', '--json'], env1), `${reader} list`).tasks.find((t) => t.message.id === id);
-    checkView(listed.task, sees, `${reader} tasks list`);
+    checkView(listed.task, sees, `${reader} tasks list`, reply);
     const channel = ok(rk(b, ['read', 'q', '--json'], env1), `${reader} channel`).threads.find((t) => t.message.id === id);
     assert.strictEqual(channel.replyCount, sees.length, `${reader}: replyCount counts only the replies it sees`);
     for (const author of ['bob', 'carol']) {
@@ -89,9 +90,9 @@ test('L23 R2 R-SHARE-15 blind over the client MCP: rookery_read, rookery_tasks a
     const [thread, list, events, own] = await mcpAs(b, reader, [
       ['rookery_read', { id }], ['rookery_tasks', { op: 'list' }], ['rookery_events', { re: id, limit: 500 }], ['rookery_read', { id: reply.carol }],
     ]);
-    checkView(thread.json.task, sees, `${reader} rookery_read`);
+    checkView(thread.json.task, sees, `${reader} rookery_read`, reply);
     assert.deepStrictEqual(thread.json.replies.map((m) => m.by).sort(), [...sees].sort(), `${reader}: rookery_read replies`);
-    checkView(list.json.tasks.find((t) => t.message.id === id).task, sees, `${reader} rookery_tasks list`);
+    checkView(list.json.tasks.find((t) => t.message.id === id).task, sees, `${reader} rookery_tasks list`, reply);
     const carol = events.json.events.find((e) => e.type === 'message.posted' && (e.message?.id === reply.carol || e.stub?.id === reply.carol));
     assert.strictEqual('message' in carol, sees.includes('carol'), `${reader}: rookery_events on carol's reply`);
     if (sees.includes('carol')) assert.strictEqual(own.isError, false, own.text);

@@ -4,8 +4,7 @@
 // fake server's log.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { briefJson, call, INIT, mcpSession, mkRepo, newRook, outboxOps, rk, rkAsync, serverOf, syncAsync, tokenEnv, toolJson, writeAsync } from './testkit.mjs';
 import { BASE_CAPS } from './test_pull_kit.mjs';
@@ -15,7 +14,6 @@ import { claimRows, sentOps, sharedBox, T, TID } from './test_shared_kit.mjs';
 const isMeta = (e) => e.method === 'GET' && e.path.split('?')[0] === '/meta';
 const bodyOf = (f, name) => sentOps(f).filter((o) => o.op === name).map((o) => o.body);
 const SMILE = '\u{1F600}';
-const LOCAL_HINT = 'route the project to a server in routing.json, or name the task as <server>:<board>:<id>';
 
 // A usage error of the CLI: exit 2, reason usage, the message given.
 function usageOf(w, message, what) {
@@ -84,7 +82,7 @@ test('W4 C2 C4 tasks join and tasks finish: their help, their bodies, and the fi
   try {
     const jh = rk(b, ['tasks', 'join', '--help'], tokenEnv(), { cwd: r });
     assert.equal(jh.code, 0, jh.err);
-    assert.match(jh.out, /^usage: rookery tasks join <server>:<board>:<id> \[--lease d\]/);
+    assert.match(jh.out, /^usage: rookery tasks join <id> \[--lease d\]/);
     const fh = rk(b, ['tasks', 'finish', '--help'], tokenEnv(), { cwd: r });
     assert.equal(fh.code, 0, fh.err);
     assert.match(fh.out, /--outcome completed\|failed/);
@@ -239,54 +237,31 @@ test('W4 C16 a shared create from a root that is already a single task says it i
   } finally { await f.close(); }
 });
 
-// Every file under the rookery home with a hash of its bytes.
-function listing(dir) {
-  const out = {};
-  const walk = (d) => {
-    if (!existsSync(d)) return;
-    for (const n of readdirSync(d)) {
-      const p = join(d, n);
-      if (statSync(p).isDirectory()) walk(p);
-      else out[p] = createHash('sha256').update(readFileSync(p)).digest('hex');
-    }
-  };
-  walk(dir);
-  return out;
-}
-
-test('W4 C10 on a local board, a shared create, join and finish are refused before anything opens', async () => {
+test('W4 C10 R-SHARE-2 on a local board a shared create, join and finish work; their argument errors come before any store opens', async () => {
   const b = newRook();
   const repo = mkRepo(b, 'plain');
-  const post = rk(b, ['post', 'c', 'the store exists', '--json'], {}, { cwd: repo });
-  assert.equal(post.code, 0, post.err);
-  const id = post.json().message.id;
-  const before = listing(b.rk);
-  const create = 'shared tasks need a board on a server; tasks create --shared does not work on a local board';
-  const cases = [
-    [['tasks', 'create', 'q', 'x', '--shared'], create],
-    [['tasks', 'create', 'q', 'x', '--shared', '--max', '2', '--completion', 'all', '--blind', '--claim'], create],
-    [['tasks', 'create', 'q', 'x', '--shared', '--ensure', '--name', 'brand-new'], create],
-    [['tasks', 'create', id, '--shared'], create],
-    [['tasks', 'join', id], 'shared tasks need a board on a server; tasks join does not work on a local board'],
-    [['tasks', 'join', 'msg_0000000000zz'], 'shared tasks need a board on a server; tasks join does not work on a local board'],
-    [['tasks', 'finish', 'msg_0000000000zz', '--outcome', 'completed'], 'shared tasks need a board on a server; tasks finish does not work on a local board'],
-    [['tasks', 'finish', id, '--outcome', 'failed', '--reason', 'no'], 'shared tasks need a board on a server; tasks finish does not work on a local board'],
-    // The argument checks come first.
+  for (const [args, message] of [
+    [['tasks', 'create', 'q', 'x', '--max', '3'], '--max needs --shared'],
     [['tasks', 'create', 'q', 'x', '--shared', '--max', '0'], '--max takes an integer from 1 to 100'],
-    [['tasks', 'finish', id, '--outcome', 'failed'], '--outcome failed needs --reason'],
-  ];
-  for (const [args, message] of cases) {
-    const w = rk(b, [...args, '--json'], {}, { cwd: repo });
-    const e = usageOf(w, message, args.join(' '));
-    if (message.startsWith('shared tasks need')) assert.equal(e.hint, LOCAL_HINT, args.join(' '));
-  }
-  assert.deepEqual(listing(b.rk), before, 'no file under the rookery home changed: no board file, no row, no event, no op');
+    [['tasks', 'finish', 'msg_0000000000zz', '--outcome', 'failed'], '--outcome failed needs --reason'],
+  ]) usageOf(rk(b, [...args, '--json'], {}, { cwd: repo }), message, args.join(' '));
+  assert.ok(!existsSync(b.rk), 'no store home: the arguments were checked first');
+  const made = rk(b, ['tasks', 'create', 'q', 'shared here', '--shared', '--max', '2', '--completion', 'owner', '--json'], {}, { cwd: repo });
+  assert.equal(made.code, 0, made.err);
+  const { id } = made.json().message;
+  assert.deepEqual([made.json().task.participation, made.json().task.max, made.json().task.completion], ['shared', 2, 'owner']);
+  const joined = rk(b, ['tasks', 'join', id, '--json'], { ROOKERY_PROFILE: 'bob' }, { cwd: repo });
+  assert.equal(joined.code, 0, joined.err);
+  assert.deepEqual([joined.json().epoch, typeof joined.json().token], [1, 'string']);
+  const finished = rk(b, ['tasks', 'finish', id, '--outcome', 'failed', '--reason', 'no', '--json'], {}, { cwd: repo });
+  assert.equal(finished.code, 0, finished.err);
+  assert.deepEqual([finished.json().task.state, finished.json().task.reason], ['failed', 'no']);
   assert.ok(!existsSync(join(b.rk, 'servers')), 'no server outbox');
 });
 
 const text = (reply) => reply.result.content[0].text;
 
-test('W4 C11 the local MCP server lists join and finish, names missing arguments first, then refuses shared tasks', async () => {
+test('W4 C11 R21 the local MCP server serves join and finish, names missing arguments first, and keys their replays', async () => {
   const b = newRook();
   const id = 'msg_0000000000aa';
   const calls = [
@@ -300,12 +275,10 @@ test('W4 C11 the local MCP server lists join and finish, names missing arguments
     call(9, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', completion: 'some' }),
     call(10, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', blind: 'x' }),
     call(11, 'rookery_tasks', { op: 'finish', id, outcome: 'failed', reason: SMILE.repeat(1001) }),
-    call(12, 'rookery_tasks', { op: 'join', id }),
-    call(13, 'rookery_tasks', { op: 'finish', id, outcome: 'completed' }),
-    call(14, 'rookery_tasks', { op: 'create', channel: 'q', text: 'refused', participation: 'shared', max: 2 }),
-    call(15, 'rookery_tasks', { op: 'create', id: 'k-single', channel: 'q', text: 'single', participation: 'single', max: 0, completion: 'bogus', blind: 'x' }),
-    call(16, 'rookery_tasks', { op: 'create', id: 'k-plain', channel: 'q', text: 'plain', max: 500 }),
-    call(17, 'rookery_tasks', { op: 'list' }),
+    call(12, 'rookery_tasks', { op: 'create', id: 'k-shared', channel: 'q', text: 'shared', participation: 'shared', max: 2 }),
+    call(13, 'rookery_tasks', { op: 'create', id: 'k-single', channel: 'q', text: 'single', participation: 'single', max: 0, completion: 'bogus', blind: 'x' }),
+    call(14, 'rookery_tasks', { op: 'create', id: 'k-plain', channel: 'q', text: 'plain', max: 500 }),
+    call(15, 'rookery_tasks', { op: 'list' }),
   ];
   const s = await mcpSession(b, [INIT(), ...calls]);
   const reply = (n) => s.replies.find((x) => x?.id === n);
@@ -318,31 +291,46 @@ test('W4 C11 the local MCP server lists join and finish, names missing arguments
     4: /^usage: rookery_tasks op=finish needs: reason/,
     5: /^usage: rookery_tasks op=join needs: id/,
     6: /^usage: outcome takes completed or failed/,
-    7: /^usage: participation takes single or shared/,
-    8: /^usage: max takes an integer from 1 to 100/,
-    9: /^usage: completion takes any, all, owner or quorum:<n> with n from 1 to 100/,
-    10: /^usage: blind takes true or false/,
-    11: /^usage: a finish reason is at most 1000 characters/,
-    12: /^usage: rookery_tasks op=join: shared tasks need a board on a server; this MCP server works on local boards only/,
-    13: /^usage: rookery_tasks op=finish: shared tasks need a board on a server; this MCP server works on local boards only/,
-    14: /^usage: rookery_tasks op=create: shared tasks need a board on a server; this MCP server works on local boards only/,
+    7: /^usage: participation is single or shared/,
+    8: /^usage: max must be an integer from 1 to 100/,
+    9: /^usage: invalid completion "some"/,
+    10: /^usage: blind must be true or false/,
+    11: /^usage: the reason has 1,001 characters/,
   };
   for (const [n, re] of Object.entries(expect)) {
     const x = reply(Number(n));
     assert.equal(x?.result?.isError, true, `call ${n}: ${JSON.stringify(x)}`);
     assert.match(text(x), re, `call ${n}`);
   }
-  for (const n of [15, 16]) assert.equal(reply(n)?.result?.isError, false, `call ${n}: ${JSON.stringify(reply(n))}`);
-  const made = toolJson(reply(15)).task;
+  for (const n of [12, 13, 14]) assert.equal(reply(n)?.result?.isError, false, `call ${n}: ${JSON.stringify(reply(n))}`);
+  const shared = toolJson(reply(12));
+  assert.deepEqual([shared.task.participation, shared.task.max], ['shared', 2]);
+  const made = toolJson(reply(13)).task;
   for (const k of ['participation', 'max', 'completion', 'blind', 'participants']) assert.ok(!(k in made), `a single create has no ${k}`);
-  const listed = toolJson(reply(17)).tasks.map((t) => t.message.text);
-  assert.deepEqual(listed.sort(), ['plain', 'single'], 'the refused shared create wrote nothing');
+  assert.deepEqual(toolJson(reply(15)).tasks.map((t) => t.message.text).sort(), ['plain', 'shared', 'single']);
+
+  // bob joins with a key: a replay keeps the token while the participation is live, and gives token null after a release.
+  const tid = shared.message.id;
+  const j = await mcpSession(b, [INIT(), ...[
+    { op: 'join', id: tid, idempotencyKey: 'j1' }, { op: 'join', id: tid, idempotencyKey: 'j1' }, { op: 'release', id: tid }, { op: 'join', id: tid, idempotencyKey: 'j1' },
+  ].map((a, i) => call(i + 2, 'rookery_tasks', a))], { ROOKERY_PROFILE: 'bob' });
+  const [first, again, released, after] = [2, 3, 4, 5].map((n) => j.replies.find((x) => x?.id === n));
+  for (const x of [first, again, released, after]) assert.equal(x?.result?.isError, false, JSON.stringify(x));
+  assert.deepEqual([toolJson(first).epoch, typeof toolJson(first).token], [1, 'string']);
+  assert.deepEqual([toolJson(again).replayed, toolJson(again).epoch, toolJson(again).token], [true, 1, toolJson(first).token], 'a live replay keeps its token');
+  assert.deepEqual([toolJson(after).replayed, toolJson(after).token], [true, null], 'after a release the replay has no token');
+  // The owner finishes it, keyed: the repeat is a replay.
+  const f = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'finish', id: tid, outcome: 'failed', reason: 'no', idempotencyKey: 'f1' }),
+    call(3, 'rookery_tasks', { op: 'finish', id: tid, outcome: 'failed', reason: 'no', idempotencyKey: 'f1' })]);
+  const [f1, f2] = [2, 3].map((n) => toolJson(f.replies.find((x) => x?.id === n)));
+  assert.deepEqual([f1.task.state, f1.task.reason, f2.replayed], ['failed', 'no', true]);
 });
 
-test('W4 C11 the local MCP server refuses a shared task before any store opens', async () => {
+test('W4 C11 the local MCP server checks shared-task arguments before any store opens', async () => {
   const b = newRook();
-  const s = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'join', id: 'msg_0000000000aa' }), call(3, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared' })]);
-  for (const n of [2, 3]) assert.equal(s.replies.find((x) => x?.id === n)?.result?.isError, true);
+  const s = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'join' }), call(3, 'rookery_tasks', { op: 'create', channel: 'q', text: 'x', participation: 'shared', max: 0 }),
+    call(4, 'rookery_tasks', { op: 'finish', id: 'msg_0000000000aa', outcome: 'failed' })]);
+  for (const n of [2, 3, 4]) assert.equal(s.replies.find((x) => x?.id === n)?.result?.isError, true);
   assert.ok(!existsSync(b.rk), 'no store home');
 });
 
