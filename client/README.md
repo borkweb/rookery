@@ -125,3 +125,12 @@ Each place where W2-2 departs from its brief (revision 2) or the spec review's r
 | The copy's age | `copy.syncedAt` and the brief line leave out `unsynced` boards. | A board that left the synced set keeps an old time. |
 | Snapshot page size | After a page over 20 MiB the `limit` halves; after each page that fits it doubles, up to 100. A server whose pages pass the cap at twice a limit that fits makes the limit swing between the two, and every other page is wasted. This is a known limit: it cannot happen against server-node, whose pages stop at 4 MiB. | One large thread must not hold the rest of the snapshot at a small limit. |
 | Snapshot pages | A page may end early with `next`; the client reads on. | The amended R-SNAP-4 and R-SNAP-7. |
+
+### Follow-ups, Part C: the local engine
+
+Each place where shared tasks on a local board decide what the follow-ups brief and its rulings leave open.
+
+| Topic | What the local engine does | Why |
+| --- | --- | --- |
+| A create that needs a lazily finished task (L8) | A write records every lapse of the board in its own transaction first, at one clock reading. A create whose need has a lapsed participation that finishes it under `all` records that lapse, so the new task starts `ready` (or `waiting` on a failed need), not `waiting`. A waiter that already exists stays `waiting` on reads until the next write. | Ruling R16. Local needs are on one board, so the create's own transaction is the write that records the lapse. |
+| Blind results | Hidden by profile: `user`, the task owner's profile and the result author's profile see a blind result and its reply; every other profile, `watcher:<id>` included, does not. Every local process runs as one OS user, so this is not access control. | Rulings R2 and Q4. |
