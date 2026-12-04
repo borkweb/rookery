@@ -145,7 +145,17 @@ function labelsMatch(labels, want) {
   return Object.entries(want).every(([k, v]) => labels[k] === v);
 }
 
+// A read returns at most MAX_READ threads; a larger limit is clamped, never usage (ruling R20).
+export const MAX_READ = 500;
+
+// The replies of a blind result that the acting profile does not see (R-SHARE-15, ruling R2), as SQL on a reply ID
+// column; it takes the profile twice. Only on a store with the shared tables: a version 1 store has no hidden reply.
+const notHidden = (col) => `NOT EXISTS (SELECT 1 FROM hidden_replies h WHERE h.id = ${col} AND h.owner <> ? AND h.author <> ?)`;
+const hiding = (ctx) => ctx.actor !== 'user' && ctx.store.shared();
+
 export function readChannel(ctx, channel, { by, labels = {}, text, limit = 20, before } = {}) {
+  const max = Math.min(MAX_READ, Number.isFinite(Number(limit)) ? Number(limit) : 20);
+  const hide = hiding(ctx);
   const subtree = channel.endsWith('/');
   const base = subtree ? channel.slice(0, -1) : channel;
   checkChannel(base);
@@ -164,23 +174,33 @@ export function readChannel(ctx, channel, { by, labels = {}, text, limit = 20, b
     if (by && m.by !== by) continue;
     if (text && !simpleFold(m.text).includes(simpleFold(text))) continue;
     if (!labelsMatch(m.labels, labels)) continue;
-    const agg = ctx.store.get('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE re = ?', r.id);
+    // R-SHARE-15 (2): the replies hidden from this profile count out of replyCount and lastReplyAt.
+    const agg = hide
+      ? ctx.store.get(`SELECT COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE re = ? AND ${notHidden('messages.id')}`, r.id, ctx.actor, ctx.actor)
+      : ctx.store.get('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE re = ?', r.id);
     const t = taskRow(ctx.store, r.id);
     threads.push({ message: m, replyCount: Number(agg.n), lastReplyAt: agg.last ?? null, ...(t ? { task: taskView(ctx, t) } : {}) });
-    if (threads.length >= limit) break;
+    if (threads.length >= max) break;
   }
   return { threads, cursor: lastCursor(ctx.store) };
 }
 
+// The thread read: the one read whose task view carries each result's reason (D-112, R-SHARE-3). A reply hidden from
+// the acting profile is not among the replies (R-SHARE-15 (2)).
 export function readThread(ctx, id) {
   const row = needMessage(ctx, id);
-  const replies = row.re ? [] : ctx.store.all('SELECT * FROM messages WHERE re = ? ORDER BY seq', id).map((r) => messageOf(ctx, r));
+  const replies = row.re ? [] : (hiding(ctx)
+    ? ctx.store.all(`SELECT * FROM messages WHERE re = ? AND ${notHidden('messages.id')} ORDER BY seq`, id, ctx.actor, ctx.actor)
+    : ctx.store.all('SELECT * FROM messages WHERE re = ? ORDER BY seq', id)).map((r) => messageOf(ctx, r));
   const t = row.re ? null : taskRow(ctx.store, id);
-  return { message: messageOf(ctx, row), replies, ...(t ? { task: taskView(ctx, t) } : {}), cursor: lastCursor(ctx.store) };
+  return { message: messageOf(ctx, row), replies, ...(t ? { task: taskView(ctx, t, { reasons: true }) } : {}), cursor: lastCursor(ctx.store) };
 }
 
+// R-SHARE-15 (2): a channel's count leaves out the replies hidden from the acting profile.
 export function listChannels(ctx) {
-  const rows = ctx.store.all('SELECT channel, COUNT(*) AS count FROM messages GROUP BY channel ORDER BY channel');
+  const rows = hiding(ctx)
+    ? ctx.store.all(`SELECT channel, COUNT(*) AS count FROM messages WHERE ${notHidden('messages.id')} GROUP BY channel ORDER BY channel`, ctx.actor, ctx.actor)
+    : ctx.store.all('SELECT channel, COUNT(*) AS count FROM messages GROUP BY channel ORDER BY channel');
   return { channels: rows.map((r) => ({ channel: r.channel, count: Number(r.count) })) };
 }
 

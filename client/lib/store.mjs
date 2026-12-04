@@ -158,11 +158,15 @@ export class Store {
     this.stmts = new Map();
     this.maxVersion = SCHEMA_VERSION;
     this.migrate = null;
+    this.hasShared = false;
   }
 
-  // Whether this store has the tables of shared tasks (a board store at version 2 or later). Read each time: another
-  // process may move the store between two reads.
-  shared() { return this.maxVersion >= 2 && this.userVersion() >= 2; }
+  // Whether this store has the tables of shared tasks (a board store at version 2 or later). Another process may move
+  // the store to version 2 at any time, so a no is read again on each call; a yes stays, as no version goes back.
+  shared() {
+    if (!this.hasShared) this.hasShared = this.maxVersion >= 2 && this.userVersion() >= 2;
+    return this.hasShared;
+  }
 
   stmt(sql) {
     let s = this.stmts.get(sql);

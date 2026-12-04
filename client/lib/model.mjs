@@ -1,6 +1,8 @@
 // model.mjs — the context every command runs in, row-to-object mappers, events, and the expiry sweep.
 // The claim token never leaves a task row through these mappers (C3c): only the claim result and the holder check read it.
+import { readOnly } from './actor.mjs';
 import { fail } from './errors.mjs';
+import { hiddenFor, isShared, lapsePart, sharedTaskView, stateAt, stopAll } from './shared.mjs';
 import { clock } from './store.mjs';
 import { checkLabelCap, jparse } from './util.mjs';
 
@@ -21,20 +23,25 @@ export function rowToMessage(r) {
   };
 }
 
-// A lapsed claim reads as ready without writing; the next write command sweeps it.
+// The label board.task follows the state a read shows (R-TASK-1): a lapsed claim reads as ready, and a shared task as
+// what recording its lapsed participations gives (R-SHARE-3), without writing; the next write records them.
 export function messageOf(ctx, row) {
   const m = rowToMessage(row);
-  if (m.labels['board.task'] === 'claimed') {
-    const t = ctx.store.get('SELECT claim_until FROM tasks WHERE id = ?', row.id);
-    if (t && t.claim_until < ctx.now()) m.labels['board.task'] = 'ready';
+  const label = m.labels['board.task'];
+  if (!row.re && (label === 'claimed' || label === 'ready')) {
+    const t = taskRow(ctx.store, row.id);
+    if (t) m.labels['board.task'] = stateAt(ctx.store, t, ctx.now());
   }
   return m;
 }
 
 export const messageRow = (store, id) => store.get('SELECT * FROM messages WHERE id = ?', id);
 
+// A message by ID as the acting profile sees it: a reply of a blind result that it does not see is no message
+// (R-SHARE-15 (3), ruling R2), for a read and for a write that names it.
 export function needMessage(ctx, id) {
-  const row = typeof id === 'string' ? messageRow(ctx.store, id) : null;
+  const found = typeof id === 'string' ? messageRow(ctx.store, id) : null;
+  const row = found && found.re && hiddenFor(ctx.store, found.id, ctx.actor) ? null : found;
   if (!row) fail('message_not_found', `no message ${JSON.stringify(String(id).slice(0, 60))}`, 'ids look like msg_...; list a channel with rookery read <channel>');
   return row;
 }
@@ -93,8 +100,10 @@ export function applyLabels(ctx, id, set = {}, unset = [], { event = false } = {
 
 export const taskRow = (store, id) => store.get('SELECT * FROM tasks WHERE id = ?', id);
 
-// The task object, claim token never included. A lapsed claim reads as ready with no claim.
-export function taskView(ctx, t) {
+// The task object, claim token never included. A lapsed claim reads as ready with no claim. A shared task's view
+// adds the six keys of R-SHARE-3 as the acting profile sees them; only a thread read passes reasons: true (D-112).
+export function taskView(ctx, t, opts = {}) {
+  if (isShared(t)) return sharedTaskView(ctx, t, opts);
   const lapsed = t.state === 'claimed' && t.claim_until < ctx.now();
   const claimed = t.state === 'claimed' && !lapsed;
   return {
@@ -106,35 +115,72 @@ export function taskView(ctx, t) {
 
 // ---- writes ----------------------------------------------------------------------------------------------
 
-// Move each lapsed claim to ready, in its own transaction, only when a cheap probe finds one.
-export function sweepExpired(ctx) {
+// One clock reading for one write (ruling R16): inside fn, ctx.now() returns the time read at its start, so its sweep,
+// its checks, its counts and its result all agree. A nested call keeps the outer reading.
+export function atOneTime(ctx, fn) {
+  if (ctx.frozen) return fn();
+  const read = ctx.now;
+  const t = read();
+  ctx.now = () => t;
+  ctx.frozen = true;
+  try { return fn(); } finally { ctx.now = read; ctx.frozen = false; }
+}
+
+// A cheap probe: is a claim or a participation lapsed at now? A participation is probed in every state, so a lapse
+// on a ready shared task is found too (R-SHARE-11).
+function lapseDue(ctx, now) {
+  if (ctx.store.get("SELECT 1 AS x FROM tasks WHERE state = 'claimed' AND claim_until < ? LIMIT 1", now)) return true;
+  return ctx.store.shared() && !!ctx.store.get('SELECT 1 AS x FROM participations WHERE active = 1 AND until < ? LIMIT 1', now);
+}
+
+// Records every lapse at now, inside the caller's transaction, which selects them, so two processes never record one
+// lapse twice. A lapsed claim moves to ready (R-LEASE-2). Each lapsed participation is recorded in until order, and the
+// completion rule applies after each (R-SHARE-11, ruling 12); a later lapse of a task that the earlier one finished
+// was stopped by it and is not a lapse (L38).
+function recordLapses(ctx) {
   const now = ctx.now();
-  if (!ctx.store.get("SELECT 1 AS x FROM tasks WHERE state = 'claimed' AND claim_until < ? LIMIT 1", now)) return 0;
-  return ctx.store.tx(() => {
-    const rows = ctx.store.all("SELECT id, claim_by, epoch FROM tasks WHERE state = 'claimed' AND claim_until < ? ORDER BY id", now);
-    for (const t of rows) {
-      ctx.store.run("UPDATE tasks SET state = 'ready', token = NULL, claim_by = NULL, claim_until = NULL WHERE id = ?", t.id);
-      const row = applyLabels(ctx, t.id, { 'board.task': 'ready' });
-      // The expired holder is the actor of its expiry, whoever's command recorded it (contract R-LEASE-2).
-      emit(ctx, 'task.expired', { row, payload: { by: t.claim_by, epoch: t.epoch }, actor: t.claim_by });
-      emit(ctx, 'task.ready', { row, actor: t.claim_by });
-    }
-    return rows.length;
+  const rows = ctx.store.all("SELECT id, claim_by, epoch FROM tasks WHERE state = 'claimed' AND claim_until < ? ORDER BY id", now);
+  for (const t of rows) {
+    ctx.store.run("UPDATE tasks SET state = 'ready', token = NULL, claim_by = NULL, claim_until = NULL WHERE id = ?", t.id);
+    const row = applyLabels(ctx, t.id, { 'board.task': 'ready' });
+    // The expired holder is the actor of its expiry, whoever's command recorded it (contract R-LEASE-2).
+    emit(ctx, 'task.expired', { row, payload: { by: t.claim_by, epoch: t.epoch }, actor: t.claim_by });
+    emit(ctx, 'task.ready', { row, actor: t.claim_by });
+  }
+  let n = rows.length;
+  if (ctx.store.shared()) {
+    for (const p of ctx.store.all('SELECT seq FROM participations WHERE active = 1 AND until < ? ORDER BY until, seq', now)) if (lapsePart(ctx, p.seq)) n += 1;
+  }
+  return n;
+}
+
+// The sweep of a process that reads and waits (wait, watch, the profile's waiting pull): records the lapses in a
+// transaction of its own, only when the probe finds one. With ROOKERY_READONLY set it writes nothing (ruling R17); the
+// reads still show each lapse.
+export function sweepExpired(ctx) {
+  if (readOnly(ctx.env ?? {})) return 0;
+  return atOneTime(ctx, () => (lapseDue(ctx, ctx.now()) ? ctx.store.tx(() => recordLapses(ctx)) : 0));
+}
+
+// Every write, at one clock reading: the sweep in its own commit, so a write that then fails leaves the lapses
+// recorded (R-LEASE-2, ruling R22); then one BEGIN IMMEDIATE transaction that records any lapse the sweep did not see
+// before the operation runs (ruling R16), so the operation's checks count only unlapsed participations.
+export function write(ctx, fn) {
+  return atOneTime(ctx, () => {
+    sweepExpired(ctx);
+    return ctx.store.tx(() => { recordLapses(ctx); return fn(); });
   });
 }
 
-// Every write: sweep lapsed claims first (its own commit), then one BEGIN IMMEDIATE transaction.
-export function write(ctx, fn) {
-  sweepExpired(ctx);
-  return ctx.store.tx(fn);
-}
-
 // Cancel a task (any state but completed or canceled) and clear its claim. Used by `cancel` and by deleting a task root.
+// A shared task's round keeps its results.
 export function cancelTaskRow(ctx, id, reason) {
   const t = taskRow(ctx.store, id);
   if (!t || t.state === 'completed' || t.state === 'canceled') return false;
   ctx.store.run("UPDATE tasks SET state = 'canceled', reason = ?, token = NULL, claim_by = NULL, claim_until = NULL WHERE id = ?", reason, id);
   const row = applyLabels(ctx, id, { 'board.task': 'canceled' });
   emit(ctx, 'task.canceled', { row, payload: { reason } });
+  // R-SHARE-9: a shared task's active participations stop after task.canceled, and every held record of it ends.
+  if (isShared(t)) stopAll(ctx, id);
   return true;
 }
