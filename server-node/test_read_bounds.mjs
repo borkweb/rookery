@@ -277,6 +277,49 @@ describe('the thread read pages (R-BOUND-1, R-BOUND-3)', () => {
     assert.deepEqual(p2.json.replies.map((m) => m.id), [r2]);
     assert.equal('message' in p2.json, false);
   });
+
+  test('R-BOUND-3: rookery_read with id and after follows a thread that moved off a board the reader cannot read, to its next page', async () => {
+    const { init, tool } = mcpClient({ req: (...a) => s.req(...a) });
+    const r = await root();
+    const [r1, r2] = [await reply(r, '1'), await reply(r, '2')];
+    setText(r1, 'a'.repeat(3000000));
+    setText(r2, 'b'.repeat(3000000));
+    assert.equal((await as('alice', 'POST', `/boards/alpha/messages/${r}/move`, { to: 'beta' })).status, 200);
+    // carol reads beta only; alpha:R answers as GET /refs does, by following the move (R-MOVE-5).
+    const sid = await init('carol');
+    const p1 = await tool('carol', sid, 'rookery_read', { id: `alpha:${r}` });
+    assert.deepEqual(p1.json.replies.map((m) => m.id), [r1]);
+    assert.equal(typeof p1.json.next, 'string');
+    const p2 = await tool('carol', sid, 'rookery_read', { id: `alpha:${r}`, after: p1.json.next });
+    assert.deepEqual(p2.json.replies.map((m) => m.id), [r2], 'the page after the first, not the first again');
+    assert.equal('message' in p2.json, false);
+    assert.equal('next' in p2.json, false);
+  });
+
+  test('R-BOUND-3, R-SHARE-15 (2): a reply hidden from the reader is on no page of a thread that pages', async () => {
+    const t = (await as('alice', 'POST', '/boards/alpha/tasks', { channel: 'blind/q', text: 'blind task', participation: 'shared', blind: true, completion: 'owner' })).body.message.id;
+    const [r1, r2] = [await reply(t, '1'), await reply(t, '2')];
+    assert.equal((await as('bob', 'POST', `/boards/alpha/tasks/${t}/join`, {})).status, 200);
+    const done = await as('bob', 'POST', `/boards/alpha/tasks/${t}/complete`, { result: 'the blind answer', proof: [{ kind: 'url', url: 'https://ci.example.test/blind' }] });
+    assert.equal(done.status, 200, done.text);
+    const hidden = done.body.result;
+    const r3 = await reply(t, '3');
+    setText(r1, 'a'.repeat(3000000));
+    setText(r2, 'b'.repeat(3000000));
+    const pages = [];
+    for (let next = null; pages.length < 10;) {
+      const p = await as('dave', 'GET', `/boards/alpha/messages/${t}${next ? `?after=${next}` : ''}`);
+      assert.equal(p.status, 200, p.text);
+      pages.push(p.body);
+      if (!('next' in p.body)) break;
+      next = p.body.next;
+    }
+    assert.ok(pages.length > 1, 'the thread needs a second page');
+    assert.deepEqual(pages.map((p) => p.replies.map((m) => m.id)), [[r1], [r2, r3]], 'dave sees every reply but the hidden result, once');
+    // bob, whose result it is, sees it on the continuation page.
+    const bobs = await as('bob', 'GET', `/boards/alpha/messages/${t}?after=${pages[0].next}`);
+    assert.deepEqual(bobs.body.replies.map((m) => m.id), [r2, hidden, r3]);
+  });
 });
 
 // The other paged reads (R-BOUND-5 to R-BOUND-8). Each entry makes a key (the root, channel or task that the read

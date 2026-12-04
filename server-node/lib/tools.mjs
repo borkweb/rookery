@@ -259,11 +259,12 @@ async function card(call, args) {
 
 // A message named on a board the person cannot read: its stub, through the refs op (GET /refs, R-LINK-4 and
 // R-LINK-5), as {ref, stub, cursor}. The reference keeps its board, so an ID from another board answers as a missing one
-// (D-42). A message that moved to a board the person reads is read there, as GET /refs follows it (R-MOVE-5).
-async function stubRead(call, ref) {
+// (D-42). A message that moved to a board the person reads is read there, as GET /refs follows it (R-MOVE-5), with
+// the same `after` (`pageQuery`), so that the next page follows the one before it (R-BOUND-3).
+async function stubRead(call, ref, pageQuery) {
   const out = await run(call, 'resolveRefs', { query: query([['ids', `${ref.board}:${ref.id}`]]) });
   const target = out.refs[0];
-  if (!target.stub) return run(call, 'readThread', { params: { board: target.board, id: target.id } });
+  if (!target.stub) return run(call, 'readThread', { params: { board: target.board, id: target.id }, query: pageQuery });
   return { ref: target.ref, stub: target, cursor: out.cursor };
 }
 
@@ -271,9 +272,10 @@ async function read(call, args) {
   if (given(args.id)) {
     const ref = refArg(call, args, 'rookery_read');
     const { store } = call.app;
-    if (boardRow(store, ref.board) && !permissionsOf(store, ref.board, call.person).read) return stubRead(call, ref);
     // R-BOUND-3: after gives the page that follows, as on GET .../messages/{id}.
-    return run(call, 'readThread', { params: { board: ref.board, id: ref.raw }, query: query([['after', strArg(args.after, 'after')]]) });
+    const pageQuery = query([['after', strArg(args.after, 'after')]]);
+    if (boardRow(store, ref.board) && !permissionsOf(store, ref.board, call.person).read) return stubRead(call, ref, pageQuery);
+    return run(call, 'readThread', { params: { board: ref.board, id: ref.raw }, query: pageQuery });
   }
   const board = boardArg(args, 'rookery_read');
   if (!given(args.channel)) usage('rookery_read needs channel or id', 'pass channel to read its threads, or id to read one thread');
