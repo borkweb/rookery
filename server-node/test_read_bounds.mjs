@@ -1,5 +1,5 @@
-// test_read_bounds.mjs — the read bounds (R-BOUND-1 to R-BOUND-4, DEFAULT D-113): the task list's pages and its 4 MiB
-// body bound, and the cap on GET /refs (in test_links.mjs). The conformance suite holds the black-box cases; these pin
+// test_read_bounds.mjs — the read bounds (R-BOUND-1 to R-BOUND-8, DEFAULT D-113): the pages of every read of many
+// records and their 4 MiB body bound. The cap on GET /refs (R-BOUND-4) is in test_links.mjs. The conformance suite holds the black-box cases; these pin
 // the edges a wrong server could pass by luck: a body 1 byte under, at and 1 byte over the bound, the envelope counted,
 // one entry over the bound alone on its page, and a token bound to its board and filters.
 import assert from 'node:assert/strict';
@@ -276,5 +276,166 @@ describe('the thread read pages (R-BOUND-1, R-BOUND-3)', () => {
     const p2 = await tool('bob', sid, 'rookery_read', { board: 'alpha', id: r, after: p1.json.next });
     assert.deepEqual(p2.json.replies.map((m) => m.id), [r2]);
     assert.equal('message' in p2.json, false);
+  });
+});
+
+// The other paged reads (R-BOUND-5 to R-BOUND-8). Each entry makes a key (the root, channel or task that the read
+// names) and three records in page order whose bytes the test sets, then reads the first page and the page after a
+// given body. `slack` is the bytes a read reserves beyond the body that ends early: an events page reserves one for
+// `more: false`, the longer of its two endings (readPage in lib/api/events.mjs).
+describe('the other paged reads (R-BOUND-1, R-BOUND-5 to R-BOUND-8)', () => {
+  const root = async (text = 'R', channel = 'c') => (await as('alice', 'POST', '/boards/alpha/messages', { channel, text })).body.message.id;
+  const link = async (from, to) => assert.equal((await as('alice', 'POST', `/boards/alpha/messages/${from}/links`, { to })).status, 201);
+  const setEventText = (id, text) => s.app.store.write(() => s.app.store.run("UPDATE events SET message = json_set(message, '$.text', ?) WHERE message_id = ? AND message IS NOT NULL", text, id));
+  const head = async () => (await as('bob', 'GET', '/boards/alpha/counts')).body.cursor;
+  const get = (path) => as('bob', 'GET', path);
+  const three = async (make) => { const out = []; for (let i = 0; i < 3; i++) out.push(await make(i)); return out; };
+
+  const reads = {
+    'the link list': {
+      rule: 'R-BOUND-5',
+      async make() { const a = await root(); const recs = await three(() => task()); for (const t of recs) await link(a, `alpha:${t}`); return { key: a, recs }; },
+      first: (k) => get(`/boards/alpha/messages/${k}/links`),
+      next: (k, b) => get(`/boards/alpha/messages/${k}/links?after=${b.next}`),
+      ids: (b) => b.links.map((l) => l.target.id),
+      ended: (b) => b.more === true && typeof b.next === 'string',
+      done: (b) => b.more === false && !('next' in b),
+    },
+    'the channel page': {
+      rule: 'R-BOUND-6',
+      async make() { const recs = await three((i) => root(`x${i}`, 'e')); return { key: 'e', recs: recs.reverse() }; },
+      first: (k) => get(`/boards/alpha/threads?channel=${k}&limit=10`),
+      next: (k, b) => get(`/boards/alpha/threads?channel=${k}&limit=10&before=${b.threads.at(-1).message.id}`),
+      ids: (b) => b.threads.map((t) => t.message.id),
+      ended: (b) => b.more === true,
+      done: (b) => !('more' in b),
+    },
+    search: {
+      rule: 'R-BOUND-7',
+      // setText leaves text_fold as posted, so each message still matches.
+      async make() { const recs = await three(() => root('quokka')); return { key: 'quokka', recs: recs.reverse() }; },
+      first: (k) => get(`/search?q=${k}&limit=10`),
+      next: (k, b) => get(`/search?q=${k}&limit=10&page=${b.next}`),
+      ids: (b) => b.hits.map((h) => h.message.id),
+      ended: (b) => typeof b.next === 'string',
+      done: (b) => b.next === null,
+    },
+    backlinks: {
+      rule: 'R-BOUND-7',
+      async make() { const m = await root('M'); const recs = await three(() => root()); for (const r of recs) await link(r, `alpha:${m}`); return { key: m, recs }; },
+      first: (k) => get(`/boards/alpha/messages/${k}/backlinks?limit=10`),
+      next: (k, b) => get(`/boards/alpha/messages/${k}/backlinks?limit=10&page=${b.next}`),
+      ids: (b) => b.backlinks.map((x) => x.source.id),
+      ended: (b) => typeof b.next === 'string',
+      done: (b) => b.next === null,
+    },
+    'an events page': {
+      rule: 'R-BOUND-8',
+      slack: 1,
+      set: setEventText,
+      async make() { const c = await head(); const recs = await three((i) => root(`e${i}`)); return { key: c, recs }; },
+      first: (k) => get(`/events?boards=alpha&after=${k}&limit=10`),
+      next: (k, b) => get(`/events?boards=alpha&after=${b.cursor}&limit=10`),
+      ids: (b) => b.events.map((e) => e.message.id),
+      ended: (b) => b.more === true && b.cursor === b.events.at(-1).cursor,
+      done: (b) => b.more === false,
+    },
+    'a task-history page': {
+      rule: 'R-BOUND-8',
+      slack: 1,
+      set: setEventText,
+      async make() {
+        const t = await task('T');
+        const recs = await three(async (i) => (await as('alice', 'POST', `/boards/alpha/messages/${t}/replies`, { text: `h${i}` })).body.message.id);
+        return { key: t, recs };
+      },
+      first: (k) => get(`/boards/alpha/tasks/${k}/history?limit=10`),
+      next: (k, b) => get(`/boards/alpha/tasks/${k}/history?limit=10&after=${b.cursor}`),
+      // The task's own events (created) are small and come first; the records are the replies' events.
+      ids: (b) => b.events.filter((e) => e.type === 'message.posted').map((e) => e.message.id),
+      ended: (b) => b.more === true && b.cursor === b.events.at(-1).cursor,
+      done: (b) => b.more === false,
+    },
+  };
+
+  for (const [name, r] of Object.entries(reads)) {
+    const set = r.set ?? setText;
+    const slack = r.slack ?? 0;
+
+    test(`${r.rule}: ${name} keeps two records 1 byte under and at 4 MiB, and ends early when they would pass it by 1 byte`, async () => {
+      const { key, recs } = await r.make();
+      set(recs[0], 'a'.repeat(2000000));
+      set(recs[1], 'b'.repeat(2000000));
+      set(recs[2], 'c'.repeat(1000000));
+      const both = await r.first(key);
+      assert.equal(both.status, 200, both.text.slice(0, 300));
+      assert.deepEqual(r.ids(both.body), [recs[0], recs[1]]);
+      assert.ok(r.ended(both.body), 'a page that ends early says so');
+      const room = PAGE_BYTES - Buffer.byteLength(both.text) - slack;
+      for (const [grow, keep] of [[room - 1, true], [room, true], [room + 1, false]]) {
+        set(recs[1], 'b'.repeat(2000000 + grow));
+        const page = await r.first(key);
+        assert.ok(Buffer.byteLength(page.text) <= PAGE_BYTES, `grow ${grow}: ${Buffer.byteLength(page.text)} bytes`);
+        if (keep) {
+          assert.equal(Buffer.byteLength(page.text), PAGE_BYTES - slack - room + grow, `grow ${grow}`);
+          assert.deepEqual(r.ids(page.body), [recs[0], recs[1]], `a body ${room - grow} bytes under the bound keeps both`);
+        } else {
+          assert.deepEqual(r.ids(page.body), [recs[0]], 'a body 1 byte over the bound ends after the first record');
+          assert.ok(r.ended(page.body));
+          const rest = (await r.next(key, page.body)).body;
+          assert.deepEqual(r.ids(rest), [recs[1], recs[2]]);
+          assert.ok(r.done(rest), JSON.stringify(rest).slice(0, 200));
+        }
+      }
+    });
+
+    test(`${r.rule}: in ${name}, a record over 4 MiB is alone on its page, and the pages give each record once`, async () => {
+      const { key, recs } = await r.make();
+      set(recs[1], 'h'.repeat(PAGE_BYTES + 1));
+      const ps = [await r.first(key)];
+      while (!r.done(ps.at(-1).body)) {
+        assert.ok(r.ended(ps.at(-1).body));
+        ps.push(await r.next(key, ps.at(-1).body));
+        assert.ok(ps.length < 10, 'the pages end');
+      }
+      assert.deepEqual(ps.map((p) => r.ids(p.body)), [[recs[0]], [recs[1]], [recs[2]]]);
+      assert.ok(Buffer.byteLength(ps[1].text) > PAGE_BYTES);
+      assert.ok(Buffer.byteLength(ps[0].text) <= PAGE_BYTES);
+      assert.ok(Buffer.byteLength(ps[2].text) <= PAGE_BYTES);
+    });
+  }
+
+  test('R-BOUND-5: a link list that fits is one page with more: false and no next; a token of another root or another read gets 400 usage', async () => {
+    const a = await root('A');
+    const b = await root('B');
+    const ts = await three(() => task());
+    for (const t of ts) { await link(a, `alpha:${t}`); await link(b, `alpha:${t}`); }
+    const one = (await get(`/boards/alpha/messages/${a}/links`)).body;
+    assert.deepEqual(one.links.map((l) => l.target.id), ts);
+    assert.equal(one.more, false);
+    assert.equal('next' in one, false);
+    setText(ts[0], 'a'.repeat(PAGE_BYTES));
+    const next = (await get(`/boards/alpha/messages/${a}/links`)).body.next;
+    assert.equal(typeof next, 'string');
+    assert.equal((await get(`/boards/alpha/messages/${a}/links?after=${next}`)).status, 200);
+    assert.deepEqual(reason(await get(`/boards/alpha/messages/${b}/links?after=${next}`)), [400, 'usage']);
+    assert.deepEqual(reason(await get(`/boards/alpha/messages/${a}/links?after=x`)), [400, 'usage']);
+    // A thread read of A with a large reply ends after the root; its next is not a link-list token.
+    const r = (await as('alice', 'POST', `/boards/alpha/messages/${a}/replies`, { text: 'r' })).body.message.id;
+    setText(a, 'a'.repeat(PAGE_BYTES));
+    setText(r, 'r'.repeat(10));
+    const threadNext = (await get(`/boards/alpha/messages/${a}`)).body.next;
+    assert.equal(typeof threadNext, 'string');
+    assert.deepEqual(reason(await get(`/boards/alpha/messages/${a}/links?after=${threadNext}`)), [400, 'usage']);
+    // The token names a position: with its last link removed, it still gives the links after it.
+    const lid = one.links[0].id;
+    assert.equal((await as('alice', 'DELETE', `/boards/alpha/messages/${a}/links/${lid}`)).status, 200);
+    assert.deepEqual((await get(`/boards/alpha/messages/${a}/links?after=${next}`)).body.links.map((l) => l.target.id), ts.slice(1));
+  });
+
+  test('R-BOUND-6: a channel page that ends at limit or at the last thread carries no more key', async () => {
+    await three((i) => root(`x${i}`, 'e'));
+    assert.equal('more' in (await get('/boards/alpha/threads?channel=e&limit=2')).body, false);
+    assert.equal('more' in (await get('/boards/alpha/threads?channel=e&limit=10')).body, false);
   });
 });

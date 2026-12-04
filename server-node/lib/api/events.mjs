@@ -7,6 +7,7 @@ import { labelSql } from '../labels.mjs';
 import { fail, usage } from '../errors.mjs';
 import { BOARD_RE } from '../config.mjs';
 import { boardRow, CURSOR_RE, cursorOf, eventOf, MESSAGE_ID_RE, notHiddenSql, permissionsOf, posOf } from '../model.mjs';
+import { jsonBytes, pageBudget } from '../pages.mjs';
 import { CHANNEL_FILTER_RE, labelFilters } from './messages.mjs';
 import { nextLapse, recordLapses } from '../tasks.mjs';
 
@@ -67,7 +68,7 @@ function filterSql(ctx, a) {
     where.push(`e.message IS NOT NULL AND ((json_extract(e.message, ?) = ? AND ${notHiddenSql('e.message_id')}) OR ${labelSql('m.seq')})`);
     params.push(`$.labels."${k}"`, v, ctx.person ?? '', ctx.person ?? '', k, v);
   }
-  return { sql: `SELECT e.* FROM events e LEFT JOIN messages m ON m.id = e.root_id WHERE e.pos > ? AND e.pos <= ? AND ${where.join(' AND ')} ORDER BY e.pos LIMIT ?`, params };
+  return { sql: `SELECT e.pos AS pos, e.board AS board FROM events e LEFT JOIN messages m ON m.id = e.root_id WHERE e.pos > ? AND e.pos <= ? AND ${where.join(' AND ')} ORDER BY e.pos LIMIT ?`, params };
 }
 
 // One page of matching events after `after`, read in one snapshot. Applies the checks of step 9 first: a position the
@@ -91,17 +92,28 @@ export function readPage(ctx, a, scanFrom = null) {
     const q = filterSql(ctx, a);
     const start = Math.max(after, scanFrom ?? after);
     const cache = new Map(a.boards.map((b) => [b, true]));
+    // The matching positions first; each event is read whole when it joins the page, so a page that ends early at
+    // 4 MiB reads one event past it (R-BOUND-1, R-BOUND-8). Ending early, the page carries more: true and its last
+    // event's cursor, so the tail is the longer of that cursor and the head's, less the two quotes that the
+    // envelope's empty cursor counts, plus one byte for more: false.
     const out = [];
+    const budget = pageBudget({ events: out, cursor: '', more: true });
+    const headLen = jsonBytes(cursorOf(head));
+    let found = 0;
+    let full = false;
     let from = start;
-    while (q && from < head && out.length <= a.limit) {
+    while (q && from < head && found <= a.limit && !full) {
       const to = Math.min(head, from + SCAN_WINDOW);
-      for (const r of ctx.store.all(q.sql, from, to, ...q.params, a.limit + 1 - out.length)) out.push(eventOf(ctx, r, { readable: readable(ctx, cache, r.board) }));
+      for (const r of ctx.store.all(q.sql, from, to, ...q.params, a.limit + 1 - found)) {
+        found++;
+        if (out.length === a.limit) break;
+        const ev = eventOf(ctx, ctx.store.get('SELECT * FROM events WHERE pos = ?', r.pos), { readable: readable(ctx, cache, r.board) });
+        if (!budget.take([['events', ev]], Math.max(jsonBytes(ev.cursor), headLen) - 1)) { full = true; break; }
+        out.push(ev);
+      }
       from = to;
     }
-    if (out.length > a.limit) {
-      const events = out.slice(0, a.limit);
-      return { events, cursor: events.at(-1).cursor, more: true };
-    }
+    if (full || found > a.limit) return { events: out, cursor: out.at(-1).cursor, more: true };
     return { events: out, cursor: cursorOf(head), more: false };
   });
 }

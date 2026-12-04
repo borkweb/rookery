@@ -15,7 +15,7 @@
 // are at most MAX_LINKS slim links (see the README, "Resource bounds").
 import { linkOf, linksFrom } from '../links.mjs';
 import { cursorOf, messageOf, messageRows, notHiddenSql, qualify } from '../model.mjs';
-import { PAGE_BYTES, pageBudget, pageLimit, pageStart, pageToken } from '../pages.mjs';
+import { nextTail, PAGE_BYTES, pageBudget, pageLimit, pageStart, pageToken } from '../pages.mjs';
 import { rootView } from '../tasks.mjs';
 
 const KIND = 'snapshot';
@@ -65,7 +65,7 @@ export const routes = [
           const parts = [['messages', rec.message]];
           if (rec.task) parts.push(['tasks', rec.task]);
           for (const l of rec.links) parts.push(['links', l]);
-          if (!budget.take(parts, seq)) { more = true; break; }
+          if (!budget.take(parts, nextTail(seq))) { more = true; break; }
           messages.push(rec.message);
           if (rec.task) tasks.push(rec.task);
           links.push(...rec.links);

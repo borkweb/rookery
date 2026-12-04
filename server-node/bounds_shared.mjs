@@ -4,7 +4,7 @@
 // bytes and the time of every body that carries such task views: one view, its thread read and the snapshot page that
 // holds it, which carry the reasons (R-SHARE-3); the task list of maxPageSize such tasks, paged at 4 MiB (R-BOUND-1),
 // and rookery_brief over them; GET /refs with MAX_REFS of them (R-BOUND-4); a thread read whose root links to MAX_LINKS
-// of them, paged at 4 MiB (R-BOUND-3); and a /batch of maxBatchOps joins, which carry the results without their
+// of them, paged at 4 MiB (R-BOUND-3), and its link list, paged the same way (R-BOUND-5); and a /batch of maxBatchOps joins, which carry the results without their
 // reasons. It also times 100 joins in a row on one task.
 // As in bounds_tasks.mjs, no assertion is a fixed number of milliseconds, except a hang guard; each timed case is set
 // against a baseline at a tenth of the size, within the growth it expects, and a GET /meta sent beside it must answer.
@@ -187,6 +187,16 @@ describe('shared tasks at their bound (B7)', () => {
     assert.equal(big.bodies.flatMap((b) => b.links).length, LINKS);
     assert.ok(big.pages > 1);
     linear('the thread read with links, all pages', big, base);
+  });
+
+  test(`S33: the link list of a root that links to ${LINKS} worst tasks, paged at 4 MiB (R-BOUND-5)`, async () => {
+    const after = (path, body) => (body.more ? `${path.replace(/\?after=.*$/, '')}?after=${body.next}` : null);
+    const base = await paged(`/boards/alpha/messages/${ids.tenth}/links`, after, `the link list of ${LINKS / 10} links`);
+    const big = await paged(`/boards/alpha/messages/${ids.root}/links`, after, `the link list of ${LINKS} links`);
+    assert.equal(base.pages, 1);
+    assert.equal(big.bodies.flatMap((b) => b.links).length, LINKS);
+    assert.ok(big.pages > 1);
+    linear('the link list, all pages', big, base);
   });
 
   test(`S33: a /batch of ${OPS} joins on tasks one short of the cap`, async () => {

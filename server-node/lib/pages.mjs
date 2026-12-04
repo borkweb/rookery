@@ -37,30 +37,31 @@ export const PAGE_BYTES = 4 * 1024 * 1024;
 
 export const jsonBytes = (x) => Buffer.byteLength(JSON.stringify(x), 'utf8');
 
-// `,"next":""` around a token.
-const NEXT_KEY = 10;
+// The bytes that `,"next":"<token>"` adds to a body that has no next key, for the token of position `pos`.
+export const nextTail = (pos) => 10 + tokenLength(pos);
 
 // The byte budget of one page body (R-SNAP-7, R-BOUND-1). `envelope` is the body as the route sends it with its record
-// arrays empty, without `next`, and with `more: true` when it carries `more`; `held` is the number of records it already
-// holds (a thread read's first page holds its root). take(parts, pos) adds one record, given as [[array, value], ...]
-// (a snapshot message brings its task and links), when the body with it, and with the `next` that a page ending after
-// it carries (the token of position `pos`), stays within PAGE_BYTES; or when the page holds no record yet, because a
-// page always holds one. The sum is the exact size of a body that ends early. A page that ends because nothing
-// follows has no `next`, so it is smaller (`more: false` is one byte longer than `more: true`, and the missing `next`
-// saves at least 33). So no page of two or more records passes the bound.
+// arrays empty, as a page that ends early would be apart from what changes with its last record: without `next`, with
+// `more: true` when it carries `more`. `held` is the number of records it already holds (a thread read's first page
+// holds its root). take(parts, tail) adds one record, given as [[array, value], ...] (a snapshot message brings its
+// task and links), when the body with it, plus `tail` (the bytes that ending the page after it adds: its `next`, or
+// its `cursor` and `more`), stays within PAGE_BYTES; or when the page holds no record yet, because a page always holds
+// one. With nextTail, the sum is the exact size of a body that ends early; a page that ends because nothing follows
+// has no `next`, so it is smaller (`more: false` is one byte longer than `more: true`, and the missing `next` saves at
+// least 33). So no page of two or more records passes the bound.
 export function pageBudget(envelope, held = 0) {
   let used = jsonBytes(envelope);
   let count = held;
   const filled = new Set();
   return {
-    take(parts, pos) {
+    take(parts, tail) {
       let size = 0;
       const seen = new Set(filled);
       for (const [array, value] of parts) {
         size += jsonBytes(value) + (seen.has(array) ? 1 : 0);
         seen.add(array);
       }
-      if (count > 0 && used + size + NEXT_KEY + tokenLength(pos) > PAGE_BYTES) return false;
+      if (count > 0 && used + size + tail > PAGE_BYTES) return false;
       used += size;
       for (const a of seen) filled.add(a);
       count++;

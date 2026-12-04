@@ -2,6 +2,7 @@
 import { fail, usage } from '../errors.mjs';
 import { addLink, LINK_ID_RE, linkOf, linkRow, linksFrom, parseRef, refTarget, targetOf } from '../links.mjs';
 import { assertNotMoved, cursorOf, emit, permissionsOf, visibleRow } from '../model.mjs';
+import { nextTail, pageBudget, pageStart, pageToken } from '../pages.mjs';
 import { personOf } from '../tasks.mjs';
 import { checkText, parsePathId } from './messages.mjs';
 
@@ -14,6 +15,9 @@ function sourceRow(ctx, a) {
   if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
   return row;
 }
+
+// R-BOUND-5: the page token of a link list.
+const LINKS_KIND = 'links';
 
 // R-BOUND-4 (DEFAULT D-113): the most IDs one GET /refs takes.
 export const MAX_REFS = 100;
@@ -33,18 +37,38 @@ export function linkTo(ctx, from, ref) {
 
 export const routes = [
   {
+    // R-BOUND-5: the links in the order they were made, in pages of at most 4 MiB, continued by after.
     name: 'listLinks',
     method: 'GET',
     path: /^\/boards\/(?<board>[^/]+)\/messages\/(?<id>[^/]+)\/links$/,
     board: 'board',
     perm: 'read',
-    args: source,
+    args(ctx, input) {
+      const a = source(ctx, input);
+      // Step 7: a token of the link list of this root on this board.
+      a.after = input.query?.has('after') ? pageStart(ctx.store, LINKS_KIND, [ctx.board, a.id ?? a.raw], input.query.get('after')) : 0;
+      return a;
+    },
     run(ctx, a) {
       return ctx.store.read(() => {
         const cursor = cursorOf(ctx.store.head());
         const row = sourceRow(ctx, a);
         const readable = new Map();
-        return { status: 200, body: { links: linksFrom(ctx.store, row.id).map((l) => linkOf(ctx, l, ctx.person, { readable })), cursor } };
+        const links = [];
+        const budget = pageBudget({ links, cursor, more: true });
+        let more = false;
+        let last = a.after;
+        for (const l of linksFrom(ctx.store, row.id)) {
+          const seq = Number(l.seq);
+          if (seq <= a.after) continue;
+          const view = linkOf(ctx, l, ctx.person, { readable });
+          if (!budget.take([['links', view]], nextTail(seq))) { more = true; break; }
+          links.push(view);
+          last = seq;
+        }
+        const body = { links, cursor, more };
+        if (more) body.next = pageToken(ctx.store, LINKS_KIND, [ctx.board, row.id], last);
+        return { status: 200, body };
       });
     },
   },

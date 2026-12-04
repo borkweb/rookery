@@ -12,7 +12,7 @@ import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
 import { linkOf, linksFrom } from '../links.mjs';
-import { pageBudget, pageStart, pageToken } from '../pages.mjs';
+import { nextTail, pageBudget, pageStart, pageToken } from '../pages.mjs';
 import { rootView, taskRow } from '../tasks.mjs';
 import { cancelTask } from './tasks.mjs';
 
@@ -311,7 +311,7 @@ export const routes = [
               for (const seq of seqs) {
                 const [reply] = messageRows(ctx.store, 'SELECT * FROM messages WHERE seq = ?', seq);
                 const m = messageOf(reply);
-                if (!budget.take([['replies', m]], 2 * seq)) { more = true; break; }
+                if (!budget.take([['replies', m]], nextTail(2 * seq))) { more = true; break; }
                 replies.push(m);
                 last = 2 * seq;
               }
@@ -326,7 +326,7 @@ export const routes = [
             const seq = Number(l.seq);
             if (seq <= after) continue;
             const view = linkOf(ctx, l, ctx.person, { readable });
-            if (!budget.take([['links', view]], 2 * seq + 1)) { more = true; break; }
+            if (!budget.take([['links', view]], nextTail(2 * seq + 1))) { more = true; break; }
             links.push(view);
             last = 2 * seq + 1;
           }
@@ -547,19 +547,28 @@ export const routes = [
         for (const [k, v] of a.labels) { where.push(labelSql('messages.seq')); params.push(k, v); }
         let below = Number.MAX_SAFE_INTEGER;
         if (a.before) below = Number(needMessage(ctx, a.before).seq);
-        const sql = `SELECT * FROM messages WHERE ${where.join(' AND ')} AND seq < ? ORDER BY seq DESC LIMIT ?`;
+        // The roots' text only, for the text filter; each kept root is read whole, one at a time (R-BOUND-1).
+        const sql = `SELECT seq, text FROM messages WHERE ${where.join(' AND ')} AND seq < ? ORDER BY seq DESC LIMIT ?`;
         const threads = [];
+        // R-BOUND-6: a page that ends early at 4 MiB says more: true (`,"more":true`, 12 bytes); before continues it.
+        const budget = pageBudget({ threads, cursor });
+        let more = false;
         for (;;) {
-          const rows = messageRows(ctx.store, sql, ...params, below, a.text === null ? a.limit : THREAD_WINDOW);
+          const rows = ctx.store.all(sql, ...params, below, a.text === null ? a.limit : THREAD_WINDOW);
           for (const r of rows) {
             if (a.text !== null && !simpleFold(r.text).includes(a.text)) continue;
-            threads.push(summaryOf(ctx, r, now));
+            const [row] = messageRows(ctx.store, 'SELECT * FROM messages WHERE seq = ?', Number(r.seq));
+            const summary = summaryOf(ctx, row, now);
+            if (!budget.take([['threads', summary]], 12)) { more = true; break; }
+            threads.push(summary);
             if (threads.length >= a.limit) break;
           }
-          if (threads.length >= a.limit || rows.length < (a.text === null ? a.limit : THREAD_WINDOW)) break;
+          if (more || threads.length >= a.limit || rows.length < (a.text === null ? a.limit : THREAD_WINDOW)) break;
           below = Number(rows.at(-1).seq);
         }
-        return { status: 200, body: { threads, cursor } };
+        const body = { threads, cursor };
+        if (more) body.more = true;
+        return { status: 200, body };
       });
     },
   },

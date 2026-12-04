@@ -18,8 +18,10 @@ version check of R-VER-11. Part B6 adds the board snapshot of contract 0.4.0, `G
 the capability `board-snapshot` (R-SNAP-1 to R-SNAP-7). Wave W4 adds the shared tasks of contract 0.3.0 under the
 capability `shared-tasks` (R-SHARE-1 to R-SHARE-16): join, finish, the completion rules, lapses of each participation,
 blind results, and `task.join` and `task.finish` in `/batch` and `rookery_tasks`. Wave W5 adds the read bounds of
-contract 0.4.0 (R-BOUND-1 to R-BOUND-4, DEFAULT D-113): a task-list page and a thread read end at 4 MiB with a `next`
-that `after` continues, and `GET /refs` takes at most 100 IDs.
+contract 0.4.0 (R-BOUND-1 to R-BOUND-8, DEFAULT D-113): every read of many records ends a page at 4 MiB and says so
+with the keys that continue it (the task list, the thread read and the link list with a `next` that `after` takes; the
+channel page with `more: true`; search and backlinks with their `next`; events and history with `more` and `cursor`),
+and `GET /refs` takes at most 100 IDs.
 
 Its meta reports `contract {minimum 0.2.0, current 0.4.0}` and the ten capabilities of 0.4.0 (`batch`,
 `board-snapshot`, `checkout`, `events.wait`, `files`, `links`, `mcp`, `move`, `shared-tasks`, `test-mode`).
@@ -487,6 +489,10 @@ The cross-board routes follow the same two forms, but only the batch is timed.
 | Links from one message, and links to one message | 1,000 each (`MAX_LINKS`) (see "Spec questions") | `400 usage` | a claim whose target has 1,000 links opens 1,000 notices in 8 to 16 ms, against 5 to 9 ms for 100 |
 | IDs of one `GET /refs` | 100 (`MAX_REFS`, R-BOUND-4) | `400 usage` | 100 worst shared tasks: 2,352,627 bytes in 26 ms (B7) |
 | A thread read page (R-BOUND-1, R-BOUND-3) | 4 MiB of body (`PAGE_BYTES`): the root and its task view, then replies, then links, with at least one record; `after` continues without the root | the page ends early, with `next` | a root with 1,000 links to worst shared tasks: 6 pages of at most 4,180,197 bytes, 307 ms in all (B7) |
+| A link list page (R-BOUND-1, R-BOUND-5) | 4 MiB of body (`PAGE_BYTES`), with at least one link; `after` continues | the page ends early, with `more: true` and `next` | a root with 1,000 links to worst shared tasks: 6 pages of at most 4,179,899 bytes (B7) |
+| A channel page (R-BOUND-1, R-BOUND-6) | `limit` roots, and 4 MiB of body with at least one thread; `before` continues | the page ends early, with `more: true` | |
+| A search or backlinks page (R-BOUND-1, R-BOUND-7) | `limit` hits or backlinks, and 4 MiB of body with at least one | the page ends early, with `next` | |
+| An events or task-history page (R-BOUND-1, R-BOUND-8) | `limit` events, and 4 MiB of body with at least one; each event is read whole only when it joins the page | the page ends early, with `more: true` and its last event's `cursor` | |
 | Links of one card | 100 (`MAX_CARD_LINKS`) | `400 usage` | |
 | Replies a move carries | none: a move takes the whole thread (R-MOVE-1), in set updates by `re` | | 10,000 replies: 17 to 28 ms, against about 7 ms for 1,000 |
 | `q` of a search | 200 characters (R-SEARCH-1) | `400 usage` | |
@@ -572,10 +578,13 @@ lapsed claim reads `ready` and no token or hash appears (R-SNAP-4). A link goes 
 for a board the reader cannot read (R-SNAP-6). A page is full at `limit` messages or before its body would pass 4 MiB
 (`PAGE_BYTES`, R-SNAP-7): each message's records (the message, and for a root its task view and links) are built and
 measured before they are added, so a page that ends early builds one message past its end, and always holds one
-message. The budget is `pageBudget` in `lib/pages.mjs`, which the task list and the thread read share (R-BOUND-1): it
-counts the envelope, each record with the comma before it, and the `next` of a page that would end after the record,
-with that record's own token, so a page that ends early is exactly the size it counted, and a last page, with no
-`next`, is smaller. R-SHARE-15's item (10): a reply hidden from the reader is left out
+message. The budget is `pageBudget` in `lib/pages.mjs`, which every paged read shares (R-BOUND-1): it counts the
+envelope, each record with the comma before it, and what ending the page after the record adds: the `next` with that
+record's own token (`nextTail`; for search and backlinks, whose envelope has `next: null`, 12 bytes less), the
+channel page's `,"more":true`, or, for events and history, the longer of the record's cursor and the head's and one
+byte for `more: false`. So a page that ends early with a `next` is exactly the size it counted, and a last page, with
+no `next`, is smaller. An events or history page reserves that one byte, so it can end 1 byte before a page of
+exactly 4 MiB would. R-SHARE-15's item (10): a reply hidden from the reader is left out
 of `messages` by the page's own read (so sizes count after hiding), a task record lists a hidden result as
 `{by, epoch, at, hidden: true}`, and a slim target that names a hidden reply is its stub. A page writes nothing, and
 records no lapse (R-MSG-13).
@@ -619,6 +628,7 @@ same file on the same machine before them:
 | `GET /refs` of 10 / 100 (`MAX_REFS`, R-BOUND-4) such tasks | 235,287 / 2,352,627 | 4 / 26 ms | 500 IDs: 11,763,027 in 131 ms |
 | A thread read whose root links to 100 such tasks (one page) | 2,375,240 | 30 ms | 2,375,240 in 27 ms |
 | A thread read whose root links to 1,000 (`MAX_LINKS`) such tasks | 6 pages, the largest 4,180,197 bytes (R-BOUND-3) | 54 ms for the first page, 307 ms for all six | one body of 23,749,338 bytes in 293 ms |
+| The link list of that root, 100 / 1,000 links | 2,374,941 (one page) / 6 pages, the largest 4,179,899 bytes (R-BOUND-5) | 36 ms / 55 ms for the first page, 306 ms for all six | one body of all 1,000 links (not measured alone; the thread read above carried the same links) |
 | `rookery_brief` over 500 such open tasks | 75,336 (the brief lists each task in one line, and follows the task list's pages) | 119 ms | 75,336 in 99 ms |
 | A `/batch` of 10 / 100 (`maxBatchOps`) joins on tasks one short of the cap | 235,220 / 2,351,920 | 86 / 610 ms | the same bytes, in 71 / 560 ms |
 
@@ -627,8 +637,8 @@ The times moved by up to about 20 percent between the two runs on a loaded machi
 record, only one request for each page. 100 joins in a row on one task take 66 ms for joins 1 to 10 and 55 ms for
 joins 91 to 100: a join reads its own task's participations and results once, so a run of joins is linear.
 
-No page of two or more records of the task list or the thread read passes 4 MiB now, so each fits the 20 MiB that
-the reference client reads of a pull reply; a record over 4 MiB comes alone on its page.
+No page of two or more records of a paged read passes 4 MiB now, so each fits the 20 MiB that the reference client
+reads of a pull reply; a record over 4 MiB comes alone on its page.
 
 Before the reasons left these surfaces, the same task list and `GET /refs` were about 312 MB, a thread read with 100
 links 62 MB (1,000 links would have passed what one JavaScript string holds), and the `/batch` of 100 joins 62 MB.
@@ -636,10 +646,16 @@ Now a shared task adds at most about 23 KB to a view. A single task's view could
 0.4.0: a text and a `reason` of 10,000 code points each, 60,000 bytes of JSON each as escapes (worked out, not run).
 So no read is larger than it could be before 0.4.0, by the view's own size. What is left:
 
-- The task list and the thread read page at 4 MiB (R-BOUND-1), and `GET /refs` of 100 such tasks is about 2.2 MiB
-  (R-BOUND-4). A message has no size limit below the 16 MiB body, so `GET /refs` of 100 messages with large blocks
-  can still be about 100 times one such message; the count bound does not bound its bytes (see "Spec questions").
-- A `/batch` of 100 joins on such tasks is about 2.2 MiB, within the client's 20 MiB.
+- Every paged read pages at 4 MiB (R-BOUND-1), and `GET /refs` of 100 such tasks is about 2.2 MiB (R-BOUND-4).
+- Known residuals, parked by the D-113 ruling (see "Spec questions"). A message has no size limit below the 16 MiB
+  body, so three bodies are still bounded only by counts:
+  - `GET /refs`: 100 targets, each with its full message. 100 messages with large blocks give about 100 times one
+    such message, up to about 1.6 GB (worked out, not run).
+  - The inbox: every open item, with full link targets; it has no page. 30,000 open items measured 140 to 150 ms (B3);
+    with large messages, its bytes grow with the items times their size.
+  - `/batch` results: each op's result, as one request gives it. A write cannot end early, so a batch is not paged.
+    A `/batch` of 100 joins on such tasks is about 2.2 MiB, within the client's 20 MiB; 100 posts of large messages
+    give 100 times one write result.
 
 `test_work_shared.mjs` (in `npm run test:server`) counts the work of the requests that shared tasks change, at N and
 10 N shared tasks: claim-ready with ready shared tasks before the one single task (through `tasks_ready_single`), the
@@ -683,7 +699,7 @@ change.
 | A search, backlinks or history `limit` over `maxPageSize`. | Served as `maxPageSize`, as on `GET /events` and `threads`. |
 | A notice opened during a lapse that no write has recorded (R-LINK-7). | Ruled: the notice is a record of the last recorded transition, so its whole `link.target` (the `status`, the `task` with its claim, and the `board.task` label) shows the recorded state, `claimed`. Reads of the link itself (`GET …/links`, `GET /refs`) show the lapse (R-LINK-2). |
 | Which links a moved message keeps. | All of them: a link's board is its source's board now, so links from the thread move with it, and links to it stay and follow it (R-MOVE-1). `GET /refs` follows a moved reference; other paths that name the old board answer `409 message_moved`. |
-| The body size of the reads that R-SNAP-7 and R-BOUND-1 do not bound: `GET /refs` (100 targets), the channel page (up to `maxPageSize` roots with their task views), `GET .../links` (up to 1,000 full targets), backlinks and search (pages of up to `maxPageSize` full targets or messages), events and history (pages of up to `maxPageSize` events, each with its message), the inbox (every open item, link items with full targets) and `/batch` results. A message has no size limit below the 16 MiB body, so each can carry many messages of several MiB. | No byte bound. Parked: a contract question whether these reads page by bytes too, as D-113 made the task list and the thread read do. |
+| The body size of the reads that the read bounds do not bound: `GET /refs` (100 targets), the inbox (every open item, link items with full targets) and `/batch` results. A message has no size limit below the 16 MiB body, so each can carry many messages of several MiB. | No byte bound. Parked by the D-113 ruling: the inbox has no page, a write cannot end early, and `GET /refs` is bounded by its count of 100. Their worst cases are in "Shared tasks (B7)". |
 | A link whose source is a hidden reply (R-SHARE-15). The rule hides the reply, and says nothing of backlinks or snapshot links from it. | Ruled (brief ruling 10): such a link is left out of backlinks and snapshot `links` for a reader who cannot see the reply. server-node makes links from thread roots only (R-LINK-1), so no such link exists, and nothing is filtered. |
 | A link add whose target is a reply hidden from the person (R-SHARE-15). | Ruled (brief ruling 11): `404 message_not_found`, as item (3) answers for the reply's own `{id}`. `GET /refs` of it gives the stub (item (5)). |
 | How a reply hidden from a person shows in `GET .../channels` and a channel page. | The channel count and `replyCount` leave it out, and `lastReplyAt` is the newest visible reply's (or `null`). The channel list reads the board's `hidden_replies` rows; a channel page reads each root's replies, as before. |
@@ -938,10 +954,14 @@ exactly these rows, and that each B1 row's test files name the rule.
 | R-SNAP-5 | B6 | test_snapshot.mjs, test_handshake.mjs (meta lists `board-snapshot`) |
 | R-SNAP-6 | B6 | test_snapshot.mjs (slim targets with exactly six keys, the thread read's full target, no target text in the page) |
 | R-SNAP-7 | B6 | test_snapshot.mjs (large messages, 14 roots of 1,000 links, the envelope counted at 50 bytes over and 100 under, one message over 4 MiB on its own page) |
-| R-BOUND-1 | W5 | test_read_bounds.mjs (task-list and thread-read pages 1 byte under, at and 1 byte over 4 MiB, an entry, a reply and a root over 4 MiB alone on their page, 100 tasks of large text and labels) |
+| R-BOUND-1 | W5 | test_read_bounds.mjs (task-list, thread-read, link-list, channel, search, backlinks, events and history pages 1 byte under, at and 1 byte over 4 MiB; a record over 4 MiB alone on its page for each; a root over 4 MiB alone on the first page; 100 tasks of large text and labels) |
 | R-BOUND-2 | W5 | test_read_bounds.mjs (insertion order with each task once, `next` exactly with `more`, filters and `before` with `after`, a token of other filters, another board, a snapshot or none) |
 | R-BOUND-3 | W5 | test_read_bounds.mjs (root, replies, then links; later pages without the root; one page with no `next` or `more` when the thread fits; a deleted reply and a removed link at a page's end; tokens of another thread, board or endpoint; `rookery_read` with `after`) |
 | R-BOUND-4 | W5 | test_links.mjs (100 IDs, 101, and 100 with an empty entry) |
+| R-BOUND-5 | W5 | test_read_bounds.mjs (the link list's pages in order, `more` and `next` together, one page with `more: false` and no `next`, a token of another root, of a thread read or none, and a token whose link was removed) |
+| R-BOUND-6 | W5 | test_read_bounds.mjs (`more: true` only on a page that ends early, `before` continues, no `more` key at `limit` or at the last thread) |
+| R-BOUND-7 | W5 | test_read_bounds.mjs (search and backlinks pages that end early carry a `next` that `page` continues) |
+| R-BOUND-8 | W5 | test_read_bounds.mjs (events and history pages that end early carry `more: true` and their last event's `cursor`, and `after` continues) |
 | R-SEARCH-1 | B4 | test_views.mjs |
 | R-SEARCH-2 | B4 | test_views.mjs |
 | R-SEARCH-3 | B4 | test_views.mjs |

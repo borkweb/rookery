@@ -5,7 +5,7 @@
 import { checkLabelCap, hasLabel, labelSql, pairId, setLabels } from '../labels.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
-import { pageBudget, pageStart, pageToken } from '../pages.mjs';
+import { nextTail, pageBudget, pageStart, pageToken } from '../pages.mjs';
 import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify, visibleRow } from '../model.mjs';
 import { machineOf, MAX_ATTACHMENTS, prepareProof, checkProofList } from '../proof.mjs';
 import {
@@ -290,7 +290,7 @@ function listTasks(ctx, a) {
     let last = null;
     for (const r of rows.slice(0, a.limit)) {
       const entry = { ref: qualify(ctx, ctx.board, r.id), message: viewMessage(ctx, messageRow(ctx.store, r.id), now), task: taskOf(ctx, taskRow(ctx.store, r.id), now) };
-      if (!budget.take([['tasks', entry]], Number(r.seq))) { more = true; break; }
+      if (!budget.take([['tasks', entry]], nextTail(Number(r.seq)))) { more = true; break; }
       tasks.push(entry);
       last = Number(r.seq);
     }

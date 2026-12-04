@@ -13,7 +13,7 @@ const rules = [...readFileSync(join(ROOT, 'spec', 'rules', 'behavior.md'), 'utf8
 const rows = [...readFileSync(join(HERE, 'README.md'), 'utf8').matchAll(/^\| (R-[A-Z]+-[0-9]+) \| ([^|]+) \| ([^\n]+) \|$/gm)].map((m) => ({ id: m[1], part: m[2].trim(), text: m[3] }));
 
 test('S-8: the table has one row for each rule, in the order of behavior.md', () => {
-  assert.equal(rules.length, 255);
+  assert.equal(rules.length, 259);
   assert.deepEqual(rows.map((r) => r.id), rules);
 });
 

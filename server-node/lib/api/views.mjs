@@ -5,7 +5,7 @@ import { BOARD_RE } from '../config.mjs';
 import { fail, usage } from '../errors.mjs';
 import { linkOf, targetOf } from '../links.mjs';
 import { assertNotMoved, boardRow, CURSOR_RE, cursorOf, eventOf, messageRow, messageRows, notHiddenSql, permissionsOf, posOf, qualify, visibleRow } from '../model.mjs';
-import { pageLimit, pageStart, pageToken } from '../pages.mjs';
+import { jsonBytes, nextTail, pageBudget, pageLimit, pageStart, pageToken } from '../pages.mjs';
 import { sharedStateAt } from '../shared.mjs';
 import { needTask, taskRow, viewMessage } from '../tasks.mjs';
 import { CHANNEL_FILTER_RE, parsePathId } from './messages.mjs';
@@ -56,10 +56,21 @@ function history(ctx, a) {
     if (a.after !== null && a.after > head) usage(`the cursor ${cursorOf(a.after)} names a position this server never reached`, 'use a cursor that this server returned');
     const t = needTask(ctx, a);
     const root = messageRow(ctx.store, t.id);
-    const rows = ctx.store.all('SELECT * FROM events WHERE root_id = ? AND pos > ? ORDER BY pos LIMIT ?', t.id, a.after ?? 0, a.limit + 1);
+    // Positions first, then each event whole, one at a time, so a page that ends early at 4 MiB reads one event past it.
+    const rows = ctx.store.all('SELECT pos FROM events WHERE root_id = ? AND pos > ? ORDER BY pos LIMIT ?', t.id, a.after ?? 0, a.limit + 1);
     const readable = readableBy(ctx, new Map());
-    const events = rows.slice(0, a.limit).map((r) => eventOf(ctx, r, { readable: readable(r.board) }));
-    const more = rows.length > a.limit;
+    const events = [];
+    // R-BOUND-8: a page that ends early carries more: true and its last event's cursor; the tail is the longer cursor,
+    // as in readPage (events.mjs).
+    const budget = pageBudget({ events, cursor: '', more: true, truncated: false });
+    const headLen = jsonBytes(cursorOf(head));
+    let more = rows.length > a.limit;
+    for (const { pos } of rows.slice(0, a.limit)) {
+      const r = ctx.store.get('SELECT * FROM events WHERE pos = ?', pos);
+      const ev = eventOf(ctx, r, { readable: readable(r.board) });
+      if (!budget.take([['events', ev]], Math.max(jsonBytes(ev.cursor), headLen) - 1)) { more = true; break; }
+      events.push(ev);
+    }
     let truncated = false;
     if (Number(ctx.store.meta('watermark', '0')) > 0) {
       const first = ctx.store.get('SELECT type, message_id, created_at FROM events WHERE root_id = ? ORDER BY pos LIMIT 1', t.id);
@@ -83,10 +94,18 @@ function backlinks(ctx, a) {
     const rows = ctx.store.all('SELECT l.*, m.board AS board FROM links l JOIN messages m ON m.id = l.from_id WHERE l.to_id = ? AND l.seq > ? ORDER BY l.seq LIMIT ?', row.id, after, a.limit + 1);
     const cache = new Map();
     const readable = readableBy(ctx, cache);
-    const items = rows.slice(0, a.limit).map((l) => (readable(l.board)
-      ? { link: linkOf(ctx, l, ctx.person, { readable: cache }), source: targetOf(ctx, messageRow(ctx.store, l.from_id), ctx.person, { readable: cache }) }
-      : { link: null, source: targetOf(ctx, messageRow(ctx.store, l.from_id), ctx.person, { stub: true }) }));
-    const next = rows.length > a.limit ? pageToken(ctx.store, 'backlinks', row.id, Number(rows[a.limit - 1].seq)) : null;
+    const items = [];
+    // R-BOUND-7: a page that ends early at 4 MiB carries the next of its last backlink; the envelope's next is null.
+    const budget = pageBudget({ backlinks: items, next: null, cursor });
+    let last = rows.length > a.limit ? Number(rows[a.limit - 1].seq) : null;
+    for (const l of rows.slice(0, a.limit)) {
+      const item = readable(l.board)
+        ? { link: linkOf(ctx, l, ctx.person, { readable: cache }), source: targetOf(ctx, messageRow(ctx.store, l.from_id), ctx.person, { readable: cache }) }
+        : { link: null, source: targetOf(ctx, messageRow(ctx.store, l.from_id), ctx.person, { stub: true }) };
+      if (!budget.take([['backlinks', item]], nextTail(Number(l.seq)) - 12)) { last = Number(items.length ? rows[items.length - 1].seq : after); break; }
+      items.push(item);
+    }
+    const next = last === null ? null : pageToken(ctx.store, 'backlinks', row.id, last);
     return { status: 200, body: { backlinks: items, next, cursor } };
   });
 }
@@ -113,9 +132,19 @@ function search(ctx, a) {
       }
     }
     if (a.before !== null) { where.push('seq < ?'); params.push(a.before); }
-    const rows = messageRows(ctx.store, `SELECT * FROM messages NOT INDEXED WHERE ${where.join(' AND ')} ORDER BY seq DESC LIMIT ?`, ...params, a.limit + 1);
-    const hits = rows.slice(0, a.limit).map((m) => ({ ref: qualify(ctx, m.board, m.id), board: m.board, message: viewMessage(ctx, m) }));
-    const next = rows.length > a.limit ? pageToken(ctx.store, 'search', a.query, Number(rows[a.limit - 1].seq)) : null;
+    // Positions first, then each hit whole, one at a time, so a page that ends early at 4 MiB reads one message past it.
+    const rows = ctx.store.all(`SELECT seq FROM messages NOT INDEXED WHERE ${where.join(' AND ')} ORDER BY seq DESC LIMIT ?`, ...params, a.limit + 1);
+    const hits = [];
+    // R-BOUND-7: a page that ends early at 4 MiB carries the next of its last hit; the envelope's next is null.
+    const budget = pageBudget({ hits, next: null, cursor });
+    let last = rows.length > a.limit ? Number(rows[a.limit - 1].seq) : null;
+    for (const { seq } of rows.slice(0, a.limit)) {
+      const [m] = messageRows(ctx.store, 'SELECT * FROM messages WHERE seq = ?', Number(seq));
+      const hit = { ref: qualify(ctx, m.board, m.id), board: m.board, message: viewMessage(ctx, m) };
+      if (!budget.take([['hits', hit]], nextTail(Number(seq)) - 12)) { last = Number(hits.length ? rows[hits.length - 1].seq : a.before); break; }
+      hits.push(hit);
+    }
+    const next = last === null ? null : pageToken(ctx.store, 'search', a.query, last);
     return { status: 200, body: { hits, next, cursor } };
   });
 }

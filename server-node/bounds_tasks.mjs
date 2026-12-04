@@ -281,7 +281,10 @@ describe('the bounds of one request', () => {
       assert.ok(Buffer.byteLength(JSON.stringify(body)) < 16 * 1024 * 1024);
       const done = await beside(() => as('alice', 'POST', `/boards/alpha/tasks/${t.message.id}/complete`, body), `complete with a ${size}-character command and url`);
       assert.equal(done.status, 200, JSON.stringify(done.body).slice(0, 300));
-      const read = await beside(() => as('alice', 'GET', `/boards/alpha/messages/${t.message.id}`), `read the thread with that result (${size})`);
+      let read = await beside(() => as('alice', 'GET', `/boards/alpha/messages/${t.message.id}`), `read the thread with that result (${size})`);
+      // R-BOUND-1, R-BOUND-3: a result reply over 4 MiB is alone on the thread's second page; the timed read is the page
+      // that holds it.
+      if (read.body.next) read = await beside(() => as('alice', 'GET', `/boards/alpha/messages/${t.message.id}?after=${read.body.next}`), `read the page with that result (${size})`);
       const items = read.body.replies.at(-1).blocks.map((b) => b.data);
       assert.deepEqual([items[0].command.length, items[1].url.length], [command.length, url.length]);
       return { done, read };
