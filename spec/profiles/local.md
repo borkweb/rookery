@@ -51,3 +51,5 @@ The local profile serves exactly these operations of `../openapi/sync.yaml`, the
 | `eventsHead` | the head cursor |
 | `downloadFile` | an attachment or a proof file |
 | `fileExists` | whether a file can be read |
+
+Shared tasks: the local profile does not list `shared-tasks` and serves no `joinTask` and no `finishTask` (R-UI-C6, R-UI-C7). The local client takes shared tasks on its own boards through its CLI and its MCP server only. Its reads show a shared task as the server profile does, with the six keys of R-SHARE-3, and its `releaseTask` and `completeTask` act on the participation of the request's actor (R-SHARE-6). A later version may add the shared-task operations to this profile.
