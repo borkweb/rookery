@@ -55,9 +55,10 @@ const slugOf = (env, args) => {
   return env.ROOKERY_REPO ? repoSlug(env, { cwd: '/' }) : null;
 };
 
-// The shared-task arguments (R-SHARE-16, R-MCP-10), checked before the route step and before any store opens. A create
-// with participation single, or none, ignores max, completion and blind, as R-SHARE-2 says. Returns whether the op is a
-// shared-task op.
+// The shared-task arguments (R-SHARE-16, R-MCP-10), checked before the route step and before any store opens. By the w6
+// ruling, a create with max, completion or blind but without participation shared is usage, as on the CLI (blind false
+// and null count as not set). shared.mjs checkShared still ignores them on a single create, but this check and the
+// CLI's sharedFields run first, so it never sees one. Returns whether the op is a shared-task op.
 function checkSharedArgs(args) {
   const op = args.op;
   if (op === 'join') need(args, op, ['id']);
