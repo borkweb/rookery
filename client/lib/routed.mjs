@@ -128,7 +128,11 @@ function routeCreate(c, config, { label }) {
     const x = parseExplicit(explicit, config);
     const project = r.key ? config.byKey.get(r.key) : null;
     // R-ROUTE-C7: a project's work goes to its own server only.
-    if (project && project.server !== x.server) usage(`this checkout's project goes to ${project.server}, so --board cannot name ${x.server}`, `use --board ${project.server}:<board>, or leave out --board`);
+    if (project && project.server !== x.server) {
+      // The MCP form has no flags: it names the `board` argument.
+      if (c.surface === 'mcp') usage(`this checkout's project goes to ${project.server}, so board cannot name ${x.server}`, `pass board as ${project.server}:<board>, or leave out board`);
+      usage(`this checkout's project goes to ${project.server}, so --board cannot name ${x.server}`, `use --board ${project.server}:<board>, or leave out --board`);
+    }
     return { server: x.server, board: x.board, basis: 'explicit', remoteKey: null };
   }
   if (r.failed) {
@@ -423,7 +427,7 @@ async function routeOne(c) {
   const plan = BUILD[c.key](c, config);
   if (!plan) return null;
   if (c.o.name !== undefined) {
-    if (c.surface === 'mcp') usage(`board ${JSON.stringify(cut(String(c.o.name), 64))} picks a local board; a routed write goes to its server board`, 'leave out board, or pass board as <server>:<board>');
+    if (c.surface === 'mcp') usage(`board ${cut(String(c.o.name), 64)} picks a local board; a routed write goes to its server board`, 'leave out board, or pass board as <server>:<board>');
     usage('--name picks a local board; a routed write goes to its server board', 'leave out --name');
   }
   return sendWrite(c, config, plan);
