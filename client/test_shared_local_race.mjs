@@ -1,10 +1,14 @@
 // test_shared_local_race.mjs — wave 5 Part C: shared tasks on a local board under concurrent CLI processes (L24, L25,
 // L26; R-SHARE-12, R-SHARE-11). Each case runs 16 rookery processes at once on one board store and counts what the store
-// recorded. A process that gets store_unwritable (a busy store) counts as a failure. Pending lane S (the local shared
-// engine on w5-server) until it lands.
+// recorded. A process that gets store_unwritable (a busy store) counts as a failure. L2 opens a version 1 board, made by
+// the 763f3b3 CLI (fixtures/board-v1.sql), with eight processes at once. Pending lane S (the local shared engine on
+// w5-server) until it lands.
 import assert from 'node:assert';
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
-import { newRook, rk, rkAsync } from './testkit.mjs';
+import * as storeLib from './lib/store.mjs';
+import { HERE, newRook, rk, rkAsync } from './testkit.mjs';
 
 const N = 16;
 const REPEATS = 10;
@@ -80,5 +84,48 @@ test('L26 R-SHARE-11 after a lapse, 16 writes at once record one task.expired', 
     const expired = eventsOf(b, id).filter((e) => e.type === 'task.expired');
     assert.strictEqual(expired.length, 1, `repeat ${rep}: one task.expired, not ${expired.length}`);
     assert.deepStrictEqual([expired[0].actor, expired[0].payload?.by], ['bob', 'bob']);
+  }
+});
+
+// A version 1 board store, as the 763f3b3 CLI left it: a post with a reply, a ready task and a task bob claimed.
+function v1Board(b) {
+  mkdirSync(b.rk, { recursive: true, mode: 0o700 });
+  const file = join(b.rk, 'general.db');
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(file);
+  try { db.exec(readFileSync(join(HERE, 'fixtures', 'board-v1.sql'), 'utf8')); db.exec('PRAGMA journal_mode=WAL'); } finally { db.close(); }
+  chmodSync(file, 0o600);
+  return file;
+}
+function storeFacts(file) {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
+    return { version: db.prepare('PRAGMA user_version').get().user_version, cols, dupes: cols.filter((c, i) => cols.indexOf(c) !== i) };
+  } finally { db.close(); }
+}
+
+test('L2 R-SHARE-12 R4 eight processes open a version 1 board at once: reads leave it, writes migrate it once, and all succeed', async () => {
+  const V = storeLib.BOARD_SCHEMA_VERSION;
+  assert.ok(Number.isInteger(V) && V >= 2, `a board store has its own version: ${V}`);
+  for (let rep = 0; rep < 5; rep++) {
+    const b = newRook();
+    const file = v1Board(b);
+    const reads = await Promise.all(Array.from({ length: 8 }, () => rkAsync(b, ['read', 'c', '--json'])));
+    assert.deepStrictEqual(reads.map((r) => r.code), Array(8).fill(0), `repeat ${rep}: reads: ${reads.map((r) => r.err).join('')}`);
+    assert.strictEqual(storeFacts(file).version, 1, `repeat ${rep}: a read does not migrate (R4)`);
+    const writes = await Promise.all(Array.from({ length: 8 }, (_, i) => rkAsync(b, ['post', 'c', `write ${i}`, '--json'], as(`a${i}`))));
+    noBusy(writes, `repeat ${rep}`);
+    for (const r of writes) assert.ok(!/duplicate column/i.test(r.err), `repeat ${rep}: ${r.err}`);
+    assert.deepStrictEqual(writes.map((r) => r.code), Array(8).fill(0), `repeat ${rep}: writes: ${writes.map((r) => r.err).join('')}`);
+    const facts = storeFacts(file);
+    assert.deepStrictEqual([facts.version, facts.dupes, facts.cols.includes('participation')], [V, [], true], `repeat ${rep}: migrated once`);
+    const threads = rk(b, ['read', 'c', '--json']).json().threads;
+    assert.strictEqual(threads.length, 9, `repeat ${rep}: the v1 post and the 8 writes`);
+    const old = threads.find((t) => t.message.text === 'a v1 post');
+    assert.strictEqual(old?.replyCount, 1, `repeat ${rep}: the v1 reply stays`);
+    const tasks = rk(b, ['tasks', 'list', '--json']).json().tasks.map((t) => [t.message.text, t.task.state, t.task.claim?.by ?? null]).sort();
+    assert.deepStrictEqual(tasks, [['a claimed v1 task', 'claimed', 'bob'], ['a ready v1 task', 'ready', null]], `repeat ${rep}: the v1 tasks read as the single tasks they were`);
   }
 });
