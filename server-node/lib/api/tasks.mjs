@@ -5,6 +5,7 @@
 import { checkLabelCap, hasLabel, labelSql, pairId, setLabels } from '../labels.mjs';
 import { iso } from '../clock.mjs';
 import { fail, usage } from '../errors.mjs';
+import { pageBudget, pageStart, pageToken } from '../pages.mjs';
 import { cursorOf, emit, idTaken, MESSAGE_ID_RE, messageOf, messageRow, permissionsOf, qualify, visibleRow } from '../model.mjs';
 import { machineOf, MAX_ATTACHMENTS, prepareProof, checkProofList } from '../proof.mjs';
 import {
@@ -227,8 +228,15 @@ function listArgs(ctx, q) {
   }
   limit = Math.min(limit, ctx.state.limits.maxPageSize);
   const before = q.has('before') ? { id: parsePathId(ctx, q.get('before'), ctx.board), raw: q.get('before') } : null;
-  return { channel, states: [...new Set(states)], for: forv, repo, limit, before };
+  const a = { channel, states: [...new Set(states)], for: forv, repo, limit, before };
+  // R-BOUND-2: after takes a next of this list, on this board with the same filters; the last check of the step.
+  a.after = q.has('after') ? pageStart(ctx.store, TASKS_KIND, listQuery(ctx, a), q.get('after')) : 0;
+  return a;
 }
+
+// R-BOUND-2: a task-list token is bound to the board and the filters, as a search token is to its query.
+const TASKS_KIND = 'tasks';
+const listQuery = (ctx, a) => [ctx.board, a.channel, [...a.states].sort(), a.for, a.repo];
 
 // SQL for a channel filter on the root (m), and a person-or-actor match (R-AUTH-7).
 function channelSql(channel, where, params) {
@@ -270,13 +278,25 @@ function listTasks(ctx, a) {
       where.push('t.seq < ?');
       params.push(Number(b.seq));
     }
-    const rows = ctx.store.all(`SELECT t.id FROM tasks t JOIN messages m ON m.id = t.id WHERE ${where.join(' AND ')} ORDER BY t.seq LIMIT ?`, ...params, a.limit + 1);
-    const tasks = rows.slice(0, a.limit).map((r) => {
-      const row = messageRow(ctx.store, r.id);
-      const t = taskRow(ctx.store, r.id);
-      return { ref: qualify(ctx, ctx.board, r.id), message: viewMessage(ctx, row, now), task: taskOf(ctx, t, now) };
-    });
-    return { status: 200, body: { tasks, cursor, more: rows.length > a.limit } };
+    if (a.after) {
+      where.push('t.seq > ?');
+      params.push(a.after);
+    }
+    const rows = ctx.store.all(`SELECT t.id, t.seq FROM tasks t JOIN messages m ON m.id = t.id WHERE ${where.join(' AND ')} ORDER BY t.seq LIMIT ?`, ...params, a.limit + 1);
+    // R-BOUND-1: the page ends at limit, or before the next entry would take the body past 4 MiB; it holds one entry.
+    const tasks = [];
+    const budget = pageBudget({ tasks, cursor, more: true });
+    let more = rows.length > a.limit;
+    let last = null;
+    for (const r of rows.slice(0, a.limit)) {
+      const entry = { ref: qualify(ctx, ctx.board, r.id), message: viewMessage(ctx, messageRow(ctx.store, r.id), now), task: taskOf(ctx, taskRow(ctx.store, r.id), now) };
+      if (!budget.take([['tasks', entry]], Number(r.seq))) { more = true; break; }
+      tasks.push(entry);
+      last = Number(r.seq);
+    }
+    const body = { tasks, cursor, more };
+    if (more) body.next = pageToken(ctx.store, TASKS_KIND, listQuery(ctx, a), last);
+    return { status: 200, body };
   });
 }
 

@@ -12,6 +12,7 @@ import { depthOf, MAX_DEPTH, validate } from '../schemas.mjs';
 import { addFileRefs, dropFileRefs, resolveAttachments } from './files.mjs';
 import { findSchema } from './schemas.mjs';
 import { linkOf, linksFrom } from '../links.mjs';
+import { pageBudget, pageStart, pageToken } from '../pages.mjs';
 import { rootView, taskRow } from '../tasks.mjs';
 import { cancelTask } from './tasks.mjs';
 
@@ -21,6 +22,9 @@ export const FILE_ID_RE = /^file_[0-9a-f]{64}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 export const MAX_TEXT = 10000;
 export const MAX_ATTACHMENTS = 10;
+// R-BOUND-3: a thread read's page token, and the replies it reads from the store at a time.
+const THREAD_KIND = 'thread';
+const REPLY_CHUNK = 64;
 export const CHANNEL_FILTER_RE = /^[a-z0-9][a-z0-9._-]{0,63}(\/[a-z0-9][a-z0-9._-]{0,63}){0,7}\/?$/;
 // R-MSG-9: the ECMA-262 whitespace set, spelled out.
 const EMOJI_SPACE = /[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/;
@@ -261,27 +265,74 @@ export const routes = [
     replay: replayMessage,
   },
   {
+    // R-MSG-10, R-BOUND-1, R-BOUND-3: the root with its task view, then the replies, then the links, in pages of at
+    // most 4 MiB. A later page (after) carries no root.
     name: 'readThread',
     method: 'GET',
     path: /^\/boards\/(?<board>[^/]+)\/messages\/(?<id>[^/]+)$/,
     board: 'board',
     perm: 'read',
-    args: (ctx, input) => ({ id: parsePathId(ctx, input.params.id, ctx.board), raw: input.params.id }),
+    args(ctx, input) {
+      const a = { id: parsePathId(ctx, input.params.id, ctx.board), raw: input.params.id };
+      // Step 7: a token of a thread read of this root on this board.
+      a.after = input.query?.has('after') ? pageStart(ctx.store, THREAD_KIND, [ctx.board, a.id ?? a.raw], input.query.get('after')) : null;
+      return a;
+    },
     run(ctx, a) {
       return ctx.store.read(() => {
         const cursor = cursorOf(ctx.store.head());
         const row = a.id ? visibleRow(ctx, a.id) : null;
         assertNotMoved(ctx, row, ctx.board);
         if (!row || row.board !== ctx.board) fail('message_not_found', `no message ${a.raw} on ${ctx.board}`, 'check the id');
-        // R-SHARE-15 (2): a reply hidden from this reader is not among the replies.
-        const replies = row.re ? [] : messageRows(ctx.store, `SELECT * FROM messages WHERE re = ? AND ${notHiddenSql('messages.id')} ORDER BY seq`, row.id, ctx.person, ctx.person).map(messageOf);
-        const v = rootView(ctx, row, ctx.clock.now(), ctx.person, { reasons: true });
-        const body = { ref: qualify(ctx, ctx.board, row.id), message: v.message, replies };
-        if (v.task) body.task = v.task;
-        // Every person's links from the root, each with its by (R-LINK-8); a reply is never a source (R-LINK-1).
-        const readable = new Map();
-        const links = row.re ? [] : linksFrom(ctx.store, row.id).map((l) => linkOf(ctx, l, ctx.person, { readable }));
-        return { status: 200, body: { ...body, links, cursor } };
+        const ref = qualify(ctx, ctx.board, row.id);
+        const replies = [];
+        const links = [];
+        let body;
+        let budget;
+        if (a.after === null) {
+          const v = rootView(ctx, row, ctx.clock.now(), ctx.person, { reasons: true });
+          body = { ref, message: v.message, replies };
+          if (v.task) body.task = v.task;
+          Object.assign(body, { links, cursor });
+          budget = pageBudget(body, 1);
+        } else {
+          body = { ref, replies, links, cursor };
+          budget = pageBudget(body);
+        }
+        // A position: 2 * seq after a reply (0 before the first), 2 * seq + 1 after a link (R-BOUND-3).
+        let last = a.after ?? 0;
+        let more = false;
+        if (!row.re) {
+          if (last % 2 === 0) {
+            // R-SHARE-15 (2): a reply hidden from this reader is not among the replies. The rows come one at a time,
+            // so a page that ends early builds one reply past its end.
+            for (let from = last / 2; !more;) {
+              const seqs = ctx.store.all(`SELECT seq FROM messages WHERE re = ? AND seq > ? AND ${notHiddenSql('messages.id')} ORDER BY seq LIMIT ?`, row.id, from, ctx.person, ctx.person, REPLY_CHUNK).map((r) => Number(r.seq));
+              for (const seq of seqs) {
+                const [reply] = messageRows(ctx.store, 'SELECT * FROM messages WHERE seq = ?', seq);
+                const m = messageOf(reply);
+                if (!budget.take([['replies', m]], 2 * seq)) { more = true; break; }
+                replies.push(m);
+                last = 2 * seq;
+              }
+              if (seqs.length < REPLY_CHUNK) break;
+              from = seqs.at(-1);
+            }
+          }
+          // Every person's links from the root, each with its by (R-LINK-8); a reply is never a source (R-LINK-1).
+          const readable = new Map();
+          const after = last % 2 === 1 ? (last - 1) / 2 : 0;
+          for (const l of more ? [] : linksFrom(ctx.store, row.id)) {
+            const seq = Number(l.seq);
+            if (seq <= after) continue;
+            const view = linkOf(ctx, l, ctx.person, { readable });
+            if (!budget.take([['links', view]], 2 * seq + 1)) { more = true; break; }
+            links.push(view);
+            last = 2 * seq + 1;
+          }
+        }
+        if (more) body.next = pageToken(ctx.store, THREAD_KIND, [ctx.board, row.id], last);
+        return { status: 200, body };
       });
     },
   },

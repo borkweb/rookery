@@ -2,9 +2,10 @@
 // (B7)"). The worst task holds 100 failed results in one round, the cap of R-SHARE-5, each by a 129-character actor
 // with a 16-digit epoch and a reason of 1,000 U+0001 code points, which JSON escapes as 6,000 bytes. It measures the
 // bytes and the time of every body that carries such task views: one view, its thread read and the snapshot page that
-// holds it, which carry the reasons (R-SHARE-3); a task-list page and rookery_brief over maxPageSize such tasks; GET
-// /refs with MAX_REFS of them; a thread read whose root links to MAX_LINKS of them; and a /batch of maxBatchOps joins,
-// which carry the results without their reasons. It also times 100 joins in a row on one task.
+// holds it, which carry the reasons (R-SHARE-3); the task list of maxPageSize such tasks, paged at 4 MiB (R-BOUND-1),
+// and rookery_brief over them; GET /refs with MAX_REFS of them (R-BOUND-4); a thread read whose root links to MAX_LINKS
+// of them, paged at 4 MiB (R-BOUND-3); and a /batch of maxBatchOps joins, which carry the results without their
+// reasons. It also times 100 joins in a row on one task.
 // As in bounds_tasks.mjs, no assertion is a fixed number of milliseconds, except a hang guard; each timed case is set
 // against a baseline at a tenth of the size, within the growth it expects, and a GET /meta sent beside it must answer.
 // The seeding runs in this process; the timed requests go over HTTP to a server in its own process. npm run
@@ -14,7 +15,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { MAX_REFS } from './lib/api/links.mjs';
 import { MAX_LINKS } from './lib/links.mjs';
-import { PAGE_BYTES } from './lib/api/snapshot.mjs';
+import { PAGE_BYTES } from './lib/pages.mjs';
 import { client, CONTROL, mcpClient, scratchDir, sleep, spawnServer, start, testModeConfig } from './testkit.mjs';
 
 const HANG_MS = 15000; // a hang guard only
@@ -108,6 +109,25 @@ async function beside(send, what) {
   return { ...r, bytes };
 }
 
+// Every page of a paged read, from `path`: the first beside a GET /meta, the rest after it. `next(path, body)` gives the
+// path of the page that follows, or null. Returns {pages, bodies, bytes (the largest page), ms (all pages), status}.
+async function paged(path, next, what) {
+  const first = await beside(() => srv.req('GET', path, { person: 'alice' }), `${what}, page 1`);
+  const out = { pages: 1, bodies: [first.body], bytes: first.bytes, ms: first.ms, status: first.status };
+  for (let p = next(path, first.body); p; p = next(path, out.bodies.at(-1))) {
+    const t = Date.now();
+    const r = await srv.req('GET', p, { person: 'alice' });
+    out.ms += Date.now() - t;
+    assert.equal(r.status, 200, r.text.slice(0, 200));
+    out.pages++;
+    out.bodies.push(r.body);
+    out.bytes = Math.max(out.bytes, Buffer.byteLength(r.text));
+  }
+  process.stdout.write(`${what}: ${out.pages} pages, the largest ${out.bytes} bytes (${mb(out.bytes)}), ${out.ms} ms in all\n`);
+  assert.ok(out.bytes <= PAGE_BYTES, `${what}: a page of ${out.bytes} bytes`);
+  return out;
+}
+
 // The case against its baseline at a tenth of the size: linear growth, within k times.
 function linear(what, big, base, k = 20) {
   const ms = Math.max(base.ms, FLOOR_MS);
@@ -128,13 +148,18 @@ describe('shared tasks at their bound (B7)', () => {
     process.stdout.write(`the snapshot page holds ${page.body.tasks.length} worst tasks\n`);
   });
 
-  test(`S33: a task-list page of ${PAGE} worst tasks and rookery_brief over them`, async () => {
-    const base = await beside(() => srv.req('GET', `/boards/alpha/tasks?channel=worst/t&limit=${PAGE / 10}`, { person: 'alice' }), `a task list of ${PAGE / 10}`);
-    const big = await beside(() => srv.req('GET', `/boards/alpha/tasks?channel=worst/t&limit=${PAGE}`, { person: 'alice' }), `a task list of ${PAGE}`);
-    assert.equal(big.body.tasks.length, PAGE);
-    linear('the task list', big, base);
+  test(`S33: the task list of ${PAGE} worst tasks, paged at 4 MiB, and rookery_brief over them`, async () => {
+    const after = (path, body) => (body.more ? `${path.replace(/&after=.*$/, '')}&after=${body.next}` : null);
+    const base = await paged(`/boards/alpha/tasks?channel=worst/t&limit=${PAGE / 10}`, () => null, `a task list of ${PAGE / 10}`);
+    const big = await paged(`/boards/alpha/tasks?channel=worst/t&limit=${PAGE}`, after, `the task list of ${PAGE}`);
+    assert.equal(base.pages, 1);
+    assert.ok(big.pages > 1 && big.bodies[0].tasks.length < PAGE, 'the 4 MiB bound ends the first page early');
+    process.stdout.write(`the first page holds ${big.bodies[0].tasks.length} worst tasks\n`);
+    const all = big.bodies.flatMap((b) => b.tasks.map((t) => t.message.id));
+    assert.deepEqual(all.slice(0, PAGE), ids.worst);
+    linear('the task list, all pages', big, base);
     // R-SHARE-3: off the thread read an entry of results has no reason, so a view at the cap is small.
-    const view = big.body.tasks[0].task;
+    const view = big.bodies[0].tasks[0].task;
     assert.equal(view.results.length, CAP);
     assert.ok(view.results.every((r) => !('reason' in r) && r.outcome === 'failed'), 'no entry carries its reason');
     const vb = Buffer.byteLength(JSON.stringify(view));
@@ -154,11 +179,14 @@ describe('shared tasks at their bound (B7)', () => {
     linear('GET /refs', big, base);
   });
 
-  test(`S33: a thread read whose root links to ${LINKS} worst tasks`, async () => {
-    const base = await beside(() => srv.req('GET', `/boards/alpha/messages/${ids.tenth}`, { person: 'alice' }), `a thread read with ${LINKS / 10} links`);
-    const big = await beside(() => srv.req('GET', `/boards/alpha/messages/${ids.root}`, { person: 'alice' }), `a thread read with ${LINKS} links`);
-    assert.equal(big.body.links.length, LINKS);
-    linear('the thread read with links', big, base);
+  test(`S33: a thread read whose root links to ${LINKS} worst tasks, paged at 4 MiB`, async () => {
+    const after = (path, body) => (body.next ? `${path.replace(/\?after=.*$/, '')}?after=${body.next}` : null);
+    const base = await paged(`/boards/alpha/messages/${ids.tenth}`, after, `a thread read with ${LINKS / 10} links`);
+    const big = await paged(`/boards/alpha/messages/${ids.root}`, after, `a thread read with ${LINKS} links`);
+    assert.equal(base.pages, 1);
+    assert.equal(big.bodies.flatMap((b) => b.links).length, LINKS);
+    assert.ok(big.pages > 1);
+    linear('the thread read with links, all pages', big, base);
   });
 
   test(`S33: a /batch of ${OPS} joins on tasks one short of the cap`, async () => {

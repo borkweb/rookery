@@ -15,15 +15,13 @@
 // are at most MAX_LINKS slim links (see the README, "Resource bounds").
 import { linkOf, linksFrom } from '../links.mjs';
 import { cursorOf, messageOf, messageRows, notHiddenSql, qualify } from '../model.mjs';
-import { pageLimit, pageStart, pageToken } from '../pages.mjs';
+import { PAGE_BYTES, pageBudget, pageLimit, pageStart, pageToken } from '../pages.mjs';
 import { rootView } from '../tasks.mjs';
 
 const KIND = 'snapshot';
 
-// R-SNAP-7, DEFAULT D-111: the most bytes of UTF-8 JSON in one page body.
-export const PAGE_BYTES = 4 * 1024 * 1024;
-
-const bytes = (x) => Buffer.byteLength(JSON.stringify(x), 'utf8');
+// R-SNAP-7, DEFAULT D-111: the most bytes of UTF-8 JSON in one page body (pages.mjs).
+export { PAGE_BYTES };
 
 export const routes = [
   {
@@ -49,9 +47,8 @@ export const routes = [
         const tasks = [];
         const links = [];
         const readable = new Map();
-        // The envelope with the longest token pages.mjs makes (12 base-36 digits, a dot and a 22-character MAC); each
-        // record then adds its bytes and one comma. The sum is never below the body's size, and at most a few bytes above.
-        let used = bytes({ board: ctx.board, cursor, messages, tasks, links, more: true, next: 'x'.repeat(35) });
+        // The budget counts the envelope, each record with its comma, and the next of a page that ends after it.
+        const budget = pageBudget({ board: ctx.board, cursor, messages, tasks, links, more: true });
         let last = null;
         let more = false;
         for (const seq of seqs) {
@@ -65,11 +62,10 @@ export const routes = [
             if (v.task) rec.task = { ref: qualify(ctx, ctx.board, row.id), task: v.task };
             for (const l of linksFrom(ctx.store, row.id)) rec.links.push(linkOf(ctx, l, ctx.person, { readable, slim: true }));
           }
-          let size = bytes(rec.message) + 1;
-          if (rec.task) size += bytes(rec.task) + 1;
-          for (const l of rec.links) size += bytes(l) + 1;
-          if (messages.length > 0 && used + size > PAGE_BYTES) { more = true; break; }
-          used += size;
+          const parts = [['messages', rec.message]];
+          if (rec.task) parts.push(['tasks', rec.task]);
+          for (const l of rec.links) parts.push(['links', l]);
+          if (!budget.take(parts, seq)) { more = true; break; }
           messages.push(rec.message);
           if (rec.task) tasks.push(rec.task);
           links.push(...rec.links);

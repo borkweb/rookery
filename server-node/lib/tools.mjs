@@ -272,7 +272,8 @@ async function read(call, args) {
     const ref = refArg(call, args, 'rookery_read');
     const { store } = call.app;
     if (boardRow(store, ref.board) && !permissionsOf(store, ref.board, call.person).read) return stubRead(call, ref);
-    return run(call, 'readThread', { params: { board: ref.board, id: ref.raw } });
+    // R-BOUND-3: after gives the page that follows, as on GET .../messages/{id}.
+    return run(call, 'readThread', { params: { board: ref.board, id: ref.raw }, query: query([['after', strArg(args.after, 'after')]]) });
   }
   const board = boardArg(args, 'rookery_read');
   if (!given(args.channel)) usage('rookery_read needs channel or id', 'pass channel to read its threads, or id to read one thread');
@@ -343,7 +344,8 @@ async function tasks(call, args) {
     return run(call, 'createTask', { params: { board }, body, key: args.id });
   }
   if (op === 'list') {
-    return run(call, 'listTasks', { params: { board }, query: query([['channel', strArg(args.channel, 'channel')], ['state', commaList(args.state, 'state')], ['for', strArg(args.for, 'for')], ['repo', strArg(args.repo, 'repo')]]) });
+    // R-BOUND-2: limit and after page the list as GET .../tasks does.
+    return run(call, 'listTasks', { params: { board }, query: query([['channel', strArg(args.channel, 'channel')], ['state', commaList(args.state, 'state')], ['for', strArg(args.for, 'for')], ['repo', strArg(args.repo, 'repo')], ['limit', intArg(args.limit, 'limit')], ['after', strArg(args.after, 'after')]]) });
   }
   if (op === 'claim' && given(args.ready)) {
     return run(call, 'claimReady', { params: { board }, body: { channel: args.ready, ...pick(args, ['labels', 'leaseMs', 'checkout']) }, key });
@@ -382,7 +384,16 @@ async function brief(call, args) {
   let cards = [];
   if (board !== null) {
     if (typeof board !== 'string') usage('board must be a string');
-    const listed = await run(call, 'listTasks', { params: { board }, query: query([['state', 'ready,claimed,blocked,waiting'], ['repo', repo ?? undefined], ['limit', String(app.state.limits.maxPageSize)]]) });
+    // R-BOUND-1: a page can end early on bytes, so the brief follows next until it has maxPageSize tasks or none follow.
+    const max = app.state.limits.maxPageSize;
+    const listed = { tasks: [], more: false };
+    for (let after; listed.tasks.length < max;) {
+      const page = await run(call, 'listTasks', { params: { board }, query: query([['state', 'ready,claimed,blocked,waiting'], ['repo', repo ?? undefined], ['limit', String(max - listed.tasks.length)], ['after', after]]) });
+      listed.tasks.push(...page.tasks);
+      listed.more = page.more;
+      if (!page.more) break;
+      after = page.next;
+    }
     const stuck = new Set(items.filter((i) => i.type === 'stuck').map((i) => i.id));
     for (const t of listed.tasks) {
       const state = t.task.state === 'waiting' ? (stuck.has(t.ref) ? 'stuck' : null) : t.task.state;

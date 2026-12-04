@@ -3,6 +3,7 @@
 // place among inbox items, and the stubs of D-42 and R-PERM-5.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { MAX_REFS } from './lib/api/links.mjs';
 import { MAX_LINKS } from './lib/links.mjs';
 import { CONTROL, testServer } from './testkit.mjs';
 
@@ -168,9 +169,13 @@ describe('links (R-LINK-1, R-LINK-8, R-PERM-5)', () => {
     assert.deepEqual(reason(await link(await post(), to)), [400, 'usage']);
   });
 
-  test('GET /refs takes at most 500 IDs (see the README, "Resource bounds")', async () => {
+  test('R-BOUND-4: GET /refs takes at most 100 IDs, repeats and empty entries counted', async () => {
     const id = await post();
-    assert.equal((await as('alice', 'GET', `/refs?ids=${Array(500).fill(id).join(',')}`)).status, 200);
-    assert.deepEqual(reason(await as('alice', 'GET', `/refs?ids=${Array(501).fill(id).join(',')}`)), [400, 'usage']);
+    const ok = await as('alice', 'GET', `/refs?ids=${Array(100).fill(id).join(',')}`);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.refs.length, 100);
+    assert.deepEqual(reason(await as('alice', 'GET', `/refs?ids=${Array(101).fill(id).join(',')}`)), [400, 'usage']);
+    assert.deepEqual(reason(await as('alice', 'GET', `/refs?ids=${Array(100).fill(id).join(',')},`)), [400, 'usage'], 'an empty 101st entry counts');
+    assert.equal(MAX_REFS, 100);
   });
 });

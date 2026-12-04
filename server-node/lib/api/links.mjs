@@ -15,8 +15,8 @@ function sourceRow(ctx, a) {
   return row;
 }
 
-// The most IDs one GET /refs takes (see the README, "Resource bounds").
-export const MAX_REFS = 500;
+// R-BOUND-4 (DEFAULT D-113): the most IDs one GET /refs takes.
+export const MAX_REFS = 100;
 
 // The link as an event's payload shows it: every reader of the source board reads the event, so the target is the
 // stub, whatever the creator may read (R-PERM-5).

@@ -1,5 +1,5 @@
 // test_readme.mjs — the rule table in README.md (S-8, C8): one row for every rule of behavior.md that does not end in
-// -C<n>, in the order of behavior.md, and every row of a landed part (B1 to B6, W4) names test files that exist and
+// -C<n>, in the order of behavior.md, and every row of a landed part (B1 to B6, W4, W5) names test files that exist and
 // name the rule.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -8,18 +8,18 @@ import { test } from 'node:test';
 import { HERE, ROOT } from './testkit.mjs';
 
 // The parts that have landed: each of their rows must name its tests.
-const LANDED = new Set(['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'W4']);
+const LANDED = new Set(['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'W4', 'W5']);
 const rules = [...readFileSync(join(ROOT, 'spec', 'rules', 'behavior.md'), 'utf8').matchAll(/^\*\*(R-[A-Z]+-[0-9]+)\*\*/gm)].map((m) => m[1]);
 const rows = [...readFileSync(join(HERE, 'README.md'), 'utf8').matchAll(/^\| (R-[A-Z]+-[0-9]+) \| ([^|]+) \| ([^\n]+) \|$/gm)].map((m) => ({ id: m[1], part: m[2].trim(), text: m[3] }));
 
 test('S-8: the table has one row for each rule, in the order of behavior.md', () => {
-  assert.equal(rules.length, 251);
+  assert.equal(rules.length, 255);
   assert.deepEqual(rows.map((r) => r.id), rules);
 });
 
 test('S-8: each row names a part, and each row of a landed part names test files that name the rule', () => {
   for (const r of rows) {
-    assert.match(r.part, /^(B1|B2|B3|B4|B5|B6|W4|client|none)$/, r.id);
+    assert.match(r.part, /^(B1|B2|B3|B4|B5|B6|W4|W5|client|none)$/, r.id);
     if (!LANDED.has(r.part)) continue;
     const files = [...new Set(r.text.match(/test_[a-z_]+\.mjs/g) ?? [])];
     assert.ok(files.length, `${r.id} names no test file`);
