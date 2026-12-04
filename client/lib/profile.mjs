@@ -331,9 +331,11 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
     return { name, ref: `${SERVER_NAME}:${name}`, title: name, team: SERVER_NAME, permissions: { read: true, write: can, claim: can, resolve: can, manage: false } };
   };
 
+  // A reply of a blind result that the acting profile does not see is no message (R-SHARE-15 (3), ruling R2).
   function needTarget(ctx, board, raw) {
     const ref = parseRef(raw, board);
-    const row = ref.board === board ? messageRow(ctx.store, ref.id) : null;
+    const found = ref.board === board ? messageRow(ctx.store, ref.id) : null;
+    const row = found && found.re && hiddenFor(ctx.store, found.id, ctx.actor) ? null : found;
     if (!row) fail('message_not_found', `no message ${JSON.stringify(String(raw).slice(0, 80))} on ${board}`, 'list a channel with GET /boards/{board}/threads');
     return row;
   }
@@ -562,7 +564,13 @@ export function createProfile({ env, links = () => [], replayMs = REPLAY_MS, max
       const cursor = log.head();
       needTarget(ctxOf(r.store, r.profile), r.board, r.params.id);
       const key = (l) => `${l.createdAt}\0${l.id}`;
-      const all = links().filter((x) => x.link.to === to).sort((a, b) => (key(a.link) < key(b.link) ? -1 : key(a.link) > key(b.link) ? 1 : 0))
+      // A link whose source is a reply hidden from the acting profile is left out (W4 ruling 10, R-SHARE-15).
+      const hiddenSource = (l) => {
+        const src = parseRef(l.from, null);
+        const row = src.board && stores.has(src.board) ? messageRow(storeOf(src.board), src.id) : null;
+        return !!(row && row.re && hiddenFor(storeOf(src.board), row.id, r.profile));
+      };
+      const all = links().filter((x) => x.link.to === to && !hiddenSource(x.link)).sort((a, b) => (key(a.link) < key(b.link) ? -1 : key(a.link) > key(b.link) ? 1 : 0))
         .filter((x) => after === null || key(x.link) > after);
       const page = all.slice(0, limit);
       const backlinks = page.map(({ link, sourceStatus }) => {

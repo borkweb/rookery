@@ -478,8 +478,10 @@ export function finishTask(ctx, id, { outcome, reason } = {}) {
   if (outcome !== 'completed' && outcome !== 'failed') usage('finish needs an outcome: completed or failed');
   let r = null;
   if (outcome === 'failed') {
-    if (typeof reason !== 'string' || !reason) usage('a failed finish needs a reason');
-    r = checkText(checkSharedReason(reason));
+    // As a shared fail's reason and as on a server: the text check first (text_too_long over 10,000), then the shared
+    // limit of 1,000 (usage), on a single task too.
+    if (reason === undefined || reason === null || reason === '') usage('a failed finish needs a reason');
+    r = checkSharedReason(checkText(reason, { required: true }));
   }
   return write(ctx, () => {
     needMessage(ctx, id);
