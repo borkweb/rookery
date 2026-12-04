@@ -81,6 +81,26 @@ function checkSharedArgs(args) {
   return true;
 }
 
+// B10, docs/errors.md usage ("a wrongly typed field"): each object or list argument of a write tool has the type its
+// schema gives, checked before the route step, so the local path and a routed write refuse the same arguments and a
+// routed write never queues one. null counts as absent. The element checks of proof items stay with proof.mjs.
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const SHAPE_TEXT = {
+  proof: ['proof is a list of proof items', 'a url, file or command item; a note alone is not proof'],
+  blocks: ['blocks is a list of {schema, data} objects', 'pass blocks as a JSON array, or leave it out'],
+};
+function checkShapes(tool, args) {
+  for (const [k, p] of Object.entries(tool.properties ?? {})) {
+    const v = args[k];
+    if (v === undefined || v === null) continue;
+    if (p.type === 'object' && !isMap(v)) usage(`${k} is an object`, `pass ${k} as a JSON object, or leave it out`);
+    if (p.type !== 'array') continue;
+    const of = k === 'proof' ? null : p.items?.type === 'object' ? 'objects' : p.items?.type === 'string' ? 'strings' : null;
+    const ok = Array.isArray(v) && (of === 'objects' ? v.every(isMap) : of === 'strings' ? v.every((x) => typeof x === 'string') : true);
+    if (!ok) usage(...(SHAPE_TEXT[k] ?? [`${k} is a list${of ? ` of ${of}` : ''}`, `pass ${k} as a JSON array, or leave it out`]));
+  }
+}
+
 // R-MCP-10 on every route: each rookery_tasks write op names its missing arguments in MCP terms before the route step,
 // so a routed op never gets a CLI flag name in its error.
 const TASK_OPS = ['create', 'list', 'claim', 'renew', 'release', 'complete', 'fail', 'block', 'join', 'finish'];
@@ -152,6 +172,7 @@ export function makeServer(env, getClientName) {
     }
     // The arguments first (R-MCP-10, R-PREC-1), then the route, before any local store opens (B5).
     repoArg(args.repo);
+    checkShapes(tool, args);
     if (name === 'rookery_tasks') checkTaskArgs(args);
     if (name === 'rookery_tasks') checkSharedArgs(args);
     const routed = await routeTool(env, name, args, actor, serialize, release, outcomesOf);
