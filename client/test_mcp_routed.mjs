@@ -383,6 +383,8 @@ const BAD_SHAPES = [
   ['tasks create needs', 'rookery_tasks', { op: 'create', channel: 'c1', text: 'x', needs: 'x' }, 'needs is a list of strings', LIST_HINT('needs')],
   ['claim-ready labels', 'rookery_tasks', { op: 'claim', ready: 'c1', labels: 'x' }, 'labels is an object', OBJECT_HINT('labels')],
   ['card proof', 'rookery_card', { channel: 'c1', status: 'done', asked: 'a', did: 'd', proof: {} }, 'proof is a list of proof items', 'a url, file or command item; a note alone is not proof'],
+  ['card options', 'rookery_card', { channel: 'c1', status: 'done', asked: 'a', did: 'd', options: ['A'] }, 'options is a list of objects', LIST_HINT('options')],
+  ['tasks create needs with a null', 'rookery_tasks', { op: 'create', channel: 'c1', text: 'x', needs: [null] }, 'needs is a list of strings', LIST_HINT('needs')],
 ];
 
 test('B10 R-MCP-5 a wrongly typed object or list argument is usage, locally and before the queue on a route; nothing is queued or sent', async () => {

@@ -293,13 +293,19 @@ test('L35 R-SHARE-9 R-SHARE-6 brief lists shared tasks in ready and claimed by t
   const ready = mk('shared, a seat free', 3);
   const full = mk('shared, full', 1);
   for (const [who, id] of [['bob', ready], ['bob', full], ['carol', ready]]) ok(run(who, ['tasks', 'join', id]), `${who} joins`);
-  ok(run('carol', ['tasks', 'fail', ready, 'a stop']), 'carol stops with a failure');
+  ok(run('carol', ['tasks', 'fail', ready, 'could not']), 'carol fails her participation; the task stays ready');
   ok(run('dave', ['tasks', 'join', ready]), 'dave joins');
   assert.strictEqual(reasonOf(run('dave', ['tasks', 'block', ready, 'stuck'])), 'task_state', 'a shared task is never blocked');
   // The control: a single task blocked on a person is an inbox item.
   const single = ok(run('alice', ['tasks', 'create', 'q', 'single']), 'single').message.id;
   ok(run('bob', ['tasks', 'claim', single]), 'bob claims the single task');
   ok(run('bob', ['tasks', 'block', single, 'ask the user']), 'bob blocks it');
+  // A stop: alice finishes a third task while bob's participation is active.
+  const stopped = mk('shared, finished under bob', 2);
+  ok(run('bob', ['tasks', 'join', stopped]), 'bob joins the third task');
+  ok(run('alice', ['tasks', 'finish', stopped, '--outcome', 'failed', '--reason', 'x']), 'alice finishes it');
+  const stops = ok(run('alice', ['events']), 'events').events.filter((e) => e.type === 'task.stopped' && (e.message?.id ?? e.re) === stopped);
+  assert.deepStrictEqual(stops.map((e) => e.payload?.by), ['bob'], 'the finish stops bob\'s participation');
   const brief = ok(run('alice', ['brief']), 'brief');
   const row = (id) => brief.tasks.find((t) => t.id === id);
   assert.deepStrictEqual([row(ready)?.state, row(ready)?.by], ['ready', 'alice'], `a ready shared task, by its owner: ${JSON.stringify(brief.tasks)}`);
@@ -308,6 +314,10 @@ test('L35 R-SHARE-9 R-SHARE-6 brief lists shared tasks in ready and claimed by t
   const items = ok(run('alice', ['inbox']), 'inbox').items;
   const about = (id) => items.filter((i) => JSON.stringify(i).includes(id));
   assert.deepStrictEqual([about(ready), about(full)], [[], []], `no inbox item for the shared tasks: ${JSON.stringify(items)}`);
+  for (const who of ['alice', 'bob']) {
+    const mine = ok(run(who, ['inbox']), `${who}'s inbox`).items;
+    assert.deepStrictEqual(mine.filter((i) => JSON.stringify(i).includes(stopped)), [], `${who}'s inbox has no item for the stop`);
+  }
   assert.strictEqual(about(single).length, 1, 'the control: the blocked single task is an item');
   assert.deepStrictEqual(brief.inbox.items?.length ?? brief.inbox.length ?? null, items.length, 'brief shows the same inbox');
 });
