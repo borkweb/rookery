@@ -1,6 +1,6 @@
 // test_shared_local_surfaces.mjs — wave 5 Part C over the CLI, the client MCP and the profile: blind hiding by local
 // actor (L23, R2 (b)) and on download (R18), a read-only `wait` that writes nothing (R17), the count caps of local lists
-// (R20), a shared create from a single task (L5), a finish reason on stdin. The engine's
+// (R20), a shared create from a single task (L5), a finish reason on stdin, and read-only refusals (L33). The engine's
 // own tests are lane S's (test_shared_local.mjs). Pending lane S (the local shared engine, the caps and the read-only
 // sweep on w5-server) until it lands.
 import assert from 'node:assert';
@@ -239,3 +239,23 @@ test('R20 ruling 20a the profile task list filters for before the 500 cap: the n
   assert.strictEqual(cli.tasks.length, 50);
 });
 
+test('L33 read-only refuses a local join, finish and shared create on the CLI and the MCP, with read_only and no event', async () => {
+  const b = newRook();
+  const id = ok(rk(b, ['tasks', 'create', 'q', 'shared', '--shared', '--json'], as('alice')), 'create').message.id;
+  const RO = { ROOKERY_READONLY: '1' };
+  const events = () => ok(rk(b, ['events', '--json'], as('alice')), 'events').events.length;
+  const before = events();
+  for (const [args, who] of [[['tasks', 'join', id], 'bob'], [['tasks', 'finish', id, '--outcome', 'failed', '--reason', 'no'], 'alice'], [['tasks', 'create', 'q', 'another', '--shared'], 'alice']]) {
+    const r = rk(b, [...args, '--json'], as(who, RO));
+    assert.deepStrictEqual([r.code !== 0, reasonOf(r)], [true, 'read_only'], `${args.join(' ')}: ${r.err}`);
+  }
+  const s = await mcpSession(b, [INIT(), call(2, 'rookery_tasks', { op: 'join', id }), call(3, 'rookery_tasks', { op: 'finish', id, outcome: 'failed', reason: 'no' }),
+    call(4, 'rookery_tasks', { op: 'create', channel: 'q', text: 'another', participation: 'shared' })], as('alice', RO));
+  for (const n of [2, 3, 4]) {
+    const x = s.replies.find((y) => y?.id === n);
+    assert.deepStrictEqual([x?.result?.isError, x?.result?.content[0].text.split(':')[0]], [true, 'read_only'], `call ${n}: ${JSON.stringify(x)}`);
+  }
+  assert.strictEqual(events(), before, 'no event');
+  const t = ok(rk(b, ['read', id, '--json'], as('alice')), 'read').task;
+  assert.deepStrictEqual([t.state, t.participants.length], ['ready', 0], 'the task is unchanged');
+});
