@@ -226,6 +226,36 @@ test('B6 R12 R-MCP-12 keys pass through; a repeat of a queued op returns the sam
   } finally { await close(); }
 });
 
+test('B6 R12 a retry with the key of a refused or expired op queues a new op; while the first is queued, the key returns it', async () => {
+  const { b, f, repo, close } = await sharedRouted();
+  try {
+    // Refused: the server says 403 to the first release; the retry with its key is a new op.
+    f.opResult = () => ({ status: 403, error: errorBody('forbidden') });
+    const release = { op: 'release', id: QID, idempotencyKey: 'k-r12-release' };
+    const [refused] = (await mcp(b, [['rookery_tasks', release]])).out;
+    assert.strictEqual(refused.isError, true, refused.text);
+    const refusedOp = opsIn(b).find((o) => o.key === 'k-r12-release');
+    assert.strictEqual(refusedOp?.state, 'refused', JSON.stringify(refusedOp));
+    f.opResult = null;
+    f.answer = () => HANG;
+    const again = (await mcp(b, [['rookery_tasks', release], ['rookery_tasks', release]], SHORT)).out;
+    for (const o of again) assert.deepStrictEqual([o.isError, o.json?.state], [false, 'queued'], o.text);
+    assert.notStrictEqual(again[0].json.op, refusedOp.id, 'the retry is a new op');
+    assert.strictEqual(again[1].json.op, again[0].json.op, 'while it is queued, the same key returns it');
+    // Expired: a join queued with a 10m lease expires at 11 minutes; the same key then queues a new op.
+    f.answer = () => ({ status: 503, body: errorBody('unavailable') });
+    const join = { op: 'join', id: 'example:team-web:msg_0000000000bb', lease: '10m', idempotencyKey: 'k-r12-join' };
+    const [first] = (await mcp(b, [['rookery_tasks', join]], at(T0))).out;
+    assert.strictEqual(first.json?.state, 'queued', first.text);
+    const later = at(T0 + 11 * 60_000);
+    await syncAsync(b, ['--now'], later, repo);
+    assert.strictEqual(outboxOps(b, later).find((x) => x.id === first.json.op)?.state, 'expired');
+    const [retry] = (await mcp(b, [['rookery_tasks', join]], later)).out;
+    assert.strictEqual(retry.json?.state, 'queued', retry.text);
+    assert.notStrictEqual(retry.json.op, first.json.op, 'the retry of an expired op is a new op');
+  } finally { await close(); }
+});
+
 test('B7 R9 R-MCP-5 a sent result: the CLI JSON plus ref, where, state and op; a local result says where: local', async () => {
   const { b, repo, close } = await routed();
   try {
