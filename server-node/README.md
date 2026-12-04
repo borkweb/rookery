@@ -649,13 +649,15 @@ So no read is larger than it could be before 0.4.0, by the view's own size. What
 - Every paged read pages at 4 MiB (R-BOUND-1), and `GET /refs` of 100 such tasks is about 2.2 MiB (R-BOUND-4).
 - Known residuals, parked by the D-113 ruling (see "Spec questions"). A message has no size limit below the 16 MiB
   body, so three bodies are still bounded only by counts:
-  - `GET /refs`: 100 targets, each with its full message. 100 messages with large blocks give about 100 times one
-    such message, up to about 1.6 GB (worked out, not run).
-  - The inbox: every open item, with full link targets; it has no page. 30,000 open items measured 140 to 150 ms (B3);
-    with large messages, its bytes grow with the items times their size.
+  - `GET /refs`: 100 targets, each with its full message. Measured: 2,352,627 bytes for 100 worst shared tasks.
+    Worked out, not run: 100 messages of about 16 MiB each (a block that fills one request body) give about 1.6 GiB.
+  - The inbox: every open item, with full link targets; it has no page and no count cap, so it has no finite worst
+    case. Measured: 30,000 open items in 140 to 150 ms (B3). Worked out: each item can carry a message of up to about
+    16 MiB, so the bytes are the open items times that.
   - `/batch` results: each op's result, as one request gives it. A write cannot end early, so a batch is not paged.
-    A `/batch` of 100 joins on such tasks is about 2.2 MiB, within the client's 20 MiB; 100 posts of large messages
-    give 100 times one write result.
+    Measured: a `/batch` of 100 joins on such tasks is 2,351,920 bytes. Worked out, not run: a label op returns the
+    whole message (`writeResult`), so 100 label ops (`maxBatchOps`) on 100 messages of about 16 MiB give about
+    1.6 GiB, and 16 GiB at the configured maximum of 1,000 ops.
 
 `test_work_shared.mjs` (in `npm run test:server`) counts the work of the requests that shared tasks change, at N and
 10 N shared tasks: claim-ready with ready shared tasks before the one single task (through `tasks_ready_single`), the
