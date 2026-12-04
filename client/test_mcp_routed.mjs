@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { errorBody, HANG, metaBody, startFake } from './fakeserver.mjs';
+import { applied, errorBody, HANG, metaBody, startFake } from './fakeserver.mjs';
 import { ALICE, briefJson, call, env, INIT, MCP, mcpSession, mkRepo, newRook, NODE, outboxOps, rk, rkAsync, syncAsync, tokenEnv, writeAsync, writeRouting } from './testkit.mjs';
 import { BASE_CAPS } from './test_pull_kit.mjs';
 import { serveShared } from './test_shared_kit.mjs';
@@ -254,6 +254,49 @@ test('B6 R12 a retry with the key of a refused or expired op queues a new op; wh
     assert.strictEqual(retry.json?.state, 'queued', retry.text);
     assert.notStrictEqual(retry.json.op, first.json.op, 'the retry of an expired op is a new op');
   } finally { await close(); }
+});
+
+// While the server answers a batch, another process holds state.db with BEGIN EXCLUSIVE, so the write cannot record
+// its outcome after the commit. Returns a release function.
+function holdStateWhileAnswering(b, f) {
+  let holder = null;
+  const answer = applied('example');
+  f.opResult = (op, i, req) => {
+    if (!holder) {
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+      holder = new DatabaseSync(stateDb(b));
+      holder.exec('BEGIN EXCLUSIVE');
+    }
+    return answer(op, i, req);
+  };
+  return () => { try { holder?.exec('ROLLBACK'); } catch { /* not in a transaction */ } holder?.close(); holder = null; };
+}
+
+test('review r1 a store error after the ops are committed is queued with store_busy in detail, on the CLI and the MCP, and leaves one op', async () => {
+  for (const surface of ['cli', 'mcp']) {
+    const { b, f, repo, close } = await routed();
+    let release = () => {};
+    try {
+      const before = opsIn(b).length;
+      release = holdStateWhileAnswering(b, f);
+      let result;
+      if (surface === 'cli') {
+        const r = await rkAsync(b, ['post', 'c', 'while busy', '--idempotency-key', 'k-busy', '--json'], tokenEnv(ALICE), { cwd: repo });
+        assert.strictEqual(r.code, 0, `cli: ${r.out} ${r.err}`);
+        result = JSON.parse(r.out);
+        assert.match(r.err, new RegExp(`^rookery: ${result.op}: .*store_busy`, 'm'), `cli: stderr names the op and store_busy: ${r.err}`);
+      } else {
+        const [o] = (await mcp(b, [['rookery_post', { channel: 'c', text: 'while busy', repo, id: 'msg_0000000000kb' }]])).out;
+        assert.strictEqual(o.isError, false, `mcp: ${o.text}`);
+        result = o.json;
+      }
+      release();
+      assert.strictEqual(result.state, 'queued', `${surface}: ${JSON.stringify(result)}`);
+      assert.match(result.op, /^op_[0-9]{12}$/, surface);
+      assert.match(result.detail, /store_busy/, `${surface}: detail`);
+      assert.strictEqual(opsIn(b).length, before + 1, `${surface}: exactly one op is in the outbox for the write`);
+    } finally { release(); await close(); }
+  }
 });
 
 test('B7 R9 R-MCP-5 a sent result: the CLI JSON plus ref, where, state and op; a local result says where: local', async () => {

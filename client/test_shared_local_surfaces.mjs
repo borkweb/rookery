@@ -5,7 +5,7 @@
 // sweep on w5-server) until it lands.
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { startUi } from './lib/ui.mjs';
@@ -217,6 +217,30 @@ test('R18 the CLI download of a file that only a hidden blind reply uses is mess
     const r = get(who, as(who));
     assert.deepStrictEqual([r.code !== 0, reasonOf(r)], [true, 'message_not_found'], `${who}: ${r.out} ${r.err}`);
     assert.ok(!existsSync(join(b.root, `got-${who}`)), `${who}: no file written`);
+  }
+});
+
+test('R18 a CLI download by an actor other than user skips a broken or empty board file and changes neither in read-only mode', () => {
+  const b = newRook();
+  const root = ok(rk(b, ['post', 'q', 'a root', '--json'], as('alice')), 'post').message.id;
+  const path = join(b.root, 'shown.txt');
+  const bytes = `a file in a visible reply ${root}\n`;
+  writeFileSync(path, bytes);
+  const file = `file_${createHash('sha256').update(bytes).digest('hex')}`;
+  ok(rk(b, ['reply', root, 'with a file', '--attach', path, '--json'], as('alice')), 'reply with a file');
+  // Next to the good board: a file of garbage that sorts first, and an empty one that sorts last.
+  const garbage = join(b.rk, 'aaa.db');
+  const empty = join(b.rk, 'zzz.db');
+  writeFileSync(garbage, 'this is not a SQLite database at all, only some text\n'.repeat(20));
+  writeFileSync(empty, '');
+  const snap = () => [garbage, empty].map((f) => [f, readFileSync(f).toString('hex'), statSync(f).size]);
+  const before = snap();
+  for (const [what, extra] of [['read-only', { ROOKERY_READONLY: '1' }], ['writable', {}]]) {
+    const out = join(b.root, `got-${what}`);
+    const r = rk(b, ['download', file, '--out', out, '--json'], as('bob', extra));
+    assert.strictEqual(r.code, 0, `${what}: ${r.out} ${r.err}`);
+    assert.strictEqual(readFileSync(out, 'utf8'), bytes, what);
+    if (what === 'read-only') assert.deepStrictEqual(snap(), before, 'read-only: neither board file changes, in bytes or size');
   }
 });
 
