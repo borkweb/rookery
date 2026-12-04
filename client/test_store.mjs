@@ -5,6 +5,10 @@ import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { env, newRook, rk, rkAsync, sleep } from './testkit.mjs';
+import * as storeLib from './lib/store.mjs';
+
+// A board store has its own schema version (R3, wave 5); before it, one SCHEMA_VERSION versioned every store.
+const BOARD_VERSION = storeLib.BOARD_SCHEMA_VERSION ?? storeLib.SCHEMA_VERSION;
 
 const mode = (p) => (statSync(p).mode & 0o777).toString(8);
 
@@ -17,7 +21,7 @@ test('eight processes that open a new store at once all succeed with one schema,
 
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(join(b.rk, 'general.db'), { readOnly: true });
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, BOARD_VERSION);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'messages'").get().n, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 8);
   db.close();
@@ -43,7 +47,7 @@ test('a store with a newer user_version fails with store_too_new on a read and o
   assert.equal(rk(b, ['post', 'c/x', 'seed']).code, 0);
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(join(b.rk, 'general.db'));
-  db.exec('PRAGMA user_version = 2');
+  db.exec(`PRAGMA user_version = ${BOARD_VERSION + 1}`);
   db.close();
   for (const args of [['read', 'c/x'], ['post', 'c/x', 'more']]) {
     const r = rk(b, [...args, '--json']);
