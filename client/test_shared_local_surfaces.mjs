@@ -1,8 +1,12 @@
 // test_shared_local_surfaces.mjs — wave 5 Part C over the CLI, the client MCP and the profile: blind hiding by local
-// actor (L23, R2 (b)), a read-only `wait` that writes nothing (R17), and the count caps of local lists (R20). The engine's
+// actor (L23, R2 (b)) and on download (R18), a read-only `wait` that writes nothing (R17), the count caps of local lists
+// (R20), a shared create from a single task (L5), a finish reason on stdin. The engine's
 // own tests are lane S's (test_shared_local.mjs). Pending lane S (the local shared engine, the caps and the read-only
 // sweep on w5-server) until it lands.
 import assert from 'node:assert';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { startUi } from './lib/ui.mjs';
 import * as T from './lib/tasks.mjs';
@@ -164,3 +168,74 @@ test('R20 Part D the profile resolves at most 100 IDs; 101 is 400 usage', async 
     assert.deepStrictEqual([over.status, over.json?.reason], [400, 'usage'], over.text.slice(0, 300));
   } finally { await ui.close(); }
 });
+
+test('R-SHARE-7 a local shared finish reads its reason from stdin with --reason-file -', () => {
+  const b = newRook();
+  const id = ok(rk(b, ['tasks', 'create', 'q', 'finish me', '--shared', '--json'], as('alice')), 'create').message.id;
+  const r = rk(b, ['tasks', 'finish', id, '--outcome', 'failed', '--reason-file', '-', '--json'], as('alice'), { input: 'the reason from stdin\n' });
+  assert.strictEqual(r.code, 0, r.err);
+  assert.deepStrictEqual([r.json().task.state, r.json().task.reason], ['failed', 'the reason from stdin']);
+  const read = ok(rk(b, ['read', id, '--json'], as('alice')), 'read');
+  assert.deepStrictEqual([read.task.state, read.task.reason], ['failed', 'the reason from stdin'], 'the reason is stored');
+});
+
+test('L5 R-SHARE-2 a local shared create from a root that is already a single task returns it with notShared, on the CLI and the MCP', async () => {
+  const b = newRook();
+  const id = ok(rk(b, ['tasks', 'create', 'q', 'a single task', '--json'], as('alice')), 'create').message.id;
+  const line = new RegExp(`^rookery: (\\S+:)?${id} was already a single task; it is not shared$`, 'm');
+  const cli = rk(b, ['tasks', 'create', id, '--shared', '--json'], as('alice'));
+  assert.strictEqual(cli.code, 0, cli.err);
+  assert.deepStrictEqual([cli.json().notShared, cli.json().task.participation ?? 'single', cli.json().message.id], [true, 'single', id]);
+  assert.match(cli.err, line, 'the CLI says so on stderr');
+  const human = rk(b, ['tasks', 'create', id, '--shared'], as('alice'));
+  assert.deepStrictEqual([human.code, line.test(human.err)], [0, true], `the human form says so too: ${human.err}`);
+  const [m] = await mcpAs(b, 'alice', [['rookery_tasks', { op: 'create', root: id, participation: 'shared' }]]);
+  assert.strictEqual(m.isError, false, m.text);
+  assert.strictEqual(m.json.notShared, true, m.text);
+  assert.ok((m.json.notes ?? []).some((n) => line.test(`rookery: ${n}`) || line.test(n)), `the MCP puts the line in notes: ${JSON.stringify(m.json.notes)}`);
+  // The control: a shared root again and a new shared create say nothing.
+  const fresh = rk(b, ['tasks', 'create', 'q', 'shared', '--shared', '--json'], as('alice'));
+  assert.deepStrictEqual([fresh.code, 'notShared' in fresh.json(), fresh.err.includes('not shared')], [0, false, false]);
+});
+
+test('R18 the CLI download of a file that only a hidden blind reply uses is message_not_found; user and the author still get it', () => {
+  const b = newRook();
+  const id = ok(rk(b, ['tasks', 'create', 'q', 'blind with a file', '--shared', '--blind', '--completion', 'owner', '--json'], as('alice')), 'create').message.id;
+  const proof = join(b.root, 'proof.txt');
+  const bytes = `bob's private proof ${id}\n`;
+  writeFileSync(proof, bytes);
+  const file = `file_${createHash('sha256').update(bytes).digest('hex')}`;
+  ok(rk(b, ['tasks', 'join', id, '--json'], as('bob')), 'bob joins');
+  ok(rk(b, ['tasks', 'complete', id, 'with a file', '--proof-file', proof, '--json'], as('bob')), 'bob completes with a file');
+  const get = (who, extra) => rk(b, ['download', file, '--out', join(b.root, `got-${who}`), '--json'], extra);
+  for (const [who, extra] of [['bob', as('bob')], ['alice', as('alice')], ['user', USER]]) {
+    const r = get(who, extra);
+    assert.strictEqual(r.code, 0, `${who}: ${r.err}`);
+    assert.strictEqual(readFileSync(join(b.root, `got-${who}`), 'utf8'), bytes, who);
+  }
+  for (const who of ['dave', 'carol']) {
+    const r = get(who, as(who));
+    assert.deepStrictEqual([r.code !== 0, reasonOf(r)], [true, 'message_not_found'], `${who}: ${r.out} ${r.err}`);
+    assert.ok(!existsSync(join(b.root, `got-${who}`)), `${who}: no file written`);
+  }
+});
+
+test('R20 ruling 20a the profile task list filters for before the 500 cap: the newest 50 of 600 tasks for one actor are listed', async () => {
+  const b = newRook();
+  const { ctx, close } = await inproc(b, { as: 'alice' });
+  let mine;
+  try {
+    for (let i = 0; i < 550; i++) T.createTask(ctx, { channel: 'q', text: `task ${i}` });
+    mine = Array.from({ length: 50 }, (_, i) => T.createTask(ctx, { channel: 'q', text: `for dave ${i}`, for: 'dave' }).message.id);
+  } finally { close(); }
+  const ui = await startUi({ env: env(b) });
+  try {
+    const r = await uiRequest(ui, { path: '/boards/general/tasks?for=dave' });
+    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.deepStrictEqual(r.json.tasks.map((t) => t.message.id).sort(), [...mine].sort(), 'the 50 tasks for dave');
+    assert.notStrictEqual(r.json.more, true, 'no more');
+  } finally { await ui.close(); }
+  const cli = ok(rk(b, ['tasks', 'list', '--for', 'dave', '--json']), 'the CLI control');
+  assert.strictEqual(cli.tasks.length, 50);
+});
+
