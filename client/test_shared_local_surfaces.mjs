@@ -1,0 +1,165 @@
+// test_shared_local_surfaces.mjs — wave 5 Part C over the CLI, the client MCP and the profile: blind hiding by local
+// actor (L23, R2 (b)), a read-only `wait` that writes nothing (R17), and the count caps of local lists (R20). The engine's
+// own tests are lane S's (test_shared_local.mjs). Pending lane S (the local shared engine, the caps and the read-only
+// sweep on w5-server) until it lands.
+import assert from 'node:assert';
+import test from 'node:test';
+import { startUi } from './lib/ui.mjs';
+import * as T from './lib/tasks.mjs';
+import { createMessage } from './lib/messages.mjs';
+import { call, env, INIT, inproc, mcpSession, newRook, rk, uiRequest } from './testkit.mjs';
+
+const PROOF = ['--url', 'https://proof.example.test/1'];
+const as = (p, extra = {}) => ({ ROOKERY_PROFILE: p, ...extra });
+const USER = { ROOKERY_PROFILE: undefined }; // no profile and no agent marker: the actor is user
+const T0 = Date.parse('2030-01-01T00:00:00.000Z');
+const at = (ms) => ({ ROOKERY_NOW: new Date(ms).toISOString() });
+const reasonOf = (r) => { try { return r.errJson().reason; } catch { return null; } };
+
+function ok(r, what) {
+  assert.strictEqual(r.code, 0, `${what}: ${r.err}`);
+  return r.json();
+}
+
+async function mcpAs(b, profile, calls) {
+  const s = await mcpSession(b, [INIT(), ...calls.map(([n, a], i) => call(i + 2, n, a))], profile === 'user' ? USER : as(profile));
+  return calls.map((_, i) => {
+    const r = s.replies.find((x) => x?.id === i + 2);
+    return { isError: r.result.isError, json: (() => { try { return JSON.parse(r.result.content[0].text); } catch { return null; } })(), text: r.result.content[0].text };
+  });
+}
+
+// alice owns a blind shared task; bob and carol each complete it with a reply. Returns the IDs.
+function blindTask(b) {
+  const id = ok(rk(b, ['tasks', 'create', 'q', 'a blind task', '--shared', '--blind', '--completion', 'owner', '--json'], as('alice')), 'create').message.id;
+  for (const p of ['bob', 'carol']) {
+    ok(rk(b, ['tasks', 'join', id, '--json'], as(p)), `${p} joins`);
+    ok(rk(b, ['tasks', 'complete', id, `${p} result`, ...PROOF, '--json'], as(p)), `${p} completes`);
+  }
+  const thread = ok(rk(b, ['read', id, '--json'], as('alice')), 'the owner reads');
+  const reply = Object.fromEntries(thread.replies.map((m) => [m.by, m.id]));
+  assert.ok(reply.bob && reply.carol, `the owner sees both replies: ${JSON.stringify(thread.replies.map((m) => m.by))}`);
+  return { id, reply };
+}
+
+const HIDDEN = ['at', 'by', 'epoch', 'hidden'];
+// What a reader may see: the authors whose results and replies it sees.
+const READERS = [['alice', ['bob', 'carol']], ['user', ['bob', 'carol']], ['bob', ['bob']], ['carol', ['carol']], ['dave', []]];
+
+function checkView(task, sees, what) {
+  assert.strictEqual(task.results.length, 2, what);
+  for (const r of task.results) {
+    if (sees.includes(r.by)) assert.deepStrictEqual([r.outcome, r.result, 'hidden' in r], ['completed', `${r.by} result`, false], `${what}: ${r.by}'s result shows`);
+    else assert.deepStrictEqual(Object.keys(r).sort(), HIDDEN, `${what}: ${r.by}'s result is hidden`);
+  }
+}
+
+test('L23 R2 R-SHARE-15 blind on a local board: the owner, the author and user see a result; every other actor gets it hidden', async () => {
+  const b = newRook();
+  const { id, reply } = blindTask(b);
+  for (const [reader, sees] of READERS) {
+    const env1 = reader === 'user' ? USER : as(reader);
+    const thread = ok(rk(b, ['read', id, '--json'], env1), `${reader} thread read`);
+    checkView(thread.task, sees, `${reader} thread read`);
+    assert.deepStrictEqual(thread.replies.map((m) => m.by).sort(), [...sees].sort(), `${reader}: the replies of the thread read`);
+    const listed = ok(rk(b, ['tasks', 'list', '--json'], env1), `${reader} list`).tasks.find((t) => t.message.id === id);
+    checkView(listed.task, sees, `${reader} tasks list`);
+    const channel = ok(rk(b, ['read', 'q', '--json'], env1), `${reader} channel`).threads.find((t) => t.message.id === id);
+    assert.strictEqual(channel.replyCount, sees.length, `${reader}: replyCount counts only the replies it sees`);
+    for (const author of ['bob', 'carol']) {
+      const r = rk(b, ['read', reply[author], '--json'], env1);
+      if (sees.includes(author)) assert.strictEqual(r.code, 0, `${reader} reads ${author}'s reply: ${r.err}`);
+      else assert.strictEqual(reasonOf(r), 'message_not_found', `${reader} reads ${author}'s reply: ${r.err}`);
+    }
+    const events = ok(rk(b, ['events', '--re', id, '--limit', '500', '--json'], env1), `${reader} events`).events;
+    for (const author of ['bob', 'carol']) {
+      const posted = events.find((e) => e.type === 'message.posted' && (e.message?.id === reply[author] || e.stub?.id === reply[author]));
+      assert.ok(posted, `${reader}: the event of ${author}'s reply is listed`);
+      if (sees.includes(author)) assert.strictEqual(posted.message?.id, reply[author], `${reader}: ${author}'s reply event`);
+      else assert.deepStrictEqual(['message' in posted, posted.stub?.status, posted.payload], [false, 'message', {}], `${reader}: ${author}'s reply event is a stub`);
+    }
+    for (const e of events.filter((x) => x.type === 'task.result')) assert.deepStrictEqual(Object.keys(e.payload).sort(), ['by', 'epoch'], `${reader}: task.result carries only by and epoch`);
+  }
+});
+
+test('L23 R2 R-SHARE-15 blind over the client MCP: rookery_read, rookery_tasks and rookery_events hide by actor', async () => {
+  const b = newRook();
+  const { id, reply } = blindTask(b);
+  for (const [reader, sees] of READERS) {
+    const [thread, list, events, own] = await mcpAs(b, reader, [
+      ['rookery_read', { id }], ['rookery_tasks', { op: 'list' }], ['rookery_events', { re: id, limit: 500 }], ['rookery_read', { id: reply.carol }],
+    ]);
+    checkView(thread.json.task, sees, `${reader} rookery_read`);
+    assert.deepStrictEqual(thread.json.replies.map((m) => m.by).sort(), [...sees].sort(), `${reader}: rookery_read replies`);
+    checkView(list.json.tasks.find((t) => t.message.id === id).task, sees, `${reader} rookery_tasks list`);
+    const carol = events.json.events.find((e) => e.type === 'message.posted' && (e.message?.id === reply.carol || e.stub?.id === reply.carol));
+    assert.strictEqual('message' in carol, sees.includes('carol'), `${reader}: rookery_events on carol's reply`);
+    if (sees.includes('carol')) assert.strictEqual(own.isError, false, own.text);
+    else assert.ok(own.isError && own.text.startsWith('message_not_found: '), `${reader}: ${own.text}`);
+  }
+});
+
+test('R17 R-LOCAL-C1 a read-only wait records no lapse; the same wait with writes allowed records it', async () => {
+  for (const readOnly of [true, false]) {
+    const b = newRook();
+    const single = ok(rk(b, ['tasks', 'create', 'q', 'single', '--json'], as('alice', at(T0))), 'create').message.id;
+    ok(rk(b, ['tasks', 'claim', single, '--lease', '1m', '--json'], as('bob', at(T0))), 'claim');
+    const shared = ok(rk(b, ['tasks', 'create', 'q', 'shared', '--shared', '--json'], as('alice', at(T0))), 'create shared').message.id;
+    ok(rk(b, ['tasks', 'join', shared, '--lease', '1m', '--json'], as('carol', at(T0))), 'join');
+    const count = () => ok(rk(b, ['events', '--limit', '500', '--json']), 'events').events.length;
+    const before = count();
+    const extra = { ...at(T0 + 3_600_000), ...(readOnly ? { ROOKERY_READONLY: '1' } : {}) };
+    for (const id of [single, shared]) rk(b, ['wait', id, '--timeout', '1s', '--json'], as('dave', extra));
+    const expired = ok(rk(b, ['events', '--type', 'task.expired', '--limit', '500', '--json']), 'expired').events;
+    if (readOnly) {
+      assert.strictEqual(count(), before, 'a read-only wait writes no event');
+      assert.deepStrictEqual(expired, []);
+    } else assert.deepStrictEqual(expired.map((e) => e.payload?.by).sort(), ['bob', 'carol'], 'control: a wait that may write records both lapses');
+  }
+});
+
+// R20: count caps. Tasks and threads made in process, oldest first.
+async function manyTasks(b, n) {
+  const { ctx, close } = await inproc(b, { as: 'alice' });
+  try { return Array.from({ length: n }, (_, i) => T.createTask(ctx, { channel: 'q', text: `task ${i}` }).message.id); } finally { close(); }
+}
+
+test('R20 tasks list returns the oldest 500 with more: true, over the CLI and rookery_tasks', async () => {
+  const b = newRook();
+  const ids = await manyTasks(b, 501);
+  const list = ok(rk(b, ['tasks', 'list', '--json']), 'tasks list');
+  assert.deepStrictEqual([list.tasks.length, list.more], [500, true]);
+  assert.deepStrictEqual(list.tasks.map((t) => t.message.id), ids.slice(0, 500), 'the oldest 500, in insertion order');
+  const human = rk(b, ['tasks', 'list']);
+  assert.strictEqual(human.code, 0, human.err);
+  assert.strictEqual(human.err.trim().split('\n').filter(Boolean).length, 1, `one stderr line says more tasks exist: ${human.err}`);
+  const [mcpList] = await mcpAs(b, 'alice', [['rookery_tasks', { op: 'list' }]]);
+  assert.deepStrictEqual([mcpList.json.tasks.length, mcpList.json.more], [500, true]);
+  const b2 = newRook();
+  await manyTasks(b2, 500);
+  assert.notStrictEqual(ok(rk(b2, ['tasks', 'list', '--json']), '500 tasks').more, true, 'exactly 500: no more');
+});
+
+test('R20 a limit over 500 reads 500, on read and events over the CLI and the MCP', async () => {
+  const b = newRook();
+  await manyTasks(b, 501); // 501 threads, and more than 500 events
+  const read = ok(rk(b, ['read', 'q', '--limit', '900', '--json']), 'read');
+  const events = ok(rk(b, ['events', '--limit', '900', '--json']), 'events');
+  assert.deepStrictEqual([read.threads.length, events.events.length], [500, 500]);
+  const [r, e] = await mcpAs(b, 'alice', [['rookery_read', { channel: 'q', limit: 900 }], ['rookery_events', { limit: 900 }]]);
+  assert.deepStrictEqual([r.json.threads.length, e.json.events.length], [500, 500]);
+});
+
+test('R20 Part D the profile resolves at most 100 IDs; 101 is 400 usage', async () => {
+  const b = newRook();
+  const { ctx, close } = await inproc(b, { as: 'user' });
+  let ids;
+  try { ids = Array.from({ length: 101 }, (_, i) => createMessage(ctx, { channel: 'q', text: `m${i}` }).message.id); } finally { close(); }
+  const ui = await startUi({ env: env(b) });
+  try {
+    const hundred = await uiRequest(ui, { path: `/refs?ids=${ids.slice(0, 100).join(',')}` });
+    assert.deepStrictEqual([hundred.status, hundred.json?.refs?.length], [200, 100], hundred.text.slice(0, 300));
+    const over = await uiRequest(ui, { path: `/refs?ids=${ids.join(',')}` });
+    assert.deepStrictEqual([over.status, over.json?.reason], [400, 'usage'], over.text.slice(0, 300));
+  } finally { await ui.close(); }
+});
